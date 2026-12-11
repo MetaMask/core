@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+## [2.6.0]
+
+### Added
+
+- Add `fetchInterestHistory`, which reads `GET /v1/positions/:address/interest-history` with a required chain ID and is exposed as the `MoneyAccountApiDataService:fetchInterestHistory` action. Export the interest-history response, supporting types, options, and action type ([#11916](https://github.com/MetaMask/core/pull/11916))
+- Add `fetchApyHistory`, which reads `GET /v1/vaults/apy-history` with optional chain ID and vault address filters and is exposed as the `MoneyAccountApiDataService:fetchApyHistory` action. Export `ApyHistoryResponse`, its supporting types, `ApyHistoryOptions`, and `MoneyAccountApiDataServiceFetchApyHistoryAction` ([#11919](https://github.com/MetaMask/core/pull/11919))
+- Add `fetchVaultComposition`, which reads `GET /v1/vaults/:address/composition` with an optional chain ID and is exposed as the `MoneyAccountApiDataService:fetchVaultComposition` action. Export `VaultCompositionResponse`, `VaultCompositionOptions`, and `MoneyAccountApiDataServiceFetchVaultCompositionAction` ([#11921](https://github.com/MetaMask/core/pull/11921))
+
+### Changed
+
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@tanstack/query-core` from `^5.107.1` to `^5.108.4` ([#11815](https://github.com/MetaMask/core/pull/11815))
+
+## [2.5.0]
+
+### Added
+
+- Add `fetchVaults`, which reads `GET /v1/vaults` for the environment's vault catalog including `current_apy`, and is exposed as the `MoneyAccountApiDataService:fetchVaults` action. Export `VaultsResponse`, `VaultSummary`, and `MoneyAccountApiDataServiceFetchVaultsAction` ([#11633](https://github.com/MetaMask/core/pull/11633))
+
+### Changed
+
+- Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@tanstack/query-core` from `^5.103.2` to `^5.107.1` ([#11645](https://github.com/MetaMask/core/pull/11645))
+
+## [2.4.0]
+
+### Added
+
+- Add `fetchVaultShareValuations`, which reads `GET /v1/positions/:address/vault-share-valuations` for up to 50 transaction hashes and is exposed as the `MoneyAccountApiDataService:fetchVaultShareValuations` action. Export `VaultShareValuationsResponse`, `VaultShareValuation`, `VaultShareValuationResult`, `VaultShareValuationsOptions`, `VAULT_SHARE_VALUATIONS_MAX_TX_HASHES`, and `MoneyAccountApiDataServiceFetchVaultShareValuationsAction` ([#11433](https://github.com/MetaMask/core/pull/11433))
+  - Unused valuation fields accept `null`, and `type` and `source` are plain strings, so new values do not require a client release.
+
 ## [2.3.1]
 
 ### Changed
@@ -113,7 +148,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fetch cursor-paginated cash-flow history (`fetchHistory`)
   - Fetch vault exchange-rate time series (`fetchRateHistory`)
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.3.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.6.0...HEAD
+[2.6.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.5.0...@metamask/money-account-api-data-service@2.6.0
+[2.5.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.4.0...@metamask/money-account-api-data-service@2.5.0
+[2.4.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.3.1...@metamask/money-account-api-data-service@2.4.0
 [2.3.1]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.3.0...@metamask/money-account-api-data-service@2.3.1
 [2.3.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.2.0...@metamask/money-account-api-data-service@2.3.0
 [2.2.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.1.0...@metamask/money-account-api-data-service@2.2.0

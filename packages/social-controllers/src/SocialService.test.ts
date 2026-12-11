@@ -1,3 +1,4 @@
+import { HttpError } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MockAnyNamespace,
@@ -19,6 +20,16 @@ const mockProfileSummary = {
   address: '0x1234567890abcdef1234567890abcdef12345678',
   name: 'TraderAlice',
   imageUrl: 'https://example.com/avatar.png',
+};
+
+const mockProfileIdentity = {
+  displayName: 'Alice',
+  bio: 'gm',
+  createdAt: '2025-11-02T10:00:00.000Z',
+  updatedAt: '2026-10-30T08:30:00.000Z',
+  connectedToX: true,
+  verified: true,
+  tradingPrivacy: 'public',
 };
 
 const mockSocialHandles = {
@@ -84,6 +95,7 @@ const mockPerpPosition = {
   perpPositionType: 'long',
   perpLeverage: 10,
   positionAmountWithLeverage: 25,
+  positionValueUSD: 1_125_000,
 };
 
 const MOCK_TOKEN = 'mock-bearer-token';
@@ -178,6 +190,24 @@ describe('SocialService', () => {
       });
     });
 
+    it('accepts and returns the Profile API identity on each trader', async () => {
+      const withIdentity = {
+        traders: [
+          { ...mockLeaderboardResponse.traders[0], ...mockProfileIdentity },
+        ],
+      };
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(withIdentity),
+      });
+      const service = createService();
+
+      const result = await service.fetchLeaderboard();
+
+      expect(result).toStrictEqual(withIdentity);
+    });
+
     it('appends sort, chains, and limit query params', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -206,42 +236,6 @@ describe('SocialService', () => {
 
       await expect(service.fetchLeaderboard()).rejects.toThrow(
         `${SocialServiceErrorMessage.FETCH_LEADERBOARD_FAILED}: 500`,
-      );
-    });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ traders: 'not-an-array' }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchLeaderboard()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_LEADERBOARD_INVALID_RESPONSE,
-      );
-    });
-
-    it('throws when a trader entry has invalid socialHandles', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            traders: [
-              {
-                ...mockLeaderboardResponse.traders[0],
-                socialHandles: { twitter: 123 },
-              },
-            ],
-          }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchLeaderboard()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_LEADERBOARD_INVALID_RESPONSE,
       );
     });
 
@@ -396,22 +390,6 @@ describe('SocialService', () => {
         service.fetchTraderProfile({ addressOrId: '0x1234' }),
       ).rejects.toThrow(
         `${SocialServiceErrorMessage.FETCH_TRADER_PROFILE_FAILED}: 404`,
-      );
-    });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ profile: 'not-an-object' }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchTraderProfile({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_TRADER_PROFILE_INVALID_RESPONSE,
       );
     });
 
@@ -585,27 +563,23 @@ describe('SocialService', () => {
       expect(result.profile.createdAt).toBeNull();
     });
 
-    it('throws when createdAt is not a string', async () => {
+    it('accepts and returns the Profile API identity', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
         status: 200,
         json: () =>
           Promise.resolve({
             ...mockProfileResponse,
-            profile: {
-              ...mockProfileResponse.profile,
-              createdAt: 1700000000,
-            },
+            profile: { ...mockProfileResponse.profile, ...mockProfileIdentity },
           }),
       });
-
       const service = createService();
 
-      await expect(
-        service.fetchTraderProfile({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_TRADER_PROFILE_INVALID_RESPONSE,
-      );
+      const result = await service.fetchTraderProfile({
+        addressOrId: '0x1234',
+      });
+
+      expect(result.profile).toMatchObject(mockProfileIdentity);
     });
 
     it('accepts a profile without the optional 7-day per-chain breakdown', async () => {
@@ -706,48 +680,6 @@ describe('SocialService', () => {
       );
     });
 
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({ positions: 'not-an-array', pagination: {} }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchOpenPositions({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_INVALID_RESPONSE,
-      );
-    });
-
-    it('throws when a trade has invalid fields', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            positions: [
-              {
-                ...mockPosition,
-                trades: [{ ...mockTrade, tokenAmount: 'not-a-number' }],
-              },
-            ],
-            pagination: { hasMore: false },
-          }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchOpenPositions({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_INVALID_RESPONSE,
-      );
-    });
-
     it('accepts null buy-side money fields on an otherwise valid position', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -794,6 +726,7 @@ describe('SocialService', () => {
       expect(result.positions[0].perpPositionType).toBe('long');
       expect(result.positions[0].perpLeverage).toBe(10);
       expect(result.positions[0].positionAmountWithLeverage).toBe(25);
+      expect(result.positions[0].positionValueUSD).toBe(1_125_000);
       expect(result.positions[0].trades[0].classification).toBe('perp');
       expect(result.positions[0].trades[0].perpPositionType).toBe('long');
       expect(result.positions[0].trades[0].perpLeverage).toBe(10);
@@ -860,7 +793,7 @@ describe('SocialService', () => {
     });
 
     // The social-api ships independently of this package, so a response from a
-    // deployment that predates `action`/`isOpen` must still validate — clients
+    // deployment that predates `action`/`isOpen` must still resolve — clients
     // fall back to deriving the stage from the trade history.
     it('accepts a position without the lifecycle fields', async () => {
       mockFetch.mockResolvedValue({
@@ -891,7 +824,12 @@ describe('SocialService', () => {
             positions: [
               {
                 ...mockPosition,
-                flags: ['insider', 'developer', 'future-flag'],
+                flags: [
+                  'insider',
+                  'developer',
+                  'unsupported-token',
+                  'future-flag',
+                ],
               },
             ],
             pagination: { hasMore: false },
@@ -906,6 +844,7 @@ describe('SocialService', () => {
       expect(result.positions[0].flags).toStrictEqual([
         'insider',
         'developer',
+        'unsupported-token',
         'future-flag',
       ]);
     });
@@ -930,69 +869,27 @@ describe('SocialService', () => {
       expect(result.positions[1].flags).toBeNull();
     });
 
-    it('rejects a position whose flags are not an array of strings', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            positions: [{ ...mockPosition, flags: 'insider' }],
-            pagination: { hasMore: false },
-          }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchOpenPositions({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_INVALID_RESPONSE,
-      );
-    });
-
-    it('rejects an unknown trade action', async () => {
+    it('passes the owner profileId through and accepts positions without one', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
         status: 200,
         json: () =>
           Promise.resolve({
             positions: [
-              {
-                ...mockPosition,
-                trades: [{ ...mockTrade, action: 'flipped' }],
-              },
+              { ...mockPosition, profileId: 'profile-1' },
+              mockPosition,
             ],
             pagination: { hasMore: false },
           }),
       });
 
       const service = createService();
-
-      await expect(
-        service.fetchOpenPositions({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_INVALID_RESPONSE,
-      );
-    });
-
-    it('rejects an invalid perpPositionType', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            positions: [{ ...mockPerpPosition, perpPositionType: 'sideways' }],
-            pagination: { hasMore: false },
-          }),
+      const result = await service.fetchOpenPositions({
+        addressOrId: '0x1234',
       });
 
-      const service = createService();
-
-      await expect(
-        service.fetchOpenPositions({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_INVALID_RESPONSE,
-      );
+      expect(result.positions[0].profileId).toBe('profile-1');
+      expect(result.positions[1].profileId).toBeUndefined();
     });
   });
 
@@ -1076,6 +973,23 @@ describe('SocialService', () => {
       );
     });
 
+    it('accepts and returns the Profile API identity on each follower', async () => {
+      const withIdentity = {
+        followers: [{ ...mockProfileSummary, ...mockProfileIdentity }],
+        count: 1,
+      };
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(withIdentity),
+      });
+      const service = createService();
+
+      const result = await service.fetchFollowers({ addressOrId: '0x1234' });
+
+      expect(result).toStrictEqual(withIdentity);
+    });
+
     it('appends mutuals=true when mutuals option is set', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1135,58 +1049,6 @@ describe('SocialService', () => {
         service.fetchFollowers({ addressOrId: '0x1234', mutuals: true }),
       ).rejects.toThrow(
         `${SocialServiceErrorMessage.FETCH_FOLLOWERS_FAILED}: 404`,
-      );
-    });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ followers: 'not-an-array', count: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchFollowers({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_FOLLOWERS_INVALID_RESPONSE,
-      );
-    });
-
-    it('throws when response schema is invalid with mutuals true', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ followers: 'not-an-array', count: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchFollowers({ addressOrId: '0x1234', mutuals: true }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_FOLLOWERS_INVALID_RESPONSE,
-      );
-    });
-
-    it('throws when a profile summary has invalid fields', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            followers: [{ profileId: 123, address: '0x', name: 'test' }],
-            count: 1,
-          }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchFollowers({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_FOLLOWERS_INVALID_RESPONSE,
       );
     });
 
@@ -1256,22 +1118,6 @@ describe('SocialService', () => {
       );
     });
 
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ following: 'not-an-array', count: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchTraderFollowing({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_TRADER_FOLLOWING_INVALID_RESPONSE,
-      );
-    });
-
     it('always fetches fresh data on repeated calls (staleTime: 0)', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1307,6 +1153,70 @@ describe('SocialService', () => {
       );
     });
 
+    it('returns the owner profileId unchanged', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({ ...mockPosition, profileId: 'profile-1' }),
+      });
+
+      const service = createService();
+      const result = await service.fetchPositionById({
+        positionId: 'position-1',
+      });
+
+      expect(result).toStrictEqual({ ...mockPosition, profileId: 'profile-1' });
+    });
+
+    it('accepts a position without an owner profileId', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockPosition),
+      });
+
+      const service = createService();
+      const result = await service.fetchPositionById({
+        positionId: 'position-1',
+      });
+
+      expect(result.profileId).toBeUndefined();
+    });
+
+    it('keeps every author comment on each trade', async () => {
+      const tradeComment = {
+        uid: 'comment-1',
+        text: 'My trade thesis',
+        timestamp: 1700000000,
+        sourceLanguage: null,
+        translations: {},
+        engagement: { reactions: [], userReaction: null, replyCount: 2 },
+      };
+      const positionWithComments = {
+        ...mockPosition,
+        trades: mockPosition.trades.map((trade) => ({
+          ...trade,
+          comments: [tradeComment, { ...tradeComment, uid: 'comment-0' }],
+        })),
+      };
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(positionWithComments),
+      });
+
+      const service = createService();
+      const result = await service.fetchPositionById({
+        positionId: 'position-1',
+      });
+
+      expect(result.trades[0].comments).toStrictEqual([
+        tradeComment,
+        { ...tradeComment, uid: 'comment-0' },
+      ]);
+    });
+
     it('encodes the positionId in the URL', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1335,22 +1245,6 @@ describe('SocialService', () => {
       );
     });
 
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ positionId: 123 }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchPositionById({ positionId: 'position-1' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_POSITION_BY_ID_INVALID_RESPONSE,
-      );
-    });
-
     it('returns cached result on repeated calls with same positionId', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1363,6 +1257,50 @@ describe('SocialService', () => {
       await service.fetchPositionById({ positionId: 'position-1' });
 
       expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('fetchFeedItemByCommentId', () => {
+    const commentId = '550e8400-e29b-41d4-a716-446655440001';
+
+    it('fetches a single feed item with bearer auth through the messenger', async () => {
+      const feedItem = {
+        ...mockPosition,
+        actor: mockProfileSummary,
+        timestamp: 1700000000,
+        authorComment: {
+          uid: commentId,
+          text: 'My thesis',
+          timestamp: 1700000000,
+          engagement: { reactions: [], userReaction: '🔥' },
+        },
+      };
+      mockFetch.mockResolvedValue(Response.json(feedItem));
+      const messenger = createMessenger();
+      createService({ messenger });
+
+      const result = await messenger.call(
+        'SocialService:fetchFeedItemByCommentId',
+        {
+          commentId,
+        },
+      );
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        `${V1_URL}/feed/items/by-comment/${commentId}`,
+        { headers: { Authorization: `Bearer ${MOCK_TOKEN}` } },
+      );
+      expect(result).toStrictEqual(feedItem);
+    });
+
+    it('preserves the 404 status for an unavailable post', async () => {
+      mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
+      const service = createService();
+
+      const result = service.fetchFeedItemByCommentId({ commentId });
+
+      await expect(result).rejects.toBeInstanceOf(HttpError);
+      await expect(result).rejects.toHaveProperty('httpStatus', 404);
     });
   });
 
@@ -1392,6 +1330,24 @@ describe('SocialService', () => {
       expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/feed`, {
         headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
       });
+    });
+
+    it('passes the owner profileId through on feed items', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            ...mockFeedResponse,
+            items: [{ ...mockFeedItem, profileId: 'profile-1' }, mockFeedItem],
+          }),
+      });
+
+      const service = createService();
+      const result = await service.fetchFeed({ scope: 'leaderboard' });
+
+      expect(result.items[0].profileId).toBe('profile-1');
+      expect(result.items[1].profileId).toBeUndefined();
     });
 
     it('appends scope, chains, limit, and pagination cursors', async () => {
@@ -1468,6 +1424,7 @@ describe('SocialService', () => {
         items: [
           {
             ...mockFeedItem,
+            feedItemId: '0b6c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d',
             eventId: 'social.v1.feed.all.position-1.2',
             revision: 2,
             occurredAt: '2026-01-02T03:04:05.000Z',
@@ -1506,7 +1463,43 @@ describe('SocialService', () => {
       });
     });
 
-    it('validates a perp feed item', async () => {
+    it('fetches the following_v1 scope with projection metadata and cursors', async () => {
+      const followingResponse = {
+        items: [
+          {
+            ...mockFeedItem,
+            feedItemId: '0b6c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d',
+            eventId: 'social.v1.feed.all.position-1.1',
+            revision: 1,
+            occurredAt: '2026-01-02T03:04:05.000Z',
+          },
+        ],
+        pagination: {
+          olderCursor:
+            'eyJvY2N1cnJlZEF0IjoiMjAyNi0wMS0wMlQwMzowNDowNS4wMDBaIn0=',
+          newerCursor: null,
+        },
+      };
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(followingResponse),
+      });
+      const service = createService();
+
+      const result = await service.fetchFeed({
+        scope: 'following_v1',
+        olderThan: 'older-cursor',
+      });
+
+      expect(result).toStrictEqual(followingResponse);
+      expect(mockFetch).toHaveBeenCalledWith(
+        `${V1_URL}/feed?scope=following_v1&olderThan=older-cursor`,
+        { headers: { Authorization: `Bearer ${MOCK_TOKEN}` } },
+      );
+    });
+
+    it('returns a perp feed item', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
         status: 200,
@@ -1539,55 +1532,6 @@ describe('SocialService', () => {
       );
     });
 
-    it('drops feed items that fail validation instead of rejecting the page', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            items: [{ ...mockPosition, timestamp: 1700000000 }, mockFeedItem],
-            pagination: { olderCursor: null, newerCursor: null },
-          }),
-      });
-
-      const service = createService();
-      const result = await service.fetchFeed();
-
-      expect(result.items).toStrictEqual([mockFeedItem]);
-    });
-
-    it('throws when the feed envelope is missing pagination', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ items: [mockFeedItem] }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchFeed()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_FEED_INVALID_RESPONSE,
-      );
-    });
-
-    it('throws when items is not an array', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            items: 'not-an-array',
-            pagination: { olderCursor: null, newerCursor: null },
-          }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchFeed()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_FEED_INVALID_RESPONSE,
-      );
-    });
-
     it('accepts null buy-side money fields on an otherwise valid item', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1613,24 +1557,6 @@ describe('SocialService', () => {
       expect(result.items).toHaveLength(1);
       expect(result.items[0]?.boughtUsd).toBeNull();
       expect(result.items[0]?.costBasis).toBeNull();
-    });
-
-    it('throws when the pagination shape is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            items: [mockFeedItem],
-            pagination: { olderCursor: 123, newerCursor: null },
-          }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchFeed()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_FEED_INVALID_RESPONSE,
-      );
     });
 
     it('accepts a feed item with authorComment engagement', async () => {
@@ -1745,14 +1671,14 @@ describe('SocialService', () => {
       expect(result.items[0]?.entryPriceUsd).toBe(2500);
     });
 
-    it('passes feed item flags through and drops an item with invalid flags', async () => {
+    it('passes feed item flags through', async () => {
       const flagged = { ...mockFeedItem, flags: ['insider'] };
       mockFetch.mockResolvedValue({
         ok: true,
         status: 200,
         json: () =>
           Promise.resolve({
-            items: [flagged, { ...mockFeedItem, flags: [1] }],
+            items: [flagged],
             pagination: { olderCursor: null, newerCursor: null },
           }),
       });
@@ -1763,8 +1689,27 @@ describe('SocialService', () => {
       expect(result.items).toStrictEqual([flagged]);
     });
 
+    it('passes positionValueUSD through', async () => {
+      const valued = { ...mockFeedItem, positionValueUSD: 1500 };
+      const closed = { ...mockFeedItem, positionValueUSD: 0 };
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            items: [valued, closed, mockFeedItem],
+            pagination: { olderCursor: null, newerCursor: null },
+          }),
+      });
+
+      const service = createService();
+      const result = await service.fetchFeed();
+
+      expect(result.items).toStrictEqual([valued, closed, mockFeedItem]);
+    });
+
     // An open position has no final hold; the anchor is what the client
-    // counts from, so it has to survive validation on its own.
+    // counts from, so it has to survive on its own.
     it('accepts an open position that sends only the hold anchor', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1886,26 +1831,6 @@ describe('SocialService', () => {
         `${SocialServiceErrorMessage.FETCH_TRADER_FEED_FAILED}: 404`,
       );
     });
-
-    it('throws when the pagination shape is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            items: [mockFeedItem],
-            pagination: { olderCursor: 123, newerCursor: null },
-          }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchTraderFeed({ addressOrId: '0x1234' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_TRADER_FEED_INVALID_RESPONSE,
-      );
-    });
   });
 
   describe('fetchTokenFeed', () => {
@@ -2021,29 +1946,6 @@ describe('SocialService', () => {
         `${SocialServiceErrorMessage.FETCH_TOKEN_FEED_FAILED}: 400`,
       );
     });
-
-    it('throws when the pagination shape is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            items: [mockFeedItem],
-            pagination: { olderCursor: 123, newerCursor: null },
-          }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.fetchTokenFeed({
-          chain: 'base',
-          contractAddress: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
-        }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_TOKEN_FEED_INVALID_RESPONSE,
-      );
-    });
   });
 
   describe('fetchFollowing', () => {
@@ -2075,20 +1977,6 @@ describe('SocialService', () => {
 
       await expect(service.fetchFollowing()).rejects.toThrow(
         `${SocialServiceErrorMessage.FETCH_FOLLOWING_FAILED}: 500`,
-      );
-    });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ following: 'not-an-array', count: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchFollowing()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_FOLLOWING_INVALID_RESPONSE,
       );
     });
 
@@ -2162,20 +2050,6 @@ describe('SocialService', () => {
       );
     });
 
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ followers: 'not-an-array', count: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchMyFollowers()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_MY_FOLLOWERS_INVALID_RESPONSE,
-      );
-    });
-
     it('always fetches fresh data on repeated calls (staleTime: 0)', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -2228,20 +2102,6 @@ describe('SocialService', () => {
         `${SocialServiceErrorMessage.FOLLOW_FAILED}: 400`,
       );
     });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ followed: 'not-an-array' }),
-      });
-
-      const service = createService();
-
-      await expect(service.follow({ targets: ['0xaaaa'] })).rejects.toThrow(
-        SocialServiceErrorMessage.FOLLOW_INVALID_RESPONSE,
-      );
-    });
   });
 
   describe('unfollow', () => {
@@ -2279,20 +2139,6 @@ describe('SocialService', () => {
 
       await expect(service.unfollow({ targets: ['0xaaaa'] })).rejects.toThrow(
         `${SocialServiceErrorMessage.UNFOLLOW_FAILED}: 400`,
-      );
-    });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ unfollowed: 'not-an-array' }),
-      });
-
-      const service = createService();
-
-      await expect(service.unfollow({ targets: ['0xaaaa'] })).rejects.toThrow(
-        SocialServiceErrorMessage.UNFOLLOW_INVALID_RESPONSE,
       );
     });
   });
@@ -2343,22 +2189,6 @@ describe('SocialService', () => {
         `${SocialServiceErrorMessage.REACT_TO_COMMENT_FAILED}: 404`,
       );
     });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ reactions: 'nope' }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.reactToComment({ commentId: 'comment-1', emotion: '👍' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.REACT_TO_COMMENT_INVALID_RESPONSE,
-      );
-    });
   });
 
   describe('removeCommentReaction', () => {
@@ -2398,22 +2228,6 @@ describe('SocialService', () => {
         service.removeCommentReaction({ commentId: 'comment-1' }),
       ).rejects.toThrow(
         `${SocialServiceErrorMessage.REMOVE_COMMENT_REACTION_FAILED}: 500`,
-      );
-    });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ userReaction: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.removeCommentReaction({ commentId: 'comment-1' }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.REMOVE_COMMENT_REACTION_INVALID_RESPONSE,
       );
     });
   });
@@ -2548,25 +2362,6 @@ describe('SocialService', () => {
         `${SocialServiceErrorMessage.CREATE_SWAP_COMMENT_FAILED}: 409`,
       );
     });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 201,
-        json: () => Promise.resolve({ uid: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.createSwapComment({
-          commentText: 'this is alpha',
-          positionUid: 'position-1',
-        }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.CREATE_SWAP_COMMENT_INVALID_RESPONSE,
-      );
-    });
   });
 
   describe('createCopyTradeIntent', () => {
@@ -2699,100 +2494,6 @@ describe('SocialService', () => {
         }),
       ).rejects.toThrow(
         `${SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_FAILED}: 404`,
-      );
-    });
-
-    it('throws when the execution does not match a known product', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 201,
-        json: () =>
-          Promise.resolve({
-            ...buildIntentResponse(swapsExecution),
-            execution: { product: 'swaps', oid: '123' },
-          }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.createCopyTradeIntent({
-          origin,
-          copierAccount,
-          execution: swapsExecution,
-        }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_INVALID_RESPONSE,
-      );
-    });
-
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 201,
-        json: () => Promise.resolve({ id: 1 }),
-      });
-
-      const service = createService();
-
-      await expect(
-        service.createCopyTradeIntent({
-          origin,
-          copierAccount,
-          execution: perpsExecution,
-        }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_INVALID_RESPONSE,
-      );
-    });
-  });
-
-  describe('optOutOfLeaderboard', () => {
-    it('sends POST to /leaderboard/opt-out with the bearer token and resolves to void', async () => {
-      mockFetch.mockResolvedValue({ ok: true, status: 204 });
-
-      const service = createService();
-      const result = await service.optOutOfLeaderboard();
-
-      expect(result).toBeUndefined();
-      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/leaderboard/opt-out`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
-      });
-    });
-
-    it('throws HttpError on non-ok response', async () => {
-      mockFetch.mockResolvedValue({ ok: false, status: 401 });
-
-      const service = createService();
-
-      await expect(service.optOutOfLeaderboard()).rejects.toThrow(
-        `${SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED}: 401`,
-      );
-    });
-  });
-
-  describe('optInToLeaderboard', () => {
-    it('sends POST to /leaderboard/opt-in with the bearer token and resolves to void', async () => {
-      mockFetch.mockResolvedValue({ ok: true, status: 204 });
-
-      const service = createService();
-      const result = await service.optInToLeaderboard();
-
-      expect(result).toBeUndefined();
-      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/leaderboard/opt-in`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
-      });
-    });
-
-    it('throws HttpError on non-ok response', async () => {
-      mockFetch.mockResolvedValue({ ok: false, status: 500 });
-
-      const service = createService();
-
-      await expect(service.optInToLeaderboard()).rejects.toThrow(
-        `${SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED}: 500`,
       );
     });
   });
@@ -3084,20 +2785,6 @@ describe('SocialService', () => {
       );
     });
 
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ items: 'not-an-array', cursor: null }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchBlockedProfiles()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_BLOCKED_PROFILES_INVALID_RESPONSE,
-      );
-    });
-
     it('is callable via messenger action', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -3186,24 +2873,6 @@ describe('SocialService', () => {
       );
     });
 
-    it('throws when response schema is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () =>
-          Promise.resolve({
-            items: [{ ...mockBlockedContentResponse.items[0], type: 'post' }],
-            cursor: null,
-          }),
-      });
-
-      const service = createService();
-
-      await expect(service.fetchBlockedContent()).rejects.toThrow(
-        SocialServiceErrorMessage.FETCH_BLOCKED_CONTENT_INVALID_RESPONSE,
-      );
-    });
-
     it('is callable via messenger action', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -3218,6 +2887,183 @@ describe('SocialService', () => {
       const result = await messenger.call('SocialService:fetchBlockedContent');
 
       expect(result).toStrictEqual(mockBlockedContentResponse);
+    });
+  });
+
+  describe('fetchModerationStatus', () => {
+    const mockBannedStatus = {
+      banned: true,
+      bannedAt: 1700000000,
+      reason: 'Spam or scams',
+    };
+
+    it('fetches the current user’s status from /moderation/status', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockBannedStatus),
+      });
+
+      const service = createService();
+      const result = await service.fetchModerationStatus();
+
+      expect(result).toStrictEqual(mockBannedStatus);
+      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/moderation/status`, {
+        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
+      });
+    });
+
+    it('accepts a status without a ban', async () => {
+      const notBanned = { banned: false, bannedAt: null, reason: null };
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(notBanned),
+      });
+
+      const service = createService();
+
+      expect(await service.fetchModerationStatus()).toStrictEqual(notBanned);
+    });
+
+    it('throws HttpError on non-ok response', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 401 });
+
+      const service = createService();
+
+      await expect(service.fetchModerationStatus()).rejects.toThrow(
+        `${SocialServiceErrorMessage.FETCH_MODERATION_STATUS_FAILED}: 401`,
+      );
+    });
+
+    it('is callable via messenger action', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockBannedStatus),
+      });
+
+      const messenger = createMessenger();
+      // eslint-disable-next-line no-new
+      new SocialService({ messenger, baseUrl: BASE_URL });
+
+      const result = await messenger.call(
+        'SocialService:fetchModerationStatus',
+      );
+
+      expect(result).toStrictEqual(mockBannedStatus);
+    });
+  });
+
+  describe('fetchQuoteTokens', () => {
+    const mockQuoteTokens = {
+      natives: [
+        'eip155:8453/erc20:0x4200000000000000000000000000000000000006',
+        'eip155:8453/slip44:60',
+      ],
+      stablecoins: [
+        'eip155:8453/erc20:0x833589fcd6ed6b6e08f4c7c32d4f71b54bda02913',
+      ],
+    };
+
+    it('fetches quote tokens from /tokens/quote-tokens', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockQuoteTokens),
+      });
+
+      const service = createService();
+      const result = await service.fetchQuoteTokens();
+
+      expect(result).toStrictEqual(mockQuoteTokens);
+      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/tokens/quote-tokens`, {
+        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
+      });
+    });
+
+    it('throws HttpError on non-ok response', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 500 });
+
+      const service = createService();
+
+      await expect(service.fetchQuoteTokens()).rejects.toThrow(
+        `${SocialServiceErrorMessage.FETCH_QUOTE_TOKENS_FAILED}: 500`,
+      );
+    });
+
+    it('is callable via messenger action', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockQuoteTokens),
+      });
+
+      const messenger = createMessenger();
+      // eslint-disable-next-line no-new
+      new SocialService({ messenger, baseUrl: BASE_URL });
+
+      const result = await messenger.call('SocialService:fetchQuoteTokens');
+
+      expect(result).toStrictEqual(mockQuoteTokens);
+    });
+  });
+
+  describe('fetchSupportedNetworks', () => {
+    const mockSupportedNetworks = {
+      fullSupport: [
+        'eip155:8453',
+        'eip155:1',
+        'eip155:56',
+        'eip155:4663',
+        'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+        'eip155:999',
+      ],
+      partialSupport: [],
+    };
+
+    it('fetches supported networks from /supportedNetworks', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockSupportedNetworks),
+      });
+
+      const service = createService();
+      const result = await service.fetchSupportedNetworks();
+
+      expect(result).toStrictEqual(mockSupportedNetworks);
+      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/supportedNetworks`, {
+        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
+      });
+    });
+
+    it('throws HttpError on non-ok response', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 401 });
+
+      const service = createService();
+
+      await expect(service.fetchSupportedNetworks()).rejects.toThrow(
+        `${SocialServiceErrorMessage.FETCH_SUPPORTED_NETWORKS_FAILED}: 401`,
+      );
+    });
+
+    it('is callable via messenger action', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockSupportedNetworks),
+      });
+
+      const messenger = createMessenger();
+      // eslint-disable-next-line no-new
+      new SocialService({ messenger, baseUrl: BASE_URL });
+
+      const result = await messenger.call(
+        'SocialService:fetchSupportedNetworks',
+      );
+
+      expect(result).toStrictEqual(mockSupportedNetworks);
     });
   });
 
@@ -3268,24 +3114,157 @@ describe('SocialService', () => {
         `${SocialServiceErrorMessage.TRANSLATE_COMMENT_FAILED}: 404`,
       );
     });
+  });
 
-    it('throws when the translation response schema is invalid', async () => {
+  describe('GIF proxy', () => {
+    const gifPage = {
+      result: true,
+      data: {
+        data: [
+          {
+            id: 'gif-1',
+            slug: 'cat-wave',
+            title: 'Cat wave',
+            file: {
+              sm: {
+                gif: {
+                  url: 'https://static.klipy.com/cat-sm.gif',
+                  width: 220,
+                  height: 124,
+                },
+              },
+              md: { gif: { url: 'https://static.klipy.com/cat-md.gif' } },
+            },
+            blur_preview: 'data:image/jpeg;base64,abc',
+          },
+        ],
+        current_page: 1,
+        per_page: 16,
+        has_next: true,
+        extra_page_field: 'kept',
+      },
+      extra_root: 'kept',
+    };
+
+    const providerParams = {
+      page: 1,
+      per_page: 16,
+      locale: 'us',
+      content_filter: 'medium',
+      format_filter: 'gif',
+      customer_id: 'mm',
+      unused: undefined,
+    };
+
+    function mockGifPage(): void {
       mockFetch.mockResolvedValue({
         ok: true,
         status: 200,
-        json: () => Promise.resolve({ translations: [] }),
+        json: () => Promise.resolve(gifPage),
       });
+    }
+
+    it('fetches trending GIFs and returns the provider body unchanged', async () => {
+      mockGifPage();
+
+      const service = createService();
+      const result = await service.fetchTrendingGifs(providerParams);
+
+      expect(result).toStrictEqual(gifPage);
+      const calledUrl = mockFetch.mock.calls[0][0] as string;
+      const url = new URL(calledUrl);
+      expect(url.origin + url.pathname).toBe(`${V1_URL}/gifs/trending`);
+      expect(url.searchParams.get('page')).toBe('1');
+      expect(url.searchParams.get('per_page')).toBe('16');
+      expect(url.searchParams.get('locale')).toBe('us');
+      expect(url.searchParams.get('content_filter')).toBe('medium');
+      expect(url.searchParams.get('format_filter')).toBe('gif');
+      expect(url.searchParams.get('customer_id')).toBe('mm');
+      expect(url.searchParams.has('unused')).toBe(false);
+      expect(url.searchParams.has('q')).toBe(false);
+      expect(calledUrl).not.toContain('api_key');
+      expect(mockFetch).toHaveBeenCalledWith(calledUrl, {
+        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
+      });
+    });
+
+    it('searches GIFs and forwards q with the other params', async () => {
+      mockGifPage();
+
+      const service = createService();
+      await service.searchGifs({ ...providerParams, q: 'cat wave' });
+
+      const calledUrl = new URL(mockFetch.mock.calls[0][0] as string);
+      expect(calledUrl.origin + calledUrl.pathname).toBe(
+        `${V1_URL}/gifs/search`,
+      );
+      expect(calledUrl.searchParams.get('q')).toBe('cat wave');
+      expect(calledUrl.searchParams.get('per_page')).toBe('16');
+    });
+
+    it('omits the query string when no params are passed', async () => {
+      mockGifPage();
+
+      const service = createService();
+      await service.fetchTrendingGifs();
+
+      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/gifs/trending`, {
+        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
+      });
+    });
+
+    it('reuses the cached page for the same path and params', async () => {
+      mockGifPage();
+
+      const service = createService();
+      await service.fetchTrendingGifs(providerParams);
+      await service.fetchTrendingGifs(providerParams);
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('fetches again when the params change', async () => {
+      mockGifPage();
+
+      const service = createService();
+      await service.searchGifs({ q: 'cat' });
+      await service.searchGifs({ q: 'dog' });
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws HttpError on a non-ok trending response', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 429 });
 
       const service = createService();
 
-      await expect(
-        service.translateComment({
-          commentId: 'comment-1',
-          targetLanguage: 'en',
-        }),
-      ).rejects.toThrow(
-        SocialServiceErrorMessage.TRANSLATE_COMMENT_INVALID_RESPONSE,
+      await expect(service.fetchTrendingGifs({ page: 1 })).rejects.toThrow(
+        `${SocialServiceErrorMessage.FETCH_TRENDING_GIFS_FAILED}: 429`,
       );
+    });
+
+    it('throws HttpError on a non-ok search response', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 502 });
+
+      const service = createService();
+
+      await expect(service.searchGifs({ q: 'cat' })).rejects.toThrow(
+        `${SocialServiceErrorMessage.FETCH_SEARCH_GIFS_FAILED}: 502`,
+      );
+    });
+
+    it('is callable via messenger actions', async () => {
+      mockGifPage();
+
+      const messenger = createMessenger();
+      // eslint-disable-next-line no-new
+      new SocialService({ messenger, baseUrl: BASE_URL });
+
+      await messenger.call('SocialService:fetchTrendingGifs', { page: 1 });
+      await messenger.call('SocialService:searchGifs', { q: 'cat', page: 1 });
+
+      expect(mockFetch.mock.calls[0][0]).toContain('/gifs/trending');
+      expect(mockFetch.mock.calls[1][0]).toContain('/gifs/search');
     });
   });
 });

@@ -40,8 +40,10 @@ export const DEFAULT_FEE_RESERVE_MULTIPLIER = 1.2;
 export const DEFAULT_MAX_RATE_DRIFT_PERCENT = 10;
 export const DEFAULT_ORDER_POLL_INTERVAL_MS = 1000;
 export const DEFAULT_ORDER_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+export const DEFAULT_RESUME_TIMEOUT_MS = 10 * 60 * 1000;
 
 export const DEFAULT_GAS_BUFFER = 1.0;
+export const DEFAULT_GAS_STATION_COST_BUFFER = 1.0;
 export const DEFAULT_FALLBACK_GAS_ESTIMATE = 900000;
 export const DEFAULT_FALLBACK_GAS_MAX = 1500000;
 export const DEFAULT_RELAY_EXECUTE_URL = RELAY_EXECUTE_URL;
@@ -201,22 +203,46 @@ export type AtomicMaxEnabledConfig = {
   transactionTypes?: Partial<Record<TransactionType, boolean>>;
 };
 
+export type MaxBalanceRefreshIntervalConfig = {
+  [key in TransactionType]?: number;
+};
+
+export type ResumeStrategyConfig = {
+  default?: boolean;
+  timeout?: number;
+  transactionTypes?: Partial<Record<TransactionType, boolean>>;
+};
+
+export type ResumeConfig = Partial<
+  Record<TransactionPayStrategy, ResumeStrategyConfig>
+>;
+
+export type ServerValidationEnabledConfig = {
+  default?: boolean;
+  transactionTypes?: Partial<Record<TransactionType, boolean>>;
+};
+
 type FeatureFlagsExtendedRaw = {
   excludeChainIdsFromInfura?: Hex[];
+  gasStationCostBuffer?: number;
+  maxBalanceRefreshInterval?: MaxBalanceRefreshIntervalConfig;
   payStrategies?: {
     relay?: {
       atomicMaxEnabled?: AtomicMaxEnabledConfig;
       gaslessEnabled?: boolean;
       validationEnabled?: RelayValidationEnabledConfig;
     };
-    server?: {
-      enabled?: boolean;
-      enabledTransactionTypes?: string[];
-      baseUrl?: string;
-      pollingInterval?: number;
-      pollingTimeout?: number;
-    };
   };
+  resume?: ResumeConfig;
+};
+
+type ServerFeatureFlagsRaw = {
+  baseUrl?: string;
+  enabled?: boolean;
+  enabledTransactionTypes?: string[];
+  gaslessEnabled?: boolean;
+  pollingInterval?: number;
+  validationEnabled?: ServerValidationEnabledConfig;
 };
 
 type EIP7702FeatureFlag = {
@@ -226,13 +252,6 @@ type EIP7702FeatureFlag = {
 
 export type PayStrategiesConfig = {
   across: AcrossConfig;
-  server: {
-    enabled: boolean;
-    enabledTransactionTypes: TransactionType[];
-    baseUrl: string;
-    pollingInterval: number;
-    pollingTimeout?: number;
-  };
   relay: {
     enabled: boolean;
   };
@@ -259,9 +278,12 @@ function normalizeTransactionTypes(
 
   const knownTypes = Object.values(TransactionType) as string[];
 
-  return uniq(values.filter((value) => knownTypes.includes(value))).map(
-    (value) => value as TransactionType,
-  );
+  return uniq(
+    values.filter(
+      (value): value is string =>
+        typeof value === 'string' && knownTypes.includes(value),
+    ),
+  ).map((value) => value as TransactionType);
 }
 
 function normalizeStrategy(
@@ -344,7 +366,7 @@ function normalizeStrategyOverride(
 
 function normalizeStrategyRoutingConfig(
   featureFlags: FeatureFlagsRaw,
-  extendedFeatureFlags: FeatureFlagsExtendedRaw,
+  serverEnabled: boolean,
 ): StrategyRoutingConfig {
   const strategyOrder = normalizeStrategyList(featureFlags.strategyOrder);
 
@@ -354,7 +376,7 @@ function normalizeStrategyRoutingConfig(
         enabled: featureFlags.payStrategies?.across?.enabled ?? false,
       },
       server: {
-        enabled: extendedFeatureFlags.payStrategies?.server?.enabled ?? false,
+        enabled: serverEnabled,
       },
       relay: {
         enabled: featureFlags.payStrategies?.relay?.enabled ?? true,
@@ -383,14 +405,10 @@ function getStrategyRoutingConfig(
   const featureFlags = state.remoteFeatureFlags?.confirmations_pay as
     | FeatureFlagsRaw
     | undefined;
-  const extendedFeatureFlags =
-    (state.remoteFeatureFlags?.confirmations_pay_extended as
-      | FeatureFlagsExtendedRaw
-      | undefined) ?? {};
 
   return normalizeStrategyRoutingConfig(
     featureFlags ?? {},
-    extendedFeatureFlags,
+    isServerEnabled(messenger),
   );
 }
 
@@ -606,6 +624,30 @@ export function getStablecoins(
   return STABLECOINS;
 }
 
+export function getMaxBalanceRefreshInterval(
+  messenger: TransactionPayControllerMessenger,
+  transaction?: TransactionMeta,
+): number | undefined {
+  const state = messenger.call('RemoteFeatureFlagController:getState');
+  const featureFlags =
+    (state.remoteFeatureFlags?.confirmations_pay_extended as
+      | FeatureFlagsExtendedRaw
+      | undefined) ?? {};
+
+  const config = featureFlags.maxBalanceRefreshInterval ?? {};
+
+  for (const [transactionType, interval] of Object.entries(config) as [
+    TransactionType,
+    number | undefined,
+  ][]) {
+    if (hasTransactionType(transaction, [transactionType])) {
+      return interval;
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Get Pay Strategies configuration.
  *
@@ -620,15 +662,9 @@ export function getPayStrategiesConfig(
     (state.remoteFeatureFlags?.confirmations_pay as
       | FeatureFlagsRaw
       | undefined) ?? {};
-  const extendedFeatureFlags =
-    (state.remoteFeatureFlags?.confirmations_pay_extended as
-      | FeatureFlagsExtendedRaw
-      | undefined) ?? {};
   const payStrategies = featureFlags.payStrategies ?? {};
-  const extendedPayStrategies = extendedFeatureFlags.payStrategies ?? {};
 
   const acrossRaw = payStrategies.across ?? {};
-  const serverRaw = extendedPayStrategies.server ?? {};
   const relayRaw = payStrategies.relay ?? {};
 
   const across = {
@@ -641,25 +677,61 @@ export function getPayStrategiesConfig(
     },
   };
 
-  const server = {
-    enabled: serverRaw.enabled ?? false,
-    enabledTransactionTypes: normalizeTransactionTypes(
-      serverRaw.enabledTransactionTypes,
-    ),
-    baseUrl: serverRaw.baseUrl ?? DEFAULT_SERVER_BASE_URL,
-    pollingInterval: serverRaw.pollingInterval ?? SERVER_POLLING_INTERVAL,
-    pollingTimeout: serverRaw.pollingTimeout,
-  };
-
   const relay = {
     enabled: relayRaw.enabled ?? true,
   };
 
   return {
     across,
-    server,
     relay,
   };
+}
+
+/**
+ * Whether the server strategy is enabled.
+ *
+ * Configured via the `confirmations_pay_server.enabled` flag. Disabled by
+ * default. Transactions are further narrowed by
+ * {@link getServerEnabledTransactionTypes}.
+ *
+ * @param messenger - Controller messenger.
+ * @returns True if the server strategy is enabled.
+ */
+export function isServerEnabled(
+  messenger: TransactionPayControllerMessenger,
+): boolean {
+  return getServerFeatureFlags(messenger).enabled ?? false;
+}
+
+/**
+ * Get the transaction types the server strategy is enabled for.
+ *
+ * Configured via the `confirmations_pay_server.enabledTransactionTypes` flag.
+ * Unrecognised types are discarded.
+ *
+ * @param messenger - Controller messenger.
+ * @returns Enabled transaction types.
+ */
+export function getServerEnabledTransactionTypes(
+  messenger: TransactionPayControllerMessenger,
+): TransactionType[] {
+  return normalizeTransactionTypes(
+    getServerFeatureFlags(messenger).enabledTransactionTypes,
+  );
+}
+
+/**
+ * Get the base URL of the server intents API.
+ *
+ * Configured via the `confirmations_pay_server.baseUrl` flag.
+ *
+ * @param messenger - Controller messenger.
+ * @returns Base URL.
+ */
+export function getServerBaseUrl(
+  messenger: TransactionPayControllerMessenger,
+): string {
+  return getServerFeatureFlags(messenger).baseUrl ?? DEFAULT_SERVER_BASE_URL;
 }
 
 /**
@@ -706,21 +778,52 @@ export function isRelayValidationEnabled(
       | FeatureFlagsExtendedRaw
       | undefined) ?? {};
 
-  const validationEnabled =
-    featureFlags.payStrategies?.relay?.validationEnabled;
+  return isEnabledForTransaction(
+    featureFlags.payStrategies?.relay?.validationEnabled,
+    transaction,
+  );
+}
 
-  const transactionTypes = validationEnabled?.transactionTypes ?? {};
+/**
+ * Whether the server strategy may request gasless quotes.
+ *
+ * Acts as a kill switch, configured via the
+ * `confirmations_pay_server.gaslessEnabled` flag. Enabled by default.
+ *
+ * @param messenger - Controller messenger.
+ * @returns True if gasless server quotes are enabled.
+ */
+export function isServerGaslessEnabled(
+  messenger: TransactionPayControllerMessenger,
+): boolean {
+  return getServerFeatureFlags(messenger).gaslessEnabled ?? true;
+}
 
-  // A per-type override wins over the global `default` toggle. An override
-  // matches when the transaction, or any nested transaction, has that type.
-  for (const [type, enabled] of Object.entries(transactionTypes)) {
-    if (hasTransactionType(transaction, [type as TransactionType])) {
-      return enabled;
-    }
-  }
-
-  // `?? false`: `default` is optional, so an omitted config disables validation.
-  return validationEnabled?.default ?? false;
+/**
+ * Whether Server quote validation is enabled for a given transaction.
+ *
+ * Acts as an emergency kill switch: when disabled (default), Server quotes are
+ * surfaced without being simulated/validated.
+ *
+ * Configured via the `confirmations_pay_server.validationEnabled` flag, an
+ * object `{ default?: boolean; transactionTypes?: { [type]?: boolean } }`:
+ * `default` is the base toggle applied to all transactions (omitted = `false`);
+ * a matching `transactionTypes[type]` entry overrides `default` when the
+ * transaction, or any of its nested transactions, has that type.
+ *
+ * @param messenger - Controller messenger.
+ * @param transaction - Transaction being validated. Its top-level and nested
+ * types are matched against the `transactionTypes` overrides.
+ * @returns True if Server quote validation is enabled.
+ */
+export function isServerValidationEnabled(
+  messenger: TransactionPayControllerMessenger,
+  transaction?: TransactionMeta,
+): boolean {
+  return isEnabledForTransaction(
+    getServerFeatureFlags(messenger).validationEnabled,
+    transaction,
+  );
 }
 
 /**
@@ -751,19 +854,10 @@ export function isAtomicMaxEnabled(
       | FeatureFlagsExtendedRaw
       | undefined) ?? {};
 
-  const atomicMaxEnabled = featureFlags.payStrategies?.relay?.atomicMaxEnabled;
-
-  const transactionTypes = atomicMaxEnabled?.transactionTypes ?? {};
-
-  // A per-type override wins over the global `default` toggle. An override
-  // matches when the transaction, or any nested transaction, has that type.
-  for (const [type, enabled] of Object.entries(transactionTypes)) {
-    if (hasTransactionType(transaction, [type as TransactionType])) {
-      return enabled;
-    }
-  }
-
-  return atomicMaxEnabled?.default ?? false;
+  return isEnabledForTransaction(
+    featureFlags.payStrategies?.relay?.atomicMaxEnabled,
+    transaction,
+  );
 }
 
 /**
@@ -861,19 +955,9 @@ export function getRelayPollingTimeout(
 export function getServerPollingInterval(
   messenger: TransactionPayControllerMessenger,
 ): number {
-  return getPayStrategiesConfig(messenger).server.pollingInterval;
-}
-
-/**
- * Get the server strategy status polling timeout in milliseconds.
- *
- * @param messenger - Controller messenger.
- * @returns Polling timeout in milliseconds, or undefined when not configured.
- */
-export function getServerPollingTimeout(
-  messenger: TransactionPayControllerMessenger,
-): number | undefined {
-  return getPayStrategiesConfig(messenger).server.pollingTimeout;
+  return (
+    getServerFeatureFlags(messenger).pollingInterval ?? SERVER_POLLING_INTERVAL
+  );
 }
 
 /**
@@ -910,6 +994,29 @@ export function getGasBuffer(
     featureFlags.gasBuffer?.default ??
     DEFAULT_GAS_BUFFER
   );
+}
+
+/**
+ * Get the multiplier applied to the estimated gas station cost when reserving
+ * source token for gas in a max-amount quote.
+ *
+ * @param messenger - Controller messenger.
+ * @returns Gas station cost buffer multiplier.
+ */
+export function getGasStationCostBuffer(
+  messenger: TransactionPayControllerMessenger,
+): number {
+  const state = messenger.call('RemoteFeatureFlagController:getState');
+  const featureFlags =
+    (state.remoteFeatureFlags?.confirmations_pay_extended as
+      | FeatureFlagsExtendedRaw
+      | undefined) ?? {};
+
+  const buffer = featureFlags.gasStationCostBuffer;
+
+  return typeof buffer === 'number' && buffer >= 1
+    ? buffer
+    : DEFAULT_GAS_STATION_COST_BUFFER;
 }
 
 /**
@@ -1020,6 +1127,66 @@ export function getFiatEnabledTypes(
     | undefined;
 
   return fiatFlags?.enabledTransactionTypes ?? FIAT_ENABLED_TYPES;
+}
+
+/**
+ * Whether resume is enabled for a strategy and transaction type.
+ * Reads `confirmations_pay_extended.resume[strategy]`, where a per-type
+ * override in `transactionTypes` takes precedence over `default`.
+ *
+ * Only reads `RemoteFeatureFlagController:getState` from the messenger, so a
+ * minimal TC init messenger that only exposes that action is sufficient.
+ *
+ * @param messenger - Controller messenger.
+ * @param strategy - The pay strategy.
+ * @param transactionType - The pay transaction type.
+ * @returns True if resume is enabled, false if not configured.
+ */
+export function isResumeEnabled(
+  messenger: TransactionPayControllerMessenger,
+  strategy: TransactionPayStrategy,
+  transactionType: TransactionType,
+): boolean {
+  const state = messenger.call('RemoteFeatureFlagController:getState');
+  const featureFlags =
+    (state.remoteFeatureFlags?.confirmations_pay_extended as
+      | FeatureFlagsExtendedRaw
+      | undefined) ?? {};
+
+  const config = featureFlags.resume?.[strategy];
+
+  return (
+    config?.transactionTypes?.[transactionType] ?? config?.default ?? false
+  );
+}
+
+/**
+ * Returns how long after the first resume attempt a pay transaction using the
+ * given strategy can still be resumed on later restarts.
+ * Reads `confirmations_pay_extended.resume[strategy].timeout`, falling back to
+ * {@link DEFAULT_RESUME_TIMEOUT_MS}.
+ *
+ * Only reads `RemoteFeatureFlagController:getState` from the messenger, so a
+ * minimal TC init messenger that only exposes that action is sufficient.
+ *
+ * @param messenger - Controller messenger.
+ * @param strategy - The pay strategy.
+ * @returns The resume timeout in milliseconds.
+ */
+export function getResumeTimeoutMs(
+  messenger: TransactionPayControllerMessenger,
+  strategy: TransactionPayStrategy,
+): number {
+  const state = messenger.call('RemoteFeatureFlagController:getState');
+  const featureFlags = state.remoteFeatureFlags?.confirmations_pay_extended as
+    | FeatureFlagsExtendedRaw
+    | undefined;
+
+  const timeout = featureFlags?.resume?.[strategy]?.timeout;
+
+  return typeof timeout === 'number' && timeout > 0
+    ? timeout
+    : DEFAULT_RESUME_TIMEOUT_MS;
 }
 
 /**
@@ -1225,4 +1392,56 @@ export function getEIP7702UpgradeContractAddress(
   const contracts = getCaseInsensitive(eip7702Flags?.contracts, chainId);
 
   return contracts?.[0]?.address;
+}
+
+/**
+ * Resolve a per-transaction-type toggle.
+ *
+ * A per-type override wins over the global `default` toggle. An override
+ * matches when the transaction, or any nested transaction, has that type.
+ *
+ * @param config - Toggle configuration.
+ * @param transaction - Transaction to match against the type overrides.
+ * @returns The resolved toggle, or `false` when neither matches.
+ */
+function isEnabledForTransaction(
+  config:
+    | {
+        default?: boolean;
+        transactionTypes?: Partial<Record<TransactionType, boolean>>;
+      }
+    | undefined,
+  transaction: TransactionMeta | undefined,
+): boolean {
+  for (const [type, enabled] of Object.entries(
+    config?.transactionTypes ?? {},
+  )) {
+    if (hasTransactionType(transaction, [type as TransactionType])) {
+      return enabled;
+    }
+  }
+
+  return config?.default ?? false;
+}
+
+/**
+ * Get the raw `confirmations_pay_server` remote feature flag.
+ *
+ * Server config lives in its own flag, rather than `confirmations_pay_extended`,
+ * so it can be versioned independently and new transaction types enabled only
+ * for client versions that support them.
+ *
+ * @param messenger - Controller messenger.
+ * @returns Raw server feature flags.
+ */
+function getServerFeatureFlags(
+  messenger: TransactionPayControllerMessenger,
+): ServerFeatureFlagsRaw {
+  const state = messenger.call('RemoteFeatureFlagController:getState');
+
+  return (
+    (state.remoteFeatureFlags?.confirmations_pay_server as
+      | ServerFeatureFlagsRaw
+      | undefined) ?? {}
+  );
 }

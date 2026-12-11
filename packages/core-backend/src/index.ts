@@ -19,6 +19,7 @@ export type {
   WebSocketMessage,
   ChannelCallback,
   WebSocketSubscription,
+  UnsubscribeResult,
   WebSocketConnectionInfo,
   BackendWebSocketServiceActions,
   BackendWebSocketServiceConnectionStateChangedEvent,
@@ -152,6 +153,52 @@ export type {
 } from './ws/launchpad/index.js';
 
 // ============================================================================
+// MARKET STATS SERVICE
+// ============================================================================
+
+export {
+  MarketStatsService,
+  MARKET_STATS_SERVICE_ALLOWED_ACTIONS,
+  MARKET_STATS_SERVICE_ALLOWED_EVENTS,
+  buildMarketStatsChannel,
+  parseMarketStatsBatch,
+  parseMarketStatsChannel,
+  MARKET_STATS_BATCH_CHANNEL,
+  MARKET_STATS_NAMESPACE,
+  MARKET_STATS_SYSTEM_NOTIFICATIONS_CHANNEL,
+  applyLiveTokenFiat,
+  applyMarketStatsPrices,
+  liveFiatDelta,
+  liveGroupFiatAdjustments,
+  liveHoldingFiat,
+  marketStatsAssetKey,
+  marketStatsQueryKey,
+  quotesFor,
+  readLiveQuotes,
+  shareMarketStatsData,
+  subscribeLiveQuotes,
+} from './ws/market-stats/index.js';
+
+export type {
+  MarketStatsPriceUpdate,
+  MarketStatsSubscriptionOptions,
+  MarketStatsChainStatus,
+  MarketStatsSystemNotificationData,
+  MarketStatsServiceActions,
+  MarketStatsServiceAllowedActions,
+  MarketStatsServicePricesUpdatedEvent,
+  MarketStatsServiceEvents,
+  MarketStatsServiceAllowedEvents,
+  MarketStatsServiceMessenger,
+  LivePriceMap,
+  LiveQuote,
+  MarketStatsQuoteHandlers,
+  MarketStatsQuotesQueryKey,
+  SubscribeToMarketStats,
+  UnsubscribeMarketStats,
+} from './ws/market-stats/index.js';
+
+// ============================================================================
 // API PLATFORM CLIENT
 // ============================================================================
 
@@ -215,6 +262,8 @@ export type {
   V5TransactionFee,
   V5TransactionLog,
   V5TransactionRecord,
+  V5TransactionByIdResponse,
+  V5TransactionByIdQueryOptions,
   V5MultiAccountTransactionsResponse,
   V5MultiAccountTransactionsQueryOptions,
   ValueTransfer,
@@ -245,6 +294,8 @@ export type {
   TopGainersSortOption,
   TrendingSortOption,
   V1SuggestedOccurrenceFloorsResponse,
+  V2AssetResponse,
+  V2AssetsQueryOptions,
   // Tokens API types
   V1TokenSupportedNetworksResponse,
   V2TokenSupportedNetworksResponse,

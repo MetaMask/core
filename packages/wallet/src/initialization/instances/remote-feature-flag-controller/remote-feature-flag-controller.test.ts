@@ -32,9 +32,9 @@ function getRootMessenger(
     .registerActionHandler(
       'ClientConfigApiService:fetchRemoteFeatureFlags',
       async () =>
-        stub.fetchRemoteFeatureFlags() as ReturnType<
+        await (stub.fetchRemoteFeatureFlags() as ReturnType<
           ClientConfigApiService['fetchRemoteFeatureFlags']
-        >,
+        >),
     );
   return rootMessenger;
 }

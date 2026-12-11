@@ -10,6 +10,7 @@ import { HyperLiquidWalletService } from '../../src/services/HyperLiquidWalletSe
 import { TradingReadinessCache } from '../../src/services/TradingReadinessCache.js';
 import type {
   ChaseOrderMaxDistanceReached,
+  WaitingChaseSettled,
   PerpsPlatformDependencies,
 } from '../../src/types/index.js';
 import * as hyperLiquidAdapterModule from '../../src/utils/hyperLiquidAdapter.js';
@@ -26,6 +27,10 @@ import {
   createMockInfrastructure,
   createMockMessenger,
 } from './serviceMocks.js';
+
+const actualValidation = await vi.importActual<
+  typeof import('../../src/utils/hyperLiquidValidation.js')
+>('../../src/utils/hyperLiquidValidation.js');
 
 export class TestApiRequestError extends HyperliquidError {
   readonly response: unknown;
@@ -84,54 +89,78 @@ export type MockClearinghouseBalance = {
  * @param overrides - Methods to replace or add for a single test.
  * @returns The mock info client.
  */
+export const defaultStrategyClearinghouseState = {
+  marginSummary: {
+    totalMarginUsed: '500',
+    accountValue: '10500',
+  },
+  withdrawable: '9500',
+  assetPositions: [
+    {
+      position: {
+        coin: 'BTC',
+        szi: '0.1',
+        entryPx: '50000',
+        positionValue: '5000',
+        unrealizedPnl: '100',
+        marginUsed: '500',
+        leverage: { type: 'cross', value: 10 },
+        liquidationPx: '45000',
+        maxLeverage: 50,
+        returnOnEquity: '20',
+        cumFunding: { allTime: '10', sinceOpen: '5', sinceChange: '2' },
+      },
+      type: 'oneWay',
+    },
+    {
+      position: {
+        coin: 'ETH',
+        szi: '1.5',
+        entryPx: '3000',
+        positionValue: '4500',
+        unrealizedPnl: '50',
+        marginUsed: '450',
+        leverage: { type: 'cross', value: 10 },
+        liquidationPx: '2700',
+        maxLeverage: 50,
+        returnOnEquity: '10',
+        cumFunding: { allTime: '5', sinceOpen: '2', sinceChange: '1' },
+      },
+      type: 'oneWay',
+    },
+  ],
+  crossMarginSummary: {
+    accountValue: '10000',
+    totalMarginUsed: '5000',
+  },
+};
+
+/**
+ * Copy the default clearinghouse read with a different ETH size.
+ *
+ * @param size - ETH position size.
+ * @returns The clearinghouse state used by strategy tests.
+ */
+export function clearinghouseWithEthSize(
+  size: string,
+): typeof defaultStrategyClearinghouseState {
+  return {
+    ...defaultStrategyClearinghouseState,
+    assetPositions: defaultStrategyClearinghouseState.assetPositions.map(
+      (entry) =>
+        entry.position.coin === 'ETH'
+          ? { ...entry, position: { ...entry.position, szi: size } }
+          : entry,
+    ),
+  };
+}
+
 export const createMockInfoClient = (
   overrides: MockClient = {},
 ): MockClient => ({
-  clearinghouseState: vi.fn().mockResolvedValue({
-    marginSummary: {
-      totalMarginUsed: '500',
-      accountValue: '10500',
-    },
-    withdrawable: '9500',
-    assetPositions: [
-      {
-        position: {
-          coin: 'BTC',
-          szi: '0.1',
-          entryPx: '50000',
-          positionValue: '5000',
-          unrealizedPnl: '100',
-          marginUsed: '500',
-          leverage: { type: 'cross', value: 10 },
-          liquidationPx: '45000',
-          maxLeverage: 50,
-          returnOnEquity: '20',
-          cumFunding: { allTime: '10', sinceOpen: '5', sinceChange: '2' },
-        },
-        type: 'oneWay',
-      },
-      {
-        position: {
-          coin: 'ETH',
-          szi: '1.5',
-          entryPx: '3000',
-          positionValue: '4500',
-          unrealizedPnl: '50',
-          marginUsed: '450',
-          leverage: { type: 'cross', value: 10 },
-          liquidationPx: '2700',
-          maxLeverage: 50,
-          returnOnEquity: '10',
-          cumFunding: { allTime: '5', sinceOpen: '2', sinceChange: '1' },
-        },
-        type: 'oneWay',
-      },
-    ],
-    crossMarginSummary: {
-      accountValue: '10000',
-      totalMarginUsed: '5000',
-    },
-  }),
+  clearinghouseState: vi
+    .fn()
+    .mockResolvedValue(defaultStrategyClearinghouseState),
   spotClearinghouseState: vi.fn().mockResolvedValue({
     balances: [{ coin: 'USDC', hold: '1000', total: '10000' }],
   }),
@@ -325,7 +354,9 @@ let mockMessenger = createMockMessenger();
  * @param options.allowlistMarkets - HIP-3 market allowlist.
  * @param options.blocklistMarkets - HIP-3 market blocklist.
  * @param options.useUnifiedAccount - Whether HIP-3 orders use unified collateral.
+ * @param options.priceDeviationLimit - Oracle price deviation limit override.
  * @param options.onChaseOrderMaxDistanceReached - Chase boundary callback.
+ * @param options.onWaitingChaseSettled - Chase first-rest callback.
  * @returns The provider under test.
  */
 export const createTestProvider = (
@@ -336,9 +367,11 @@ export const createTestProvider = (
     allowlistMarkets?: string[];
     blocklistMarkets?: string[];
     useUnifiedAccount?: boolean;
+    priceDeviationLimit?: number;
     onChaseOrderMaxDistanceReached?: (
       event: ChaseOrderMaxDistanceReached,
     ) => void;
+    onWaitingChaseSettled?: (event: WaitingChaseSettled) => void;
   } = {},
 ): HyperLiquidProvider =>
   new HyperLiquidProvider({
@@ -427,10 +460,14 @@ export function setUpStrategyProvider(): {
     getUserAddressWithDefault: vi
       .fn()
       .mockResolvedValue('0x1234567890123456789012345678901234567890'),
+    getAccountStreamAddress: vi
+      .fn()
+      .mockReturnValue('0x1234567890123456789012345678901234567890'),
     isMainAccountSignerReady: vi.fn().mockReturnValue(true),
     requiresSignatureConfirmation: vi.fn().mockReturnValue(false),
   } as Partial<HyperLiquidWalletService> as Mocked<HyperLiquidWalletService>;
 
+  const getLiveActiveAssetLeverage = vi.fn().mockReturnValue(null);
   const mockSubscriptionService = {
     subscribeToPrices: vi.fn().mockResolvedValue(vi.fn()), // Returns Promise
     subscribeToPositions: vi.fn().mockReturnValue(vi.fn()), // Returns function directly
@@ -438,6 +475,14 @@ export function setUpStrategyProvider(): {
     clearAll: vi.fn(),
     isPositionsCacheInitialized: vi.fn().mockReturnValue(false),
     getCachedPositionsForDex: vi.fn().mockReturnValue(null),
+    getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
+    getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
+    getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+    getLiveActiveAssetLeverage,
+    beginActiveAssetLeverageWrite: vi.fn(() => {
+      getLiveActiveAssetLeverage.mockReturnValue(null);
+      return vi.fn();
+    }),
     getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
     getCachedPositions: vi.fn().mockReturnValue([]),
     updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
@@ -458,6 +503,10 @@ export function setUpStrategyProvider(): {
     getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
     // Abstraction-mode resolved-mode setter (unified account migration)
     setUserAbstractionMode: vi.fn(),
+    captureOrderAckContext: vi
+      .fn()
+      .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
+    reconcileRestingOrderAck: vi.fn(),
   } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
   // Mock constructors
@@ -489,11 +538,7 @@ export function setUpStrategyProvider(): {
     contractAddress: '0x1234567890123456789012345678901234567890',
   });
   hyperLiquidValidation.createErrorResult.mockImplementation(
-    (error: unknown, defaultResponse: Record<string, unknown>) => ({
-      ...defaultResponse,
-      success: false,
-      error: error instanceof Error ? error.message : String(error),
-    }),
+    actualValidation.createErrorResult,
   );
   const hyperLiquidAdapter = hyperLiquidAdapterModule as unknown as Record<
     string,

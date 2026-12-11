@@ -15,6 +15,24 @@ export type ChompIntentType =
   | 'cash-withdrawal-premium'
   | 'cash-subscription';
 
+/**
+ * The CHOMP intent types that complete the Money Account migration steps
+ * signed by the predecessor address. They can only be created through
+ * `POST /v2/intent`.
+ *
+ * - `cash-migration-root`: root delegation from the predecessor to the
+ * successor.
+ * - `cash-migration-transfer`: open delegation that lets any redeemer
+ * transfer one token (mUSD or vmUSD) from the predecessor only to the
+ * successor.
+ * - `cash-migration-premium-transfer`: delegation from the predecessor to
+ * CHOMP that moves the pvmUSD balance to the successor. Premium only.
+ */
+export type ChompMigrationIntentType =
+  | 'cash-migration-root'
+  | 'cash-migration-transfer'
+  | 'cash-migration-premium-transfer';
+
 export type DelegationCaveat = {
   enforcer: Hex;
   terms: Hex;
@@ -90,6 +108,40 @@ export type SendIntentParams = {
   delegationHash: Hex;
   chainId: Hex;
   metadata: IntentMetadataParams;
+};
+
+export type IntentDataParams = {
+  allowance: Hex;
+  tokenSymbol: string;
+  tokenAddress: Hex;
+};
+
+export type SendIntentV2Params = {
+  account: Hex;
+  delegationHash: Hex;
+  chainId: Hex;
+  intent:
+    | {
+        type:
+          | ChompIntentType
+          | Exclude<
+              ChompMigrationIntentType,
+              'cash-migration-premium-transfer'
+            >;
+        data: IntentDataParams;
+      }
+    | {
+        type: 'cash-migration-premium-transfer';
+        data: IntentDataParams & {
+          /**
+           * The predecessor's `personal_sign` signature of the raw digest
+           * `keccak256(abi.encode(vaultMigrationHelper, chainId, predecessor,
+           * successor, delegationHash))`, which binds the successor as the
+           * destination of this delegation.
+           */
+          userSignature: Hex;
+        };
+      };
 };
 
 export type CreateWithdrawalParams = {
@@ -200,6 +252,18 @@ export type SendIntentResponse = {
   createdAt: string;
 };
 
+export type SendIntentV2Response = {
+  delegationHash: Hex;
+  intent: {
+    type: ChompIntentType | ChompMigrationIntentType;
+    data: IntentDataParams & {
+      /** Only returned for `cash-migration-premium-transfer` intents. */
+      userSignature?: Hex;
+    };
+  };
+  createdAt: string;
+};
+
 /**
  * The shape returned by GET /v1/intent/account/:address for each intent.
  */
@@ -224,12 +288,16 @@ export type CreateWithdrawalResponse = {
 
 /**
  * A step that must be completed before a migration link counts as complete.
+ * `SUCCESSOR_PREMIUM_DEPOSIT_INTENT`, `SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT`,
  * `SUCCESSOR_SUBSCRIPTION_INTENT` and `TRANSFER_INTENT_PVMUSD` are only
- * required for premium subscribers.
+ * required for a premium link. The standard deposit and withdrawal intents
+ * of the successor are required for every link.
  */
 export type MigrationStep =
-  | 'SUCCESSOR_DEPOSIT_INTENT'
-  | 'SUCCESSOR_WITHDRAWAL_INTENT'
+  | 'SUCCESSOR_STANDARD_DEPOSIT_INTENT'
+  | 'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT'
+  | 'SUCCESSOR_PREMIUM_DEPOSIT_INTENT'
+  | 'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT'
   | 'SUCCESSOR_SUBSCRIPTION_INTENT'
   | 'SUCCESSOR_MONITORED'
   | 'ROOT_DELEGATION'
@@ -297,6 +365,35 @@ export type DerivedIdentityAddressRole =
   | 'PENDING_SUCCESSOR';
 
 /**
+ * Where monitoring of a migrated predecessor stands:
+ *
+ * - `SCHEDULED`: the address is still monitored until `retiresAt`, so funds
+ * that arrive before then are still moved to the current address.
+ * - `RETIRED`: monitoring stopped at `retiredAt`, so funds that arrive later
+ * are not moved.
+ * - `RESTORED`: an admin restored monitoring, so `retiresAt` is no longer a
+ * countdown.
+ */
+export type AddressMonitoringRetirementState =
+  | 'SCHEDULED'
+  | 'RETIRED'
+  | 'RESTORED';
+
+/**
+ * The monitoring retention of a migrated predecessor. Each address in a chain
+ * has its own. Timestamps are ISO-8601.
+ */
+export type AddressMonitoringRetirement = {
+  state: AddressMonitoringRetirementState;
+  /** When the migration away from this address completed. */
+  migratedAt: string | null;
+  /** When monitoring of this address is due to be retired. */
+  retiresAt: string;
+  retiredAt: string | null;
+  restoredAt: string | null;
+};
+
+/**
  * Returned by GET /v1/money-account/identities/address/:address. Addresses
  * are lowercased.
  */
@@ -307,7 +404,24 @@ export type AddressIdentityResponse = {
     role: DerivedIdentityAddressRole;
     predecessor: Hex | null;
     successor: Hex | null;
+    /**
+     * Set only for a predecessor (role `PREVIOUS`) once CHOMP has scheduled
+     * the retirement of its monitoring; `null` otherwise.
+     */
+    retirement: AddressMonitoringRetirement | null;
   };
+};
+
+/**
+ * Returned by POST /v1/money-account/identities/address/:address/funds-transfer.
+ * Addresses are lowercased.
+ */
+export type FundsTransferStart = {
+  from: Hex;
+  to: Hex;
+  transfer: MigrationTransfer | null;
+  /** Stays `null` for a standard link, and until CHOMP creates it. */
+  premiumTransfer: MigrationTransfer | null;
 };
 
 // === SERVICE DETAILS TYPES ===
@@ -325,6 +439,11 @@ export type ServiceDetailsProtocol = {
 
 export type ServiceDetailsChain = {
   autoDepositDelegate: Hex;
+  /**
+   * The VaultMigrationHelper contract, which redeems the premium migration
+   * transfer delegation. Not yet served on every environment.
+   */
+  vaultMigrationHelperAddress?: Hex;
   protocol: {
     vedaProtocol: ServiceDetailsProtocol;
     vedaPremiumProtocol?: ServiceDetailsProtocol;

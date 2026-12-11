@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
+
+## [16.0.0]
+
+### Changed
+
+- **BREAKING:** `getCaveat` no longer throws `PermissionDoesNotExistError` when the permission is not granted, and returns `undefined` instead ([#11883](https://github.com/MetaMask/core/pull/11883))
+- **BREAKING:** `hasCaveat` no longer throws `PermissionDoesNotExistError` when the permission is not granted, and returns `false` instead ([#11883](https://github.com/MetaMask/core/pull/11883))
+- Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
+
+## [15.0.0]
+
+### Added
+
+- Add `rpcMethods` property to endowment permission specifications, listed RPC methods will be require the endowment to use ([#11704](https://github.com/MetaMask/core/pull/11704))
+- Add `PermissionController:getEndowmentsRpcMethods` and `PermissionController:isEndowmentRpcMethod` methods and messenger actions ([#11704](https://github.com/MetaMask/core/pull/11704))
+- Add `globals` property to endowment permission specifications, listing the names of the JavaScript globals the host should expose to subjects holding the endowment ([#11751](https://github.com/MetaMask/core/pull/11751))
+- Add `PermissionController:getEndowmentsGlobals` method and messenger action ([#11751](https://github.com/MetaMask/core/pull/11751))
+
+### Changed
+
+- **BREAKING:** `PermissionMiddlewareActions` now includes the `PermissionController:getEndowmentsRpcMethods` and `PermissionController:isEndowmentRpcMethod` actions ([#11704](https://github.com/MetaMask/core/pull/11704))
+  - Messengers passed to `createPermissionMiddleware` and `createPermissionMiddlewareV2` must now delegate these in addition to the existing actions.
+- Bump `nanoid` from `^3.3.19` to `^6.0.2` ([#10602](https://github.com/MetaMask/core/pull/10602))
+- Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `immer` from `^11.1.18` to `^11.2.10` ([#11645](https://github.com/MetaMask/core/pull/11645))
+
+### Removed
+
+- **BREAKING:** Remove the `endowmentGetter` function from endowment permission specifications, along with the `EndowmentGetter` and `EndowmentGetterParams` types ([#11751](https://github.com/MetaMask/core/pull/11751))
+  - Endowments that exposed globals should list them in the new static `globals` property instead. Endowments that returned `null` can simply omit it.
+- **BREAKING:** Remove `PermissionController.getEndowments`, the `PermissionControllerGetEndowmentsAction` type and the deprecated `GetEndowments` type ([#11751](https://github.com/MetaMask/core/pull/11751))
+
 ## [14.1.0]
 
 ### Added
@@ -528,7 +564,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@14.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@16.0.0...HEAD
+[16.0.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@15.0.0...@metamask/permission-controller@16.0.0
+[15.0.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@14.1.0...@metamask/permission-controller@15.0.0
 [14.1.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@14.0.0...@metamask/permission-controller@14.1.0
 [14.0.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@13.1.1...@metamask/permission-controller@14.0.0
 [13.1.1]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@13.1.0...@metamask/permission-controller@13.1.1

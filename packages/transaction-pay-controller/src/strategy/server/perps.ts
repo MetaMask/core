@@ -1,25 +1,25 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 
+import { CHAIN_ID_HYPERCORE } from '../../constants.js';
 import type { QuoteRequest } from '../../types.js';
 import {
   normalizePerpsDepositRequest,
   normalizePerpsWithdrawRequest,
 } from '../../utils/perps.js';
+import { isHyperliquidAsset } from '../../utils/token.js';
 
 /**
- * Shared 20-byte sentinel address emitted by the server strategy to flag a
- * Hyperliquid perps deposit. Backend providers translate this to their own
- * on-chain destination (e.g. Relay's 16-byte HyperCore USDC sentinel, Across's
- * native USDC-PERPS token at the same address).
+ * Placeholder token address for the Hyperliquid perps margin account on
+ * HyperCore. Only used within the quote request, as the server strategy sends
+ * any HyperCore asset as `SERVER_HYPERLIQUID_PERPS_USDC_ASSET`.
  */
 export const SERVER_HYPERCORE_USDC_PERPS_ADDRESS =
   '0x2100000000000000000000000000000000000000' as Hex;
 
 /**
  * Translate a Hyperliquid perps deposit or withdraw quote request into the
- * HyperCore shape with a provider-agnostic sentinel address. Backend providers
- * detect the sentinel and rewrite it to their respective on-chain addresses.
+ * HyperCore shape, so it is sent as the Hyperliquid perps asset.
  *
  * @param request - Quote request from the transaction-pay controller.
  * @param transaction - Parent transaction whose calls are inspected.
@@ -29,6 +29,20 @@ export function normalizeServerPerpsRequest(
   request: QuoteRequest,
   transaction: Pick<TransactionMeta, 'txParams' | 'nestedTransactions'>,
 ): QuoteRequest {
+  // A post-quote flow whose destination is the Hyperliquid balance, such as a
+  // Lighter withdrawal into Hyperliquid. The declared target stands in for
+  // HyperCore, so it is sent as the Hyperliquid perps asset.
+  if (
+    request.isPostQuote &&
+    isHyperliquidAsset(request.targetAssetIdOverride)
+  ) {
+    return {
+      ...request,
+      targetChainId: CHAIN_ID_HYPERCORE,
+      targetTokenAddress: SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
+    };
+  }
+
   if (request.isHyperliquidSource) {
     return normalizePerpsWithdrawRequest(
       request,

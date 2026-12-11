@@ -1,11 +1,10 @@
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 
 import type { TradeType } from '../../utils/trade-type.js';
 
-/** Token amount with chain and token context. */
+/** Token amount with its CAIP-19 asset ID. */
 export type ServerQuoteAmount = {
-  chainId: number;
-  token: string;
+  asset: CaipAssetType;
   decimals: number;
   raw: string;
   formatted: string;
@@ -38,7 +37,25 @@ export type ServerSignatureStep = {
   };
 };
 
-export type ServerStep = ServerTransactionStep | ServerSignatureStep;
+/**
+ * A transfer between Lighter accounts, signed with the Lighter API key and
+ * sent to Lighter. It is how funds are withdrawn from Lighter.
+ */
+export type ServerLighterTransferStep = {
+  amount: number;
+  assetIndex: number;
+  fromRouteType: number;
+  memo: Hex;
+  toAccountIndex: number;
+  toRouteType: number;
+  type: 'lighterTransfer';
+  usdcFee: number;
+};
+
+export type ServerStep =
+  | ServerLighterTransferStep
+  | ServerSignatureStep
+  | ServerTransactionStep;
 
 /** A call to include in the quote request (for delegation flows). */
 export type ServerCall = {
@@ -59,12 +76,20 @@ export type ServerAuthorization = {
 
 /** Request body for POST /quote. */
 export type ServerQuoteRequest = {
-  source: { chainId: number; token: Hex };
-  target: { chainId: number; token: Hex };
+  /** CAIP-19 asset ID of the source token. */
+  sourceAsset: CaipAssetType;
+
+  /** CAIP-19 asset ID of the target token. */
+  targetAsset: CaipAssetType;
+
   amount: string;
   tradeType: TradeType;
-  sender: Hex;
-  recipient: Hex;
+
+  /** Address of the sender, or the index of the Lighter account to withdraw from. */
+  sender: string;
+
+  /** Address of the recipient, or another identifier such as a Lighter account index. */
+  recipient: string;
   refundTo?: Hex;
   slippage?: number;
   providers?: string[];
@@ -72,6 +97,14 @@ export type ServerQuoteRequest = {
   authorizationList?: ServerAuthorization[];
   supportsDeferredCalls?: boolean;
   supportsGasless?: boolean;
+
+  /**
+   * Whether the recipient must receive exactly `amount`, with any swap surplus
+   * kept by the provider rather than sent to the recipient. Requires an exact
+   * output trade type. Providers that cannot guarantee this
+   * decline the request.
+   */
+  useTrueExactOutput?: boolean;
 
   /**
    * Whether the quote is funded with a plain token transfer to a provider
@@ -84,7 +117,17 @@ export type ServerQuoteRequest = {
 
 /** Error detail from a rejected quote result. */
 export type ServerQuoteError = {
+  /**
+   * Source assets that support a higher amount into the same target. Only set
+   * for `AMOUNT_TOO_HIGH` errors.
+   */
+  alternativeSourceAssets?: CaipAssetType[];
+
   code?: string;
+
+  /** Maximum USD value of a single quote. Only set for `AMOUNT_TOO_HIGH` errors. */
+  maxAmountUsd?: number;
+
   message: string;
 };
 
@@ -98,6 +141,8 @@ export type ServerQuotePayload = {
   steps: ServerStep[];
   gasless: boolean;
   callsDeferred?: boolean;
+  /** Opaque value to send back unchanged when submitting the quote. */
+  signature?: string;
 };
 
 /** Fee breakdown from a quote. */
@@ -128,28 +173,48 @@ export type ServerQuoteClient = {
 
 /** Normalized server quote stored in TransactionPayQuote.original. */
 export type ServerQuote = {
+  /**
+   * Signed EIP-7702 authorizations sent with the quote request, kept when the
+   * quote embeds the calls, so a non-gasless submit can upgrade the account.
+   */
+  authorizationList?: ServerAuthorization[];
   id: string;
   provider: string;
   input: ServerQuoteAmount;
   output: ServerQuoteAmount;
+  /**
+   * Sender of the quote request. An address, or the index of the account to
+   * debit when the source is not an EVM account, such as Lighter.
+   */
+  sender: string;
   fees: ServerQuoteFees;
   duration: number;
   client: ServerQuoteClient;
   steps: ServerStep[];
   gasless: boolean;
+  /** Opaque value to send back unchanged when submitting the quote. */
+  signature?: string;
 };
 
-/** Status values returned by GET /status. */
+/** Log from the source transaction receipt sent to POST /status. */
+export type ServerStatusLog = {
+  address: Hex;
+  data: Hex;
+  topics: Hex[];
+};
+
+/** Status values returned by POST /status. */
 export enum ServerStatus {
   Pending = 'PENDING',
   Submitted = 'SUBMITTED',
   Confirmed = 'CONFIRMED',
   Failed = 'FAILED',
   Refunded = 'REFUNDED',
+  Timeout = 'TIMEOUT',
   Unknown = 'UNKNOWN',
 }
 
-/** Response body from GET /status. */
+/** Response body from POST /status. */
 export type ServerStatusResponse = {
   status: ServerStatus;
   sourceHash?: Hex;
@@ -165,6 +230,7 @@ export type ServerSubmitRequest = {
   to: Hex;
   data: Hex;
   value: string;
+  signature?: string;
   authorizationList?: {
     chainId: number;
     address: Hex;
@@ -178,5 +244,7 @@ export type ServerSubmitRequest = {
 /** Response body from POST /submit. */
 export type ServerSubmitResponse = {
   success: boolean;
+  /** Provider request ID to poll status with, if different to the quote ID. */
+  id?: string;
   error?: string;
 };

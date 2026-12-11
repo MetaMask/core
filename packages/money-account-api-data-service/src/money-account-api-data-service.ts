@@ -11,15 +11,22 @@ import type {
 } from '@metamask/controller-utils';
 import { handleWhen, HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
+import type { Struct } from '@metamask/superstruct';
 import { validate } from '@metamask/superstruct';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import {
+  APY_HISTORY_STALE_TIME_MS,
   DEFAULT_STALE_TIME_MS,
   Env,
   MONEY_ACCOUNT_API_URL_MAP,
   RATE_HISTORY_STALE_TIME_MS,
+  VAULT_COMPOSITION_STALE_TIME_MS,
   VAULT_RATE_STALE_TIME_MS,
+  VAULT_SHARE_VALUATIONS_COMPLETE_STALE_TIME_MS,
+  VAULT_SHARE_VALUATIONS_MAX_TX_HASHES,
+  VAULT_SHARE_VALUATIONS_PARTIAL_STALE_TIME_MS,
+  VAULTS_STALE_TIME_MS,
 } from './constants.js';
 import {
   MoneyAccountApiHttpError,
@@ -28,11 +35,16 @@ import {
 import { projectLogger, createModuleLogger } from './logger.js';
 import type { MoneyAccountApiDataServiceMethodActions } from './money-account-api-data-service-method-action-types.js';
 import type {
+  ApyHistoryResponse,
   HistoryResponse,
+  InterestHistoryResponse,
   InterestResponse,
   PositionResponse,
   RateHistoryResponse,
+  VaultCompositionResponse,
   VaultRateResponse,
+  VaultShareValuationsResponse,
+  VaultsResponse,
   VbaSiweChallengeResponse,
   VbaTransfersResponse,
 } from './response.types.js';
@@ -42,21 +54,30 @@ import {
   validateSiweChallengeMessage,
 } from './siwe-message.js';
 import {
+  ApyHistoryResponseStruct,
   HistoryResponseStruct,
+  InterestHistoryResponseStruct,
   InterestResponseStruct,
   PositionResponseStruct,
   RateHistoryResponseStruct,
+  VaultCompositionResponseStruct,
   VaultRateResponseStruct,
+  VaultShareValuationsResponseStruct,
+  VaultsResponseStruct,
   VbaSiweChallengeResponseStruct,
   VbaSiweSessionResponseStruct,
   VbaTransfersResponseStruct,
 } from './structs.js';
 import type {
+  ApyHistoryOptions,
   HistoryOptions,
+  InterestHistoryOptions,
   InterestOptions,
   RateHistoryOptions,
   FetchPositionsOptions,
+  VaultCompositionOptions,
   VaultRateOptions,
+  VaultShareValuationsOptions,
   FetchVbaTransfersOptions,
 } from './types.js';
 
@@ -82,8 +103,13 @@ export const TRACES = {
   POSITIONS_API: 'Money Account API Fetch Positions',
   INTEREST_API: 'Money Account API Fetch Interest',
   HISTORY_API: 'Money Account API Fetch History',
+  INTEREST_HISTORY_API: 'Money Account API Fetch Interest History',
   RATE_HISTORY_API: 'Money Account API Fetch Rate History',
   VAULT_RATE_API: 'Money Account API Fetch Vault Rate',
+  VAULT_COMPOSITION_API: 'Money Account API Fetch Vault Composition',
+  VAULTS_API: 'Money Account API Fetch Vaults',
+  APY_HISTORY_API: 'Money Account API Fetch Apy History',
+  VAULT_SHARE_VALUATIONS_API: 'Money Account API Fetch Vault Share Valuations',
 } as const;
 
 export type MoneyAccountApiDataServiceTraceName =
@@ -107,9 +133,14 @@ export type MoneyAccountApiDataServiceTraceCallback = <ReturnType>(
 const MESSENGER_EXPOSED_METHODS = [
   'fetchPositions',
   'fetchInterest',
+  'fetchInterestHistory',
   'fetchHistory',
   'fetchRateHistory',
   'fetchVaultRate',
+  'fetchVaultComposition',
+  'fetchVaults',
+  'fetchApyHistory',
+  'fetchVaultShareValuations',
   'fetchVbaTransfers',
 ] as const;
 
@@ -289,6 +320,45 @@ export class MoneyAccountApiDataService extends BaseDataService<
   }
 
   /**
+   * Fetches a URL with the best-effort profile bearer token and validates the
+   * response body.
+   *
+   * @param url - The request URL.
+   * @param responseStruct - The struct that defines the expected body.
+   * @param endpointLabel - Endpoint name used in error messages.
+   * @param headers - Extra request headers, applied after the auth headers.
+   * @returns The validated response body.
+   */
+  async #fetchValidated<Response>(
+    url: URL,
+    responseStruct: Struct<Response>,
+    endpointLabel: string,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    const response = await fetch(url, {
+      headers: { ...(await this.#getRequestHeaders()), ...headers },
+    });
+
+    if (!response.ok) {
+      throw await MoneyAccountApiHttpError.fromResponse(
+        response,
+        `Money Account API ${endpointLabel} request failed with status '${response.status}'`,
+      );
+    }
+
+    const json: unknown = await response.json();
+
+    const [error, validated] = validate(json, responseStruct);
+    if (error) {
+      throw new MoneyAccountApiResponseValidationError(
+        `Malformed response from ${endpointLabel} endpoint: ${error.message}`,
+      );
+    }
+
+    return validated;
+  }
+
+  /**
    * Fetches the current vault positions for a given user address.
    *
    * @param address - The user's Ethereum address.
@@ -357,32 +427,13 @@ export class MoneyAccountApiDataService extends BaseDataService<
           ...(fresh ? { fresh: true } : {}),
         },
       },
-      async () => {
-        const headers = {
-          ...(await this.#getRequestHeaders()),
-          ...(fresh ? { 'Cache-Control': 'no-cache' } : {}),
-        };
-
-        const response = await fetch(url, { headers });
-
-        if (!response.ok) {
-          throw await MoneyAccountApiHttpError.fromResponse(
-            response,
-            `Money Account API positions request failed with status '${response.status}'`,
-          );
-        }
-
-        const json: unknown = await response.json();
-
-        const [error, validated] = validate(json, PositionResponseStruct);
-        if (error) {
-          throw new MoneyAccountApiResponseValidationError(
-            `Malformed response from positions endpoint: ${error.message}`,
-          );
-        }
-
-        return validated;
-      },
+      async () =>
+        this.#fetchValidated(
+          url,
+          PositionResponseStruct,
+          'positions',
+          fresh ? { 'Cache-Control': 'no-cache' } : {},
+        ),
     );
   }
 
@@ -426,31 +477,52 @@ export class MoneyAccountApiDataService extends BaseDataService<
             name: TRACES.INTEREST_API,
             data: { operation: 'fetchInterest' },
           },
-          async () => {
-            const response = await fetch(url, {
-              headers: await this.#getRequestHeaders(),
-            });
-
-            if (!response.ok) {
-              throw await MoneyAccountApiHttpError.fromResponse(
-                response,
-                `Money Account API interest request failed with status '${response.status}'`,
-              );
-            }
-
-            const json: unknown = await response.json();
-
-            const [error, validated] = validate(json, InterestResponseStruct);
-            if (error) {
-              throw new MoneyAccountApiResponseValidationError(
-                `Malformed response from interest endpoint: ${error.message}`,
-              );
-            }
-
-            return validated;
-          },
+          async () =>
+            this.#fetchValidated(url, InterestResponseStruct, 'interest'),
         );
       },
+    });
+  }
+
+  /**
+   * Fetches bucketed interest history for a given address across all supported
+   * time ranges.
+   *
+   * @param address - The user's Ethereum address.
+   * @param options - Options containing the required chain ID.
+   * @returns The interest-history response.
+   */
+  async fetchInterestHistory(
+    address: string,
+    options: InterestHistoryOptions,
+  ): Promise<InterestHistoryResponse> {
+    const normalizedAddress = address.toLowerCase();
+    const url = new URL(
+      `/v1/positions/${normalizedAddress}/interest-history`,
+      this.#baseUrl,
+    );
+    url.searchParams.append('chain_id', String(options.chainId));
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchInterestHistory`,
+        normalizedAddress,
+        options.chainId,
+      ],
+      staleTime: DEFAULT_STALE_TIME_MS,
+      queryFn: async () =>
+        this.#traceNetworkRequest(
+          {
+            name: TRACES.INTEREST_HISTORY_API,
+            data: { operation: 'fetchInterestHistory' },
+          },
+          async () =>
+            this.#fetchValidated(
+              url,
+              InterestHistoryResponseStruct,
+              'interest history',
+            ),
+        ),
     });
   }
 
@@ -511,29 +583,8 @@ export class MoneyAccountApiDataService extends BaseDataService<
               name: TRACES.HISTORY_API,
               data: { operation: 'fetchHistory' },
             },
-            async () => {
-              const response = await fetch(url, {
-                headers: await this.#getRequestHeaders(),
-              });
-
-              if (!response.ok) {
-                throw await MoneyAccountApiHttpError.fromResponse(
-                  response,
-                  `Money Account API history request failed with status '${response.status}'`,
-                );
-              }
-
-              const json: unknown = await response.json();
-
-              const [error, validated] = validate(json, HistoryResponseStruct);
-              if (error) {
-                throw new MoneyAccountApiResponseValidationError(
-                  `Malformed response from history endpoint: ${error.message}`,
-                );
-              }
-
-              return validated;
-            },
+            async () =>
+              this.#fetchValidated(url, HistoryResponseStruct, 'history'),
           );
         },
       },
@@ -581,32 +632,12 @@ export class MoneyAccountApiDataService extends BaseDataService<
             name: TRACES.RATE_HISTORY_API,
             data: { operation: 'fetchRateHistory' },
           },
-          async () => {
-            const response = await fetch(url, {
-              headers: await this.#getRequestHeaders(),
-            });
-
-            if (!response.ok) {
-              throw await MoneyAccountApiHttpError.fromResponse(
-                response,
-                `Money Account API rate-history request failed with status '${response.status}'`,
-              );
-            }
-
-            const json: unknown = await response.json();
-
-            const [error, validated] = validate(
-              json,
+          async () =>
+            this.#fetchValidated(
+              url,
               RateHistoryResponseStruct,
-            );
-            if (error) {
-              throw new MoneyAccountApiResponseValidationError(
-                `Malformed response from rate-history endpoint: ${error.message}`,
-              );
-            }
-
-            return validated;
-          },
+              'rate-history',
+            ),
         );
       },
     });
@@ -647,29 +678,205 @@ export class MoneyAccountApiDataService extends BaseDataService<
             name: TRACES.VAULT_RATE_API,
             data: { operation: 'fetchVaultRate' },
           },
-          async () => {
-            const response = await fetch(url, {
-              headers: await this.#getRequestHeaders(),
-            });
+          async () =>
+            this.#fetchValidated(url, VaultRateResponseStruct, 'vault rate'),
+        );
+      },
+    });
+  }
 
-            if (!response.ok) {
-              throw await MoneyAccountApiHttpError.fromResponse(
-                response,
-                `Money Account API vault rate request failed with status '${response.status}'`,
-              );
-            }
+  /**
+   * Fetches the latest published composition snapshot for a vault.
+   *
+   * The response may be degraded when the latest daily boundary is not yet
+   * published. A degraded snapshot is still valid and should be surfaced to
+   * consumers with its freshness metadata.
+   *
+   * @param vaultAddress - The vault's Ethereum address.
+   * @param options - Optional chain ID filter. Omitted requests use the API default.
+   * @returns The latest vault composition response.
+   * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+   * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+   */
+  async fetchVaultComposition(
+    vaultAddress: string,
+    options?: VaultCompositionOptions,
+  ): Promise<VaultCompositionResponse> {
+    const normalizedVaultAddress = vaultAddress.toLowerCase();
+    const url = new URL(
+      `/v1/vaults/${normalizedVaultAddress}/composition`,
+      this.#baseUrl,
+    );
+    if (options?.chainId !== undefined) {
+      url.searchParams.append('chain_id', String(options.chainId));
+    }
 
-            const json: unknown = await response.json();
-
-            const [error, validated] = validate(json, VaultRateResponseStruct);
-            if (error) {
-              throw new MoneyAccountApiResponseValidationError(
-                `Malformed response from vault rate endpoint: ${error.message}`,
-              );
-            }
-
-            return validated;
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchVaultComposition`,
+        normalizedVaultAddress,
+        options?.chainId ?? null,
+      ],
+      staleTime: VAULT_COMPOSITION_STALE_TIME_MS,
+      queryFn: async () => {
+        return await this.#traceNetworkRequest(
+          {
+            name: TRACES.VAULT_COMPOSITION_API,
+            data: { operation: 'fetchVaultComposition' },
           },
+          async () =>
+            await this.#fetchValidated(
+              url,
+              VaultCompositionResponseStruct,
+              'vault composition',
+            ),
+        );
+      },
+    });
+  }
+
+  /**
+   * Fetches the environment's vault catalog, including each vault's current
+   * APY.
+   *
+   * @returns The vault catalog response.
+   */
+  async fetchVaults(): Promise<VaultsResponse> {
+    const url = new URL('/v1/vaults', this.#baseUrl);
+
+    return this.fetchQuery({
+      queryKey: [`${this.name}:fetchVaults`],
+      staleTime: VAULTS_STALE_TIME_MS,
+      queryFn: async () => {
+        return this.#traceNetworkRequest(
+          {
+            name: TRACES.VAULTS_API,
+            data: { operation: 'fetchVaults' },
+          },
+          async () => this.#fetchValidated(url, VaultsResponseStruct, 'vaults'),
+        );
+      },
+    });
+  }
+
+  /**
+   * Fetches APY history for the configured vaults on the given chain.
+   *
+   * Returns, per vault, the full strict trailing-7-day realized daily APY
+   * series since vault inception and fixed-window analytics for the 7-day,
+   * 30-day, 90-day, and 180-day periods.
+   *
+   * @param options - Optional chain ID and vault address filters. When omitted,
+   * all configured vaults on the API's default chain are returned.
+   * @returns The APY history response.
+   * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+   * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+   */
+  async fetchApyHistory(
+    options?: ApyHistoryOptions,
+  ): Promise<ApyHistoryResponse> {
+    const chainId = options?.chainId;
+    const normalizedVault = options?.vaultAddress?.toLowerCase();
+    const url = new URL('/v1/vaults/apy-history', this.#baseUrl);
+    if (chainId !== undefined) {
+      url.searchParams.append('chain_id', String(chainId));
+    }
+    if (normalizedVault) {
+      url.searchParams.append('vault_address', normalizedVault);
+    }
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchApyHistory`,
+        chainId ?? null,
+        normalizedVault ?? null,
+      ],
+      staleTime: APY_HISTORY_STALE_TIME_MS,
+      queryFn: async () => {
+        return await this.#traceNetworkRequest(
+          {
+            name: TRACES.APY_HISTORY_API,
+            data: { operation: 'fetchApyHistory' },
+          },
+          async () =>
+            await this.#fetchValidated(
+              url,
+              ApyHistoryResponseStruct,
+              'apy history',
+            ),
+        );
+      },
+    });
+  }
+
+  /**
+   * Batch-values vault share movements in past transactions. Each result
+   * reports the shares moved and what they were worth in the vault's
+   * underlying asset at that block. Unknown transactions come back with
+   * `found: false` instead of failing the batch.
+   *
+   * @param address - The user's Ethereum address.
+   * @param options - Transaction hashes to value and an optional chain ID.
+   * @param options.txHashes - Transaction hashes. At most 50 distinct hashes
+   * after lowercasing and de-duplication.
+   * @param options.chainId - Chain ID of the transactions. Omitted requests use
+   * the API default (Monad, 143).
+   * @returns One result per requested hash, in request order.
+   * @throws An `Error` before any request when `txHashes` is empty or contains
+   * more than 50 distinct hashes.
+   */
+  async fetchVaultShareValuations(
+    address: string,
+    { txHashes, chainId }: VaultShareValuationsOptions,
+  ): Promise<VaultShareValuationsResponse> {
+    const normalizedAddress = address.toLowerCase();
+    const distinctTxHashes = [
+      ...new Set(txHashes.map((hash) => hash.toLowerCase())),
+    ];
+
+    if (distinctTxHashes.length === 0) {
+      throw new Error('At least one transaction hash is required');
+    }
+    if (distinctTxHashes.length > VAULT_SHARE_VALUATIONS_MAX_TX_HASHES) {
+      throw new Error(
+        `At most ${VAULT_SHARE_VALUATIONS_MAX_TX_HASHES} distinct transaction hashes are supported`,
+      );
+    }
+
+    const txHashesParam = distinctTxHashes.join(',');
+    const url = new URL(
+      `/v1/positions/${normalizedAddress}/vault-share-valuations`,
+      this.#baseUrl,
+    );
+    url.searchParams.append('tx_hashes', txHashesParam);
+    if (chainId !== undefined) {
+      url.searchParams.append('chain_id', String(chainId));
+    }
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchVaultShareValuations`,
+        normalizedAddress,
+        txHashesParam,
+        chainId ?? null,
+      ],
+      staleTime: (query) =>
+        query.state.data?.results.every((result) => result.found)
+          ? VAULT_SHARE_VALUATIONS_COMPLETE_STALE_TIME_MS
+          : VAULT_SHARE_VALUATIONS_PARTIAL_STALE_TIME_MS,
+      gcTime: VAULT_SHARE_VALUATIONS_COMPLETE_STALE_TIME_MS,
+      queryFn: async () => {
+        return this.#traceNetworkRequest(
+          {
+            name: TRACES.VAULT_SHARE_VALUATIONS_API,
+            data: { operation: 'fetchVaultShareValuations' },
+          },
+          async () =>
+            this.#fetchValidated(
+              url,
+              VaultShareValuationsResponseStruct,
+              'vault share valuations',
+            ),
         );
       },
     });

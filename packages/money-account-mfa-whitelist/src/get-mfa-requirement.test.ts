@@ -1,6 +1,7 @@
 import { encode } from '@metamask/abi-utils';
 import {
   ROOT_AUTHORITY,
+  createAllowedCalldataTerms,
   createERC20TransferAmountTerms,
   createExactExecutionTerms,
   createLimitedCallsTerms,
@@ -15,20 +16,28 @@ import { describe, it, expect } from 'vitest';
 
 import {
   CARD_SIGN_IN_DOMAIN,
+  CHOMP_SIGN_IN_DOMAIN,
   CHAIN_ID,
   CONFIG,
   CONTRACTS,
   MONEY_ACCOUNT,
+  MONTHLY_PERIOD,
   MUSD,
   NOW,
   PREMIUM_VAULT,
   RECIPIENT,
+  SUBSCRIPTION,
+  SUBSCRIPTION_TREASURY,
   VAULT,
+  YEARLY_PERIOD,
   buildApproveCall,
+  buildClaimCalls,
   buildDepositCalls,
   buildSingleUseDelegation,
   buildStandingDelegation,
+  buildSubscriptionDelegation,
   buildWithdrawCalls,
+  encodeTransferToPrefix,
   UNRELATED_HASH,
   getDelegationTypedData,
   hashRequest,
@@ -45,6 +54,7 @@ import type {
   MfaSignerContext,
   MfaRequirement,
   MfaWhitelistConfig,
+  MfaWhitelistRule,
   MoneyAccountSignatureRequest,
 } from './types.js';
 
@@ -188,8 +198,39 @@ function buildCardSignInMessage(
   return `${domain} wants you to sign in with your Ethereum account:\n${address}\n\nProve address ownership\n\nURI: ${uri}\nVersion: 1\nChain ID: ${chainId}\nNonce: 5f2c1e0a-nonce\nIssued At: ${issuedAt}\nExpiration Time: ${expirationTime}`;
 }
 
-const whitelistedAs = (rule: string): MfaRequirement =>
-  ({ mfaRequired: false, rule }) as MfaRequirement;
+const PREDECESSOR = '0xc1c732b47c6604f94ae69db0a34ced0b03f1fbe8';
+
+function buildChompSuccessorMessage(
+  overrides: Partial<{
+    domain: string;
+    address: string;
+    successor: string;
+    predecessor: string;
+    resourcePredecessor: string;
+    uri: string;
+    chainId: string;
+    issuedAt: string;
+    expirationTime: string;
+  }> = {},
+): string {
+  const {
+    domain = CHOMP_SIGN_IN_DOMAIN,
+    address = MONEY_ACCOUNT,
+    successor = MONEY_ACCOUNT.toLowerCase(),
+    predecessor = PREDECESSOR,
+    resourcePredecessor = predecessor,
+    uri = `https://${domain}/`,
+    chainId = '143',
+    issuedAt = new Date(NOW).toISOString(),
+    expirationTime = new Date(NOW + 5 * MINUTE).toISOString(),
+  } = overrides;
+  return `${domain} wants you to sign in with your Ethereum account:\n${address}\n\nAssociate ${successor} as the successor of ${predecessor} for CHOMP Money Account migration.\n\nURI: ${uri}\nVersion: 1\nChain ID: ${chainId}\nNonce: f60ff0d2a6c02b70ce5106097dabd163\nIssued At: ${issuedAt}\nExpiration Time: ${expirationTime}\nRequest ID: bcde79a3-12a8-419a-b404-579f7b5f69c3\nResources:\n- urn:chomp:profile:79678b20-061e-4246-a1de-5dc1a8074564\n- urn:chomp:purpose:ASSOCIATE_SUCCESSOR\n- urn:chomp:predecessor:${resourcePredecessor}`;
+}
+
+const whitelistedAs = (rule: MfaWhitelistRule): MfaRequirement => ({
+  mfaRequired: false,
+  rule,
+});
 
 const mfaRequired = (reason: string): MfaRequirement => ({
   mfaRequired: true,
@@ -545,6 +586,96 @@ describe('getMfaRequirement', () => {
       });
     });
 
+    describe('CHOMP successor association', () => {
+      it('whitelists a fresh association of the Money Account as successor', () => {
+        expect(evaluateMessage(buildChompSuccessorMessage())).toStrictEqual(
+          whitelistedAs('chomp-successor-association'),
+        );
+      });
+
+      it('requires MFA when no CHOMP domain is configured', () => {
+        expect(
+          evaluateMessage(buildChompSuccessorMessage(), {
+            ...CONFIG,
+            chompSignInDomain: undefined,
+          }),
+        ).toStrictEqual(
+          mfaRequired('Sign-in message is not for the CHOMP domain'),
+        );
+      });
+
+      it('requires MFA for another domain', () => {
+        expect(
+          evaluateMessage(
+            buildChompSuccessorMessage({ domain: 'evil.example' }),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Sign-in message is not for the CHOMP domain'),
+        );
+      });
+
+      it('requires MFA when the URI does not match the domain', () => {
+        expect(
+          evaluateMessage(
+            buildChompSuccessorMessage({ uri: 'https://evil.example/' }),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Sign-in message URI does not match its domain'),
+        );
+      });
+
+      it.each([
+        ['signer', { address: RECIPIENT }],
+        ['successor', { successor: RECIPIENT }],
+      ])('requires MFA when the %s is another address', (_name, overrides) => {
+        expect(
+          evaluateMessage(buildChompSuccessorMessage(overrides)),
+        ).toStrictEqual(
+          mfaRequired('Sign-in message is not for the Money Account'),
+        );
+      });
+
+      it('requires MFA when the statement and resources name different predecessors', () => {
+        expect(
+          evaluateMessage(
+            buildChompSuccessorMessage({ resourcePredecessor: RECIPIENT }),
+          ),
+        ).toStrictEqual(mfaRequired('Sign-in message names two predecessors'));
+      });
+
+      it('requires MFA for another chain', () => {
+        expect(
+          evaluateMessage(buildChompSuccessorMessage({ chainId: '59144' })),
+        ).toStrictEqual(
+          mfaRequired('Sign-in message is not for the Money Account chain'),
+        );
+      });
+
+      it('requires MFA when the message has expired', () => {
+        expect(
+          evaluateMessage(
+            buildChompSuccessorMessage({
+              issuedAt: new Date(NOW - 3 * MINUTE).toISOString(),
+              expirationTime: new Date(NOW - MINUTE).toISOString(),
+            }),
+          ),
+        ).toStrictEqual(mfaRequired('Sign-in message is expired or not fresh'));
+      });
+
+      it('requires MFA for another purpose', () => {
+        expect(
+          evaluateMessage(
+            buildChompSuccessorMessage().replace(
+              'urn:chomp:purpose:ASSOCIATE_SUCCESSOR',
+              'urn:chomp:purpose:ASSOCIATE',
+            ),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+    });
+
     describe('card provider sign-in', () => {
       it('whitelists a fresh sign-in message for the Money Account', () => {
         expect(evaluateMessage(buildCardSignInMessage())).toStrictEqual(
@@ -630,6 +761,141 @@ describe('getMfaRequirement', () => {
         expect(
           evaluateMessage(buildCardSignInMessage(overrides)),
         ).toStrictEqual(mfaRequired('Sign-in message is expired or not fresh'));
+      });
+    });
+
+    describe('Rewards claim proof', () => {
+      /**
+       * Builds a claim proof challenge, as the Rewards backend's
+       * `buildChallengeMessage` does.
+       *
+       * @param overrides - Fields to override.
+       * @returns The message text.
+       */
+      function buildClaimProofMessage(
+        overrides: Partial<{
+          earningAddress: string;
+          amount: string;
+          payTo: string;
+          expires: string;
+        }> = {},
+      ): string {
+        const {
+          earningAddress = `eip155:${MONEY_ACCOUNT.toLowerCase()}`,
+          amount = '25000000',
+          payTo = MONEY_ACCOUNT,
+          expires = new Date(NOW + 5 * MINUTE).toISOString(),
+        } = overrides;
+        return [
+          'MetaMask Rewards - authorize a claim of mUSD earnings',
+          `Earning address: ${earningAddress}`,
+          `Amount: ${amount} mUSD base units`,
+          `Pay to: ${payTo}`,
+          'Claim intent: 2f2e7c4e-0d2e-4a6a-9a2e-1f0c9a6b7d31',
+          `Expires: ${expires}`,
+        ].join('\n');
+      }
+
+      it.each([
+        ['expires in five minutes', NOW + 5 * MINUTE],
+        ['expires within the clock skew allowance', NOW + 6 * MINUTE],
+        ['expires right now', NOW],
+      ])('whitelists a proof for the Money Account that %s', (_case, time) => {
+        expect(
+          evaluateMessage(
+            buildClaimProofMessage({ expires: new Date(time).toISOString() }),
+          ),
+        ).toStrictEqual(whitelistedAs('rewards-claim-proof'));
+      });
+
+      it('whitelists a proof for an amount of zero, since the amount does not affect where funds go', () => {
+        expect(
+          evaluateMessage(buildClaimProofMessage({ amount: '0' })),
+        ).toStrictEqual(whitelistedAs('rewards-claim-proof'));
+      });
+
+      it('compares the addresses case-insensitively', () => {
+        expect(
+          evaluateMessage(
+            buildClaimProofMessage({
+              earningAddress: `eip155:${MONEY_ACCOUNT.toUpperCase().replace('0X', '0x')}`,
+              payTo: MONEY_ACCOUNT.toLowerCase(),
+            }),
+          ),
+        ).toStrictEqual(whitelistedAs('rewards-claim-proof'));
+      });
+
+      it.each([
+        [
+          'earned by another address',
+          { earningAddress: `eip155:${RECIPIENT}` },
+        ],
+        ['paying another address', { payTo: RECIPIENT }],
+      ])('requires MFA for a proof %s', (_case, overrides) => {
+        expect(
+          evaluateMessage(buildClaimProofMessage(overrides)),
+        ).toStrictEqual(
+          mfaRequired('Rewards claim proof is not for the Money Account'),
+        );
+      });
+
+      it.each([
+        ['already expired', NOW - 1],
+        ['expiring past the clock skew allowance', NOW + 6 * MINUTE + 1],
+      ])('requires MFA for a proof %s', (_case, time) => {
+        expect(
+          evaluateMessage(
+            buildClaimProofMessage({ expires: new Date(time).toISOString() }),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Rewards claim proof is expired or expires too late'),
+        );
+      });
+
+      it('honours a configured maximum message age', () => {
+        expect(
+          evaluateMessage(buildClaimProofMessage(), {
+            ...CONFIG,
+            maxMessageAge: MINUTE,
+          }),
+        ).toStrictEqual(
+          mfaRequired('Rewards claim proof is expired or expires too late'),
+        );
+      });
+
+      it('requires MFA when the expiry is not an ISO timestamp', () => {
+        expect(
+          evaluateMessage(
+            buildClaimProofMessage({ expires: String(NOW + MINUTE) }),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Rewards claim proof is expired or expires too late'),
+        );
+      });
+
+      it.each([
+        ['without the eip155 prefix', MONEY_ACCOUNT],
+        ['as a CAIP-10 account with a chain', `eip155:143:${MONEY_ACCOUNT}`],
+        ['in another namespace', `solana:${MONEY_ACCOUNT}`],
+      ])('requires MFA for an earning address %s', (_case, earningAddress) => {
+        expect(
+          evaluateMessage(buildClaimProofMessage({ earningAddress })),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it.each([
+        ['a negative amount', buildClaimProofMessage({ amount: '-1' })],
+        ['extra content', `${buildClaimProofMessage()}\nand more`],
+        [
+          'a reordered field',
+          buildClaimProofMessage().split('\n').reverse().join('\n'),
+        ],
+      ])('requires MFA for a proof with %s', (_case, message) => {
+        expect(evaluateMessage(message)).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
       });
     });
   });
@@ -1077,6 +1343,235 @@ describe('getMfaRequirement', () => {
       });
     });
 
+    describe('subscription delegations', () => {
+      it.each([
+        ['monthly', MONTHLY_PERIOD, BigInt(SUBSCRIPTION.maxMonthlyAmount)],
+        ['yearly', YEARLY_PERIOD, BigInt(SUBSCRIPTION.maxYearlyAmount)],
+      ])(
+        'whitelists a %s subscription delegation up to its limit',
+        async (_name, periodDuration, periodAmount) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount }),
+            ),
+          ).toStrictEqual(whitelistedAs('subscription-delegation'));
+        },
+      );
+
+      it('whitelists the caveats in any order', async () => {
+        const delegation = buildSubscriptionDelegation();
+        delegation.caveats.reverse();
+
+        expect(await evaluateDelegation(delegation)).toStrictEqual(
+          whitelistedAs('subscription-delegation'),
+        );
+      });
+
+      it('requires MFA when subscriptions are not configured', async () => {
+        const { subscription: _subscription, ...config } = CONFIG;
+
+        expect(
+          evaluate(
+            {
+              method: 'signTypedData',
+              address: MONEY_ACCOUNT,
+              version: 'V4',
+              data: await getDelegationTypedData(buildSubscriptionDelegation()),
+            },
+            { config },
+          ),
+        ).toStrictEqual(
+          mfaRequired('Subscription delegations are not configured'),
+        );
+      });
+
+      it.each([
+        ['the monthly limit', 'maxMonthlyAmount', MONTHLY_PERIOD],
+        ['the yearly limit', 'maxYearlyAmount', YEARLY_PERIOD],
+      ] as const)(
+        'requires MFA when %s is not a valid amount',
+        async (_description, limit, periodDuration) => {
+          expect(
+            evaluate(
+              {
+                method: 'signTypedData',
+                address: MONEY_ACCOUNT,
+                version: 'V4',
+                data: await getDelegationTypedData(
+                  buildSubscriptionDelegation({
+                    periodDuration,
+                    periodAmount: 1n,
+                  }),
+                ),
+              },
+              {
+                config: {
+                  ...CONFIG,
+                  subscription: { ...SUBSCRIPTION, [limit]: '-1' },
+                },
+              },
+            ),
+          ).toStrictEqual(
+            mfaRequired('Subscription delegation limit is not configured'),
+          );
+        },
+      );
+
+      it('requires MFA for another token', async () => {
+        expect(
+          await evaluateDelegation(
+            buildSubscriptionDelegation({ tokenAddress: MUSD }),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Subscription delegation token is not whitelisted'),
+        );
+      });
+
+      it.each([
+        ['a week', 7 * 24 * 60 * 60],
+        ['a 30-day month', 30 * 24 * 60 * 60],
+      ])(
+        'requires MFA for a period of %s',
+        async (_description, periodDuration) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount: 1n }),
+            ),
+          ).toStrictEqual(
+            mfaRequired(
+              'Subscription delegation period is not a month or a year',
+            ),
+          );
+        },
+      );
+
+      it.each([
+        [
+          'a monthly amount above the monthly limit',
+          MONTHLY_PERIOD,
+          BigInt(SUBSCRIPTION.maxMonthlyAmount) + 1n,
+        ],
+        [
+          'a yearly amount over a month',
+          MONTHLY_PERIOD,
+          BigInt(SUBSCRIPTION.maxYearlyAmount),
+        ],
+        [
+          'a yearly amount above the yearly limit',
+          YEARLY_PERIOD,
+          BigInt(SUBSCRIPTION.maxYearlyAmount) + 1n,
+        ],
+      ])(
+        'requires MFA for %s',
+        async (_description, periodDuration, periodAmount) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount }),
+            ),
+          ).toStrictEqual(
+            mfaRequired('Subscription delegation amount is above its limit'),
+          );
+        },
+      );
+
+      it('requires MFA for a payment to another recipient', async () => {
+        expect(
+          await evaluateDelegation(
+            buildSubscriptionDelegation({ recipient: RECIPIENT }),
+          ),
+        ).toStrictEqual(
+          mfaRequired(
+            'Subscription delegation does not only pay the subscription treasury',
+          ),
+        );
+      });
+
+      it.each([
+        [
+          'from another offset',
+          createAllowedCalldataTerms({
+            startIndex: 4,
+            value: encodeTransferToPrefix(SUBSCRIPTION_TREASURY).replace(
+              '0xa9059cbb',
+              '0x',
+            ) as Hex,
+          }),
+        ],
+        [
+          'for another method',
+          createAllowedCalldataTerms({
+            startIndex: 0,
+            value: encodeTransferToPrefix(SUBSCRIPTION_TREASURY).replace(
+              '0xa9059cbb',
+              '0x095ea7b3',
+            ) as Hex,
+          }),
+        ],
+      ])(
+        'requires MFA for calldata allowed %s',
+        async (_description, terms) => {
+          const delegation = buildSubscriptionDelegation();
+          delegation.caveats[1].terms = terms;
+
+          expect(await evaluateDelegation(delegation)).toStrictEqual(
+            mfaRequired(
+              'Subscription delegation does not only pay the subscription treasury',
+            ),
+          );
+        },
+      );
+
+      it.each([
+        [
+          'a caveat is missing',
+          (caveats: UnsignedDelegation['caveats']): void => {
+            caveats.pop();
+          },
+        ],
+        [
+          'there is an extra caveat',
+          (caveats: UnsignedDelegation['caveats']): void => {
+            caveats.push({
+              enforcer: CONTRACTS.ValueLteEnforcer,
+              terms: createValueLteTerms({ maxValue: 0n }),
+              args: '0x',
+            });
+          },
+        ],
+        [
+          'a caveat is duplicated',
+          (caveats: UnsignedDelegation['caveats']): void => {
+            caveats[1] = { ...caveats[0] };
+          },
+        ],
+      ])('requires MFA when %s', async (_description, modify) => {
+        const delegation = buildSubscriptionDelegation();
+        modify(delegation.caveats);
+
+        expect(await evaluateDelegation(delegation)).toStrictEqual(
+          mfaRequired('Subscription delegation caveats are not whitelisted'),
+        );
+      });
+
+      it('requires MFA for a subscription delegation to another delegate', async () => {
+        const delegation = buildSubscriptionDelegation();
+        delegation.delegate = RECIPIENT;
+
+        expect(await evaluateDelegation(delegation)).toStrictEqual(
+          mfaRequired('Delegation delegate is not whitelisted'),
+        );
+      });
+
+      it('requires MFA for malformed period terms', async () => {
+        const delegation = buildSubscriptionDelegation();
+        delegation.caveats[0].terms = `${delegation.caveats[0].terms}00`;
+
+        expect(getReason(await evaluateDelegation(delegation))).toMatch(
+          MALFORMED_REASON,
+        );
+      });
+    });
+
     describe('single-use vault deposit delegations', () => {
       it.each([
         ['the extension', false],
@@ -1125,6 +1620,38 @@ describe('getMfaRequirement', () => {
         },
       );
 
+      it.each([
+        ['the extension', false],
+        ['Mobile', true],
+      ])(
+        'whitelists a deposit with a deadline and relay redeemers, with caveats ordered as %s orders them',
+        async (_client, mobileOrder) => {
+          expect(
+            await evaluateDelegation(
+              buildSingleUseDelegation(buildDepositCalls(), {
+                mobileOrder,
+                deadline: 1_800_000_000,
+                redeemers: [RECIPIENT, MUSD],
+              }),
+            ),
+          ).toStrictEqual(whitelistedAs('vault-deposit-delegation'));
+        },
+      );
+
+      it('requires MFA for a withdrawal with relay redeemers', async () => {
+        expect(
+          await evaluateDelegation(
+            buildSingleUseDelegation(buildWithdrawCalls(), {
+              redeemers: [RECIPIENT],
+            }),
+          ),
+        ).toStrictEqual(
+          mfaRequired(
+            'Delegation executions are not a vault deposit or Rewards claim',
+          ),
+        );
+      });
+
       it('requires MFA for a withdrawal with a deadline', async () => {
         expect(
           await evaluateDelegation(
@@ -1133,7 +1660,9 @@ describe('getMfaRequirement', () => {
             }),
           ),
         ).toStrictEqual(
-          mfaRequired('Delegation executions are not a vault deposit'),
+          mfaRequired(
+            'Delegation executions are not a vault deposit or Rewards claim',
+          ),
         );
       });
 
@@ -1167,7 +1696,9 @@ describe('getMfaRequirement', () => {
         expect(
           await evaluateDelegation(buildSingleUseDelegation(executions)),
         ).toStrictEqual(
-          mfaRequired('Delegation executions are not a vault deposit'),
+          mfaRequired(
+            'Delegation executions are not a vault deposit or Rewards claim',
+          ),
         );
       });
 
@@ -1266,7 +1797,9 @@ describe('getMfaRequirement', () => {
           ],
         ])('requires MFA when %s', async (_description, modify) => {
           expect(await evaluateModifiedDeposit(modify)).toStrictEqual(
-            mfaRequired('Delegation executions are not a vault deposit'),
+            mfaRequired(
+              'Delegation executions are not a vault deposit or Rewards claim',
+            ),
           );
         });
 
@@ -1276,7 +1809,9 @@ describe('getMfaRequirement', () => {
               buildSingleUseDelegation(buildDepositCalls({ amount: 0n })),
             ),
           ).toStrictEqual(
-            mfaRequired('Delegation executions are not a vault deposit'),
+            mfaRequired(
+              'Delegation executions are not a vault deposit or Rewards claim',
+            ),
           );
         });
       });
@@ -1448,6 +1983,17 @@ describe('getMfaRequirement', () => {
           },
         ],
         [
+          'there are two redeemer allowlists',
+          (caveats: UnsignedDelegation['caveats']): void => {
+            const redeemer = {
+              enforcer: CONTRACTS.RedeemerEnforcer,
+              terms: createRedeemerTerms({ redeemers: [RECIPIENT] }),
+              args: '0x' as Hex,
+            };
+            caveats.push(redeemer, redeemer);
+          },
+        ],
+        [
           'there is only LimitedCalls and a deadline',
           (caveats: UnsignedDelegation['caveats']): void => {
             caveats.pop();
@@ -1482,6 +2028,162 @@ describe('getMfaRequirement', () => {
 
         expect(await evaluateDelegation(delegation)).toStrictEqual(
           whitelistedAs('vault-deposit-delegation'),
+        );
+      });
+    });
+
+    describe('single-use Rewards claim delegations', () => {
+      it.each([
+        ['as individual calls', buildClaimCalls()],
+        ['as the account execute()', [wrapInExecute(buildClaimCalls())]],
+      ])('whitelists a claim pinned %s', async (_case, executions) => {
+        expect(
+          await evaluateDelegation(
+            buildSingleUseDelegation(executions, {
+              mobileOrder: true,
+              deadline: 1_800_000_000,
+              redeemers: [RECIPIENT],
+            }),
+          ),
+        ).toStrictEqual(whitelistedAs('rewards-claim-delegation'));
+      });
+
+      it('whitelists a claim into the premium vault', async () => {
+        const [receive] = buildClaimCalls();
+        expect(
+          await evaluateDelegation(
+            buildSingleUseDelegation([
+              receive,
+              ...buildDepositCalls({ vault: PREMIUM_VAULT }),
+            ]),
+          ),
+        ).toStrictEqual(whitelistedAs('rewards-claim-delegation'));
+      });
+
+      it('whitelists a voucher from the Money Account itself, since the funds still end up as its own vault shares', async () => {
+        const calls = buildClaimCalls();
+        calls[0].callData = calls[0].callData.replace(
+          RECIPIENT.slice(2).toLowerCase(),
+          MONEY_ACCOUNT.slice(2),
+        ) as Hex;
+        expect(calls[0].callData).not.toContain(RECIPIENT.slice(2));
+
+        expect(
+          await evaluateDelegation(buildSingleUseDelegation(calls)),
+        ).toStrictEqual(whitelistedAs('rewards-claim-delegation'));
+      });
+
+      it('compares the voucher recipient case-insensitively', async () => {
+        expect(
+          await evaluateDelegation(
+            buildSingleUseDelegation(
+              buildClaimCalls({ to: MONEY_ACCOUNT.toLowerCase() as Hex }),
+            ),
+          ),
+        ).toStrictEqual(whitelistedAs('rewards-claim-delegation'));
+      });
+
+      it.each<[string, (calls: Execution[]) => Execution[]]>([
+        [
+          'the voucher pays another address',
+          (): Execution[] => buildClaimCalls({ to: RECIPIENT }),
+        ],
+        [
+          'the voucher is for less than the deposit',
+          (calls): Execution[] => [
+            buildClaimCalls({ amount: 999_999n })[0],
+            ...calls.slice(1),
+          ],
+        ],
+        [
+          'the voucher is for more than the deposit',
+          (calls): Execution[] => [
+            buildClaimCalls({ amount: 1_000_001n })[0],
+            ...calls.slice(1),
+          ],
+        ],
+        [
+          'the approval differs from the voucher and deposit',
+          (calls): Execution[] => [
+            calls[0],
+            buildDepositCalls({ amount: 2_000_000n })[0],
+            calls[2],
+          ],
+        ],
+        [
+          'the voucher is on another token',
+          (calls): Execution[] => [
+            { ...calls[0], target: VAULT.boringVault },
+            ...calls.slice(1),
+          ],
+        ],
+        [
+          'the voucher sends native value',
+          (calls): Execution[] => [
+            { ...calls[0], value: 1n },
+            ...calls.slice(1),
+          ],
+        ],
+        [
+          'the first call is not a voucher',
+          (calls): Execution[] => [buildWithdrawCalls()[1], ...calls.slice(1)],
+        ],
+        [
+          'the voucher calldata has trailing bytes',
+          (calls): Execution[] => [
+            { ...calls[0], callData: `${calls[0].callData}00` },
+            ...calls.slice(1),
+          ],
+        ],
+        [
+          'the voucher uses the v, r, s overload',
+          (calls): Execution[] => [
+            {
+              ...calls[0],
+              callData: `0xef55bec6${calls[0].callData.slice(10)}`,
+            },
+            ...calls.slice(1),
+          ],
+        ],
+        ['the deposit is missing', (calls): Execution[] => [calls[0]]],
+        [
+          'the approval is missing',
+          (calls): Execution[] => [calls[0], calls[2]],
+        ],
+        [
+          'the voucher comes after the deposit',
+          (calls): Execution[] => [calls[1], calls[2], calls[0]],
+        ],
+        [
+          'the voucher is repeated',
+          (calls): Execution[] => [calls[0], ...calls],
+        ],
+        [
+          'a transfer follows the deposit',
+          (calls): Execution[] => [...calls, buildWithdrawCalls()[1]],
+        ],
+        [
+          'the deposit is replaced by a withdrawal',
+          (calls): Execution[] => [calls[0], ...buildWithdrawCalls()],
+        ],
+      ])('requires MFA when %s', async (_case, modify) => {
+        expect(
+          await evaluateDelegation(
+            buildSingleUseDelegation(modify(buildClaimCalls())),
+          ),
+        ).toStrictEqual(
+          mfaRequired(
+            'Delegation executions are not a vault deposit or Rewards claim',
+          ),
+        );
+      });
+
+      it('requires MFA for a claim the delegation allows more than once', async () => {
+        const delegation = buildSingleUseDelegation(buildClaimCalls());
+        delegation.caveats[0].terms = createLimitedCallsTerms({ limit: 2 });
+
+        expect(await evaluateDelegation(delegation)).toStrictEqual(
+          mfaRequired('Delegation is not limited to a single call'),
         );
       });
     });

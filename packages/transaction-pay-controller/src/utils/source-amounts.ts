@@ -1,5 +1,6 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { ARBITRUM_USDC_ADDRESS, CHAIN_ID_ARBITRUM } from '../constants.js';
@@ -9,7 +10,9 @@ import type {
 } from '../index.js';
 import { TransactionPayStrategy } from '../index.js';
 import { projectLogger } from '../logger.js';
+import { isLighterAsset } from '../strategy/server/lighter.js';
 import type {
+  EvmPaymentToken,
   GetBalanceCallback,
   GetBalanceResponse,
   TransactionPaySourceAmount,
@@ -17,7 +20,13 @@ import type {
   TransactionPayRequiredToken,
 } from '../types.js';
 import { isPerpsDepositTransaction } from './perps.js';
-import { getTokenFiatRate, isSameToken } from './token.js';
+import {
+  buildCaipAssetType,
+  getAssetFiatRate,
+  getEvmAsset,
+  getPostQuoteDestinationToken,
+  isSameToken,
+} from './token.js';
 import { getTransaction } from './transaction.js';
 
 const log = createModuleLogger(projectLogger, 'source-amounts');
@@ -60,11 +69,19 @@ export function updateSourceAmounts(
   // For post-quote flows, source amounts are calculated differently
   // The source is the transaction's required token, not the selected token
   if (isPostQuote) {
+    const evmPaymentToken = getPostQuoteDestinationToken(paymentToken);
+
+    if (!evmPaymentToken) {
+      throw new Error(
+        'Post-quote payment tokens must be EVM tokens or perps balances',
+      );
+    }
+
     const { isHyperliquidSource, isPolymarketDepositWallet, paymentOverride } =
       transactionData;
     const sourceAmounts = calculatePostQuoteSourceAmounts(
       tokens,
-      paymentToken,
+      evmPaymentToken,
       isMaxAmount ?? false,
       isHyperliquidSource,
       isPolymarketDepositWallet,
@@ -100,7 +117,8 @@ export function updateSourceAmounts(
 /**
  * Calculate source amounts for post-quote flows.
  * In this flow, the required tokens ARE the source tokens,
- * and the payment token is the target (destination).
+ * and the payment token is the target (destination). A required token the
+ * client declared as a Lighter asset is a synthetic source, like HyperLiquid.
  *
  * @param tokens - Required tokens from the transaction.
  * @param paymentToken - Selected payment/destination token.
@@ -113,31 +131,45 @@ export function updateSourceAmounts(
  */
 function calculatePostQuoteSourceAmounts(
   tokens: TransactionPayRequiredToken[],
-  paymentToken: TransactionPaymentToken,
+  paymentToken: EvmPaymentToken,
   isMaxAmount: boolean,
   isHyperliquidSource?: boolean,
   isPolymarketDepositWallet?: boolean,
   balanceOverride?: GetBalanceResponse,
   hasPaymentOverride?: boolean,
 ): TransactionPaySourceAmount[] {
+  // Synthetic sources and payment overrides are funded from the quote, so a
+  // max with no encoded amount still uses the live balance. Every other
+  // post-quote transfer is funded by the prepended call, which cannot pay a
+  // Relay deposit while its amount is still 0.
+  const isSynthetic = (token: TransactionPayRequiredToken): boolean =>
+    Boolean(isHyperliquidSource) || isLighterAsset(token.assetId);
+
+  const isFundedByPrependedTransfer = (
+    token: TransactionPayRequiredToken,
+  ): boolean =>
+    !isSynthetic(token) && !isPolymarketDepositWallet && !hasPaymentOverride;
+
   return tokens
     .filter((token) => {
       if (token.skipIfBalance) {
         return false;
       }
 
-      // Skip zero amounts (unless max amount, where we use balance)
-      if (token.amountRaw === '0' && !isMaxAmount) {
+      if (
+        token.amountRaw === '0' &&
+        (!isMaxAmount || isFundedByPrependedTransfer(token))
+      ) {
         log('Skipping token as zero amount', { tokenAddress: token.address });
         return false;
       }
 
       // Skip same token on same chain, unless the source is a synthetic
-      // upstream (HyperLiquid HyperCore or Polymarket deposit wallet) that
-      // the strategy renormalizes to a different effective source.
+      // upstream (HyperLiquid HyperCore, Lighter or Polymarket deposit wallet)
+      // that the strategy renormalizes to a different effective source.
       if (
         isSameToken(token, paymentToken) &&
-        !isHyperliquidSource &&
+        !isSynthetic(token) &&
         !isPolymarketDepositWallet
       ) {
         log('Skipping token as same as destination token');
@@ -158,7 +190,7 @@ function calculatePostQuoteSourceAmounts(
       // the original transaction.
       const isCapped =
         isMaxAmount &&
-        !isHyperliquidSource &&
+        !isSynthetic(token) &&
         !isPolymarketDepositWallet &&
         !hasPaymentOverride &&
         token.amountRaw !== '0' &&
@@ -175,6 +207,7 @@ function calculatePostQuoteSourceAmounts(
       return {
         sourceAmountHuman,
         sourceAmountRaw,
+        ...(token.assetId ? { sourceAssetId: token.assetId } : {}),
         sourceBalanceRaw,
         sourceChainId: token.chainId,
         sourceTokenAddress: token.address,
@@ -204,10 +237,9 @@ function calculateSourceAmount(
   isQuoteRequired?: boolean,
   balanceOverride?: GetBalanceResponse,
 ): TransactionPaySourceAmount | undefined {
-  const paymentTokenFiatRate = getTokenFiatRate(
+  const paymentTokenFiatRate = getAssetFiatRate(
     messenger,
-    paymentToken.address,
-    paymentToken.chainId,
+    paymentToken.assetId,
   );
 
   if (!paymentTokenFiatRate) {
@@ -234,7 +266,7 @@ function calculateSourceAmount(
     isQuoteRequired,
   );
 
-  if (isSameToken(token, paymentToken) && !isAlwaysRequired) {
+  if (isSameAsset(token, paymentToken.assetId) && !isAlwaysRequired) {
     log('Skipping token as same as payment token');
     return undefined;
   }
@@ -289,7 +321,9 @@ function isQuoteAlwaysRequired(
   transaction: TransactionMeta,
   isQuoteRequired?: boolean,
 ): boolean {
-  if (isQuoteRequired) {
+  // A Lighter target is a deposit into the Lighter balance, even when the
+  // payment token is the mainnet USDC that stands in for it.
+  if (isQuoteRequired || isLighterAsset(token.assetId)) {
     return true;
   }
 
@@ -324,4 +358,28 @@ function getStrategyContext(
     ),
     transaction,
   };
+}
+
+/**
+ * Check if a required token is the asset identified by a CAIP-19 asset type.
+ *
+ * Both are compared as canonical CAIP-19 asset types, so a native asset keyed
+ * by address and by SLIP-44 coin type, or an address in a different case,
+ * still match.
+ *
+ * @param token - Required token.
+ * @param assetId - CAIP-19 asset type.
+ * @returns True if the required token is the asset.
+ */
+function isSameAsset(
+  token: TransactionPayRequiredToken,
+  assetId: CaipAssetType,
+): boolean {
+  const evmAsset = getEvmAsset(assetId);
+
+  return (
+    evmAsset !== undefined &&
+    buildCaipAssetType(token.chainId, token.address).toLowerCase() ===
+      buildCaipAssetType(evmAsset.chainId, evmAsset.address).toLowerCase()
+  );
 }

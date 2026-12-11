@@ -303,7 +303,7 @@ function createMockFetch({
   return vi
     .fn()
     .mockImplementation(async () =>
-      error ? Promise.reject(error) : Promise.resolve(response),
+      error ? await Promise.reject(error) : await Promise.resolve(response),
     );
 }
 

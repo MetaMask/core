@@ -8,7 +8,7 @@ import type { CreateServicePolicyOptions } from '@metamask/controller-utils';
 import { HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
-import { is } from '@metamask/superstruct';
+import type { Json } from '@metamask/utils';
 
 import { serviceName, SocialServiceErrorMessage } from './social-constants.js';
 import type {
@@ -20,8 +20,10 @@ import type {
   CopyTradeIntentResponse,
   CreateCopyTradeIntentOptions,
   CreateSwapCommentOptions,
+  FeedItem,
   FeedResponse,
   FetchBlockedListOptions,
+  FetchFeedItemByCommentIdOptions,
   FetchFeedOptions,
   FetchFollowersOptions,
   FetchTraderFollowingOptions,
@@ -35,11 +37,16 @@ import type {
   FollowingResponse,
   FollowOptions,
   FollowResponse,
+  GifPageResponse,
+  GifQueryParams,
   LeaderboardResponse,
+  ModerationStatusResponse,
   Position,
   PositionsResponse,
+  QuoteTokensResponse,
   ReactToCommentOptions,
   RemoveCommentReactionOptions,
+  SupportedNetworksResponse,
   SwapCommentResponse,
   TranslateCommentOptions,
   TraderProfileResponse,
@@ -48,23 +55,6 @@ import type {
   UnfollowResponse,
 } from './social-types.js';
 import type { SocialServiceMethodActions } from './SocialService-method-action-types.js';
-import {
-  BlockedContentResponseStruct,
-  BlockedProfilesResponseStruct,
-  CommentEngagementStruct,
-  CommentTranslationStruct,
-  CopyTradeIntentResponseStruct,
-  FollowResponseStruct,
-  FollowersResponseStruct,
-  FollowingResponseStruct,
-  LeaderboardResponseStruct,
-  PositionStruct,
-  PositionsResponseStruct,
-  SwapCommentResponseStruct,
-  TraderProfileResponseStruct,
-  UnfollowResponseStruct,
-  parseFeedResponse,
-} from './structs.js';
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
@@ -83,6 +73,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'fetchMyFollowers',
   'fetchPositionById',
   'fetchFeed',
+  'fetchFeedItemByCommentId',
   'fetchTraderFeed',
   'fetchTokenFeed',
   'reactToComment',
@@ -92,14 +83,20 @@ const MESSENGER_EXPOSED_METHODS = [
   'createCopyTradeIntent',
   'follow',
   'unfollow',
-  'optOutOfLeaderboard',
-  'optInToLeaderboard',
   'refreshNotificationPreferencesCache',
   'block',
   'unblockProfile',
   'fetchBlockedProfiles',
   'fetchBlockedContent',
+  'fetchModerationStatus',
+  'fetchQuoteTokens',
+  'fetchSupportedNetworks',
+  'fetchTrendingGifs',
+  'searchGifs',
 ] as const;
+
+/** Client cache for a GIF page. The social-api caches the provider response. */
+const GIF_STALE_TIME_MS = 60_000;
 
 export type SocialServiceActions =
   | SocialServiceMethodActions
@@ -220,13 +217,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_LEADERBOARD_FAILED,
         );
-        const leaderboardData = (await response.json()) as unknown;
-        if (!is(leaderboardData, LeaderboardResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_LEADERBOARD_INVALID_RESPONSE,
-          );
-        }
-        return leaderboardData;
+        return (await response.json()) as LeaderboardResponse;
       },
     });
 
@@ -260,13 +251,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TRADER_PROFILE_FAILED,
         );
-        const traderProfileData = (await response.json()) as unknown;
-        if (!is(traderProfileData, TraderProfileResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_TRADER_PROFILE_INVALID_RESPONSE,
-          );
-        }
-        return traderProfileData;
+        return (await response.json()) as TraderProfileResponse;
       },
     });
 
@@ -347,13 +332,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_FOLLOWERS_FAILED,
         );
-        const followersData = (await response.json()) as unknown;
-        if (!is(followersData, FollowersResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_FOLLOWERS_INVALID_RESPONSE,
-          );
-        }
-        return followersData;
+        return (await response.json()) as FollowersResponse;
       },
     });
 
@@ -387,13 +366,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TRADER_FOLLOWING_FAILED,
         );
-        const followingData = (await response.json()) as unknown;
-        if (!is(followingData, FollowingResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_TRADER_FOLLOWING_INVALID_RESPONSE,
-          );
-        }
-        return followingData;
+        return (await response.json()) as FollowingResponse;
       },
     });
 
@@ -424,13 +397,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_POSITION_BY_ID_FAILED,
         );
-        const positionData = (await response.json()) as unknown;
-        if (!is(positionData, PositionStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_POSITION_BY_ID_INVALID_RESPONSE,
-          );
-        }
-        return positionData;
+        return (await response.json()) as Position;
       },
     });
 
@@ -514,15 +481,41 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_FEED_FAILED,
         );
-        const feedData = (await response.json()) as unknown;
-        return parseFeedResponse(
-          feedData,
-          SocialServiceErrorMessage.FETCH_FEED_INVALID_RESPONSE,
-        );
+        return (await response.json()) as FeedResponse;
       },
     });
 
     return feedResponse;
+  }
+
+  /**
+   * Fetches one feed item by its author comment UUID using the viewer's bearer
+   * token. Throws an HTTP 404 error when the post is unavailable to the viewer.
+   *
+   * @param options - Options bag.
+   * @param options.commentId - The post's `authorComment.uid`.
+   * @returns The feed item, including the viewer's reaction when present.
+   */
+  async fetchFeedItemByCommentId(
+    options: FetchFeedItemByCommentIdOptions,
+  ): Promise<FeedItem> {
+    const { commentId } = options;
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchFeedItemByCommentId`, { commentId }],
+      staleTime: 0,
+      queryFn: async () => {
+        const url = `${this.#v1Url}/feed/items/by-comment/${encodeURIComponent(commentId)}`;
+        const authHeaders = await this.#getAuthHeaders();
+        const response = await fetch(url, {
+          headers: authHeaders,
+        });
+        SocialService.#throwIfNotOk(
+          response,
+          SocialServiceErrorMessage.FETCH_FEED_ITEM_BY_COMMENT_ID_FAILED,
+        );
+        return (await response.json()) as FeedItem;
+      },
+    });
   }
 
   /**
@@ -582,11 +575,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TRADER_FEED_FAILED,
         );
-        const feedData = (await response.json()) as unknown;
-        return parseFeedResponse(
-          feedData,
-          SocialServiceErrorMessage.FETCH_TRADER_FEED_INVALID_RESPONSE,
-        );
+        return (await response.json()) as FeedResponse;
       },
     });
 
@@ -601,9 +590,7 @@ export class SocialService extends BaseDataService<
    * `scope` or `chains`. Omit `status` to include both open and recently
    * closed positions.
    *
-   * The route is public, but the Authorization header is still sent so the
-   * social-api can hydrate `authorComment.engagement.userReaction` for the
-   * signed-in viewer.
+   * The route is public and does not hydrate viewer-specific reactions.
    *
    * Cursor pagination supports infinite scroll: pass `pagination.olderCursor`
    * from a prior response back as `olderThan` to load older items, and
@@ -649,11 +636,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TOKEN_FEED_FAILED,
         );
-        const feedData = (await response.json()) as unknown;
-        return parseFeedResponse(
-          feedData,
-          SocialServiceErrorMessage.FETCH_TOKEN_FEED_INVALID_RESPONSE,
-        );
+        return (await response.json()) as FeedResponse;
       },
     });
 
@@ -691,13 +674,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.REACT_TO_COMMENT_FAILED,
         );
-        const metrics = (await response.json()) as unknown;
-        if (!is(metrics, CommentEngagementStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.REACT_TO_COMMENT_INVALID_RESPONSE,
-          );
-        }
-        return metrics;
+        return (await response.json()) as CommentEngagement;
       },
     });
   }
@@ -731,13 +708,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.REMOVE_COMMENT_REACTION_FAILED,
         );
-        const metrics = (await response.json()) as unknown;
-        if (!is(metrics, CommentEngagementStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.REMOVE_COMMENT_REACTION_INVALID_RESPONSE,
-          );
-        }
-        return metrics;
+        return (await response.json()) as CommentEngagement;
       },
     });
   }
@@ -791,13 +762,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.CREATE_SWAP_COMMENT_FAILED,
         );
-        const comment = (await response.json()) as unknown;
-        if (!is(comment, SwapCommentResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.CREATE_SWAP_COMMENT_INVALID_RESPONSE,
-          );
-        }
-        return comment;
+        return (await response.json()) as SwapCommentResponse;
       },
     });
   }
@@ -836,13 +801,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.TRANSLATE_COMMENT_FAILED,
         );
-        const translation = (await response.json()) as unknown;
-        if (!is(translation, CommentTranslationStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.TRANSLATE_COMMENT_INVALID_RESPONSE,
-          );
-        }
-        return translation;
+        return (await response.json()) as CommentTranslation;
       },
     });
   }
@@ -886,13 +845,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_FAILED,
         );
-        const intent = (await response.json()) as unknown;
-        if (!is(intent, CopyTradeIntentResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_INVALID_RESPONSE,
-          );
-        }
-        return intent;
+        return (await response.json()) as CopyTradeIntentResponse;
       },
     });
   }
@@ -921,13 +874,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_FOLLOWING_FAILED,
         );
-        const followingData = (await response.json()) as unknown;
-        if (!is(followingData, FollowingResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_FOLLOWING_INVALID_RESPONSE,
-          );
-        }
-        return followingData;
+        return (await response.json()) as FollowingResponse;
       },
     });
 
@@ -966,13 +913,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_MY_FOLLOWERS_FAILED,
         );
-        const followersData = (await response.json()) as unknown;
-        if (!is(followersData, FollowersResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_MY_FOLLOWERS_INVALID_RESPONSE,
-          );
-        }
-        return followersData;
+        return (await response.json()) as FollowersResponse;
       },
     });
 
@@ -1007,11 +948,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FOLLOW_FAILED,
         );
-        const followData = (await response.json()) as unknown;
-        if (!is(followData, FollowResponseStruct)) {
-          throw new Error(SocialServiceErrorMessage.FOLLOW_INVALID_RESPONSE);
-        }
-        return followData;
+        return (await response.json()) as FollowResponse;
       },
     });
 
@@ -1050,61 +987,11 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.UNFOLLOW_FAILED,
         );
-        const unfollowData = (await response.json()) as unknown;
-        if (!is(unfollowData, UnfollowResponseStruct)) {
-          throw new Error(SocialServiceErrorMessage.UNFOLLOW_INVALID_RESPONSE);
-        }
-        return unfollowData;
+        return (await response.json()) as UnfollowResponse;
       },
     });
 
     return unfollowResponse;
-  }
-
-  /**
-   * Opts the current user out of the PnL leaderboard.
-   */
-  async optOutOfLeaderboard(): Promise<void> {
-    await this.fetchQuery({
-      queryKey: [`${this.name}:optOutOfLeaderboard`],
-      staleTime: 0,
-      queryFn: async () => {
-        const url = `${this.#v1Url}/leaderboard/opt-out`;
-        const authHeaders = await this.#getAuthHeaders();
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: authHeaders,
-        });
-        SocialService.#throwIfNotOk(
-          response,
-          SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED,
-        );
-        return null;
-      },
-    });
-  }
-
-  /**
-   * Opts the current user back into the PnL leaderboard.
-   */
-  async optInToLeaderboard(): Promise<void> {
-    await this.fetchQuery({
-      queryKey: [`${this.name}:optInToLeaderboard`],
-      staleTime: 0,
-      queryFn: async () => {
-        const url = `${this.#v1Url}/leaderboard/opt-in`;
-        const authHeaders = await this.#getAuthHeaders();
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: authHeaders,
-        });
-        SocialService.#throwIfNotOk(
-          response,
-          SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED,
-        );
-        return null;
-      },
-    });
   }
 
   /**
@@ -1242,13 +1129,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_BLOCKED_PROFILES_FAILED,
         );
-        const blockedProfiles = (await response.json()) as unknown;
-        if (!is(blockedProfiles, BlockedProfilesResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_BLOCKED_PROFILES_INVALID_RESPONSE,
-          );
-        }
-        return blockedProfiles;
+        return (await response.json()) as BlockedProfilesResponse;
       },
     });
   }
@@ -1286,13 +1167,142 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_BLOCKED_CONTENT_FAILED,
         );
-        const blockedContent = (await response.json()) as unknown;
-        if (!is(blockedContent, BlockedContentResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_BLOCKED_CONTENT_INVALID_RESPONSE,
-          );
-        }
-        return blockedContent;
+        return (await response.json()) as BlockedContentResponse;
+      },
+    });
+  }
+
+  /**
+   * Fetches whether the moderation team has banned the current user.
+   *
+   * Calls `GET ${baseUrl}/moderation/status`. The caller is identified
+   * server-side from the JWT sub claim carried in the Authorization header.
+   *
+   * @returns The current user's ban status, with the reason they may be shown.
+   */
+  async fetchModerationStatus(): Promise<ModerationStatusResponse> {
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchModerationStatus`],
+      staleTime: 0,
+      queryFn: async () => {
+        const authHeaders = await this.#getAuthHeaders();
+        const response = await fetch(`${this.#v1Url}/moderation/status`, {
+          headers: authHeaders,
+        });
+        SocialService.#throwIfNotOk(
+          response,
+          SocialServiceErrorMessage.FETCH_MODERATION_STATUS_FAILED,
+        );
+        return (await response.json()) as ModerationStatusResponse;
+      },
+    });
+  }
+
+  /**
+   * Fetches native, wrapped native, and stablecoin assets that do not produce
+   * indexed positions.
+   *
+   * Calls `GET ${baseUrl}/tokens/quote-tokens`.
+   *
+   * @returns CAIP-19 ids grouped by asset category.
+   */
+  async fetchQuoteTokens(): Promise<QuoteTokensResponse> {
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchQuoteTokens`],
+      queryFn: async () => {
+        const authHeaders = await this.#getAuthHeaders();
+        const response = await fetch(`${this.#v1Url}/tokens/quote-tokens`, {
+          headers: authHeaders,
+        });
+        SocialService.#throwIfNotOk(
+          response,
+          SocialServiceErrorMessage.FETCH_QUOTE_TOKENS_FAILED,
+        );
+        return (await response.json()) as QuoteTokensResponse;
+      },
+    });
+  }
+
+  /**
+   * Fetches the networks social-api supports.
+   *
+   * Calls `GET ${baseUrl}/supportedNetworks`.
+   *
+   * @returns CAIP-2 chain ids, split into fully and partially supported.
+   */
+  async fetchSupportedNetworks(): Promise<SupportedNetworksResponse> {
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchSupportedNetworks`],
+      queryFn: async () => {
+        const authHeaders = await this.#getAuthHeaders();
+        const response = await fetch(`${this.#v1Url}/supportedNetworks`, {
+          headers: authHeaders,
+        });
+        SocialService.#throwIfNotOk(
+          response,
+          SocialServiceErrorMessage.FETCH_SUPPORTED_NETWORKS_FAILED,
+        );
+        return (await response.json()) as SupportedNetworksResponse;
+      },
+    });
+  }
+
+  /**
+   * Fetches a page of trending GIFs through the social-api GIF proxy.
+   *
+   * Calls `GET ${baseUrl}/gifs/trending`. Query parameters are forwarded
+   * unchanged, and the return value is the provider page itself.
+   *
+   * @param params - Provider query parameters (`page`, `per_page`, `locale`,
+   * `content_filter`, `format_filter`, and any others the caller sets).
+   * @returns The GIF page response.
+   */
+  async fetchTrendingGifs(params?: GifQueryParams): Promise<GifPageResponse> {
+    return this.#fetchGifPage('trending', params);
+  }
+
+  /**
+   * Searches GIFs through the social-api GIF proxy.
+   *
+   * Calls `GET ${baseUrl}/gifs/search`. Query parameters are forwarded
+   * unchanged, and the return value is the provider page itself.
+   *
+   * @param params - Provider query parameters. `q` is the search text.
+   * @returns The GIF page response.
+   */
+  async searchGifs(params?: GifQueryParams): Promise<GifPageResponse> {
+    return this.#fetchGifPage('search', params);
+  }
+
+  /**
+   * Fetches one GIF proxy page and returns the provider body unchanged.
+   *
+   * @param resource - `trending` or `search`.
+   * @param params - Provider query parameters, forwarded as-is.
+   * @returns The GIF page response.
+   */
+  async #fetchGifPage(
+    resource: 'trending' | 'search',
+    params?: GifQueryParams,
+  ): Promise<GifPageResponse> {
+    const method = resource === 'trending' ? 'fetchTrendingGifs' : 'searchGifs';
+    const failedMessage =
+      resource === 'trending'
+        ? SocialServiceErrorMessage.FETCH_TRENDING_GIFS_FAILED
+        : SocialServiceErrorMessage.FETCH_SEARCH_GIFS_FAILED;
+
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:${method}`, gifQueryCacheKey(params)],
+      staleTime: GIF_STALE_TIME_MS,
+      queryFn: async () => {
+        const url = new URL(`${this.#v1Url}/gifs/${resource}`);
+        appendGifQuery(url, params);
+        const authHeaders = await this.#getAuthHeaders();
+        const response = await fetch(url.toString(), {
+          headers: authHeaders,
+        });
+        SocialService.#throwIfNotOk(response, failedMessage);
+        return (await response.json()) as GifPageResponse;
       },
     });
   }
@@ -1314,10 +1324,6 @@ export class SocialService extends BaseDataService<
       status === 'open'
         ? SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_FAILED
         : SocialServiceErrorMessage.FETCH_CLOSED_POSITIONS_FAILED;
-    const invalidMessage =
-      status === 'open'
-        ? SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_INVALID_RESPONSE
-        : SocialServiceErrorMessage.FETCH_CLOSED_POSITIONS_INVALID_RESPONSE;
 
     const positionsResponse = await this.fetchQuery({
       queryKey: [
@@ -1354,14 +1360,50 @@ export class SocialService extends BaseDataService<
           headers: authHeaders,
         });
         SocialService.#throwIfNotOk(response, failedMessage);
-        const positionsData = (await response.json()) as unknown;
-        if (!is(positionsData, PositionsResponseStruct)) {
-          throw new Error(invalidMessage);
-        }
-        return positionsData;
+        return (await response.json()) as PositionsResponse;
       },
     });
 
     return positionsResponse;
+  }
+}
+
+/**
+ * Appends GIF query parameters without renaming or defaulting them.
+ *
+ * @param url - URL to mutate.
+ * @param params - Provider query parameters. `undefined` values are omitted.
+ */
+/**
+ * Cache key for a GIF query. `undefined` values are dropped so the key is JSON.
+ *
+ * @param params - Provider query parameters.
+ * @returns A JSON object, or `null` when no params were passed.
+ */
+function gifQueryCacheKey(
+  params: GifQueryParams | undefined,
+): { [prop: string]: Json } | null {
+  if (!params) {
+    return null;
+  }
+  const serialized: { [prop: string]: Json } = {};
+  for (const key of Object.keys(params).sort()) {
+    const value = params[key];
+    if (value !== undefined) {
+      serialized[key] = value;
+    }
+  }
+  return serialized;
+}
+
+function appendGifQuery(url: URL, params: GifQueryParams | undefined): void {
+  if (!params) {
+    return;
+  }
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) {
+      continue;
+    }
+    url.searchParams.append(key, String(value));
   }
 }

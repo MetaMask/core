@@ -95,115 +95,7 @@
     }
   },
   "packages/assets-controller/src/AssetsController.test.ts": {
-    "TS2322": {
-      "count": 12
-    },
-    "TS2345": {
-      "count": 1
-    },
     "TS2352": {
-      "count": 2
-    },
-    "TS2445": {
-      "count": 2
-    },
-    "TS2493": {
-      "count": 1
-    },
-    "TS2532": {
-      "count": 1
-    },
-    "TS2554": {
-      "count": 9
-    },
-    "TS2739": {
-      "count": 4
-    },
-    "TS2820": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/__fixtures__/scam-token-cleanup/captureTokenApiResponses.ts": {
-    "TS2724": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/__fixtures__/spamWalletState.ts": {
-    "TS2322": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/data-sources/AccountActivityDataSource.test.ts": {
-    "TS2322": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/data-sources/AccountsApiDataSource.test.ts": {
-    "TS2322": {
-      "count": 2
-    },
-    "TS2339": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/data-sources/RpcDataSource.test.ts": {
-    "TS2353": {
-      "count": 8
-    }
-  },
-  "packages/assets-controller/src/data-sources/SnapDataSource.test.ts": {
-    "TS2353": {
-      "count": 2
-    }
-  },
-  "packages/assets-controller/src/middlewares/CustomAssetGraduationMiddleware.test.ts": {
-    "TS2554": {
-      "count": 2
-    }
-  },
-  "packages/assets-controller/src/middlewares/ParallelMiddleware.test.ts": {
-    "TS2418": {
-      "count": 3
-    }
-  },
-  "packages/assets-controller/src/middlewares/RpcFallbackMiddleware.test.ts": {
-    "TS18048": {
-      "count": 5
-    },
-    "TS2532": {
-      "count": 2
-    }
-  },
-  "packages/assets-controller/src/pipeline/buildWsUpdateSources.price-updates.integration.test.ts": {
-    "TS18048": {
-      "count": 2
-    },
-    "TS2322": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/pipeline/buildWsUpdateSources.test.ts": {
-    "TS2540": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/selectors/balance.test.ts": {
-    "TS2322": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/utils/assetVisibility.test.ts": {
-    "TS2353": {
-      "count": 1
-    }
-  },
-  "packages/assets-controller/src/utils/formatExchangeRatesForBridge.test.ts": {
-    "TS2339": {
-      "count": 10
-    }
-  },
-  "packages/assets-controller/src/utils/native-assets.test.ts": {
-    "TS7053": {
       "count": 1
     }
   },
@@ -353,19 +245,13 @@
       "count": 5
     }
   },
-  "packages/bridge-status-controller/src/bridge-status-controller.intent-manager.test.ts": {
-    "TS2307": {
+  "packages/bridge-status-controller/src/bridge-status-controller.deposit.test.ts": {
+    "TS6305": {
       "count": 1
     }
   },
   "packages/bridge-status-controller/src/bridge-status-controller.intent.test.ts": {
     "TS2322": {
-      "count": 2
-    },
-    "TS2345": {
-      "count": 1
-    },
-    "TS2741": {
       "count": 2
     }
   },
@@ -374,12 +260,14 @@
       "count": 1
     }
   },
-  "packages/bridge-status-controller/src/utils/metrics.test.ts": {
-    "TS2345": {
+  "packages/bridge-status-controller/src/bridge-status-controller.withdraw.test.ts": {
+    "TS6305": {
       "count": 1
-    },
-    "TS2353": {
-      "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/utils/with-mm-pay-approval.test.ts": {
+    "TS6305": {
+      "count": 1
     }
   },
   "packages/chain-agnostic-permission/src/operators/caip-permission-operator-session-scopes.test.ts": {
@@ -402,20 +290,8 @@
     }
   },
   "packages/client-utils/src/mappers/helpers/transactions.test.ts": {
-    "TS2322": {
-      "count": 9
-    },
-    "TS2345": {
-      "count": 1
-    },
     "TS2352": {
       "count": 12
-    },
-    "TS2739": {
-      "count": 3
-    },
-    "TS2741": {
-      "count": 1
     }
   },
   "packages/client-utils/test/fixtures/api-transactions.ts": {
@@ -442,9 +318,6 @@
     "TS2322": {
       "count": 1
     },
-    "TS2339": {
-      "count": 3
-    },
     "TS2349": {
       "count": 1
     },
@@ -465,6 +338,17 @@
   "packages/core-backend/src/ws/ohlcv/OHLCVService.test.ts": {
     "TS2741": {
       "count": 1
+    }
+  },
+  "packages/eth-sig-util/src/sign-typed-data.test.ts": {
+    "TS2351": {
+      "count": 1
+    },
+    "TS2593": {
+      "count": 1
+    },
+    "TS7053": {
+      "count": 18
     }
   },
   "packages/geolocation-controller/src/geolocation-api-service/geolocation-api-service.test.ts": {
@@ -523,7 +407,7 @@
   },
   "packages/money-account-api-data-service/src/money-account-api-data-service.test.ts": {
     "TS2322": {
-      "count": 8
+      "count": 10
     }
   },
   "packages/multichain-account-service/src/MultichainAccountService.test.ts": {
@@ -575,11 +459,6 @@
       "count": 1
     },
     "TS2740": {
-      "count": 1
-    }
-  },
-  "packages/multichain-network-controller/src/MultichainNetworkController/MultichainNetworkController.test.ts": {
-    "TS2741": {
       "count": 1
     }
   },
@@ -688,9 +567,6 @@
     "TS2339": {
       "count": 1
     },
-    "TS2554": {
-      "count": 1
-    },
     "TS7005": {
       "count": 189
     },
@@ -712,9 +588,6 @@
   "packages/perps-controller/tests/src/providers/AggregatedPerpsProvider.test.ts": {
     "TS18048": {
       "count": 8
-    },
-    "TS2304": {
-      "count": 1
     },
     "TS2339": {
       "count": 15
@@ -851,9 +724,6 @@
   "packages/perps-controller/tests/src/services/TradingService.test.ts": {
     "TS2339": {
       "count": 3
-    },
-    "TS2741": {
-      "count": 2
     }
   },
   "packages/perps-controller/tests/src/utils/hyperLiquidOrderBookProcessor.test.ts": {
@@ -893,14 +763,6 @@
     },
     "TS2339": {
       "count": 1
-    }
-  },
-  "packages/ramps-controller/src/NeoBankService.test.ts": {
-    "TS2322": {
-      "count": 2
-    },
-    "TS2345": {
-      "count": 2
     }
   },
   "packages/ramps-controller/src/NeoBankService.ts": {
@@ -1091,9 +953,6 @@
   "packages/transaction-pay-controller/src/strategy/across/AcrossStrategy.test.ts": {
     "TS2352": {
       "count": 5
-    },
-    "TS2741": {
-      "count": 2
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/across-quotes.test.ts": {
@@ -1147,9 +1006,6 @@
   "packages/transaction-pay-controller/src/strategy/relay/RelayStrategy.test.ts": {
     "TS2352": {
       "count": 4
-    },
-    "TS2741": {
-      "count": 2
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/hyperliquid-withdraw.test.ts": {
@@ -1158,9 +1014,6 @@
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-api.test.ts": {
-    "TS2741": {
-      "count": 2
-    },
     "TS2820": {
       "count": 1
     }
@@ -1222,9 +1075,6 @@
   "packages/transaction-pay-controller/src/strategy/server/server-submit.test.ts": {
     "TS2339": {
       "count": 3
-    },
-    "TS2353": {
-      "count": 2
     },
     "TS7006": {
       "count": 1

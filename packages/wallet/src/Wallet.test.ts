@@ -1,4 +1,8 @@
 import { getDefaultAddressBookControllerState } from '@metamask/address-book-controller';
+import {
+  Caip25CaveatType,
+  Caip25EndowmentPermissionName,
+} from '@metamask/chain-agnostic-permission';
 import { getDefaultClaimsControllerState } from '@metamask/claims-controller';
 import {
   ClientController,
@@ -22,6 +26,7 @@ import {
   getDefaultShieldControllerState,
   ShieldController,
 } from '@metamask/shield-controller';
+import { SignatureController } from '@metamask/signature-controller';
 import { InMemoryStorageAdapter } from '@metamask/storage-service';
 import { Json } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
@@ -76,12 +81,17 @@ function getInstanceOptions(): WalletOptions['instanceOptions'] {
     },
     clientConfigApiService: CLIENT_CONFIG_API_SERVICE_OPTIONS,
     remoteFeatureFlagController: {},
+    claimsService: { baseUrl: 'https://claims.test' },
+    shieldApiService: { baseUrl: 'https://shield.test' },
+    subscriptionService: { baseUrl: 'https://subscription.test' },
   };
 }
 
-async function setupWallet(): Promise<Wallet> {
+async function setupWallet(
+  instanceOptions: Partial<WalletOptions['instanceOptions']> = {},
+): Promise<Wallet> {
   const wallet = new Wallet({
-    instanceOptions: getInstanceOptions(),
+    instanceOptions: { ...getInstanceOptions(), ...instanceOptions },
   });
 
   await importSecretRecoveryPhrase(wallet, TEST_PASSWORD, TEST_SRP);
@@ -206,7 +216,7 @@ describe('Wallet', () => {
 
     const results = await wallet.init();
 
-    expect(results).toHaveLength(11);
+    expect(results).toHaveLength(12);
   });
 
   it('disallows modifying the messenger', async () => {
@@ -502,6 +512,82 @@ describe('Wallet', () => {
         ),
       ).toBe(false);
     });
+
+    describe('CAIP-25 permission', () => {
+      const SOLANA_SCOPE = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+      const SOLANA_ACCOUNT = `${SOLANA_SCOPE}:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z`;
+
+      function grantCaip25(
+        wallet: Wallet,
+        scope: string,
+        account: string,
+      ): void {
+        wallet.getInstance('PermissionController').grantPermissions({
+          subject: { origin: 'https://example.com' },
+          approvedPermissions: {
+            [Caip25EndowmentPermissionName]: {
+              caveats: [
+                {
+                  type: Caip25CaveatType,
+                  value: {
+                    requiredScopes: {},
+                    optionalScopes: { [scope]: { accounts: [account] } },
+                    sessionProperties: {},
+                    isMultichainOrigin: false,
+                  },
+                },
+              ],
+            },
+          },
+        });
+      }
+
+      it('can be granted for EVM accounts', async () => {
+        const wallet = await setupWallet();
+        const [{ address }] = wallet.messenger.call(
+          'AccountsController:listAccounts',
+        );
+
+        grantCaip25(wallet, 'eip155:1', `eip155:1:${address}`);
+
+        expect(
+          wallet.messenger.call(
+            'PermissionController:hasPermission',
+            'https://example.com',
+            Caip25EndowmentPermissionName,
+          ),
+        ).toBe(true);
+      });
+
+      it('can not be granted for non-EVM accounts by default', async () => {
+        const wallet = await setupWallet();
+        const walletSupportingScope = await setupWallet({
+          permissionController: { isNonEvmScopeSupported: () => true },
+        });
+
+        expect(() => grantCaip25(wallet, SOLANA_SCOPE, SOLANA_ACCOUNT)).toThrow(
+          `endowment:caip25 error: Received scopeString value(s): ${SOLANA_SCOPE} for caveat of type "authorizedScopes" that are not supported by the wallet.`,
+        );
+        expect(() =>
+          grantCaip25(walletSupportingScope, SOLANA_SCOPE, SOLANA_ACCOUNT),
+        ).toThrow(
+          'endowment:caip25 error: Received account value(s) for caveat of type "authorizedScopes" that are not supported by the wallet.',
+        );
+      });
+
+      it('uses the provided non-EVM hooks', async () => {
+        const wallet = await setupWallet({
+          permissionController: {
+            isNonEvmScopeSupported: () => true,
+            getNonEvmAccountAddresses: () => [SOLANA_ACCOUNT],
+          },
+        });
+
+        expect(() =>
+          grantCaip25(wallet, SOLANA_SCOPE, SOLANA_ACCOUNT),
+        ).not.toThrow();
+      });
+    });
   });
 
   describe('SubjectMetadataController', () => {
@@ -619,6 +705,61 @@ describe('Wallet', () => {
 
       expect(messenger.call('LoggingController:getState').logs).toStrictEqual(
         {},
+      );
+    });
+  });
+
+  describe('SignatureController', () => {
+    it('is wired and exposes its state on the wallet messenger', async () => {
+      const wallet = await setupWallet();
+
+      expect(wallet.getInstance('SignatureController')).toBeInstanceOf(
+        SignatureController,
+      );
+      expect(
+        wallet.messenger.call('SignatureController:getState').signatureRequests,
+      ).toStrictEqual({});
+    });
+
+    it('routes its method actions through the wallet messenger', async () => {
+      const wallet = await setupWallet();
+      const { messenger } = wallet;
+      const { address: from } = messenger.call(
+        'AccountsController:getSelectedAccount',
+      );
+      const { selectedNetworkClientId } = messenger.call(
+        'NetworkController:getState',
+      );
+
+      const origin = 'https://metamask.io';
+
+      const data = '0xFFFFFF';
+
+      const signaturePromise = messenger.call(
+        'SignatureController:newUnsignedPersonalMessage',
+        { from, data, origin },
+        {
+          method: 'personal_sign',
+          params: [data, from],
+          origin,
+          networkClientId: selectedNetworkClientId,
+        },
+      );
+
+      const [requestId] = Object.keys(
+        wallet.state.SignatureController.signatureRequests,
+      );
+
+      await vi.waitFor(() =>
+        expect(
+          messenger.call('ApprovalController:hasRequest', { id: requestId }),
+        ).toBe(true),
+      );
+
+      await messenger.call('ApprovalController:acceptRequest', requestId, {});
+
+      expect(await signaturePromise).toBe(
+        '0x04a77377da6d0c98fe09d8293dc2d8eb712049799bdd4244007af6016f17b2641e053dc911dec1d920fc2a4e9dba45deaacaad97374bb049e07438d479833c2d1c',
       );
     });
   });

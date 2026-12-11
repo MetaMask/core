@@ -11,7 +11,10 @@ import {
   isTransactionPayStrategy,
   TransactionPayStrategy,
 } from './constants.js';
+import type { TransactionPayClientId } from './constants.js';
 import { QuoteRefresher } from './helpers/QuoteRefresher.js';
+import { resumePayTransactions } from './helpers/resume-pay-transactions.js';
+import { createModuleLogger, projectLogger } from './logger.js';
 import type {
   GetAmountDataCallback,
   GetBalanceCallback,
@@ -31,6 +34,8 @@ import type {
 import { getStrategyOrder } from './utils/feature-flags.js';
 import { updateQuotes } from './utils/quotes.js';
 import { updateSourceAmounts } from './utils/source-amounts.js';
+import { getEvmPaymentToken, isPerpsBalanceAsset } from './utils/token.js';
+import { getPayTransactionType } from './utils/transaction-type.js';
 import {
   subscribeAssetChanges,
   subscribeTransactionChanges,
@@ -38,6 +43,7 @@ import {
 
 const MESSENGER_EXPOSED_METHODS = [
   'getAmountData',
+  'getClientId',
   'getDelegationTransaction',
   'getFiatOptions',
   'getPaymentOverrideData',
@@ -48,6 +54,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'updateFiatPayment',
   'updatePaymentToken',
 ] as const;
+
+const log = createModuleLogger(projectLogger, 'TransactionPayController');
 
 const stateMetadata: StateMetadata<TransactionPayControllerState> = {
   transactionData: {
@@ -67,6 +75,8 @@ export class TransactionPayController extends BaseController<
   TransactionPayControllerState,
   TransactionPayControllerMessenger
 > {
+  readonly #clientId?: TransactionPayClientId;
+
   readonly #fiatOptions?: TransactionPayFiatOptions;
 
   readonly #getAmountData?: GetAmountDataCallback;
@@ -88,6 +98,7 @@ export class TransactionPayController extends BaseController<
   readonly #polymarket?: PolymarketCallbacks;
 
   constructor({
+    clientId,
     fiatOptions,
     getAmountData,
     getBalance,
@@ -106,6 +117,7 @@ export class TransactionPayController extends BaseController<
       state: { ...getDefaultState(), ...state },
     });
 
+    this.#clientId = clientId;
     this.#fiatOptions = fiatOptions;
     this.#getAmountData = getAmountData;
     this.#getBalance = getBalance;
@@ -134,9 +146,19 @@ export class TransactionPayController extends BaseController<
 
     // eslint-disable-next-line no-new
     new QuoteRefresher({
+      getBalance: this.#getBalance,
       getStrategies: this.#getStrategiesWithFallback.bind(this),
       messenger,
       updateTransactionData: this.#updateTransactionData.bind(this),
+    });
+
+    // Fire-and-forget: errors are caught and logged inside.
+    this.#scheduleResume();
+  }
+
+  #scheduleResume(): void {
+    resumePayTransactions(this.messenger).catch((error) => {
+      log('Resume error', error);
     });
   }
 
@@ -162,6 +184,7 @@ export class TransactionPayController extends BaseController<
         isPolymarketDepositWallet: transactionData.isPolymarketDepositWallet,
         isPostQuote: transactionData.isPostQuote,
         isQuoteRequired: transactionData.isQuoteRequired,
+        isTrueExactOutput: transactionData.isTrueExactOutput,
         paymentOverride: transactionData.paymentOverride,
         refundTo: transactionData.refundTo,
       };
@@ -213,6 +236,19 @@ export class TransactionPayController extends BaseController<
       messenger: this.messenger,
       updateTransactionData: this.#updateTransactionData.bind(this),
     });
+  }
+
+  /**
+   * Returns the configured client identifier.
+   *
+   * Used to set the `X-Client-Id` header on intents API requests so the
+   * server can distinguish Mobile from Extension traffic. This is
+   * intentionally not stored in controller state.
+   *
+   * @returns The client identifier, if configured.
+   */
+  getClientId(): TransactionPayClientId | undefined {
+    return this.#clientId;
   }
 
   /**
@@ -334,6 +370,7 @@ export class TransactionPayController extends BaseController<
       const originalTokens = current?.tokens;
       const originalIsMaxAmount = current?.isMaxAmount;
       const originalIsPostQuote = current?.isPostQuote;
+      const originalIsTrueExactOutput = current?.isTrueExactOutput;
       const originalAccountOverride = current?.accountOverride;
       const originalFiatPaymentAmount = current?.fiatPayment?.amountFiat;
       const originalFiatPaymentMethodId =
@@ -352,9 +389,7 @@ export class TransactionPayController extends BaseController<
       fn(current);
 
       const isPaymentTokenUpdated =
-        current.paymentToken?.address?.toLowerCase() !==
-          originalPaymentToken?.address?.toLowerCase() ||
-        current.paymentToken?.chainId !== originalPaymentToken?.chainId;
+        current.paymentToken?.assetId !== originalPaymentToken?.assetId;
 
       const isPaymentTokenBalanceUpdated =
         current.paymentToken?.balanceRaw !== originalPaymentToken?.balanceRaw;
@@ -407,7 +442,15 @@ export class TransactionPayController extends BaseController<
         );
       }
 
-      if (isFiatAmountUpdated || isFiatPaymentMethodUpdated) {
+      // The source amounts do not depend on the pricing basis, but the quotes do.
+      const isTrueExactOutputUpdated =
+        current.isTrueExactOutput !== originalIsTrueExactOutput;
+
+      if (
+        isFiatAmountUpdated ||
+        isFiatPaymentMethodUpdated ||
+        isTrueExactOutputUpdated
+      ) {
         shouldUpdateQuotes = true;
       }
     });
@@ -441,13 +484,20 @@ export class TransactionPayController extends BaseController<
       return validStrategies;
     }
 
-    const paymentToken = transactionData?.paymentToken;
+    // A Perps balance, as the source or the destination, has no EVM chain to
+    // match route overrides, and only the server strategy can quote it.
+    if (isPerpsBalanceAsset(transactionData?.paymentToken?.assetId)) {
+      return [TransactionPayStrategy.Server];
+    }
+
+    const evmPaymentToken = getEvmPaymentToken(transactionData?.paymentToken);
 
     return getStrategyOrder(
       this.messenger,
-      paymentToken?.chainId,
-      paymentToken?.address,
-      transaction.type,
+      evmPaymentToken?.chainId,
+      evmPaymentToken?.address,
+      // A Lighter withdraw is created as a batch, so its type is nested.
+      getPayTransactionType(transaction) ?? transaction.type,
       transactionData?.fiatPayment?.selectedPaymentMethodId,
     );
   }

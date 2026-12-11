@@ -7,6 +7,372 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [35.0.2]
+
+### Changed
+
+- Bump `@metamask/ramps-controller` from `^31.1.0` to `^32.0.0` ([#12080](https://github.com/MetaMask/core/pull/12080))
+
+## [35.0.1]
+
+### Changed
+
+- Bump `@metamask/perps-controller` from `^28.0.0` to `^29.0.0` ([#12069](https://github.com/MetaMask/core/pull/12069))
+
+## [35.0.0]
+
+### Added
+
+- Withdraw from Lighter through `ServerStrategy` when a required asset of the transaction has a Lighter `assetId` ([#11730](https://github.com/MetaMask/core/pull/11730))
+  - The client declares the source with the new optional `assetId` on the transaction's `requiredAssets`, such as `lighter:mainnet/perps:usdc`. It is exposed as `TransactionPayRequiredToken.assetId` and becomes the `sourceAssetId` of the post-quote `QuoteRequest`, so no transaction config is needed.
+  - The server quote uses that asset as the source asset and the Lighter account index as the sender.
+  - A `lighterTransfer` step is signed and sent through the `PerpsController:submitLighterTransfer` messenger action.
+  - A failed transfer stops the withdrawal before status polling.
+  - `RelayStrategy` and `AcrossStrategy` do not support the Lighter source asset, as it is not an EVM asset.
+- Deposit into and withdraw from Lighter in flows that also use a payment override, such as a Money Account ([#11779](https://github.com/MetaMask/core/pull/11779))
+  - A Lighter `assetId` on a required asset of a flow that is not post-quote is the deposit target, like the `perpsLighter` payment override, which leaves `paymentOverride` free for `moneyAccount`. A quote is always requested for it.
+  - A Lighter `assetId` on the payment token of a flow that is not post-quote is the source of funds. `updatePaymentToken` accepts it without `AssetsController` data and prices it as the mainnet USDC that stands in for it. Pay does not know its balance, so it is zero and clients supply it through `getBalance`.
+  - Expose the declared target as `QuoteRequest.targetAssetIdOverride`.
+- Transfer between the Lighter and Hyperliquid perps accounts by accepting a perps balance as the payment token of a post-quote flow ([#11799](https://github.com/MetaMask/core/pull/11799))
+  - `updatePaymentToken` accepts `lighter:mainnet/perps:usdc`, and `hyperliq:mainnet/perps:usdc` in a post-quote flow, without `AssetsController` data. The balance is zero and clients supply it through `getBalance`.
+  - The perps balance is priced as the USDC that stands in for it, and the quote request declares it as `QuoteRequest.targetAssetIdOverride`.
+  - `RelayStrategy` and `AcrossStrategy` do not support a request with a declared target asset.
+  - `updatePaymentToken` also accepts `hyperliq:mainnet/perps:usdc` as the source of funds of a flow that is not post-quote, so a `perpsDeposit` can be paid from the Lighter balance and a `perpsLighterDeposit` from the Hyperliquid balance. A Hyperliquid source sets `QuoteRequest.isHyperliquidSource`.
+  - A perps balance payment token is quoted only by the server strategy, which supports a `perpsWithdraw` to a perps balance and a `perpsDeposit` from a perps balance without the `enabledTransactionTypes` flag.
+- Return a quote error with the new `amount-too-low` reason when the server strategy gets no quote because a provider rejects the amount as below its minimum ([#11779](https://github.com/MetaMask/core/pull/11779))
+- Return a quote error with the new `amount-too-high` reason when the server or Relay strategy gets no quote because the amount is above a provider maximum ([#11932](https://github.com/MetaMask/core/pull/11932))
+  - Add optional `maxAmountUsd` and `alternativeSourceAssets` to `QuoteErrorInfo`, so clients can show the limit and suggest source assets that support higher amounts.
+  - Map `AMOUNT_TOO_HIGH` errors from the Relay quote proxy, including `maxAmountUsd` when present.
+
+### Changed
+
+- **BREAKING:** `TransactionPayControllerMessenger` now requires the `PerpsController:submitLighterTransfer` action ([#11730](https://github.com/MetaMask/core/pull/11730))
+  - Clients must delegate this action to the controller messenger.
+  - Add `@metamask/perps-controller` as a dependency.
+- Send the Lighter transfer for the account that owns the Lighter balance, which is the payer of the quote, instead of the sender of the transaction ([#11779](https://github.com/MetaMask/core/pull/11779))
+  - They are the same account for a withdrawal.
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/ramps-controller` from `^31.0.1` to `^31.1.0` ([#11969](https://github.com/MetaMask/core/pull/11969))
+- Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/sentinel-api-service` from `^2.4.0` to `^2.5.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
+
+## [34.1.0]
+
+### Added
+
+- Price `perpsLighterDepositAndOrder` transactions as `EXACT_OUTPUT` on the target amount in `getQuotePricing` ([#11927](https://github.com/MetaMask/core/pull/11927))
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+
+## [34.0.0]
+
+### Added
+
+- Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
+  - Persist `metamaskPay.provider` and `metamaskPay.requestId` before submitting a single quote, replacing the `requestId` with the ID returned by the server submit when present. Polymarket deposit wallet withdraws are not resumable.
+  - Wait for the source transactions published before the restart and persist their `sourceHash`, failing the transaction if any were never published.
+  - Measure the `elapsedMs` sent with status requests from the parent transaction's `submittedTime`, so the server timeout carries over a restart.
+- Submit the second leg when resuming `ServerStrategy` quotes that require one, including post-quote flows ([#11852](https://github.com/MetaMask/core/pull/11852))
+  - Persist `metamaskPay.paymentOverride` and `metamaskPay.requiresSecondLeg`, and record the submitted second leg in `metamaskPay.secondLegTransactionId`.
+  - Rebuild the second leg on resume from the transaction's required token or, for post-quote flows, the persisted destination token and payment override, and submit it once the intent settles.
+  - Wait for a second leg published before the restart rather than submitting it again.
+
+### Changed
+
+- **BREAKING:** Fail closed in `TransactionPayPublishHook` (throwing `MetaMask Pay: Missing quote` instead of returning `{ transactionHash: undefined }`) when a MetaMask Pay transaction has no executable quote or matching `TransactionPayStrategy.None` no-op quote, skip generating no-op quotes in `QuoteRoutingHelper.shouldSkipNoOpQuote` for post-quote empty token or batch payloads, and skip writing quote updates in `updateQuotes` after a transaction is no longer unapproved ([#11874](https://github.com/MetaMask/core/pull/11874))
+  - Clients must ensure an executable quote (or a matching `TransactionPayStrategy.None` direct-route quote) is present before publishing any MetaMask Pay transaction.
+- Clear `isMaxAmount` in `TransactionPayController.updatePaymentToken` when switching to a native payment token in non-post-quote flows ([#11882](https://github.com/MetaMask/core/pull/11882))
+- Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/ramps-controller` from `^31.0.0` to `^31.0.1` ([#11850](https://github.com/MetaMask/core/pull/11850))
+- Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
+- Let providers that defer calls, such as M0, quote max server requests ([#11836](https://github.com/MetaMask/core/pull/11836))
+  - Atomic max server requests now set `supportsDeferredCalls` when the calls can run as a second leg.
+  - A max quote with deferred calls is kept and runs the calls as a second leg, and is only re-quoted non-atomically if the gas station must reserve source-token gas.
+- Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+
+## [33.5.0]
+
+### Added
+
+- Add the optional `secondLeg` flag to `GetAmountDataRequest`, set only when encoding calls for the settled amount in the non-atomic second leg. ([#11787](https://github.com/MetaMask/core/pull/11787))
+- Add the optional `to` field to `GetAmountDataResponse` updates; the second leg uses it to retarget a call (e.g. a Money Account premium teller deposit). ([#11787](https://github.com/MetaMask/core/pull/11787))
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.6.0` ([#11840](https://github.com/MetaMask/core/pull/11840))
+
+## [33.4.0]
+
+### Changed
+
+- Configure the server strategy via a dedicated `confirmations_pay_server` remote feature flag ([#11804](https://github.com/MetaMask/core/pull/11804))
+  - Read `enabled`, `enabledTransactionTypes`, `baseUrl`, `gaslessEnabled`, `pollingInterval` and `validationEnabled` from `confirmations_pay_server`, ignoring `confirmations_pay_extended.payStrategies.server`, so server support can be versioned independently of other pay flags.
+
+## [33.3.0]
+
+### Added
+
+- Add `isTrueExactOutput` to `TransactionConfig` so token transfers deliver exactly the required amount to the recipient, supported by `ServerStrategy` and `RelayStrategy` ([#11775](https://github.com/MetaMask/core/pull/11775))
+
+### Changed
+
+- Support provider-specific timeouts reported by the server in `ServerStrategy` ([#11737](https://github.com/MetaMask/core/pull/11737))
+  - Send `elapsedMs` with each status request and stop polling when the server returns the new `TIMEOUT` status.
+  - Remove the local `confirmations_pay_extended.payStrategies.server.pollingTimeout` feature flag, as the server now owns the timeout.
+  - Sweep Polymarket deposit wallets before reporting a timed out intent, as is already done for failed and refunded intents.
+- Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.5.1` ([#11789](https://github.com/MetaMask/core/pull/11789))
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/assets-controller` from `^22.0.0` to `^22.0.1` ([#11797](https://github.com/MetaMask/core/pull/11797))
+
+### Fixed
+
+- Send `metamask.executeVersion: 2` on every Relay quote request, not only gasless execute quotes, so quotes from chains without EIP-7702 support, such as Perps withdrawals from HyperCore, can still be subsidized ([#11781](https://github.com/MetaMask/core/pull/11781))
+
+## [33.2.0]
+
+### Changed
+
+- Send the quote `signature` when submitting gasless server quotes, and poll status with the `id` returned by the submit ([#11714](https://github.com/MetaMask/core/pull/11714))
+  - Build the delegation for subsidized server quotes with the subsidized caveats, from the quote's source calls, so the server can set the real order ID after signing.
+- Bump `@metamask/assets-controller` from `^21.0.0` to `^22.0.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Bump `@metamask/transaction-controller` from `^74.4.1` to `^74.5.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+
+## [33.1.1]
+
+### Changed
+
+- Bump `@metamask/ramps-controller` from `^30.1.0` to `^31.0.0` ([#11763](https://github.com/MetaMask/core/pull/11763))
+- Bump `@metamask/transaction-controller` from `^74.4.0` to `^74.4.1` ([#11761](https://github.com/MetaMask/core/pull/11761))
+
+## [33.1.0]
+
+### Added
+
+- `ServerStrategy` quotes into the Lighter perps balance (`lighter:mainnet/perps:usdc`) when `paymentOverride` is `perpsLighter` ([#11705](https://github.com/MetaMask/core/pull/11705))
+  - The transaction does not need calldata.
+  - The recipient is the index of the Lighter account owned by the transaction sender, looked up from the Lighter API.
+
+## [33.0.0]
+
+### Added
+
+- Resume interrupted pay transactions after restart, gated by the per-strategy `confirmations_pay_extended.resume` feature flag and retried on each restart until `confirmations_pay_extended.resume[strategy].timeout` (10 minutes by default) has passed since the first attempt ([#11450](https://github.com/MetaMask/core/pull/11450))
+- Add resume support to `FiatStrategy` for fiat to direct mUSD transactions ([#11451](https://github.com/MetaMask/core/pull/11451))
+- Add `PaymentOverride.PerpsLighter` (`perpsLighter`) for a later direct Lighter target ([#11640](https://github.com/MetaMask/core/pull/11640))
+  - Quote building is unchanged. The first mainnet USDC deposit does not set this override.
+
+### Changed
+
+- **BREAKING:** `TransactionPayControllerMessenger` requires the `AccountTreeController:getState`, `NetworkController:getState`, `RampsController:getState`, `TransactionController:failTransaction` and `TransactionController:finalizeResumedTransaction` actions ([#11450](https://github.com/MetaMask/core/pull/11450))
+- Price gas station fees by simulating the full EIP-7702 batch instead of scaling the first transaction ([#11626](https://github.com/MetaMask/core/pull/11626))
+  - Multi-transaction quotes now pass every origin transaction, including the original transaction for post-quote flows, to `TransactionController:getGasFeeTokens` as the batch that is submitted.
+  - Predict withdrawals that pay from a Safe still simulate the first transaction and scale it by the total gas estimate.
+- Send `ServerStrategy` status requests as `POST` including source transaction receipt logs ([#11652](https://github.com/MetaMask/core/pull/11652))
+  - Include the `address`, `data`, and `topics` of each log from the receipt of the local transaction matching the source hash, so providers can resolve their order.
+  - Fetch the source transaction receipt from the network when the local transaction has no receipt logs, such as relayed transactions marked as intent complete.
+  - Stop polling and fail immediately when the status request returns a `4xx` response, while still retrying on `408`, `429`, `5xx` and network errors.
+- Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.4.0` ([#11732](https://github.com/MetaMask/core/pull/11732))
+
+## [32.1.1]
+
+### Changed
+
+- Bump `@ethersproject/abi` from `^5.7.0` to `^5.8.0` ([#11645](https://github.com/MetaMask/core/pull/11645))
+- Bump `@ethersproject/contracts` from `^5.7.0` to `^5.8.0` ([#11645](https://github.com/MetaMask/core/pull/11645))
+- Bump `immer` from `^11.1.18` to `^11.2.10` ([#11645](https://github.com/MetaMask/core/pull/11645))
+- Bump `@metamask/transaction-controller` from `^74.2.0` to `^74.3.0` ([#11669](https://github.com/MetaMask/core/pull/11669))
+
+## [32.1.0]
+
+### Added
+
+- Persist `accountOverride` (the `InternalAccount` ID) in `TransactionMeta.metamaskPay` when syncing transaction quotes so clients retain the override account ID after controller state cleanup ([#11588](https://github.com/MetaMask/core/pull/11588))
+
+### Changed
+
+- Use `ServerStrategy` instead of Relay for the crypto leg of `FiatStrategy` ([#11503](https://github.com/MetaMask/core/pull/11503))
+  - Rate drift and fee reserve checks use the normalized quote amounts.
+  - `ServerStrategy` no longer declines direct mUSD Money Account requests.
+- Send CAIP-19 `sourceAsset` and `targetAsset` in `ServerStrategy` quote requests ([#11578](https://github.com/MetaMask/core/pull/11578))
+  - Replaces the `source` and `target` chain ID and token address objects.
+  - Native tokens use `slip44` asset IDs, and the Hyperliquid perps margin account uses `hyperliq:mainnet/perps:usdc` instead of the HyperCore placeholder address.
+- Bump `@metamask/transaction-controller` from `^74.1.0` to `^74.2.0` ([#11605](https://github.com/MetaMask/core/pull/11605))
+- Bump `@metamask/ramps-controller` from `^30.0.0` to `^30.1.0` ([#11619](https://github.com/MetaMask/core/pull/11619))
+- Bump `@metamask/assets-controller` from `^20.4.1` to `^21.0.0` ([#11649](https://github.com/MetaMask/core/pull/11649))
+
+### Fixed
+
+- Skip quoting a max post-quote withdrawal while the encoded transfer amount is `0`, so Relay is not asked to deposit more than that transfer funds ([#11566](https://github.com/MetaMask/core/pull/11566))
+  - HyperLiquid, Polymarket deposit-wallet, and payment-override max quotes are unchanged.
+- Skip the gas station in server strategy quotes when the account does not support EIP-7702, matching the Relay strategy ([#11615](https://github.com/MetaMask/core/pull/11615))
+- Refresh server strategy max amount quotes at the configured `maxBalanceRefreshInterval`, matching the Relay strategy ([#11614](https://github.com/MetaMask/core/pull/11614))
+- Include EIP-7702 authorizations when submitting same-chain server strategy quotes with embedded calls through `TransactionController`, matching the Relay strategy ([#11617](https://github.com/MetaMask/core/pull/11617))
+  - A single transaction includes the authorization address so `TransactionController` signs it, and a batch with an account override includes the pre-signed authorizations.
+
+## [32.0.0]
+
+### Added
+
+- Support non-EVM payment tokens, such as Solana SOL and SPL tokens ([#10272](https://github.com/MetaMask/core/pull/10272))
+  - `updatePaymentToken` accepts a non-EVM `assetId`, reading its metadata, balance, and price from `AssetsController` state.
+  - The non-EVM source account defaults to the account in the same account group as the transaction account that supports the asset chain, or is selected explicitly by `accountOverride`.
+
+### Changed
+
+- **BREAKING:** `TransactionPaymentToken` is identified by its CAIP-19 `assetId` for every chain ([#10272](https://github.com/MetaMask/core/pull/10272))
+  - Remove `address` and `chainId`; derive them from `assetId` where needed.
+- **BREAKING:** `UpdatePaymentTokenRequest` takes `{ transactionId, assetId }` instead of `{ transactionId, tokenAddress, chainId }` ([#10272](https://github.com/MetaMask/core/pull/10272))
+- **BREAKING:** `accountOverride` in `TransactionConfig` and `TransactionData` is now the ID of an `InternalAccount` instead of an address ([#10272](https://github.com/MetaMask/core/pull/10272))
+  - An EVM account overrides the EVM account as before. The account holding a non-EVM payment token is the override account when it supports the payment token chain, otherwise the account in the same account group as the override account, or as the transaction account, that supports that chain.
+  - Fiat payments throw if the account override is not an EVM account.
+- **BREAKING:** `TransactionPayControllerMessenger` requires the `AccountTreeController:getAccountContext` and `AccountTreeController:getAccountGroupObject` actions ([#10272](https://github.com/MetaMask/core/pull/10272))
+- **BREAKING:** The `request` of a `TransactionPayQuote` identifies its source by CAIP identifiers for every protocol ([#10272](https://github.com/MetaMask/core/pull/10272))
+  - Remove `sourceChainId` and `sourceTokenAddress`. Add the CAIP-19 `sourceAssetId` and the CAIP-10 `sourceAccountId` of the account holding the source token, and derive an EVM chain ID and token address from `sourceAssetId` where needed.
+  - Quote requests are built the same way for every payment token. Post-quote flows with a non-EVM destination token produce no quote requests.
+  - `AcrossStrategy`, `RelayStrategy`, `ServerStrategy` and `FiatStrategy` only support requests with an `eip155` source asset.
+  - `PayStrategyGetRefreshIntervalRequest.chainId` is the CAIP-2 chain ID of the source asset.
+- Add dependency on `@metamask/account-tree-controller` `^11.2.0` ([#10272](https://github.com/MetaMask/core/pull/10272))
+- Always request non-atomic quotes for an MFA signing keyring, for every quote request ([#11476](https://github.com/MetaMask/core/pull/11476))
+  - Cleared once when quotes are dispatched, so Relay, Server, Across, and Fiat all receive non-atomic requests.
+  - Relay applies the same rule to requests built later, such as fiat estimation.
+  - The signing account is `transaction.txParams.from`, the account that signs the embedded delegation.
+- Skip Relay and Server quote simulation for a Money Account payment when the signing account is an MFA keyring ([#11476](https://github.com/MetaMask/core/pull/11476))
+  - Checks both `transaction.txParams.from` and `request.refundTo`. For Perps and Predict deposits, the Money Account is on `refundTo` and signs the delegation inside the payment-override callback.
+- Bump `@metamask/transaction-controller` from `^74.0.0` to `^74.1.0` ([#11579](https://github.com/MetaMask/core/pull/11579))
+- Bump `@metamask/sentinel-api-service` from `^2.1.0` to `^2.3.0` ([#11546](https://github.com/MetaMask/core/pull/11546), [#11590](https://github.com/MetaMask/core/pull/11590))
+
+## [31.3.0]
+
+### Added
+
+- Support max-amount quotes in `ServerStrategy`, using the same max flow as `RelayStrategy` ([#11418](https://github.com/MetaMask/core/pull/11418))
+  - Re-quote with a reduced source amount so origin gas can be paid from the source token when the user lacks native balance.
+  - Quote subsidized routes atomically when `payStrategies.relay.atomicMaxEnabled` is enabled, embedding the transaction's calls re-encoded for the max amount.
+
+### Changed
+
+- Reserve the HyperLiquid activation fee in `ServerStrategy` for Perps withdrawals from HyperCore accounts that are not yet activated ([#11475](https://github.com/MetaMask/core/pull/11475))
+  - Previously the full withdrawable balance was quoted, so HyperLiquid's `sendAsset` failed for insufficient balance.
+  - The reserved fee is added to the provider fee, matching `RelayStrategy`.
+- Bump `@metamask/keyring-controller` from `^28.2.0` to `^28.2.2` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537))
+- Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@metamask/ramps-controller` from `^29.0.0` to `^30.0.0` ([#11543](https://github.com/MetaMask/core/pull/11543))
+
+## [31.2.1]
+
+### Changed
+
+- Bump `@metamask/assets-controller` from `^20.4.0` to `^20.4.1` ([#11472](https://github.com/MetaMask/core/pull/11472))
+- Bump `@metamask/transaction-controller` from `^73.1.2` to `^74.0.0` ([#11472](https://github.com/MetaMask/core/pull/11472))
+
+## [31.2.0]
+
+### Added
+
+- Add `confirmations_pay_extended.payStrategies.server.gaslessEnabled` feature flag to disable gasless quotes in `ServerStrategy`, enabled by default ([#11432](https://github.com/MetaMask/core/pull/11432))
+
+### Changed
+
+- Skip Relay and Server quote simulation when the payer is an MPC Money account ([#11408](https://github.com/MetaMask/core/pull/11408))
+  - Perps and Predict deposits funded by a Money Account set `paymentOverride` to `moneyAccount` and put that account on `refundTo`. Simulation rebuilds the submit calls, which signs a delegation and prompts for MFA. Submit still signs once.
+- Always request non-atomic quotes when the transaction's `from` keyring requires MFA ([#11389](https://github.com/MetaMask/core/pull/11389))
+  - An atomic quote embeds the target calls, which needs a fresh delegation signature per quote. On an MFA keyring every refresh of an open amount screen would cost the user a confirmation.
+  - The keyring is read from `transaction.txParams.from`, the account that signs the delegation, rather than the quote request's payer account.
+  - Resolved when building quote requests, so it applies to every strategy and to both the max and non-max quote paths.
+- Make the max-amount gas station in `RelayStrategy` tolerate small gas cost changes between the probe and adjusted quotes ([#11434](https://github.com/MetaMask/core/pull/11434))
+  - Reserve a buffer on top of the probe's gas cost when reducing the source amount, configurable with the `confirmations_pay_extended.gasStationCostBuffer` feature flag (defaults to `1.0`, no buffer).
+  - Remove the gas limit checks on the adjusted quote, since the affordability check already covers any gas cost change.
+- Bump `@metamask/assets-controller` from `^20.3.1` to `^20.4.0` ([#11447](https://github.com/MetaMask/core/pull/11447))
+- Bump `@metamask/network-controller` from `^38.0.0` to `^38.0.1` ([#11447](https://github.com/MetaMask/core/pull/11447))
+
+## [31.1.0]
+
+### Added
+
+- Add quote simulation to `ServerStrategy`, gated by the `confirmations_pay_extended.payStrategies.server.validationEnabled` feature flag ([#11198](https://github.com/MetaMask/core/pull/11198))
+
+### Changed
+
+- Bump `@metamask/assets-controller` from `^20.2.2` to `^20.3.1` ([#11326](https://github.com/MetaMask/core/pull/11326), [#11385](https://github.com/MetaMask/core/pull/11385), [#11390](https://github.com/MetaMask/core/pull/11390))
+- Bump `@metamask/accounts-controller` from `^40.1.0` to `^40.2.0` ([#11390](https://github.com/MetaMask/core/pull/11390))
+- Bump `@metamask/gas-fee-controller` from `^27.1.0` to `^27.1.1` ([#11390](https://github.com/MetaMask/core/pull/11390))
+- Bump `@metamask/network-controller` from `^37.1.1` to `^38.0.0` ([#11390](https://github.com/MetaMask/core/pull/11390))
+- Bump `@metamask/transaction-controller` from `^73.1.1` to `^73.1.2` ([#11390](https://github.com/MetaMask/core/pull/11390))
+
+## [31.0.0]
+
+### Changed
+
+- **BREAKING:** Request and submit post-quote quotes from the transaction's own `from`, so `accountOverride` only receives the output and never signs ([#10992](https://github.com/MetaMask/core/pull/10992))
+  - Previously `accountOverride` also sent post-quote quotes, so an account that cannot sign, such as a hardware wallet, could not receive a withdrawal.
+  - Clients must keep the post-quote source funds on the transaction's `from`. For example, a Money Account withdrawal that needs a quote must no longer transfer the withdrawn mUSD to `accountOverride` in its nested calls.
+
+## [30.4.3]
+
+### Changed
+
+- Bump `@metamask/assets-controller` from `^20.2.1` to `^20.2.2` ([#11300](https://github.com/MetaMask/core/pull/11300))
+- Bump `@metamask/transaction-controller` from `^73.1.0` to `^73.1.1` ([#11300](https://github.com/MetaMask/core/pull/11300))
+
+### Fixed
+
+- Re-derive source amounts, using the `getBalance` callback if provided, before each periodic requote ([#10911](https://github.com/MetaMask/core/pull/10911))
+- Requote max-amount transactions using a per-transaction-type interval from the `maxBalanceRefreshInterval` feature flag ([#10911](https://github.com/MetaMask/core/pull/10911))
+
+## [30.4.2]
+
+### Changed
+
+- Treat an unreadable live payment token balance as unknown rather than insufficient, so a failing RPC no longer blocks the transaction ([#11284](https://github.com/MetaMask/core/pull/11284))
+  - The live balance check is a fast-fail optimisation; when the RPC request fails the check is now skipped, and quote simulation plus on-chain execution still reject a genuinely underfunded transaction.
+  - Affects quote validation (`Unable to verify balance`) and both the Relay and server submit paths (`Cannot validate payment token balance`).
+  - The `balance-unavailable` `QuoteErrorReason` is no longer emitted and is deprecated. It is kept in the union so existing consumers and historical analytics still type-check.
+- Bump `@metamask/assets-controller` from `^20.2.0` to `^20.2.1` ([#11285](https://github.com/MetaMask/core/pull/11285))
+- Bump `@metamask/gas-fee-controller` from `^27.0.0` to `^27.1.0` ([#11289](https://github.com/MetaMask/core/pull/11289))
+- Bump `@metamask/transaction-controller` from `^73.0.0` to `^73.1.0` ([#11289](https://github.com/MetaMask/core/pull/11289))
+
+### Fixed
+
+- Quote Across perps deposits in the 6 decimals Across uses for HyperCore USDC-PERPS, instead of requesting 100 times the deposit amount ([#11270](https://github.com/MetaMask/core/pull/11270))
+  - Reject Across perps deposit quotes whose USDC-PERPS decimals differ from those used to scale the request, so the next strategy is tried instead of showing a mispriced quote.
+
+## [30.4.1]
+
+### Added
+
+- Support fiat payments for `membershipSubscription` transactions ([#11256](https://github.com/MetaMask/core/pull/11256))
+  - Add `membershipSubscription` to the default fiat-enabled transaction types and fiat asset map.
+  - Treat `membershipSubscription` as a Money Account deposit, so it uses the direct mUSD on-ramp when `directMoneyMusdEnabled` is set, and CHOMP vault recovery on the second leg.
+- Send the `X-Client-Id` header on Relay API requests (`/quote`, `/execute` and `/status`), matching the behaviour already in place for the server intents API ([#11282](https://github.com/MetaMask/core/pull/11282))
+  - The header is omitted when `clientId` is not provided, so existing consumers are unaffected.
+  - `getRelayStatus` now takes the controller messenger as its first argument so it can resolve the configured client ID. This function is internal and not exported from the package, so there is no impact on consumers.
+
+## [30.4.0]
+
+### Added
+
+- Add optional `clientId` constructor option to `TransactionPayController`, sent as the `X-Client-Id` header on all intents API requests so the server can distinguish Mobile from Extension traffic ([#11259](https://github.com/MetaMask/core/pull/11259))
+  - Add `TransactionPayClientId` enum with `Extension` and `Mobile` members.
+  - Add `TransactionPayController:getClientId` messenger action and the corresponding `TransactionPayControllerGetClientIdAction` type.
+  - The header is omitted when `clientId` is not provided, so existing consumers are unaffected.
+
+### Changed
+
+- Bump `@metamask/assets-controller` from `^20.1.0` to `^20.2.0` ([#11255](https://github.com/MetaMask/core/pull/11255))
+
+## [30.3.3]
+
+### Changed
+
+- Bump `@metamask/ramps-controller` from `^28.1.0` to `^29.0.0` ([#11248](https://github.com/MetaMask/core/pull/11248))
+
 ## [30.3.2]
 
 ### Changed
@@ -1768,7 +2134,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.3.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.2...HEAD
+[35.0.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.1...@metamask/transaction-pay-controller@35.0.2
+[35.0.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.0...@metamask/transaction-pay-controller@35.0.1
+[35.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.1.0...@metamask/transaction-pay-controller@35.0.0
+[34.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.0.0...@metamask/transaction-pay-controller@34.1.0
+[34.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...@metamask/transaction-pay-controller@34.0.0
+[33.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.4.0...@metamask/transaction-pay-controller@33.5.0
+[33.4.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.3.0...@metamask/transaction-pay-controller@33.4.0
+[33.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.2.0...@metamask/transaction-pay-controller@33.3.0
+[33.2.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.1.1...@metamask/transaction-pay-controller@33.2.0
+[33.1.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.1.0...@metamask/transaction-pay-controller@33.1.1
+[33.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.0.0...@metamask/transaction-pay-controller@33.1.0
+[33.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@32.1.1...@metamask/transaction-pay-controller@33.0.0
+[32.1.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@32.1.0...@metamask/transaction-pay-controller@32.1.1
+[32.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@32.0.0...@metamask/transaction-pay-controller@32.1.0
+[32.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@31.3.0...@metamask/transaction-pay-controller@32.0.0
+[31.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@31.2.1...@metamask/transaction-pay-controller@31.3.0
+[31.2.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@31.2.0...@metamask/transaction-pay-controller@31.2.1
+[31.2.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@31.1.0...@metamask/transaction-pay-controller@31.2.0
+[31.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@31.0.0...@metamask/transaction-pay-controller@31.1.0
+[31.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.4.3...@metamask/transaction-pay-controller@31.0.0
+[30.4.3]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.4.2...@metamask/transaction-pay-controller@30.4.3
+[30.4.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.4.1...@metamask/transaction-pay-controller@30.4.2
+[30.4.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.4.0...@metamask/transaction-pay-controller@30.4.1
+[30.4.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.3.3...@metamask/transaction-pay-controller@30.4.0
+[30.3.3]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.3.2...@metamask/transaction-pay-controller@30.3.3
 [30.3.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.3.1...@metamask/transaction-pay-controller@30.3.2
 [30.3.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.3.0...@metamask/transaction-pay-controller@30.3.1
 [30.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@30.2.0...@metamask/transaction-pay-controller@30.3.0

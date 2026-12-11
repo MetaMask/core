@@ -4,12 +4,13 @@ import type {
   BatchTransactionParams,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
+import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import { PaymentOverride } from '../../constants.js';
 import type {
   PayStrategyExecuteRequest,
@@ -25,7 +26,7 @@ import {
 import * as polymarketWithdraw from '../../utils/polymarket/withdraw.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
 import {
-  getLiveTokenBalance,
+  getLiveTokenBalanceOrUndefined,
   normalizeTokenAddress,
 } from '../../utils/token.js';
 import {
@@ -44,7 +45,12 @@ vi.mock(import('../../utils/second-leg.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   submitSecondLeg: vi.fn(),
 }));
-vi.mock(import('../../utils/token.js'));
+vi.mock(import('../../utils/token.js'), async (importOriginal) =>
+  mockModuleExcept(await importOriginal(), [
+    'buildCaipAssetType',
+    'getEvmQuoteSource',
+  ]),
+);
 vi.mock(import('../../utils/transaction.js'));
 vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('./hyperliquid-withdraw.js'));
@@ -58,6 +64,7 @@ const ORIGINAL_TRANSACTION_ID_MOCK = '456-789';
 const FROM_MOCK = '0xabcde' as Hex;
 const CHAIN_ID_MOCK = '0x1' as Hex;
 const TOKEN_ADDRESS_MOCK = '0x123' as Hex;
+const SOURCE_ASSET_ID_MOCK: CaipAssetType = `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}`;
 
 const TRANSACTION_META_MOCK = {
   id: '123-456',
@@ -124,8 +131,7 @@ const REQUEST_MOCK: PayStrategyExecuteRequest<RelayQuote> = {
       original: ORIGINAL_QUOTE_MOCK,
       request: {
         from: FROM_MOCK,
-        sourceChainId: CHAIN_ID_MOCK,
-        sourceTokenAddress: TOKEN_ADDRESS_MOCK,
+        sourceAssetId: SOURCE_ASSET_ID_MOCK,
       },
       sourceAmount: {
         raw: SOURCE_AMOUNT_RAW_MOCK,
@@ -149,7 +155,7 @@ describe('Relay Submit Utils', () => {
   const getTransactionMock = vi.mocked(getTransaction);
   const collectTransactionIdsMock = vi.mocked(collectTransactionIds);
   const getFeatureFlagsMock = vi.mocked(getFeatureFlags);
-  const getLiveTokenBalanceMock = vi.mocked(getLiveTokenBalance);
+  const getLiveTokenBalanceMock = vi.mocked(getLiveTokenBalanceOrUndefined);
   const normalizeTokenAddressMock = vi.mocked(normalizeTokenAddress);
   const getRelayPollingIntervalMock = vi.mocked(getRelayPollingInterval);
   const getRelayPollingTimeoutMock = vi.mocked(getRelayPollingTimeout);
@@ -475,9 +481,8 @@ describe('Relay Submit Utils', () => {
       );
     });
 
-    it('keeps max-gas-station submissions on current gasFeeToken-only options', async () => {
+    it('keeps source gas fee token submissions on gasFeeToken-only options', async () => {
       request.quotes[0].fees.isSourceGasFeeToken = true;
-      request.quotes[0].original.metamask.isMaxGasStation = true;
 
       await submitRelayQuotes(request);
 
@@ -836,23 +841,55 @@ describe('Relay Submit Utils', () => {
       );
     });
 
-    it('does not wait for relay status if same chain', async () => {
+    it('waits for relay status if same chain', async () => {
       request.quotes[0].original.details.currencyOut.currency.chainId = 1;
+
+      await submitRelayQuotes(request);
+
+      expect(successfulFetchMock).toHaveBeenCalledTimes(1);
+      expect(successfulFetchMock).toHaveBeenCalledWith(
+        `${RELAY_STATUS_URL}?requestId=${REQUEST_ID_MOCK}`,
+        {
+          method: 'GET',
+        },
+      );
+    });
+
+    it('throws when same-chain polling returns no hash', async () => {
+      request.quotes[0].original.details.currencyOut.currency.chainId = 1;
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...STATUS_RESPONSE_MOCK,
+          inTxHashes: [],
+          txHashes: [],
+        }),
+      });
+
+      await expect(submitRelayQuotes(request)).rejects.toThrow(
+        'Missing settlement hash',
+      );
+    });
+
+    it('returns the submitted source hash if same-chain polling returns no hash', async () => {
+      request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+      request.quotes[0].original.details.currencyOut.currency.chainId = 1;
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...STATUS_RESPONSE_MOCK,
+          inTxHashes: [],
+          txHashes: [],
+        }),
+      });
 
       const result = await submitRelayQuotes(request);
 
-      expect(result.transactionHash).toBe('0x0');
-      expect(successfulFetchMock).toHaveBeenCalledTimes(0);
+      expect(result.transactionHash).toBe(TRANSACTION_HASH_MOCK);
     });
 
-    it('returns fallback hash if same-chain polling returns no target hash', async () => {
+    it('returns the origin hash if same-chain polling returns no fill hash', async () => {
       request.quotes[0].original.details.currencyOut.currency.chainId = 1;
-      request.quotes[0].original.steps = [
-        {
-          ...request.quotes[0].original.steps[0],
-          id: 'deposit',
-        },
-      ];
       successfulFetchMock.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -863,7 +900,7 @@ describe('Relay Submit Utils', () => {
 
       const result = await submitRelayQuotes(request);
 
-      expect(result.transactionHash).toBe('0x0');
+      expect(result.transactionHash).toBe(SOURCE_HASH_MOCK);
     });
 
     it('waits for relay status if same chain with single deposit step', async () => {
@@ -884,6 +921,87 @@ describe('Relay Submit Utils', () => {
           method: 'GET',
         },
       );
+    });
+
+    describe('true exact output', () => {
+      beforeEach(() => {
+        request.quotes[0].request.isTrueExactOutput = true;
+        request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+      });
+
+      it('returns the fill hash for a cross-chain quote', async () => {
+        request.quotes[0].request.targetChainId = '0x2';
+
+        const result = await submitRelayQuotes(request);
+
+        expect(result.transactionHash).toBe(TRANSACTION_HASH_MOCK);
+      });
+
+      it('returns the fill hash for a same-chain quote', async () => {
+        request.quotes[0].original.details.currencyOut.currency.chainId = 1;
+
+        const result = await submitRelayQuotes(request);
+
+        expect(result.transactionHash).toBe(TRANSACTION_HASH_MOCK);
+        expect(successfulFetchMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('returns the origin hash for a same-chain execute submission', async () => {
+        request.quotes[0].original.details.currencyOut.currency.chainId = 1;
+        request.quotes[0].original.metamask.isExecute = true;
+        submitViaRelayExecuteMock.mockResolvedValue(FALLBACK_HASH);
+
+        successfulFetchMock.mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            ...STATUS_RESPONSE_MOCK,
+            txHashes: [],
+          }),
+        });
+
+        const result = await submitRelayQuotes(request);
+
+        expect(successfulFetchMock).toHaveBeenCalledWith(
+          `${RELAY_STATUS_URL}?requestId=${REQUEST_ID_MOCK}`,
+          { method: 'GET' },
+        );
+        expect(result.transactionHash).toBe(SOURCE_HASH_MOCK);
+      });
+
+      it('throws when a same-chain execute submission reports no hash', async () => {
+        request.quotes[0].original.details.currencyOut.currency.chainId = 1;
+        request.quotes[0].original.metamask.isExecute = true;
+        submitViaRelayExecuteMock.mockResolvedValue(FALLBACK_HASH);
+
+        successfulFetchMock.mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            ...STATUS_RESPONSE_MOCK,
+            inTxHashes: [],
+            txHashes: [],
+          }),
+        });
+
+        await expect(submitRelayQuotes(request)).rejects.toThrow(
+          'Missing settlement hash',
+        );
+      });
+
+      it('throws when a cross-chain quote reports no fill hash', async () => {
+        request.quotes[0].request.targetChainId = '0x2';
+
+        successfulFetchMock.mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            ...STATUS_RESPONSE_MOCK,
+            txHashes: [],
+          }),
+        });
+
+        await expect(submitRelayQuotes(request)).rejects.toThrow(
+          'Missing settlement hash',
+        );
+      });
     });
 
     it('rethrows confirmation failures bare (the Relay submit prefix is applied at RelayStrategy.execute)', async () => {
@@ -1091,17 +1209,19 @@ describe('Relay Submit Utils', () => {
       expect(result.transactionHash).toBe(TRANSACTION_HASH_MOCK);
     });
 
-    it('returns fallback hash if none included', async () => {
+    it('throws when no hash is included', async () => {
       successfulFetchMock.mockResolvedValue({
         ok: true,
         json: async () => ({
           ...STATUS_RESPONSE_MOCK,
+          inTxHashes: [],
           txHashes: [],
         }),
       });
 
-      const result = await submitRelayQuotes(request);
-      expect(result.transactionHash).toBe('0x0');
+      await expect(submitRelayQuotes(request)).rejects.toThrow(
+        'Missing settlement hash',
+      );
     });
 
     it('adds required transaction IDs', async () => {
@@ -1202,7 +1322,7 @@ describe('Relay Submit Utils', () => {
           json: async () => ({
             status: 'success',
             inTxHashes: [SOURCE_HASH_MOCK],
-            txHashes: [FALLBACK_HASH],
+            txHashes: [TRANSACTION_HASH_MOCK],
           }),
         });
 
@@ -1522,6 +1642,49 @@ describe('Relay Submit Utils', () => {
         expect(getDelegationTransactionMock).not.toHaveBeenCalled();
       });
 
+      it.each([
+        ['no account override', undefined],
+        ['an account override', '0xaccountOverride'],
+      ])(
+        'submits Predict Safe withdraws from the transaction account with %s',
+        async (_title, accountOverride) => {
+          const safeAddress = '0xsafe' as Hex;
+          const safeExecData = '0x6a761202' as Hex;
+
+          request.quotes[0].request.accountOverride = accountOverride as
+            | Hex
+            | undefined;
+          request.quotes[0].request.refundTo = safeAddress;
+          request.transaction = {
+            id: ORIGINAL_TRANSACTION_ID_MOCK,
+            nestedTransactions: [{ type: TransactionType.predictWithdraw }],
+            txParams: { data: safeExecData, from: FROM_MOCK, to: safeAddress },
+            type: TransactionType.predictWithdraw,
+          } as TransactionMeta;
+
+          await submitRelayQuotes(request);
+
+          expect(getDelegationTransactionMock).not.toHaveBeenCalled();
+          expect(addTransactionBatchMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+              from: FROM_MOCK,
+              transactions: [
+                expect.objectContaining({
+                  params: expect.objectContaining({
+                    data: safeExecData,
+                    to: safeAddress,
+                  }),
+                  type: TransactionType.predictWithdraw,
+                }),
+                expect.objectContaining({
+                  type: TransactionType.relayDeposit,
+                }),
+              ],
+            }),
+          );
+        },
+      );
+
       it('activates 7702 mode with single combined post-quote gas limit', async () => {
         request.quotes[0].original.metamask.gasLimits = [203093];
         request.quotes[0].original.metamask.is7702 = true;
@@ -1711,12 +1874,14 @@ describe('Relay Submit Utils', () => {
       expect(addTransactionMock).toHaveBeenCalledTimes(1);
     });
 
-    it('throws descriptive error if balance check fails', async () => {
-      getLiveTokenBalanceMock.mockRejectedValue(new Error('RPC timeout'));
+    it('submits anyway if the live balance is unavailable', async () => {
+      // An unreadable balance is unknown, not insufficient, so submission
+      // proceeds and the Relay and the chain reject if truly underfunded.
+      getLiveTokenBalanceMock.mockResolvedValue(undefined);
 
-      await expect(submitRelayQuotes(request)).rejects.toThrow(
-        'Relay: Cannot validate payment token balance - RPC timeout',
-      );
+      await submitRelayQuotes(request);
+
+      expect(addTransactionMock).toHaveBeenCalledTimes(1);
     });
 
     describe('HyperLiquid source', () => {
@@ -2061,7 +2226,7 @@ describe('Relay Submit Utils', () => {
         expect(completionUpdate).toBeUndefined();
       });
 
-      it('passes settlementHash as undefined when targetHash is FALLBACK_HASH', async () => {
+      it('throws before the second leg when targetHash is FALLBACK_HASH', async () => {
         successfulFetchMock.mockResolvedValue({
           ok: true,
           json: async () => ({
@@ -2071,14 +2236,13 @@ describe('Relay Submit Utils', () => {
           }),
         });
 
-        await submitRelayQuotes(request);
-
-        expect(submitSecondLegMock).toHaveBeenCalledWith(
-          expect.objectContaining({ settlementHash: undefined }),
+        await expect(submitRelayQuotes(request)).rejects.toThrow(
+          'Missing settlement hash',
         );
+        expect(submitSecondLegMock).not.toHaveBeenCalled();
       });
 
-      it('passes the submitted source hash as settlementHash on same-chain flows', async () => {
+      it('passes the fill hash as settlementHash on same-chain flows', async () => {
         request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
         request.quotes[0].original.details.currencyIn.currency.chainId = 1;
         request.quotes[0].original.details.currencyOut.currency.chainId = 1;
@@ -2087,12 +2251,12 @@ describe('Relay Submit Utils', () => {
 
         expect(submitSecondLegMock).toHaveBeenCalledWith(
           expect.objectContaining({
-            settlementHash: TRANSACTION_HASH_MOCK,
+            settlementHash: TARGET_HASH_MOCK,
           }),
         );
       });
 
-      it('passes settlementHash as undefined on same-chain flows when submit returns FALLBACK_HASH', async () => {
+      it('throws before the second leg on same-chain flows when submit returns FALLBACK_HASH', async () => {
         request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
         request.quotes[0].original.details.currencyIn.currency.chainId = 1;
         request.quotes[0].original.details.currencyOut.currency.chainId = 1;
@@ -2104,16 +2268,15 @@ describe('Relay Submit Utils', () => {
           ok: true,
           json: async () => ({
             status: 'success',
-            inTxHashes: [SOURCE_HASH_MOCK],
-            txHashes: [FALLBACK_HASH],
+            inTxHashes: [],
+            txHashes: [],
           }),
         });
 
-        await submitRelayQuotes(request);
-
-        expect(submitSecondLegMock).toHaveBeenCalledWith(
-          expect.objectContaining({ settlementHash: undefined }),
+        await expect(submitRelayQuotes(request)).rejects.toThrow(
+          'Missing settlement hash',
         );
+        expect(submitSecondLegMock).not.toHaveBeenCalled();
       });
 
       it('falls back to completion targetHash when submitSecondLeg returns no hash', async () => {

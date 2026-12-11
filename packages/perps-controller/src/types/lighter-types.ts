@@ -75,10 +75,25 @@ export type LighterSignChangePubKeyWireParams = [
   apiKeyIndex: number,
 ];
 
+/**
+ * Optional trailing integrator attribution of a create / grouped / modify
+ * transaction: the partner account the fee accrues to and the per-side fee
+ * ticks (1e6 = 100%; 100 = 1 bp). The pinned signer (elliottech/lighter-go
+ * v1.0.16, `web-wasm/main.go` `integratorAttributes`) reads them AFTER the
+ * nonce, omits unset ones from the signed attributes, and rejects a fee
+ * without an index — callers pass all three values or none.
+ */
+export type LighterIntegratorFeeWireArgs = [
+  integratorAccountIndex: number,
+  integratorTakerFee: number,
+  integratorMakerFee: number,
+];
+
 export type LighterSignCreateOrderWireParams = [
   accountIndex: number,
   ...order: LighterCreateOrderWireParams,
   nonce: number,
+  ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
 ];
 
 /** Native OTO/OCO use two orders; OTOCO uses a parent and two children. */
@@ -89,6 +104,7 @@ export type LighterSignCreateGroupedOrdersWireParams =
       orderCount: 2,
       ...orders: LighterGroupedOrderWireParams,
       nonce: number,
+      ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
     ]
   | [
       accountIndex: number,
@@ -97,6 +113,7 @@ export type LighterSignCreateGroupedOrdersWireParams =
       ...parentAndFirstChild: LighterGroupedOrderWireParams,
       ...secondChild: LighterCreateOrderWireParams,
       nonce: number,
+      ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
     ];
 
 /** Seven-argument ModifyOrder ABI of the pinned embedded signer. */
@@ -108,6 +125,37 @@ export type LighterSignModifyOrderWireParams = [
   price: number,
   triggerPrice: number,
   nonce: number,
+  ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
+];
+
+/**
+ * Wire params of `_getApproveIntegratorTransaction`, which builds the
+ * plaintext the user signs with their L1 account to approve an integrator.
+ * The spot maximums are zero: this approval is perps-only.
+ */
+export type LighterGetApproveIntegratorTransactionWireParams = [
+  accountIndex: number,
+  nonce: number,
+  apiKeyIndex: number,
+  integratorAccountIndex: number,
+  maxPerpsTakerFee: number,
+  maxPerpsMakerFee: number,
+  maxSpotTakerFee: number,
+  maxSpotMakerFee: number,
+  approvalExpiry: number,
+];
+
+export type LighterSignApproveIntegratorWireParams = [
+  accountIndex: number,
+  l1Signature: string,
+  nonce: number,
+  apiKeyIndex: number,
+  integratorAccountIndex: number,
+  maxPerpsTakerFee: number,
+  maxPerpsMakerFee: number,
+  maxSpotTakerFee: number,
+  maxSpotMakerFee: number,
+  approvalExpiry: number,
 ];
 
 export type LighterSignCancelOrderWireParams = [
@@ -139,6 +187,73 @@ export type LighterSignWithdrawWireParams = [
   routeType: number,
   amount: string,
   nonce: number,
+];
+
+/**
+ * An L2 transfer to another Lighter account, as quoted by a provider that
+ * moves funds out of Lighter (for example a Relay withdrawal).
+ */
+export type LighterTransferParams = {
+  /**
+   * Index of the Lighter account the transfer was quoted for. The transfer is
+   * refused when the provider would sign for another account.
+   */
+  accountIndex: number;
+  /**
+   * Address that owns the Lighter account being debited. The transfer is
+   * signed by the selected wallet, so it is refused when that is another
+   * account.
+   */
+  eoa: string;
+  toAccountIndex: number;
+  assetIndex: number;
+  fromRouteType: number;
+  toRouteType: number;
+  /** Amount in the smallest unit of the asset. */
+  amount: number;
+  /** Fee in the smallest unit of USDC. */
+  usdcFee: number;
+  /** 32-byte hex string that identifies the transfer to its recipient. */
+  memo: string;
+};
+
+export type LighterTransferResult = {
+  success: boolean;
+  txHash?: string;
+  error?: string;
+};
+
+/**
+ * Wire params of `_getTransferTransaction`, which builds the plaintext the
+ * user signs with their L1 account to authorize an L2 transfer.
+ */
+export type LighterGetTransferTransactionWireParams = [
+  accountIndex: number,
+  nonce: number,
+  apiKeyIndex: number,
+  toAccountIndex: number,
+  assetIndex: number,
+  fromRouteType: number,
+  toRouteType: number,
+  amount: number,
+  usdcFee: number,
+  /** 32 bytes, as numbers. */
+  memo: number[],
+];
+
+export type LighterSignTransferWireParams = [
+  accountIndex: number,
+  l1Signature: string,
+  nonce: number,
+  apiKeyIndex: number,
+  toAccountIndex: number,
+  assetIndex: number,
+  fromRouteType: number,
+  toRouteType: number,
+  amount: number,
+  usdcFee: number,
+  /** 32 bytes, as numbers. */
+  memo: number[],
 ];
 
 export type LighterCreateAuthTokenWireParams = [
@@ -189,6 +304,22 @@ export type LighterSignerOperationMap = {
   >;
   _signWithdraw: LighterSignerOperationDefinition<
     LighterSignWithdrawWireParams,
+    LighterTxResult
+  >;
+  _getTransferTransaction: LighterSignerOperationDefinition<
+    LighterGetTransferTransactionWireParams,
+    LighterGetTransferTransactionResult
+  >;
+  _signTransfer: LighterSignerOperationDefinition<
+    LighterSignTransferWireParams,
+    LighterTxResult
+  >;
+  _getApproveIntegratorTransaction: LighterSignerOperationDefinition<
+    LighterGetApproveIntegratorTransactionWireParams,
+    LighterGetTransferTransactionResult
+  >;
+  _signApproveIntegrator: LighterSignerOperationDefinition<
+    LighterSignApproveIntegratorWireParams,
     LighterTxResult
   >;
   _createAuthToken: LighterSignerOperationDefinition<
@@ -314,6 +445,19 @@ export type LighterCreateClientResult = {
 };
 
 /**
+ * Response of `_getTransferTransaction` and
+ * `_getApproveIntegratorTransaction`: the plaintext the user's L1 account
+ * signs with EIP-191 `personal_sign`.
+ */
+export type LighterGetTransferTransactionResult = {
+  success?: boolean;
+  pubKeySuccess?: boolean;
+  /** Transfer plaintext to be signed with EIP-191 `personal_sign`. */
+  body: string;
+  error?: string;
+};
+
+/**
  * Response of `_signChangePubKey`.
  */
 export type LighterSignChangePubKeyResult = {
@@ -361,6 +505,13 @@ export type LighterAuthConfig = {
   accountIndex?: number;
   /** API key slot to register/use (0-254). */
   apiKeyIndex?: number;
+  /**
+   * The client's MetaMask fee collector account index — the integrator
+   * Lighter credits the MetaMask fee to (mainnet and testnet resolved
+   * separately by the controller from `providerCredentials.lighter`).
+   * Without one this provider charges no integrator fee.
+   */
+  integratorAccountIndex?: number;
 };
 
 // ============================================================================
@@ -426,6 +577,28 @@ export type LighterOrderBookDetailsResponse = {
 };
 
 /**
+ * One integrator (partner) account the account has approved, from the
+ * account endpoints' `approved_integrators[]`
+ * (https://apidocs.lighter.xyz, `ApprovedIntegrator`). Fields the venue
+ * omits stay unknown, never zero.
+ */
+export type LighterApprovedIntegrator = {
+  /** The integrator (partner) account the fees accrue to. */
+  accountIndex: number;
+  name?: string;
+  /** Approved perps taker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxPerpsTakerFee?: number;
+  /** Approved perps maker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxPerpsMakerFee?: number;
+  /** Approved spot taker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxSpotTakerFee?: number;
+  /** Approved spot maker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxSpotMakerFee?: number;
+  /** Unix milliseconds after which the approval no longer covers orders. */
+  approvalExpiry?: number;
+};
+
+/**
  * One sub-account from `GET /api/v1/accountsByL1Address` or `account`.
  */
 export type LighterSubAccount = {
@@ -440,6 +613,8 @@ export type LighterSubAccount = {
   collateral: string;
   availableBalance: string;
   positions?: LighterApiPosition[];
+  /** Integrators this account has approved; absent until one is approved. */
+  approvedIntegrators?: LighterApprovedIntegrator[];
 };
 
 /**
@@ -475,12 +650,57 @@ export type LighterAccountResponse = {
 };
 
 /**
+ * The account's tier and current fee rates, from
+ * `GET /api/v1/accountLimits` (authenticated; camelized). This is the only
+ * endpoint that reports the account's fee tier — the account endpoints'
+ * `account_type` is the account kind (regular account vs. pools), not the
+ * tier. Fields the venue documents as required may still be omitted
+ * ("handle optional properties when decoding responses"); consumers must
+ * treat a missing field as unavailable, never as zero.
+ */
+export type LighterAccountLimits = {
+  /** Compact tier code, e.g. `std`. */
+  userTier?: string;
+  /** Human tier name, e.g. `standard`; `feeTiers` lists the same names. */
+  userTierName?: string;
+  /** The account's current effective maker fee, in fee ticks (1e6 = 100%). */
+  currentMakerFeeTick?: number;
+  /** The account's current effective taker fee, in fee ticks (1e6 = 100%). */
+  currentTakerFeeTick?: number;
+};
+
+/**
+ * Response of `GET /api/v1/accountLimits`.
+ */
+export type LighterAccountLimitsResponse = {
+  code: number;
+  message?: string;
+} & LighterAccountLimits;
+
+/**
+ * Venue-wide configuration from `GET /api/v1/systemConfig` (public;
+ * camelized). The integrator fee maximums are the platform caps an
+ * `ApproveIntegrator` transaction and every integrator fee must respect
+ * (fee ticks, 1e6 = 100%): mainnet currently 1000 (10 bps) perps and
+ * 10000 (100 bps) spot; testnet 10 (0.1 bp) perps. Fields the venue
+ * omits stay unknown, never zero.
+ */
+export type LighterSystemConfig = {
+  code: number;
+  message?: string;
+  maxIntegratorPerpsTakerFee?: number;
+  maxIntegratorPerpsMakerFee?: number;
+  maxIntegratorSpotTakerFee?: number;
+  maxIntegratorSpotMakerFee?: number;
+};
+
+/**
  * One position inside an account payload.
  */
 export type LighterApiPosition = {
   marketId: number;
   symbol: string;
-  initialMarginFraction: string;
+  initialMarginFraction?: string;
   openOrderCount: number;
   /** Optional in legacy captures; live mode changes require authoritative counts. */
   pendingOrderCount?: number;
@@ -679,9 +899,34 @@ export type LighterWsTrade = {
   /** Realized pnl per side; may be omitted on opens or adds, as in REST trades. */
   askAccountPnl?: string;
   bidAccountPnl?: string;
-  /** Fees, present when nonzero; unit unproven — see LighterRestTrade. */
+  /**
+   * The side's effective fee rate in fee ticks (1e6 = 100%; 100 = 1 bp),
+   * omitted when zero. Verified against live mainnet payloads and the
+   * venue's fee formula: the USDC fee paid is
+   * `usd_amount × fee_ticks / 1e6`.
+   */
   takerFee?: number | string;
   makerFee?: number | string;
+  /**
+   * The side's integrator (partner) fee rate in fee ticks, omitted when
+   * zero, plus the collector account it was credited to. A separate
+   * charge on top of the venue's own rate above
+   * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
+   */
+  integratorTakerFee?: number | string;
+  integratorTakerFeeCollectorIndex?: number;
+  integratorMakerFee?: number | string;
+  integratorMakerFeeCollectorIndex?: number;
+  /** The trade's quote value in USDC, as in REST trades. */
+  usdAmount?: string;
+  /**
+   * Exact decimal-string forms of the venue order and trade identities,
+   * when the channel carries them: order ids exceed the safe-integer range
+   * on captured mainnet rows, where the numeric field is rounded.
+   */
+  tradeIdStr?: string;
+  askIdStr?: string;
+  bidIdStr?: string;
   takerPositionSizeBefore?: string;
   makerPositionSizeBefore?: string;
   /** Whether the side's position sign changed; omission is unknown. */
@@ -724,12 +969,23 @@ export type LighterRestTrade = {
   /** Realized pnl for the bid-side account, signed USDC; may be omitted on opens or adds. */
   bidAccountPnl?: string;
   /**
-   * Taker/maker fees, present when nonzero. The official model types them
-   * as StrictInt with NO documented unit or scale; until a captured
-   * nonzero payload proves one, adapters must treat these as unavailable.
+   * The side's effective fee rate in fee ticks (1e6 = 100%; 100 = 1 bp),
+   * omitted when zero. Verified against live mainnet payloads and the
+   * venue's fee formula: the USDC fee paid is
+   * `usd_amount × fee_ticks / 1e6`
+   * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
    */
   takerFee?: number | string;
   makerFee?: number | string;
+  /**
+   * The side's integrator (partner) fee rate in fee ticks, omitted when
+   * zero, plus the collector account it was credited to. A separate
+   * charge on top of the venue's own rate above.
+   */
+  integratorTakerFee?: number | string;
+  integratorTakerFeeCollectorIndex?: number;
+  integratorMakerFee?: number | string;
+  integratorMakerFeeCollectorIndex?: number;
   /** Position size (absolute) of each side before the trade executed. */
   takerPositionSizeBefore: string;
   makerPositionSizeBefore: string;
@@ -746,6 +1002,40 @@ export type LighterTradesResponse = {
   message?: string;
   nextCursor?: string;
   trades: LighterRestTrade[];
+};
+
+/**
+ * One public trade from `GET /api/v1/recentTrades` or the `trade/{market_id}`
+ * WebSocket channel (post-camelization). Only the fields the public trade
+ * feed reads; the venue sends more.
+ */
+export type LighterPublicTrade = {
+  tradeId: number;
+  tradeIdStr?: string;
+  txHash: string;
+  marketId: number;
+  size: string;
+  price: string;
+  /** True when the maker sold, so the taker (aggressor) bought. */
+  isMakerAsk: boolean;
+  timestamp: number;
+};
+
+/** `GET /api/v1/recentTrades` response (post-camelization). */
+export type LighterRecentTradesResponse = {
+  code: number;
+  message?: string;
+  trades: LighterPublicTrade[];
+};
+
+/**
+ * `trade/{market_id}` WebSocket payload (post-camelization). `subscribed/trade`
+ * carries the venue's recent trades, `update/trade` each new batch.
+ */
+export type LighterWsPublicTradesMessage = {
+  type?: string;
+  channel?: string;
+  trades?: unknown;
 };
 
 /** Query parameters supported by the Lighter trades endpoint. */
@@ -780,6 +1070,7 @@ export type LighterPositionFundingsResponse = {
   code: number;
   message?: string;
   positionFundings: LighterPositionFunding[];
+  nextCursor?: string;
 };
 
 /**

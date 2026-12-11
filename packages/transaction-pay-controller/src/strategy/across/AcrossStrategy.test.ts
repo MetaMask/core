@@ -57,9 +57,9 @@ describe('AcrossStrategy', () => {
     requests: [
       {
         from: '0xabc',
+        sourceAccountId: 'eip155:1:0xabc',
+        sourceAssetId: 'eip155:1/erc20:0xabc',
         sourceBalanceRaw: '100',
-        sourceChainId: '0x1',
-        sourceTokenAddress: '0xabc',
         sourceTokenAmount: '100',
         targetAmountMinimum: '100',
         targetChainId: '0x2',
@@ -104,6 +104,35 @@ describe('AcrossStrategy', () => {
     });
   });
 
+  it('returns false when a request has a non-EVM source asset', () => {
+    const strategy = new AcrossStrategy();
+
+    expect(
+      strategy.supports({
+        ...baseRequest,
+        requests: [
+          {
+            ...baseRequest.requests[0],
+            sourceAccountId:
+              'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
+            sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+          },
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it('returns false when a request requires a true exact output', () => {
+    const strategy = new AcrossStrategy();
+
+    expect(
+      strategy.supports({
+        ...baseRequest,
+        requests: [{ ...baseRequest.requests[0], isTrueExactOutput: true }],
+      }),
+    ).toBe(false);
+  });
+
   it('returns false when across is disabled', () => {
     getPayStrategiesConfigMock.mockReturnValue({
       across: {
@@ -132,9 +161,9 @@ describe('AcrossStrategy', () => {
         requests: [
           {
             from: '0xabc',
+            sourceAccountId: 'eip155:42161:0xabc',
+            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
             sourceBalanceRaw: '100',
-            sourceChainId: CHAIN_ID_ARBITRUM,
-            sourceTokenAddress: ARBITRUM_USDC_ADDRESS,
             sourceTokenAmount: '100',
             targetAmountMinimum: '100',
             targetChainId: CHAIN_ID_ARBITRUM,
@@ -154,9 +183,9 @@ describe('AcrossStrategy', () => {
         requests: [
           {
             from: '0xabc',
+            sourceAccountId: 'eip155:42161:0xabc',
+            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
             sourceBalanceRaw: '100',
-            sourceChainId: CHAIN_ID_ARBITRUM,
-            sourceTokenAddress: ARBITRUM_USDC_ADDRESS,
             sourceTokenAmount: '100',
             targetAmountMinimum: '100',
             targetChainId: CHAIN_ID_ARBITRUM,
@@ -164,9 +193,9 @@ describe('AcrossStrategy', () => {
           },
           {
             from: '0xabc',
+            sourceAccountId: 'eip155:42161:0xabc',
+            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
             sourceBalanceRaw: '100',
-            sourceChainId: CHAIN_ID_ARBITRUM,
-            sourceTokenAddress: ARBITRUM_USDC_ADDRESS,
             sourceTokenAmount: '100',
             targetAmountMinimum: '0',
             targetChainId: CHAIN_ID_ARBITRUM,
@@ -185,9 +214,9 @@ describe('AcrossStrategy', () => {
         requests: [
           {
             from: '0xabc',
+            sourceAccountId: 'eip155:42161:0xabc',
+            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
             sourceBalanceRaw: '100',
-            sourceChainId: CHAIN_ID_ARBITRUM,
-            sourceTokenAddress: ARBITRUM_USDC_ADDRESS,
             sourceTokenAmount: '100',
             targetAmountMinimum: '0',
             targetChainId: CHAIN_ID_ARBITRUM,
@@ -207,9 +236,9 @@ describe('AcrossStrategy', () => {
           {
             from: '0xabc',
             isMaxAmount: true,
+            sourceAccountId: 'eip155:1:0xabc',
+            sourceAssetId: 'eip155:1/erc20:0xabc',
             sourceBalanceRaw: '100',
-            sourceChainId: '0x1',
-            sourceTokenAddress: '0xabc',
             sourceTokenAmount: '100',
             targetAmountMinimum: '0',
             targetChainId: '0x2',
@@ -239,9 +268,9 @@ describe('AcrossStrategy', () => {
           {
             from: '0xabc',
             isPostQuote: true,
+            sourceAccountId: 'eip155:1:0xabc',
+            sourceAssetId: 'eip155:1/erc20:0xabc',
             sourceBalanceRaw: '100',
-            sourceChainId: '0x1',
-            sourceTokenAddress: '0xabc',
             sourceTokenAmount: '100',
             targetAmountMinimum: '0',
             targetChainId: '0x2',
@@ -261,9 +290,9 @@ describe('AcrossStrategy', () => {
           {
             from: '0xabc',
             isPostQuote: true,
+            sourceAccountId: 'eip155:1:0xabc',
+            sourceAssetId: 'eip155:1/erc20:0xabc',
             sourceBalanceRaw: '100',
-            sourceChainId: '0x1',
-            sourceTokenAddress: '0xabc',
             sourceTokenAmount: '100',
             targetAmountMinimum: '0',
             targetChainId: '0x2',
@@ -305,9 +334,9 @@ describe('AcrossStrategy', () => {
         requests: [
           {
             from: '0xabc',
+            sourceAccountId: 'eip155:1:0xabc',
+            sourceAssetId: 'eip155:1/erc20:0xabc',
             sourceBalanceRaw: '100',
-            sourceChainId: '0x1',
-            sourceTokenAddress: '0xabc',
             sourceTokenAmount: '100',
             targetAmountMinimum: '100',
             targetChainId: '0x1',

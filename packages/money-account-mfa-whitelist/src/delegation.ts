@@ -1,8 +1,10 @@
 import {
   ANY_BENEFICIARY,
   ROOT_AUTHORITY,
+  createAllowedCalldataTerms,
   createLimitedCallsTerms,
   createValueLteTerms,
+  decodeERC20TokenPeriodTransferTerms,
   decodeERC20TransferAmountTerms,
   decodeRedeemerTerms,
 } from '@metamask/delegation-core';
@@ -10,7 +12,11 @@ import { isObject } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import { DELEGATION_TYPES } from './constants.js';
-import { getExactExecutions, isVaultDeposit } from './executions.js';
+import {
+  getExactExecutions,
+  isRewardsClaim,
+  isVaultDeposit,
+} from './executions.js';
 import type { Caveat } from './executions.js';
 import type { MfaRequirement, MfaWhitelistConfig } from './types.js';
 import { isAddress, isSameHex, requireMfa, whitelisted } from './utils.js';
@@ -19,6 +25,11 @@ const BYTES_PATTERN = /^0x(?:[0-9a-fA-F]{2})*$/u;
 const BYTES32_PATTERN = /^0x[0-9a-fA-F]{64}$/u;
 const UINT_PATTERN = /^(?:0x[0-9a-fA-F]+|\d+)$/u;
 const MAX_UINT256 = 2n ** 256n - 1n;
+
+const SECONDS_PER_DAY = 24 * 60 * 60;
+const MONTHLY_PERIOD_DURATION = 28 * SECONDS_PER_DAY;
+const YEARLY_PERIOD_DURATION = 365 * SECONDS_PER_DAY;
+const ERC20_TRANSFER_SELECTOR = 'a9059cbb';
 
 /**
  * The fields of a delegation that are signed. The domain is not included,
@@ -263,9 +274,84 @@ function getStandingDelegationRequirement(
 }
 
 /**
+ * Checks a Money Account Plus subscription delegation, signed to register
+ * the subscription with CHOMP: exactly `ERC20PeriodTransfer` and
+ * `AllowedCalldata`, in any order, as CHOMP requires. The period transfer is
+ * of the pinned subscription token, over 28 or 365 days, up to the pinned
+ * limit for that period, and the allowed calldata is an ERC-20 `transfer` to
+ * the pinned subscription treasury.
+ *
+ * This is a standing allowance, so its safety rests on the pinned token,
+ * treasury and limits. CHOMP rejects a `ValueLte` caveat, so the native
+ * value is left unrestricted, which relies on the token's `transfer` not
+ * being payable.
+ *
+ * @param caveats - The delegation's caveats.
+ * @param config - The whitelist config.
+ * @returns Whether MFA is required.
+ */
+function getSubscriptionDelegationRequirement(
+  caveats: Caveat[],
+  config: MfaWhitelistConfig,
+): MfaRequirement {
+  const { subscription } = config;
+  if (!subscription) {
+    return requireMfa('Subscription delegations are not configured');
+  }
+
+  const { AllowedCalldataEnforcer, ERC20PeriodTransferEnforcer } =
+    config.contracts;
+  const periodTransfer = findOnlyCaveat(caveats, ERC20PeriodTransferEnforcer);
+  const allowedCalldata = findOnlyCaveat(caveats, AllowedCalldataEnforcer);
+  if (caveats.length !== 2 || !periodTransfer || !allowedCalldata) {
+    return requireMfa('Subscription delegation caveats are not whitelisted');
+  }
+
+  // The packed-terms decoder throws unless the terms have the exact length.
+  const { tokenAddress, periodAmount, periodDuration } =
+    decodeERC20TokenPeriodTransferTerms(periodTransfer.terms);
+  if (!isSameHex(tokenAddress, subscription.tokenAddress)) {
+    return requireMfa('Subscription delegation token is not whitelisted');
+  }
+
+  let limit: string;
+  if (periodDuration === MONTHLY_PERIOD_DURATION) {
+    limit = subscription.maxMonthlyAmount;
+  } else if (periodDuration === YEARLY_PERIOD_DURATION) {
+    limit = subscription.maxYearlyAmount;
+  } else {
+    return requireMfa(
+      'Subscription delegation period is not a month or a year',
+    );
+  }
+  const maxAmount = parseUint256(limit);
+  if (maxAmount === undefined) {
+    return requireMfa('Subscription delegation limit is not configured');
+  }
+  if (periodAmount > maxAmount) {
+    return requireMfa('Subscription delegation amount is above its limit');
+  }
+
+  const treasuryCalldata = createAllowedCalldataTerms({
+    startIndex: 0,
+    value: `0x${ERC20_TRANSFER_SELECTOR}${subscription.treasuryAddress
+      .slice(2)
+      .padStart(64, '0')}`,
+  });
+  if (!isSameHex(allowedCalldata.terms, treasuryCalldata)) {
+    return requireMfa(
+      'Subscription delegation does not only pay the subscription treasury',
+    );
+  }
+
+  return whitelisted('subscription-delegation');
+}
+
+/**
  * Checks a single-use transaction delegation: exactly `LimitedCalls(1)`, one
- * exact-execution caveat pinning a vault deposit and, optionally, one
- * `Timestamp` deadline, in any order. A deadline only narrows when the
+ * exact-execution caveat pinning a vault deposit or a Rewards claim and,
+ * optionally, one `Timestamp` deadline and one `Redeemer` allowlist, in any
+ * order. A deadline and a redeemer allowlist only narrow when and by whom the
  * delegation can be redeemed.
  *
  * Withdrawals, payments and Card approvals use the same shape with other
@@ -286,8 +372,10 @@ function getSingleUseDelegationRequirement(
     config.contracts.LimitedCallsEnforcer,
   );
   const timestamp = findOnlyCaveat(caveats, config.contracts.TimestampEnforcer);
+  const redeemer = findOnlyCaveat(caveats, config.contracts.RedeemerEnforcer);
   const [exactExecution, ...unexpected] = caveats.filter(
-    (caveat) => caveat !== limitedCalls && caveat !== timestamp,
+    (caveat) =>
+      caveat !== limitedCalls && caveat !== timestamp && caveat !== redeemer,
   );
   if (!limitedCalls || !exactExecution || unexpected.length > 0) {
     return requireMfa('Single-use delegation caveats are not whitelisted');
@@ -302,9 +390,14 @@ function getSingleUseDelegationRequirement(
     return requireMfa('Delegation does not pin its executions');
   }
 
-  return isVaultDeposit(executions, config)
-    ? whitelisted('vault-deposit-delegation')
-    : requireMfa('Delegation executions are not a vault deposit');
+  if (isVaultDeposit(executions, config)) {
+    return whitelisted('vault-deposit-delegation');
+  }
+  return isRewardsClaim(executions, delegator, config)
+    ? whitelisted('rewards-claim-delegation')
+    : requireMfa(
+        'Delegation executions are not a vault deposit or Rewards claim',
+      );
 }
 
 /**
@@ -312,8 +405,9 @@ function getSingleUseDelegationRequirement(
  *
  * The delegation must be a root delegation from the Money Account, parsed
  * with {@link parseDelegationTypedData}. Whitelisted are the standing vault
- * delegations to CHOMP's delegate, and single-use vault deposit delegations
- * redeemable by anyone.
+ * and Money Account Plus subscription delegations to CHOMP's delegate, and
+ * single-use vault deposit and Rewards claim delegations redeemable by
+ * anyone.
  *
  * @param delegation - The delegation message.
  * @param context - The request context.
@@ -333,7 +427,12 @@ export function getDelegationMfaRequirement(
   }
 
   if (isSameHex(delegation.delegate, config.chompDelegateAddress)) {
-    return getStandingDelegationRequirement(delegation.caveats, config);
+    const isSubscription = delegation.caveats.some((caveat) =>
+      isSameHex(caveat.enforcer, config.contracts.ERC20PeriodTransferEnforcer),
+    );
+    return isSubscription
+      ? getSubscriptionDelegationRequirement(delegation.caveats, config)
+      : getStandingDelegationRequirement(delegation.caveats, config);
   }
   if (isSameHex(delegation.delegate, ANY_BENEFICIARY)) {
     return getSingleUseDelegationRequirement(

@@ -5,6 +5,7 @@ import {
   LighterApiError,
   LighterClientService,
 } from '../../../src/services/LighterClientService.js';
+import { CAPTURED_MAINNET_50_TICK_TRADE_WIRE } from '../../fixtures/lighterMainnetSamples.js';
 import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
 const ORDER_BOOK = {
@@ -69,9 +70,10 @@ describe('LighterClientService', () => {
     payload: unknown,
     ok = true,
     status = 200,
-  ): { ok: boolean; status: number; json: Mock } => ({
+  ): { ok: boolean; status: number; headers: Headers; json: Mock } => ({
     ok,
     status,
+    headers: new Headers(),
     json: vi.fn().mockResolvedValue(payload),
   });
 
@@ -208,7 +210,7 @@ describe('LighterClientService', () => {
   describe('network resolution', () => {
     it('uses the testnet base URL in testnet mode', () => {
       expect(buildService(true).baseUrl).toBe(
-        'https://testnet.zklighter.elliot.ai',
+        'https://api.testnet.lighter.xyz',
       );
       expect(buildService(true).network).toBe('testnet');
     });
@@ -235,7 +237,7 @@ describe('LighterClientService', () => {
       expect(second).toStrictEqual([ORDER_BOOK]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/orderBooks',
+        'https://api.testnet.lighter.xyz/api/v1/orderBooks',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -361,7 +363,7 @@ describe('LighterClientService', () => {
         nonce: 42,
       });
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/tx?by=hash&value=aabbccdd',
+        'https://api.testnet.lighter.xyz/api/v1/tx?by=hash&value=aabbccdd',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -412,7 +414,7 @@ describe('LighterClientService', () => {
       const service = buildService();
       await service.getInactiveOrders(28, 'auth-token', 100, 'abc/def', 2);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/accountInactiveOrders?account_index=28&limit=100&cursor=abc%2Fdef&market_id=2',
+        'https://api.testnet.lighter.xyz/api/v1/accountInactiveOrders?account_index=28&limit=100&cursor=abc%2Fdef&market_id=2',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -537,7 +539,7 @@ describe('LighterClientService', () => {
       fetchMock.mockResolvedValue(mockJsonResponse({ code: 200, orders: [] }));
       await buildService().getOrdersByClientIds(28, 'auth-token', ['12', '34']);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/accountOrders?account_index=28&client_order_indexes=12%2C34',
+        'https://api.testnet.lighter.xyz/api/v1/accountOrders?account_index=28&client_order_indexes=12%2C34',
         expect.objectContaining({ headers: { authorization: 'auth-token' } }),
       );
     });
@@ -578,6 +580,69 @@ describe('LighterClientService', () => {
     });
   });
 
+  describe('getRecentTrades', () => {
+    const PUBLIC_TRADE_WIRE = {
+      trade_id: 2154393,
+      trade_id_str: '2154393',
+      tx_hash: 'a713',
+      type: 'trade',
+      market_id: 1,
+      size: '0.00020',
+      price: '73504.0',
+      is_maker_ask: false,
+      timestamp: 1700000000000,
+      // Account-specific fields the public feed does not read, in a shape
+      // the account trade decoder would reject.
+      taker_fee: 'not-a-number',
+    };
+
+    it('reads the market without auth and keeps only the fields it reads', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, trades: [PUBLIC_TRADE_WIRE] }),
+      );
+
+      const response = await buildService(false).getRecentTrades(1, 20);
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://mainnet.zklighter.elliot.ai/api/v1/recentTrades?market_id=1&limit=20',
+        expect.objectContaining({ method: 'GET', headers: undefined }),
+      );
+      expect(response.trades[0]).toMatchObject({
+        tradeId: 2154393,
+        tradeIdStr: '2154393',
+        txHash: 'a713',
+        marketId: 1,
+        size: '0.00020',
+        price: '73504.0',
+        isMakerAsk: false,
+        timestamp: 1700000000000,
+      });
+    });
+
+    it('rejects a malformed public trade', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          trades: [{ ...PUBLIC_TRADE_WIRE, price: '-1' }],
+        }),
+      );
+
+      await expect(buildService().getRecentTrades(1, 20)).rejects.toThrow(
+        'Invalid Lighter venue data',
+      );
+    });
+
+    it.each([0, 101, 1.5])(
+      'rejects limit %s outside the venue range without a request',
+      async (limit) => {
+        await expect(buildService().getRecentTrades(1, limit)).rejects.toThrow(
+          'Invalid Lighter recent trades limit',
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('getTrades', () => {
     it.each([
       { taker_position_sign_changed: undefined },
@@ -602,6 +667,44 @@ describe('LighterClientService', () => {
 
       expect(response.trades).toHaveLength(1);
       expect(response.trades[0].tradeId).toBe(VALID_TRADE_WIRE.trade_id);
+    });
+
+    it('accepts a captured mainnet row whose order ids exceed the safe-integer range with their exact string forms', async () => {
+      // Recorded verbatim from GET /api/v1/trades (2026-12-09): the ask id
+      // (51228445837383122) parses to a rounded double, so the row is only
+      // validable through its paired decimal-string identities.
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          trades: [CAPTURED_MAINNET_50_TICK_TRADE_WIRE],
+        }),
+      );
+
+      const response = await buildService().getTrades(28, 'auth-token', {
+        limit: 50,
+      });
+
+      expect(response.trades).toHaveLength(1);
+      expect(response.trades[0].askIdStr).toBe('51228445837383122');
+      expect(response.trades[0].bidIdStr).toBe('51509920659134609');
+    });
+
+    it('rejects an order id beyond the safe-integer range without its exact string form', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          trades: [
+            {
+              ...CAPTURED_MAINNET_50_TICK_TRADE_WIRE,
+              ask_id_str: undefined,
+            },
+          ],
+        }),
+      );
+
+      await expect(
+        buildService().getTrades(28, 'auth-token', { limit: 50 }),
+      ).rejects.toThrow('Invalid Lighter venue data');
     });
 
     it.each([null, 'false', 0])(
@@ -672,11 +775,16 @@ describe('LighterClientService', () => {
     it.each([
       ['negative size', { size: '-0.1' }],
       ['zero price', { price: '0' }],
-      ['negative position magnitude', { taker_position_size_before: '-0.1' }],
       ['missing maker role', { is_maker_ask: undefined }],
       [
         'malformed position sign context',
         { taker_position_sign_changed: 'false' },
+      ],
+      // A signed position-before is valid (live mainnet rows carry
+      // negative shorts), so only a malformed VALUE rejects here.
+      [
+        'malformed position magnitude',
+        { taker_position_size_before: '-0.1oops' },
       ],
     ])('rejects %s in a trade payload', async (_label, override) => {
       fetchMock.mockResolvedValue(
@@ -715,6 +823,42 @@ describe('LighterClientService', () => {
   });
 
   describe('financial history decoders', () => {
+    it('sends funding bounds and an encoded cursor, and decodes the next cursor', async () => {
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({
+          code: 200,
+          position_fundings: [],
+          next_cursor: 'following-page=',
+        }),
+      );
+
+      const result = await buildService().getPositionFundings(
+        28,
+        'auth-token',
+        {
+          limit: 100,
+          cursor: 'current+/=',
+          startTimestamp: 1796605200,
+          endTimestamp: 1796608800,
+        },
+      );
+
+      expect(result).toStrictEqual({
+        code: 200,
+        positionFundings: [],
+        nextCursor: 'following-page=',
+      });
+      const requestUrl = fetchMock.mock.calls[0][0];
+      expect(requestUrl).toContain('&start_timestamp=1796605200');
+      expect(requestUrl).toContain('&end_timestamp=1796608800');
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('&cursor=current%2B%2F%3D'),
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'auth-token' }),
+        }),
+      );
+    });
+
     it('rejects malformed funding, deposit, withdrawal, and transfer amounts', async () => {
       const service = buildService();
       fetchMock.mockResolvedValueOnce(
@@ -1021,6 +1165,49 @@ describe('LighterClientService', () => {
       },
     );
 
+    it('accepts a flat account row with no initial margin fraction', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          accounts: [
+            {
+              code: 200,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10000',
+              available_balance: '10000',
+              positions: [
+                {
+                  market_id: 1,
+                  symbol: 'BTC',
+                  open_order_count: 0,
+                  sign: 1,
+                  position: '0',
+                  avg_entry_price: '0',
+                  position_value: '0',
+                  unrealized_pnl: '0',
+                  realized_pnl: '0',
+                  liquidation_price: '0',
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const account = await buildService().getAccountByIndex(28);
+      expect(account.accounts[0].positions?.[0]).toMatchObject({
+        position: '0',
+      });
+      expect(
+        account.accounts[0].positions?.[0].initialMarginFraction,
+      ).toBeUndefined();
+    });
+
     it('queries the account by index', async () => {
       fetchMock.mockResolvedValue(
         mockJsonResponse({ code: 200, accounts: [] }),
@@ -1171,6 +1358,64 @@ describe('LighterClientService', () => {
     });
   });
 
+  describe('sendTxBatch', () => {
+    it('posts parallel form-encoded arrays without altering signed payloads', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, tx_hash: ['a', 'b'] }),
+      );
+      const infos = ['{"sig":"+&="}', '{"Nonce":43}'];
+      expect(await buildService().sendTxBatch([14, 15], infos)).toStrictEqual([
+        'a',
+        'b',
+      ]);
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe('https://api.testnet.lighter.xyz/api/v1/sendTxBatch');
+      expect(init.method).toBe('POST');
+      expect(init.headers['content-type']).toBe(
+        'application/x-www-form-urlencoded',
+      );
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        tx_types: '[14,15]',
+        tx_infos: JSON.stringify(infos),
+      });
+    });
+
+    it.each([
+      {},
+      { code: 200 },
+      { code: 200, tx_hash: 'one' },
+      { code: 200, tx_hash: [4] },
+      { code: 400, message: 'rejected' },
+    ])('rejects invalid success body %j', async (payload) => {
+      fetchMock.mockResolvedValue(mockJsonResponse(payload));
+      await expect(buildService().sendTxBatch([14], ['{}'])).rejects.toThrow(
+        LighterApiError,
+      );
+    });
+
+    it('rejects unpaired types and payloads before dispatch', async () => {
+      await expect(buildService().sendTxBatch([14], [])).rejects.toThrow(
+        'equal lengths',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves the application code on a batch HTTP rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 21100, message: 'Bad nonce' }, false, 400),
+      );
+      await expect(
+        buildService().sendTxBatch([14], ['{}']),
+      ).rejects.toMatchObject({
+        code: 21100,
+        message: 'Bad nonce',
+      });
+    });
+  });
+
   describe('sendTx', () => {
     it('posts form-encoded tx_type and tx_info', async () => {
       fetchMock.mockResolvedValue(
@@ -1181,7 +1426,7 @@ describe('LighterClientService', () => {
 
       expect(result.txHash).toBe('0xhash');
       const [url, init] = fetchMock.mock.calls[0];
-      expect(url).toBe('https://testnet.zklighter.elliot.ai/api/v1/sendTx');
+      expect(url).toBe('https://api.testnet.lighter.xyz/api/v1/sendTx');
       expect(init.method).toBe('POST');
       expect(init.headers).toStrictEqual({
         'content-type': 'application/x-www-form-urlencoded',
@@ -1189,6 +1434,487 @@ describe('LighterClientService', () => {
       expect(init.body).toBe(
         `tx_type=14&tx_info=${encodeURIComponent('{"foo":1}').replace(/%20/gu, '+')}`,
       );
+    });
+  });
+
+  describe('changeAccountTier', () => {
+    it('posts form-encoded account_index and new_tier with the account auth token', async () => {
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200 }));
+      await buildService().changeAccountTier(
+        768703,
+        'auth-token',
+        'metamask_base',
+      );
+
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe(
+        'https://api.testnet.lighter.xyz/api/v1/changeAccountTier',
+      );
+      expect(init.method).toBe('POST');
+      expect(init.headers).toStrictEqual({
+        'content-type': 'application/x-www-form-urlencoded',
+        authorization: 'auth-token',
+      });
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        account_index: '768703',
+        new_tier: 'metamask',
+      });
+    });
+
+    it('accepts a bare success envelope', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, message: 'ok' }),
+      );
+      expect(
+        await buildService().changeAccountTier(
+          28,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).toBeUndefined();
+    });
+
+    it('preserves the application code on a tier-change rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse(
+          { code: 400, message: 'tier change not permitted' },
+          false,
+          400,
+        ),
+      );
+      await expect(
+        buildService().changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toMatchObject({
+        name: 'LighterApiError',
+        code: 400,
+        message: 'tier change not permitted',
+      });
+    });
+
+    it.each([
+      'standard',
+      'plus',
+      'premium',
+      'metamask_vip',
+      'unknown',
+    ] as const)(
+      'refuses to dispatch a %p request without a confirmed new_tier value',
+      async (tier) => {
+        // The endpoint also moves accounts down: an unconfirmed value must
+        // never reach the venue.
+        await expect(
+          buildService().changeAccountTier(28, 'auth-token', tier),
+        ).rejects.toThrow('refusing to change the account tier');
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['a negative account index', -1],
+      ['a fractional account index', 1.5],
+    ])('refuses %s before dispatch', async (_label, accountIndex) => {
+      await expect(
+        buildService().changeAccountTier(
+          accountIndex,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).rejects.toThrow('Invalid Lighter account index');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an empty auth token before dispatch', async () => {
+      await expect(
+        buildService().changeAccountTier(28, '   ', 'metamask_base'),
+      ).rejects.toThrow('Missing Lighter account auth token');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('never logs the auth token when a request fails', async () => {
+      const infrastructure = createMockInfrastructure();
+      fetchMock.mockRejectedValue(new Error('network unreachable'));
+      await expect(
+        new LighterClientService(infrastructure, {
+          isTestnet: true,
+        }).changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toThrow('network unreachable');
+      for (const call of (infrastructure.debugLogger.log as Mock).mock.calls) {
+        expect(JSON.stringify(call)).not.toContain('auth-token');
+      }
+    });
+  });
+  describe('getSystemConfig', () => {
+    it('reads the integrator fee caps from the public endpoint', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          liquidity_pool_index: 281474976710654,
+          max_integrator_spot_taker_fee: 10000,
+          max_integrator_spot_maker_fee: 10000,
+          max_integrator_perps_taker_fee: 1000,
+          max_integrator_perps_maker_fee: 1000,
+        }),
+      );
+      const config = await buildService().getSystemConfig();
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.testnet.lighter.xyz/api/v1/systemConfig',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(config.maxIntegratorPerpsTakerFee).toBe(1000);
+      expect(config.maxIntegratorPerpsMakerFee).toBe(1000);
+      expect(config.maxIntegratorSpotTakerFee).toBe(10000);
+      expect(config.maxIntegratorSpotMakerFee).toBe(10000);
+    });
+
+    it('treats absent caps as unavailable rather than zero', async () => {
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200 }));
+      const config = await buildService().getSystemConfig();
+      expect(config.maxIntegratorPerpsTakerFee).toBeUndefined();
+      expect(config.maxIntegratorPerpsMakerFee).toBeUndefined();
+    });
+
+    it('rejects a malformed caps payload instead of parsing it loosely', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          max_integrator_perps_taker_fee: '1000',
+        }),
+      );
+      await expect(buildService().getSystemConfig()).rejects.toThrow(
+        'Invalid Lighter venue data',
+      );
+    });
+  });
+  describe('approved integrators on the account read', () => {
+    it('validates and passes through the account approval rows', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          total: 1,
+          accounts: [
+            {
+              code: 0,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10',
+              available_balance: '10',
+              approved_integrators: [
+                {
+                  account_index: 768706,
+                  name: 'MetaMask',
+                  max_perps_taker_fee: 1000,
+                  max_perps_maker_fee: 1000,
+                  max_spot_taker_fee: 0,
+                  max_spot_maker_fee: 0,
+                  approval_expiry: 4102444800000,
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const response = await buildService().getAccountByIndex(28);
+      const integrators = response.accounts[0]?.approvedIntegrators;
+      expect(integrators).toHaveLength(1);
+      expect(integrators?.[0]).toMatchObject({
+        accountIndex: 768706,
+        name: 'MetaMask',
+        maxPerpsTakerFee: 1000,
+        maxPerpsMakerFee: 1000,
+        approvalExpiry: 4102444800000,
+      });
+    });
+
+    it('rejects a malformed approval row as venue-data corruption', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          total: 1,
+          accounts: [
+            {
+              code: 0,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10',
+              available_balance: '10',
+              approved_integrators: [{ account_index: 'oops' }],
+            },
+          ],
+        }),
+      );
+      await expect(buildService().getAccountByIndex(28)).rejects.toThrow(
+        'Invalid Lighter venue data',
+      );
+    });
+  });
+  describe('rate limits and request budget', () => {
+    const okDetails = (): ReturnType<typeof mockJsonResponse> =>
+      mockJsonResponse({ code: 200, order_book_details: [] });
+    const rateLimited = (
+      status: number,
+      retryAfter?: string,
+    ): ReturnType<typeof mockJsonResponse> => ({
+      ...mockJsonResponse(
+        { code: status, message: 'too many requests' },
+        false,
+        status,
+      ),
+      headers: new Headers(
+        retryAfter === undefined ? {} : { 'retry-after': retryAfter },
+      ),
+    });
+    const sentPaths = (): string[] =>
+      fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname);
+    const cooldownMs = (service: LighterClientService): number => {
+      const { cooldownUntil } = service.getRequestHealth();
+      return cooldownUntil === null ? 0 : cooldownUntil - Date.now();
+    };
+    const respondByPath = async (
+      url: string,
+    ): Promise<ReturnType<typeof mockJsonResponse>> =>
+      url.includes('sendTx')
+        ? mockJsonResponse({ code: 200, tx_hash: '0xsent' })
+        : okDetails();
+
+    it('keeps the HTTP status of a non-JSON rate-limit page', async () => {
+      vi.useFakeTimers();
+      const service = new LighterClientService(createMockInfrastructure(), {
+        isTestnet: true,
+      });
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 405,
+        headers: new Headers({ 'retry-after': '3' }),
+        json: vi.fn().mockRejectedValue(new SyntaxError('Unexpected token <')),
+      });
+
+      await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+        name: 'LighterApiError',
+        message: 'Lighter API error (HTTP 405)',
+        code: 405,
+      });
+      expect(service.getRequestHealth().cooldownUntil).toBe(Date.now() + 3_000);
+    });
+
+    it('holds reads during a 429 cooldown while trading requests go out at once', async () => {
+      vi.useFakeTimers();
+      const onRequestHealthChange = vi.fn();
+      const service = new LighterClientService(createMockInfrastructure(), {
+        isTestnet: true,
+        onRequestHealthChange,
+      });
+      fetchMock.mockResolvedValueOnce(rateLimited(429, '2'));
+      await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+        name: 'LighterApiError',
+        code: 429,
+      });
+      expect(onRequestHealthChange).toHaveBeenCalledTimes(1);
+      expect(service.getRequestHealth().cooldownUntil).toBe(Date.now() + 2_000);
+
+      fetchMock.mockResolvedValue(okDetails());
+      const heldRead = service.getOrderBookDetails();
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({ code: 200, tx_hash: '0xsent' }),
+      );
+      expect(await service.sendTx(14, '{}')).toMatchObject({
+        txHash: '0xsent',
+      });
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({ code: 200, nonce: 7 }),
+      );
+      expect(await service.getNextNonce(28, 7)).toMatchObject({ nonce: 7 });
+      // Order and chase flows check these reads for freshness.
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({
+          code: 200,
+          total_bids: 0,
+          total_asks: 0,
+          bids: [],
+          asks: [],
+        }),
+      );
+      expect(await service.getOrderBookOrders(1)).toMatchObject({
+        totalBids: 0,
+      });
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({ code: 200, orders: [] }),
+      );
+      expect(
+        await service.getOrdersByClientIds(28, 'auth-token', ['12']),
+      ).toMatchObject({ orders: [] });
+      // The read has not been sent yet: the trading calls overtook it.
+      expect(sentPaths()).toStrictEqual([
+        '/api/v1/orderBookDetails',
+        '/api/v1/sendTx',
+        '/api/v1/nextNonce',
+        '/api/v1/orderBookOrders',
+        '/api/v1/accountOrders',
+      ]);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await heldRead).toMatchObject({ code: 200 });
+      expect(sentPaths().at(-1)).toBe('/api/v1/orderBookDetails');
+      expect(service.getRequestHealth().cooldownUntil).toBeNull();
+    });
+
+    it('doubles the cooldown on each consecutive 429 or 405 without Retry-After, capped at 60 s', async () => {
+      vi.useFakeTimers();
+      const service = buildService();
+      const cooldowns: number[] = [];
+      for (const status of [429, 405, 429, 429, 429, 429, 429, 429]) {
+        fetchMock.mockResolvedValueOnce(rateLimited(status));
+        await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+          code: status,
+        });
+        cooldowns.push(cooldownMs(service));
+        // Let the cooldown pass before the next request.
+        await vi.advanceTimersByTimeAsync(60_000);
+      }
+      expect(cooldowns).toStrictEqual([
+        1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000,
+      ]);
+
+      // Any other response resets the streak.
+      fetchMock.mockResolvedValueOnce(okDetails());
+      await service.getOrderBookDetails();
+      fetchMock.mockResolvedValueOnce(rateLimited(429));
+      await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+        code: 429,
+      });
+      expect(cooldownMs(service)).toBe(1_000);
+    });
+
+    it('lets reads inside a write section skip the cooldown, and holds them again after it', async () => {
+      vi.useFakeTimers();
+      const service = buildService();
+      fetchMock.mockResolvedValueOnce(rateLimited(429, '5'));
+      await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+        code: 429,
+      });
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200, orders: [] }));
+
+      const inSection = await service.runTradingSection(
+        async () => await service.getActiveOrders(28, 'auth-token'),
+      );
+      expect(inSection).toMatchObject({ orders: [] });
+      expect(sentPaths().at(-1)).toBe('/api/v1/accountActiveOrders');
+
+      const held = service.getActiveOrders(28, 'auth-token');
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await held).toMatchObject({ orders: [] });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('ends reads held by a cooldown when they are cancelled, without sending them', async () => {
+      vi.useFakeTimers();
+      const service = buildService();
+      fetchMock.mockResolvedValueOnce(rateLimited(429, '30'));
+      await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+        code: 429,
+      });
+      fetchMock.mockResolvedValue(okDetails());
+      const heldRead = service.getOrderBookDetails();
+
+      service.cancelHeldRequests();
+
+      await expect(heldRead).rejects.toMatchObject({
+        name: 'LighterApiError',
+        message: 'Lighter request cancelled while held',
+      });
+      expect(sentPaths()).toStrictEqual(['/api/v1/orderBookDetails']);
+      // Reads made after the cancel wait for the cooldown as usual.
+      const laterRead = service.getOrderBookDetails();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await laterRead).toMatchObject({ code: 200 });
+      expect(sentPaths()).toHaveLength(2);
+    });
+
+    it('caps a long Retry-After at the maximum cooldown', async () => {
+      vi.useFakeTimers();
+      const service = buildService();
+      fetchMock.mockResolvedValueOnce(rateLimited(429, '86400'));
+      await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+        code: 429,
+      });
+      expect(cooldownMs(service)).toBe(60_000);
+    });
+
+    it('reads an HTTP-date Retry-After', async () => {
+      vi.useFakeTimers();
+      const service = buildService();
+      fetchMock.mockResolvedValueOnce(
+        rateLimited(429, new Date(Date.now() + 5_000).toUTCString()),
+      );
+      await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+        code: 429,
+      });
+      const remaining = cooldownMs(service);
+      expect(remaining).toBeGreaterThan(4_000);
+      expect(remaining).toBeLessThanOrEqual(5_000);
+    });
+
+    it('counts consecutive 5xx responses and resets the streak on a non-error response', async () => {
+      const onRequestHealthChange = vi.fn();
+      const service = new LighterClientService(createMockInfrastructure(), {
+        isTestnet: true,
+        onRequestHealthChange,
+      });
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 503, message: 'unavailable' }, false, 503),
+      );
+      for (let index = 0; index < 3; index++) {
+        await expect(service.getOrderBookDetails()).rejects.toMatchObject({
+          code: 503,
+        });
+      }
+      expect(service.getRequestHealth().consecutiveServerErrors).toBe(3);
+      expect(onRequestHealthChange).toHaveBeenCalledTimes(3);
+
+      fetchMock.mockResolvedValue(okDetails());
+      await service.getOrderBookDetails();
+      await service.getOrderBookDetails();
+      expect(service.getRequestHealth().consecutiveServerErrors).toBe(0);
+      expect(onRequestHealthChange).toHaveBeenCalledTimes(4);
+    });
+
+    it('holds reads above the per-minute budget but never trading requests', async () => {
+      vi.useFakeTimers();
+      const service = new LighterClientService(createMockInfrastructure(), {
+        isTestnet: true,
+        requestsPerMinute: 2,
+      });
+      fetchMock.mockImplementation(respondByPath);
+      await service.getOrderBookDetails();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await service.getOrderBookDetails();
+      const held = service.getOrderBookDetails();
+      expect(await service.sendTx(14, '{}')).toMatchObject({
+        txHash: '0xsent',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      // The trading request also took a slot: the read waits until two of
+      // the three requests in the window have aged out (70 s after start).
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      await held;
+      expect(fetchMock).toHaveBeenCalledTimes(4);
     });
   });
 });

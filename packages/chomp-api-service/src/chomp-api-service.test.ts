@@ -715,6 +715,135 @@ describe('ChompApiService', () => {
     }
   });
 
+  describe('createIntentsV2', () => {
+    const intentParams = [
+      {
+        account: '0xabc' as const,
+        delegationHash: '0xdef' as const,
+        chainId: '0x1' as const,
+        intent: {
+          type: 'cash-migration-root' as const,
+          data: {
+            allowance: '0xff' as const,
+            tokenSymbol: 'mUSD',
+            tokenAddress: '0x123' as const,
+          },
+        },
+      },
+    ];
+
+    const intentResponse = [
+      {
+        delegationHash: '0xdef',
+        intent: {
+          type: 'cash-migration-root',
+          data: {
+            allowance: '0xff',
+            tokenSymbol: 'mUSD',
+            tokenAddress: '0x123',
+          },
+        },
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ];
+
+    it('sends a POST with auth headers and returns the response array', async () => {
+      nock(BASE_URL)
+        .post('/v2/intent', intentParams)
+        .matchHeader('Authorization', `Bearer ${MOCK_TOKEN}`)
+        .reply(201, intentResponse);
+      const { rootMessenger } = createService();
+
+      const result = await rootMessenger.call(
+        'ChompApiService:createIntentsV2',
+        intentParams,
+      );
+
+      expect(result).toStrictEqual(intentResponse);
+    });
+
+    for (const type of [
+      'cash-deposit',
+      'cash-withdrawal',
+      'cash-deposit-premium',
+      'cash-withdrawal-premium',
+      'cash-subscription',
+      'cash-migration-transfer',
+    ] as const) {
+      it(`accepts and returns the "${type}" intent type`, async () => {
+        const params = [
+          {
+            ...intentParams[0],
+            intent: { ...intentParams[0].intent, type },
+          },
+        ];
+        const response = [
+          {
+            ...intentResponse[0],
+            intent: { ...intentResponse[0].intent, type },
+          },
+        ];
+        nock(BASE_URL).post('/v2/intent', params).reply(201, response);
+        const { service } = createService();
+
+        expect(await service.createIntentsV2(params)).toStrictEqual(response);
+      });
+    }
+
+    it('sends and returns the user signature of a premium migration transfer', async () => {
+      const data = { ...intentParams[0].intent.data, userSignature: '0x99' };
+      const params = [
+        {
+          ...intentParams[0],
+          intent: {
+            type: 'cash-migration-premium-transfer' as const,
+            data: { ...data, userSignature: '0x99' as const },
+          },
+        },
+      ];
+      const response = [
+        {
+          ...intentResponse[0],
+          intent: { type: 'cash-migration-premium-transfer', data },
+        },
+      ];
+      nock(BASE_URL).post('/v2/intent', params).reply(201, response);
+      const { service } = createService();
+
+      expect(await service.createIntentsV2(params)).toStrictEqual(response);
+    });
+
+    it('throws a ChompApiError carrying the CHOMP error code', async () => {
+      nock(BASE_URL).post('/v2/intent').reply(409, {
+        statusCode: 409,
+        code: 'ACCOUNT_MONITORING_RETIRED',
+      });
+      const { service } = createService();
+
+      const error = await service
+        .createIntentsV2(intentParams)
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ChompApiError);
+      expect(error).toMatchObject({
+        httpStatus: 409,
+        code: 'ACCOUNT_MONITORING_RETIRED',
+        message: "POST /v2/intent failed with status '409'",
+      });
+    });
+
+    it('throws on malformed response', async () => {
+      nock(BASE_URL)
+        .post('/v2/intent')
+        .reply(201, [{ ...intentResponse[0], intent: { type: 'unknown' } }]);
+      const { service } = createService();
+
+      await expect(service.createIntentsV2(intentParams)).rejects.toThrow(
+        'At path: 0.intent.type',
+      );
+    });
+  });
+
   describe('getIntentsByAddress', () => {
     const intentsResponse = [
       {
@@ -989,6 +1118,48 @@ describe('ChompApiService', () => {
       );
     });
 
+    it('accepts the vault migration helper address of a chain', async () => {
+      const response = {
+        ...serviceDetailsResponse,
+        chains: {
+          '0xa4b1': {
+            ...serviceDetailsResponse.chains['0xa4b1'],
+            vaultMigrationHelperAddress:
+              '0x1111111111111111111111111111111111111111',
+          },
+        },
+      };
+      nock(BASE_URL)
+        .get('/v1/chomp')
+        .query({ chainId: '0xa4b1' })
+        .reply(200, response);
+      const { service } = createService();
+
+      expect(await service.getServiceDetails(['0xa4b1'])).toStrictEqual(
+        response,
+      );
+    });
+
+    it('throws on a malformed vault migration helper address', async () => {
+      nock(BASE_URL)
+        .get('/v1/chomp')
+        .query({ chainId: '0xa4b1' })
+        .reply(200, {
+          ...serviceDetailsResponse,
+          chains: {
+            '0xa4b1': {
+              ...serviceDetailsResponse.chains['0xa4b1'],
+              vaultMigrationHelperAddress: 'not-an-address',
+            },
+          },
+        });
+      const { service } = createService();
+
+      await expect(service.getServiceDetails(['0xa4b1'])).rejects.toThrow(
+        'At path: chains.0xa4b1.vaultMigrationHelperAddress',
+      );
+    });
+
     it('omits unknown intent types from a protocol', async () => {
       const response = {
         ...serviceDetailsResponse,
@@ -1070,7 +1241,10 @@ describe('ChompApiService', () => {
         from: ADDRESS_B,
         to: ADDRESS_C,
         steps: [
-          { step: 'SUCCESSOR_DEPOSIT_INTENT', completed: true },
+          { step: 'SUCCESSOR_STANDARD_DEPOSIT_INTENT', completed: true },
+          { step: 'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT', completed: true },
+          { step: 'SUCCESSOR_PREMIUM_DEPOSIT_INTENT', completed: false },
+          { step: 'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT', completed: false },
           { step: 'ROOT_DELEGATION', completed: false },
           { step: 'FUNDS_TRANSFERRED', completed: false },
         ],
@@ -1128,6 +1302,30 @@ describe('ChompApiService', () => {
 
       expect(await service.getDerivedIdentities()).toStrictEqual({
         identities: [transferringIdentity],
+      });
+    });
+
+    it('omits migration steps this client does not know', async () => {
+      nock(BASE_URL)
+        .get('/v1/money-account/identities')
+        .reply(200, {
+          identities: [
+            {
+              ...migratingIdentity,
+              migration: {
+                ...migratingIdentity.migration,
+                steps: [
+                  { step: 'SOME_FUTURE_STEP', completed: false },
+                  ...migratingIdentity.migration.steps,
+                ],
+              },
+            },
+          ],
+        });
+      const { service } = createService();
+
+      expect(await service.getDerivedIdentities()).toStrictEqual({
+        identities: [migratingIdentity],
       });
     });
 
@@ -1209,7 +1407,7 @@ describe('ChompApiService', () => {
       );
     });
 
-    it('throws on an unknown migration step', async () => {
+    it('throws on a malformed migration step', async () => {
       nock(BASE_URL)
         .get('/v1/money-account/identities')
         .reply(200, {
@@ -1218,7 +1416,7 @@ describe('ChompApiService', () => {
               ...migratingIdentity,
               migration: {
                 ...migratingIdentity.migration,
-                steps: [{ step: 'UNKNOWN', completed: false }],
+                steps: [{ completed: false }],
               },
             },
           ],
@@ -1226,7 +1424,7 @@ describe('ChompApiService', () => {
       const { service } = createService();
 
       await expect(service.getDerivedIdentities()).rejects.toThrow(
-        'At path: identities.0.migration.steps.0.step',
+        'At path: identities.0.migration.steps',
       );
     });
   });
@@ -1250,6 +1448,7 @@ describe('ChompApiService', () => {
         role: 'CURRENT',
         predecessor: ADDRESS_A,
         successor: ADDRESS_C,
+        retirement: null,
       },
     };
 
@@ -1268,6 +1467,29 @@ describe('ChompApiService', () => {
       expect(result).toStrictEqual(addressIdentity);
     });
 
+    it('omits migration steps this client does not know', async () => {
+      nock(BASE_URL)
+        .get(`/v1/money-account/identities/address/${ADDRESS_B}`)
+        .reply(200, {
+          ...addressIdentity,
+          identity: {
+            ...addressIdentity.identity,
+            migration: {
+              ...addressIdentity.identity.migration,
+              steps: [
+                ...addressIdentity.identity.migration.steps,
+                { step: 'SOME_FUTURE_STEP', completed: false },
+              ],
+            },
+          },
+        });
+      const { service } = createService();
+
+      expect(
+        await service.getDerivedIdentityByAddress(ADDRESS_B),
+      ).toStrictEqual(addressIdentity);
+    });
+
     it('returns a pending successor with no successor of its own', async () => {
       const pendingSuccessor = {
         identity: addressIdentity.identity,
@@ -1276,6 +1498,7 @@ describe('ChompApiService', () => {
           role: 'PENDING_SUCCESSOR',
           predecessor: ADDRESS_B,
           successor: null,
+          retirement: null,
         },
       };
       nock(BASE_URL)
@@ -1298,6 +1521,7 @@ describe('ChompApiService', () => {
             role: 'CURRENT',
             predecessor: checksumLike(ADDRESS_A),
             successor: checksumLike(ADDRESS_C),
+            retirement: null,
           },
         });
       const { service } = createService();
@@ -1343,6 +1567,107 @@ describe('ChompApiService', () => {
       expect(second).toStrictEqual(addressIdentity);
     });
 
+    describe('retirement', () => {
+      const predecessorIdentity = {
+        ...addressIdentity,
+        address: {
+          address: ADDRESS_A,
+          role: 'PREVIOUS',
+          predecessor: null,
+          successor: ADDRESS_B,
+          retirement: {
+            state: 'SCHEDULED',
+            migratedAt: '2026-12-02T11:54:35.682Z',
+            retiresAt: '2027-03-02T11:54:35.682Z',
+            retiredAt: null,
+            restoredAt: null,
+          },
+        },
+      };
+
+      it.each(['SCHEDULED', 'RETIRED', 'RESTORED'])(
+        'returns the %s retirement of a predecessor',
+        async (state) => {
+          const response = {
+            ...predecessorIdentity,
+            address: {
+              ...predecessorIdentity.address,
+              retirement: { ...predecessorIdentity.address.retirement, state },
+            },
+          };
+          nock(BASE_URL)
+            .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+            .reply(200, response);
+          const { service } = createService();
+
+          expect(
+            await service.getDerivedIdentityByAddress(ADDRESS_A),
+          ).toStrictEqual(response);
+        },
+      );
+
+      it('parses a missing retirement as null', async () => {
+        const { retirement: _retirement, ...addressWithoutRetirement } =
+          predecessorIdentity.address;
+        nock(BASE_URL)
+          .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+          .reply(200, {
+            ...predecessorIdentity,
+            address: addressWithoutRetirement,
+          });
+        const { service } = createService();
+
+        expect(
+          await service.getDerivedIdentityByAddress(ADDRESS_A),
+        ).toStrictEqual({
+          ...predecessorIdentity,
+          address: { ...addressWithoutRetirement, retirement: null },
+        });
+      });
+
+      it('parses a retirement in a state this client does not know as null', async () => {
+        nock(BASE_URL)
+          .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+          .reply(200, {
+            ...predecessorIdentity,
+            address: {
+              ...predecessorIdentity.address,
+              retirement: {
+                ...predecessorIdentity.address.retirement,
+                state: 'SOME_FUTURE_STATE',
+              },
+            },
+          });
+        const { service } = createService();
+
+        expect(
+          await service.getDerivedIdentityByAddress(ADDRESS_A),
+        ).toStrictEqual({
+          ...predecessorIdentity,
+          address: { ...predecessorIdentity.address, retirement: null },
+        });
+      });
+
+      it('throws on a retirement without retiresAt', async () => {
+        const { retiresAt: _retiresAt, ...retirementWithoutRetiresAt } =
+          predecessorIdentity.address.retirement;
+        nock(BASE_URL)
+          .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+          .reply(200, {
+            ...predecessorIdentity,
+            address: {
+              ...predecessorIdentity.address,
+              retirement: retirementWithoutRetiresAt,
+            },
+          });
+        const { service } = createService();
+
+        await expect(
+          service.getDerivedIdentityByAddress(ADDRESS_A),
+        ).rejects.toThrow('At path: address.retirement.retiresAt');
+      });
+    });
+
     it('throws on non-OK status', async () => {
       nock(BASE_URL)
         .get(`/v1/money-account/identities/address/${ADDRESS_B}`)
@@ -1369,6 +1694,115 @@ describe('ChompApiService', () => {
       await expect(
         service.getDerivedIdentityByAddress(ADDRESS_B),
       ).rejects.toThrow('At path: address.role');
+    });
+  });
+
+  describe('startFundsTransfer', () => {
+    const fundsTransferPath = `/v1/money-account/identities/address/${ADDRESS_B}/funds-transfer`;
+    const fundsTransferStart = {
+      from: ADDRESS_B,
+      to: ADDRESS_C,
+      transfer: { requestId: 'transfer-request-id', status: 'PENDING' },
+      premiumTransfer: null,
+    };
+
+    it('sends a POST with auth headers and an empty JSON body and returns the funds-transfer requests', async () => {
+      nock(BASE_URL)
+        .post(fundsTransferPath, {})
+        .matchHeader('Authorization', `Bearer ${MOCK_TOKEN}`)
+        .reply(200, fundsTransferStart);
+      const { rootMessenger } = createService();
+
+      const result = await rootMessenger.call(
+        'ChompApiService:startFundsTransfer',
+        ADDRESS_B,
+      );
+
+      expect(result).toStrictEqual(fundsTransferStart);
+    });
+
+    it('returns the premium transfer request of a premium migration', async () => {
+      const premiumFundsTransferStart = {
+        ...fundsTransferStart,
+        premiumTransfer: {
+          requestId: 'premium-transfer-request-id',
+          status: 'PENDING',
+        },
+      };
+      nock(BASE_URL)
+        .post(fundsTransferPath)
+        .reply(200, premiumFundsTransferStart);
+      const { service } = createService();
+
+      expect(await service.startFundsTransfer(ADDRESS_B)).toStrictEqual(
+        premiumFundsTransferStart,
+      );
+    });
+
+    it('lowercases returned addresses', async () => {
+      nock(BASE_URL)
+        .post(fundsTransferPath)
+        .reply(200, {
+          ...fundsTransferStart,
+          from: checksumLike(ADDRESS_B),
+          to: checksumLike(ADDRESS_C),
+        });
+      const { service } = createService();
+
+      expect(await service.startFundsTransfer(ADDRESS_B)).toStrictEqual(
+        fundsTransferStart,
+      );
+    });
+
+    it('sends a new request on every call', async () => {
+      nock(BASE_URL)
+        .post(fundsTransferPath)
+        .reply(200, { ...fundsTransferStart, transfer: null });
+      nock(BASE_URL).post(fundsTransferPath).reply(200, fundsTransferStart);
+      const { service } = createService();
+
+      const first = await service.startFundsTransfer(ADDRESS_B);
+      const second = await service.startFundsTransfer(ADDRESS_B);
+
+      expect(first.transfer).toBeNull();
+      expect(second).toStrictEqual(fundsTransferStart);
+    });
+
+    it('throws the CHOMP error code without retrying when a step is missing', async () => {
+      nock(BASE_URL)
+        .post(fundsTransferPath)
+        .reply(409, {
+          code: 'MIGRATION_STEPS_INCOMPLETE',
+          missingSteps: ['ROOT_DELEGATION'],
+        });
+      const { service } = createService();
+
+      await expect(service.startFundsTransfer(ADDRESS_B)).rejects.toMatchObject(
+        { httpStatus: 409, code: 'MIGRATION_STEPS_INCOMPLETE' },
+      );
+    });
+
+    it('throws on non-OK status', async () => {
+      nock(BASE_URL)
+        .post(fundsTransferPath)
+        .times(DEFAULT_MAX_RETRIES + 1)
+        .reply(500);
+      const { service } = createService();
+
+      await expect(service.startFundsTransfer(ADDRESS_B)).rejects.toThrow(
+        `POST ${fundsTransferPath} failed with status '500'`,
+      );
+    });
+
+    it('throws on a malformed response', async () => {
+      nock(BASE_URL)
+        .post(fundsTransferPath)
+        .reply(200, { ...fundsTransferStart, transfer: { requestId: 1 } });
+      const { service } = createService();
+
+      await expect(service.startFundsTransfer(ADDRESS_B)).rejects.toThrow(
+        'At path: transfer',
+      );
     });
   });
 

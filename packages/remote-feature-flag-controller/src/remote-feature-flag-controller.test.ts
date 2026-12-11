@@ -91,7 +91,7 @@ function createController(
     options.clientConfigApiService ?? buildClientConfigApiService();
   rootMessenger.registerActionHandler(
     'ClientConfigApiService:fetchRemoteFeatureFlags',
-    async () => clientConfigApiService.fetchRemoteFeatureFlags(),
+    async () => await clientConfigApiService.fetchRemoteFeatureFlags(),
   );
   const controller = new RemoteFeatureFlagController({
     messenger: controllerMessenger,

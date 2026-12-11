@@ -4,39 +4,20 @@ This monorepo is a collection of packages used across multiple MetaMask clients 
 
 ## Contributing
 
-See the [Contributor Documentation](./docs) for help on:
+Whether you are a human or an agent, see the [Contributor Documentation](./docs) for information on:
 
-- Setting up your development environment
-- Working with the monorepo
-- Testing changes in clients
-- Issuing new releases
-- Creating a new package
-
-## Installation/Usage
-
-Each package in this repository has its own README where you can find installation and usage instructions. See `packages/` for more.
-
-## Agent skills
-
-This repo can install MetaMask agent skills for Claude, Cursor, and Codex/OpenAI.
-`yarn setup` keeps the public [`MetaMask/skills`](https://github.com/MetaMask/skills)
-cache available through the shared `@metamask/skills` CLI. Run `yarn skills` any
-time to install or refresh the gitignored generated skills under `.claude/skills/`,
-`.cursor/rules/`, and `.agents/skills/`.
-
-By default, all stable skills that support Core are installed when you run `yarn skills`.
-Set `SKILLS_AUTO_UPDATE=1` to opt into best-effort regeneration during setup. The shared package keeps sync/cache behavior uniform with Mobile and Extension.
-To persist a local selection, copy `.skills.local.example` to `.skills.local` and
-set values such as `SKILLS_DOMAINS=perps`.
-
-```bash
-yarn skills                         # refresh default stable Core skills
-yarn skills --domain perps          # install only the perps domain
-yarn skills --select                # interactively choose domains
-yarn skills --reset                 # clear saved local selection
-```
+- How to set up your development environment
+- How the monorepo is structured and where to find things
+- How to run scripts at package and root levels
+- How to build, test, and lint packages
+- How to test changes to packages within clients
+- How to issue new releases
+- How to add new packages to the monorepo
+- _...and more!_
 
 ## Packages
+
+Each package has its own `README` where you can find installation and usage instructions. Some packages have additional documentation in the `docs/` directory.
 
 <!-- start package list -->
 
@@ -81,6 +62,7 @@ yarn skills --reset                 # clear saved local selection
 - [`@metamask/eth-block-tracker`](packages/eth-block-tracker)
 - [`@metamask/eth-json-rpc-middleware`](packages/eth-json-rpc-middleware)
 - [`@metamask/eth-json-rpc-provider`](packages/eth-json-rpc-provider)
+- [`@metamask/eth-sig-util`](packages/eth-sig-util)
 - [`@metamask/foundryup`](packages/foundryup)
 - [`@metamask/gas-fee-controller`](packages/gas-fee-controller)
 - [`@metamask/gator-permissions-controller`](packages/gator-permissions-controller)
@@ -88,11 +70,12 @@ yarn skills --reset                 # clear saved local selection
 - [`@metamask/java-tron-up`](packages/java-tron-up)
 - [`@metamask/json-rpc-engine`](packages/json-rpc-engine)
 - [`@metamask/json-rpc-middleware-stream`](packages/json-rpc-middleware-stream)
+- [`@metamask/key-tree`](packages/key-tree)
 - [`@metamask/keyring-controller`](packages/keyring-controller)
 - [`@metamask/kyc-controller`](packages/kyc-controller)
 - [`@metamask/local-node-utils`](packages/local-node-utils)
 - [`@metamask/logging-controller`](packages/logging-controller)
-- [`@metamask/marketing-consent-controller`](packages/marketing-consent-controller)
+- [`@metamask/marketing-consent-sync-service`](packages/marketing-consent-sync-service)
 - [`@metamask/message-manager`](packages/message-manager)
 - [`@metamask/messenger`](packages/messenger)
 - [`@metamask/messenger-cli`](packages/messenger-cli)
@@ -100,6 +83,7 @@ yarn skills --reset                 # clear saved local selection
 - [`@metamask/money-account-api-data-service`](packages/money-account-api-data-service)
 - [`@metamask/money-account-balance-service`](packages/money-account-balance-service)
 - [`@metamask/money-account-controller`](packages/money-account-controller)
+- [`@metamask/money-account-lifecycle-controller`](packages/money-account-lifecycle-controller)
 - [`@metamask/money-account-mfa-whitelist`](packages/money-account-mfa-whitelist)
 - [`@metamask/money-account-upgrade-controller`](packages/money-account-upgrade-controller)
 - [`@metamask/money-account-utils`](packages/money-account-utils)
@@ -145,7 +129,6 @@ yarn skills --reset                 # clear saved local selection
 - [`@metamask/transaction-pay-controller`](packages/transaction-pay-controller)
 - [`@metamask/transaction-pay-middleware`](packages/transaction-pay-middleware)
 - [`@metamask/type-utils`](packages/type-utils)
-- [`@metamask/user-operation-controller`](packages/user-operation-controller)
 - [`@metamask/utils`](packages/utils)
 - [`@metamask/wallet`](packages/wallet)
 - [`@metamask/watch-only-account-service`](packages/watch-only-account-service)

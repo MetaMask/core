@@ -147,7 +147,7 @@ describe('HyperLiquidProvider agent signatures after dispatch refusal', () => {
         isTestnet: false,
         ready: vi.fn().mockResolvedValue(undefined),
         close: vi.fn(),
-        socket: { addEventListener: vi.fn() },
+        socket: { addEventListener: vi.fn(), send: vi.fn() },
       } as unknown as WebSocketTransport;
     });
     const onExchangeRequest = vi.fn(built.reportExchangeRequest);
@@ -279,6 +279,11 @@ describe('HyperLiquidProvider agent signatures after dispatch refusal', () => {
       success: false,
       orderId: '123',
       error: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorCode: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorDetails: {
+        code: PERPS_ERROR_CODES.KEYRING_LOCKED,
+        provider: 'hyperliquid',
+      },
     });
     expect(built.onAgentRejected.mock.calls).toStrictEqual([
       [MAINNET_ACCOUNT, AGENT_ADDRESS],

@@ -1,5 +1,14 @@
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import type { PerpsErrorCode } from './perpsErrorCodes.js';
+import type {
+  BatchCancelChase,
+  Funding,
+  Order,
+  OrderFill,
+  PerpsProviderType,
+  RawLedgerUpdate,
+  UserHistoryItem,
+} from './types/index.js';
 
 /**
  * Details for a local price movement rejection.
@@ -15,7 +24,21 @@ export type PriceMovedErrorDetails = {
   currentPrice: number;
 };
 
-export type PerpsErrorDetails = PriceMovedErrorDetails;
+/**
+ * Provider context for a normalized Hyperliquid failure.
+ *
+ * Raw venue messages are deliberately excluded because result details cross
+ * the client boundary. The original failure is retained as the error cause for
+ * telemetry instead.
+ */
+export type HyperLiquidErrorDetails = {
+  code: Exclude<PerpsErrorCode, typeof PERPS_ERROR_CODES.PRICE_MOVED>;
+  provider: 'hyperliquid';
+};
+
+export type PerpsErrorDetails =
+  | PriceMovedErrorDetails
+  | HyperLiquidErrorDetails;
 
 export type PerpsErrorResultFields = {
   errorCode?: PerpsErrorCode;
@@ -35,12 +58,26 @@ export class PerpsControllerError extends Error {
     errorCode: PerpsErrorCode,
     message: string,
     errorDetails?: PerpsErrorDetails,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'PerpsControllerError';
     this.errorCode = errorCode;
     this.errorDetails = errorDetails;
   }
+}
+
+/**
+ * Check whether the orders source is waiting to resume with a trading key.
+ *
+ * @param error - The subscription error.
+ * @returns Whether the venue will resume the existing subscription.
+ */
+export function isOrdersStreamPaused(error: Error): boolean {
+  return (
+    error instanceof PerpsControllerError &&
+    error.errorCode === PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED
+  );
 }
 
 /**
@@ -84,4 +121,95 @@ export function createPriceMovedError(params: {
       currentPrice,
     },
   );
+}
+
+/**
+ * Creates the error a provider raises when it cannot replace one position
+ * TP/SL leg on its own.
+ *
+ * @returns A typed `TPSL_LEG_REPLACE_UNSUPPORTED` error.
+ */
+export function createTpslLegReplaceUnsupportedError(): PerpsControllerError {
+  return new PerpsControllerError(
+    PERPS_ERROR_CODES.TPSL_LEG_REPLACE_UNSUPPORTED,
+    PERPS_ERROR_CODES.TPSL_LEG_REPLACE_UNSUPPORTED,
+  );
+}
+
+/**
+ * Classify a strict history read failure without exposing a venue message.
+ *
+ * @param cause - The original provider error for diagnostics.
+ * @param errorCode - The provider's classification, if more specific than HISTORY_FAILED.
+ * @returns A history read error with a stable client-facing code.
+ */
+export function createHistoryReadError(
+  cause: unknown,
+  errorCode: PerpsErrorCode = PERPS_ERROR_CODES.HISTORY_FAILED,
+): PerpsControllerError {
+  return new PerpsControllerError(errorCode, errorCode, undefined, { cause });
+}
+
+type VenueReadFailure<TFailure extends object> = {
+  providerId: PerpsProviderType;
+} & TFailure;
+
+type OrderReadFailure = VenueReadFailure<{ error: string }>;
+
+type HistoryReadFailure = VenueReadFailure<{ errorCode: PerpsErrorCode }>;
+
+/** Strict discovery was incomplete; known venue orders and local handles remain usable. */
+export class OrderDiscoveryError extends Error {
+  readonly orders: Order[];
+
+  readonly chases: BatchCancelChase[];
+
+  readonly failures: OrderReadFailure[];
+
+  constructor(options: {
+    orders?: Order[];
+    chases?: BatchCancelChase[];
+    failures: OrderReadFailure[];
+  }) {
+    super(
+      options.failures
+        .map(({ providerId, error }) => `${providerId}: ${error}`)
+        .join('; '),
+    );
+    this.name = 'OrderDiscoveryError';
+    this.orders = options.orders ?? [];
+    this.chases = options.chases ?? [];
+    this.failures = options.failures;
+  }
+}
+
+type HistoryPartial =
+  | { method: 'getFunding'; rows: readonly Funding[] }
+  | { method: 'getOrderFills' | 'getOrFetchFills'; rows: readonly OrderFill[] }
+  | {
+      method: 'getUserNonFundingLedgerUpdates';
+      rows: readonly RawLedgerUpdate[];
+    }
+  | { method: 'getUserHistory'; rows: readonly UserHistoryItem[] };
+
+/** A strict history read was incomplete; successfully fetched rows remain usable. */
+export class HistoryDiscoveryError extends PerpsControllerError {
+  readonly partial: HistoryPartial;
+
+  readonly failures: readonly HistoryReadFailure[];
+
+  constructor(options: {
+    partial: HistoryPartial;
+    failures: readonly HistoryReadFailure[];
+  }) {
+    const first = options.failures[0]?.errorCode;
+    const code =
+      first && options.failures.every(({ errorCode }) => errorCode === first)
+        ? first
+        : PERPS_ERROR_CODES.HISTORY_FAILED;
+    super(code, code);
+    this.name = 'HistoryDiscoveryError';
+    this.partial = options.partial;
+    this.failures = options.failures;
+  }
 }

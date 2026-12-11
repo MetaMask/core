@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.0.0]
+
+### Added
+
+- Add `AddressMonitoringRetirement` and `AddressMonitoringRetirementState` types ([#11879](https://github.com/MetaMask/core/pull/11879))
+
+### Changed
+
+- **BREAKING:** Add required `retirement` property to the `address` of `AddressIdentityResponse` ([#11879](https://github.com/MetaMask/core/pull/11879))
+  - `getDerivedIdentityByAddress` now returns CHOMP's monitoring retirement of the address: its `state` (`SCHEDULED`, `RETIRED` or `RESTORED`) with the `migratedAt`, `retiresAt`, `retiredAt` and `restoredAt` timestamps.
+  - It is `null` when CHOMP reports no retirement, omits the field, or reports a state this version does not know.
+  - Code that builds an `AddressIdentityResponse`, such as test fixtures, must now set `retirement`.
+- **BREAKING:** Replace the `SUCCESSOR_DEPOSIT_INTENT` and `SUCCESSOR_WITHDRAWAL_INTENT` migration steps with `SUCCESSOR_STANDARD_DEPOSIT_INTENT`, `SUCCESSOR_STANDARD_WITHDRAWAL_INTENT`, `SUCCESSOR_PREMIUM_DEPOSIT_INTENT` and `SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT`, matching CHOMP ([#11930](https://github.com/MetaMask/core/pull/11930))
+- Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+## [7.1.0]
+
+### Added
+
+- Add `createIntentsV2` method for `POST /v2/intent`, which accepts the Money Account migration intent types, and the `ChompMigrationIntentType`, `SendIntentV2Params` and `SendIntentV2Response` types, also exposed through the messenger ([#11369](https://github.com/MetaMask/core/pull/11369))
+- Add optional `vaultMigrationHelperAddress` to `ServiceDetailsChain` ([#11369](https://github.com/MetaMask/core/pull/11369))
+- Add `startFundsTransfer` method for `POST /v1/money-account/identities/address/:address/funds-transfer`, which starts moving the funds of a migrating Money Account to its successor, and the `FundsTransferStart` type, also exposed through the messenger ([#11369](https://github.com/MetaMask/core/pull/11369))
+
+### Changed
+
+- `getDerivedIdentities` and `getDerivedIdentityByAddress` now omit migration steps they don't know instead of throwing ([#11369](https://github.com/MetaMask/core/pull/11369))
+
 ## [7.0.0]
 
 ### Added
@@ -140,7 +169,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `ChompApiService` ([#8413](https://github.com/MetaMask/core/pull/8413))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chomp-api-service@7.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chomp-api-service@8.0.0...HEAD
+[8.0.0]: https://github.com/MetaMask/core/compare/@metamask/chomp-api-service@7.1.0...@metamask/chomp-api-service@8.0.0
+[7.1.0]: https://github.com/MetaMask/core/compare/@metamask/chomp-api-service@7.0.0...@metamask/chomp-api-service@7.1.0
 [7.0.0]: https://github.com/MetaMask/core/compare/@metamask/chomp-api-service@6.0.1...@metamask/chomp-api-service@7.0.0
 [6.0.1]: https://github.com/MetaMask/core/compare/@metamask/chomp-api-service@6.0.0...@metamask/chomp-api-service@6.0.1
 [6.0.0]: https://github.com/MetaMask/core/compare/@metamask/chomp-api-service@5.0.0...@metamask/chomp-api-service@6.0.0

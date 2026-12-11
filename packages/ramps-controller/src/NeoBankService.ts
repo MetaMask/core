@@ -1,14 +1,16 @@
+import { BaseDataService, handleWhen } from '@metamask/base-data-service';
 import type {
   CreateServicePolicyOptions,
-  ServicePolicy,
-} from '@metamask/controller-utils';
-import {
-  createServicePolicy,
-  handleWhen,
-  HttpError,
-} from '@metamask/controller-utils';
+  DataServiceCacheUpdatedEvent,
+  DataServiceGranularCacheUpdatedEvent,
+  DataServiceInvalidateQueriesAction,
+} from '@metamask/base-data-service';
+import { HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
+import type { Infer, Struct } from '@metamask/superstruct';
+import { array, size, string, type, union } from '@metamask/superstruct';
+import type { Json } from '@metamask/utils';
 
 import packageJson from '../package.json';
 import type {
@@ -17,15 +19,13 @@ import type {
   AutorampRemoteSnapshot,
   AutorampTransactionSummary,
   PixDepositInstructions,
+  SepaDepositInstructions,
   UsBankDepositInstructions,
   UsBankDepositRail,
 } from './autoramp-types.js';
 import type { NeoBankServiceMethodActions } from './NeoBankService-method-action-types.js';
 import { RAMPS_SDK_VERSION, RampsEnvironment } from './RampsService.js';
-import {
-  WalletRegistrationError,
-  WalletRegistrationService,
-} from './wallet-registration-service.js';
+import { WalletRegistrationService } from './wallet-registration-service.js';
 import type {
   RegistrationOutcome,
   RegistrationStatus,
@@ -58,6 +58,76 @@ function isRetryableError(error: unknown): boolean {
 }
 
 /**
+ * Minimal shape check for an autoramp payload: it must carry a non-empty `id`.
+ * The full mapping is done by {@link mapNeoBankAutorampToRemoteSnapshot}.
+ */
+const AutorampResponseStruct = type({ id: size(string(), 1, Infinity) });
+
+/**
+ * The validated body of an autoramp response.
+ */
+type AutorampResponseBody = Infer<typeof AutorampResponseStruct>;
+
+/**
+ * An autoramp payload read only for its `deposit_rails`: any object is
+ * accepted, and {@link extractPixDepositInstructions} tolerates anything in
+ * `deposit_rails`.
+ */
+const PixAutorampResponseStruct = type({});
+
+/**
+ * Minimal shape check for the microdeposits list: an array of objects. The
+ * items are returned unmodified.
+ */
+const MicrodepositListResponseStruct = array(type({}));
+
+/**
+ * Minimal shape check for the customer abilities response: an object with a
+ * `fiat_deposit` object. The rest is returned unmodified.
+ */
+const CustomerAbilitiesResponseStruct = type({ fiat_deposit: type({}) });
+
+/**
+ * Minimal shape check for one autoramp transaction. Other fields are read
+ * leniently when mapping.
+ */
+const AutorampTransactionResponseStruct = type({
+  id: string(),
+  status: string(),
+});
+
+/**
+ * Builds a struct for a MoonPay list: either a paged object with an `items`
+ * array or a raw array.
+ *
+ * @param itemStruct - Struct for each list item.
+ * @returns Struct for the list response.
+ */
+function pagedListStruct<Item>(
+  itemStruct: Struct<Item>,
+): Struct<Item[] | { items: Item[] }> {
+  return union([array(itemStruct), type({ items: array(itemStruct) })]);
+}
+
+const AutorampListResponseStruct = pagedListStruct(AutorampResponseStruct);
+
+const AutorampTransactionListResponseStruct = pagedListStruct(
+  AutorampTransactionResponseStruct,
+);
+
+/**
+ * Drops `undefined` values so query params can be used in a query key.
+ *
+ * @param query - Query params as passed by the caller.
+ * @returns The same params without `undefined` values.
+ */
+function toQueryKeyParams(query: NeoBankQueryParams): Record<string, Json> {
+  return Object.fromEntries(
+    Object.entries(query).filter(([, value]) => value !== undefined),
+  ) as Record<string, Json>;
+}
+
+/**
  * Raw autoramp payload from the MetaMask Ramp API neo-bank proxy.
  * Shape mirrors MoonPay Enterprise `GET /api/autoramps/{autoramp_id}`.
  * The Ramp API handles partner auth / headers; the client only sends the
@@ -87,6 +157,19 @@ export type NeoBankAutorampResponse = {
   };
   // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
   deposit_rails?: unknown[];
+  /**
+   * Reference senders must include on transfers when the autoramp uses
+   * pay-by-reference. Absent or null otherwise.
+   */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  inbound_payment_reference?: string | null;
+  /**
+   * Whether the autoramp accepts third-party payments. MoonPay derives it
+   * from the create and can auto-enable it for some currencies depending on
+   * the eligible rail, so the response is authoritative.
+   */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  is_third_party?: boolean;
 };
 
 /**
@@ -109,6 +192,59 @@ export type NeoBankMicrodeposit = {
 };
 
 /**
+ * Status of one MoonPay rail ability. Only `Active` lets the customer use the
+ * rail.
+ */
+export type NeoBankAbilityStatus =
+  | 'Active'
+  | 'Pending'
+  | 'Unavailable'
+  | 'Blocked'
+  | 'Maintenance';
+
+/**
+ * Rail statuses keyed by lowercase fiat code, then rail name, e.g. `usd.ach`
+ * or `brl.pix_thirdparty`.
+ */
+export type NeoBankFiatAbilities = Record<
+  string,
+  Record<string, NeoBankAbilityStatus>
+>;
+
+/**
+ * A MoonPay currency, as it appears in a customer's currency abilities.
+ */
+export type NeoBankAbilityCurrency =
+  | { type: 'Fiat'; code: string }
+  | { type: 'Crypto'; token: string; blockchain: string };
+
+/**
+ * What a MoonPay customer can do with one currency.
+ */
+export type NeoBankCurrencyAbility = {
+  currency: NeoBankAbilityCurrency;
+  flows: ('Onramp' | 'Offramp' | 'Swap' | 'Mint' | 'Redeem')[];
+  /** Mint/redeem counterparts. Empty except for mint-only brand tokens. */
+  counterparts: NeoBankAbilityCurrency[];
+};
+
+/**
+ * A MoonPay customer's rail abilities. Shape mirrors MoonPay
+ * `GET /api/customers/{id}/abilities` and is returned unmodified.
+ */
+export type NeoBankCustomerAbilities = {
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  fiat_deposit: NeoBankFiatAbilities;
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  fiat_payout: NeoBankFiatAbilities;
+  /** What the customer can do with each currency it can currently use. */
+  currencies: NeoBankCurrencyAbility[];
+  /** Why a rail is `Unavailable`, keyed by rail name (e.g. `ach`). */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  blocking_abilities: Record<string, string>;
+};
+
+/**
  * Optional headers for neo-bank mutating requests.
  */
 export type NeoBankRequestOptions = {
@@ -128,12 +264,10 @@ export type NeoBankQueryParams = Record<
 >;
 
 export type GetWalletRegistrationStatusParams = {
-  customerId: string;
   address: string;
 };
 
 export type RegisterSelfHostedWalletParams = {
-  customerId: string;
   address: string;
   message: string;
   signature: string;
@@ -152,9 +286,10 @@ const MESSENGER_EXPOSED_METHODS = [
   'createAutoramp',
   'getAutorampQuoteForAutoramp',
   'attachAutorampQuote',
-  'getCustomerByExternalId',
+  'getCustomer',
   'getMoonpayCustomerId',
   'getMicrodeposits',
+  'getCustomerAbilities',
   'getWalletRegistrationStatus',
   'registerSelfHostedWallet',
   'getPixDepositInstructions',
@@ -168,15 +303,40 @@ const MESSENGER_EXPOSED_METHODS = [
 const AUTORAMP_LIST_PAGE_SIZE = 100;
 
 /**
+ * Invalidates cached queries for {@link NeoBankService}.
+ */
+export type NeoBankServiceInvalidateQueriesAction =
+  DataServiceInvalidateQueriesAction<typeof serviceName>;
+
+/**
  * Actions that {@link NeoBankService} exposes to other consumers.
  */
-export type NeoBankServiceActions = NeoBankServiceMethodActions;
+export type NeoBankServiceActions =
+  | NeoBankServiceMethodActions
+  | NeoBankServiceInvalidateQueriesAction;
 
 type AllowedActions =
-  | AuthenticationController.AuthenticationControllerGetBearerTokenAction
-  | AuthenticationController.AuthenticationControllerGetSessionProfileAction;
+  AuthenticationController.AuthenticationControllerGetBearerTokenAction;
 
-export type NeoBankServiceEvents = never;
+/**
+ * Published when {@link NeoBankService}'s cache is updated.
+ */
+export type NeoBankServiceCacheUpdatedEvent = DataServiceCacheUpdatedEvent<
+  typeof serviceName
+>;
+
+/**
+ * Published when a key within {@link NeoBankService}'s cache is updated.
+ */
+export type NeoBankServiceGranularCacheUpdatedEvent =
+  DataServiceGranularCacheUpdatedEvent<typeof serviceName>;
+
+/**
+ * Events that {@link NeoBankService} exposes to other consumers.
+ */
+export type NeoBankServiceEvents =
+  | NeoBankServiceCacheUpdatedEvent
+  | NeoBankServiceGranularCacheUpdatedEvent;
 
 type AllowedEvents = never;
 
@@ -260,27 +420,14 @@ export function mapNeoBankAutorampToRemoteSnapshot(
 }
 
 /**
- * Reads a MoonPay paged list (an object with an items array) or a raw array.
+ * Reads the items of a validated MoonPay list (a paged object with an `items`
+ * array, or a raw array).
  *
- * @param response - Proxy JSON body.
- * @param malformedMessage - Error when the body is neither shape.
+ * @param response - Validated proxy JSON body.
  * @returns Item list.
  */
-function readPagedItems(
-  response: unknown,
-  malformedMessage: string,
-): unknown[] {
-  if (Array.isArray(response)) {
-    return response;
-  }
-  if (
-    response !== null &&
-    typeof response === 'object' &&
-    Array.isArray((response as { items?: unknown }).items)
-  ) {
-    return (response as { items: unknown[] }).items;
-  }
-  throw new Error(malformedMessage);
+function readPagedItems<Item>(response: Item[] | { items: Item[] }): Item[] {
+  return Array.isArray(response) ? response : response.items;
 }
 
 /**
@@ -368,6 +515,16 @@ const DEPOSIT_RAIL_CURRENCIES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Reads a non-empty string.
+ *
+ * @param value - Candidate value.
+ * @returns The value, or undefined when missing, not a string, or empty.
+ */
+function readNonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/**
  * Reads a non-empty string field from a deposit rail.
  *
  * @param record - Deposit rail object.
@@ -378,8 +535,7 @@ function readRailString(
   record: Record<string, unknown>,
   key: string,
 ): string | undefined {
-  const value = record[key];
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
+  return readNonEmptyString(record[key]);
 }
 
 /**
@@ -413,10 +569,10 @@ function readDepositRailCurrency(depositRails: unknown): string | undefined {
   if (extractUsBankDepositInstructions(depositRails)) {
     return DEPOSIT_RAIL_CURRENCIES.ACH;
   }
-  const sepa = readDepositRails(depositRails).find(
-    (rail) => rail.type === 'SEPA' && readRailString(rail, 'iban'),
-  );
-  return sepa ? DEPOSIT_RAIL_CURRENCIES.SEPA : undefined;
+  if (extractSepaDepositInstructions(depositRails)) {
+    return DEPOSIT_RAIL_CURRENCIES.SEPA;
+  }
+  return undefined;
 }
 
 /**
@@ -464,6 +620,45 @@ export function extractUsBankDepositInstructions(
 }
 
 /**
+ * Pulls SEPA transfer details out of an autoramp `deposit_rails` array.
+ *
+ * @param depositRails - MoonPay `deposit_rails` value.
+ * @returns SEPA details, or null when no usable SEPA rail is present.
+ */
+export function extractSepaDepositInstructions(
+  depositRails: unknown,
+): SepaDepositInstructions | null {
+  for (const record of readDepositRails(depositRails)) {
+    if (record.type !== 'SEPA') {
+      continue;
+    }
+    const iban = readRailString(record, 'iban')?.replace(/\s+/gu, '');
+    if (!iban) {
+      continue;
+    }
+    const instructions: SepaDepositInstructions = { iban };
+    const bic = readRailString(record, 'bic');
+    if (bic) {
+      instructions.bic = bic;
+    }
+    const accountHolder = readRailString(record, 'beneficiary_name');
+    if (accountHolder) {
+      instructions.accountHolder = accountHolder;
+    }
+    const bankName = readRailString(record, 'name');
+    if (bankName) {
+      instructions.bankName = bankName;
+    }
+    const bankAddress = readRailString(record, 'address');
+    if (bankAddress) {
+      instructions.bankAddress = bankAddress;
+    }
+    return instructions;
+  }
+  return null;
+}
+
+/**
  * Reads a decimal amount from a MoonPay `Amount` object.
  *
  * @param value - `source_amount` or `destination_amount`.
@@ -486,16 +681,11 @@ function readAmount(value: unknown): string | undefined {
  *
  * Paths use the neobank-proxy `/neobank` prefix on the on-ramp.api host.
  */
-export class NeoBankService {
-  readonly name: typeof serviceName;
-
-  readonly #messenger: NeoBankServiceMessenger;
-
+export class NeoBankService extends BaseDataService<
+  typeof serviceName,
+  NeoBankServiceMessenger
+> {
   readonly #fetch: typeof fetch;
-
-  readonly #policy: ServicePolicy;
-
-  readonly #noRetryPolicy: ServicePolicy;
 
   readonly #environment: RampsEnvironment;
 
@@ -504,8 +694,6 @@ export class NeoBankService {
   readonly #baseUrlOverride?: string;
 
   #walletRegistrationService: WalletRegistrationService | undefined;
-
-  #customerIdPromise: Promise<string> | undefined;
 
   constructor({
     messenger,
@@ -522,23 +710,20 @@ export class NeoBankService {
     policyOptions?: CreateServicePolicyOptions;
     baseUrlOverride?: string;
   }) {
-    this.name = serviceName;
-    this.#messenger = messenger;
+    super({
+      name: serviceName,
+      messenger,
+      policyOptions: {
+        retryFilterPolicy: handleWhen(isRetryableError),
+        ...policyOptions,
+      },
+    });
     this.#fetch = fetchFunction;
-    this.#policy = createServicePolicy({
-      retryFilterPolicy: handleWhen(isRetryableError),
-      ...policyOptions,
-    });
-    this.#noRetryPolicy = createServicePolicy({
-      retryFilterPolicy: handleWhen(isRetryableError),
-      ...policyOptions,
-      maxRetries: 0,
-    });
     this.#environment = environment;
     this.#context = context;
     this.#baseUrlOverride = baseUrlOverride;
 
-    this.#messenger.registerMethodActionHandlers(
+    this.messenger.registerMethodActionHandlers(
       this,
       MESSENGER_EXPOSED_METHODS,
     );
@@ -563,9 +748,7 @@ export class NeoBankService {
       fetch: this.#fetch,
       baseUrl: this.#getBaseUrl(),
       getAuthToken: async (): Promise<string> =>
-        this.#messenger.call('AuthenticationController:getBearerToken'),
-      getExternalId: async (): Promise<string> =>
-        this.#getCanonicalExternalId(),
+        this.messenger.call('AuthenticationController:getBearerToken'),
     });
     return this.#walletRegistrationService;
   }
@@ -573,7 +756,7 @@ export class NeoBankService {
   async #getRequestHeaders(
     options: NeoBankRequestOptions = {},
   ): Promise<Record<string, string>> {
-    const bearerToken = await this.#messenger.call(
+    const bearerToken = await this.messenger.call(
       'AuthenticationController:getBearerToken',
     );
     const headers: Record<string, string> = {
@@ -626,49 +809,51 @@ export class NeoBankService {
     );
   }
 
-  async #getJson<ResponseBody>(
+  /**
+   * Performs one authenticated GET.
+   *
+   * @param path - Path under `/neobank`.
+   * @param query - Optional query params.
+   * @returns Parsed JSON body.
+   */
+  async #getJson<ResponseBody extends Json = Json>(
     path: string,
     query?: NeoBankQueryParams,
   ): Promise<ResponseBody> {
     const url = this.#buildUrl(path, query);
-    return this.#policy.execute(async () => {
-      const headers = await this.#getRequestHeaders();
-      const fetchResponse = await this.#fetch(url, { headers });
-      if (!fetchResponse.ok) {
-        await this.#throwHttpError(url, fetchResponse);
-      }
-      return fetchResponse.json() as Promise<ResponseBody>;
-    });
+    const headers = await this.#getRequestHeaders();
+    const fetchResponse = await this.#fetch(url, { headers });
+    if (!fetchResponse.ok) {
+      await this.#throwHttpError(url, fetchResponse);
+    }
+    return fetchResponse.json() as Promise<ResponseBody>;
   }
 
-  async #postJson<ResponseBody>(
+  /**
+   * Performs one authenticated JSON POST.
+   *
+   * @param path - Path under `/neobank`.
+   * @param body - JSON request body.
+   * @param options - Optional idempotency key.
+   * @returns Parsed JSON body.
+   */
+  async #postJson<ResponseBody extends Json = Json>(
     path: string,
     body: Record<string, unknown>,
     options: NeoBankRequestOptions,
   ): Promise<ResponseBody> {
     const url = this.#buildUrl(path);
-    return this.#noRetryPolicy.execute(async () => {
-      const headers = await this.#getRequestHeaders(options);
-      headers['Content-Type'] = 'application/json';
-      const fetchResponse = await this.#fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      });
-      if (!fetchResponse.ok) {
-        await this.#throwHttpError(url, fetchResponse);
-      }
-      return fetchResponse.json() as Promise<ResponseBody>;
+    const headers = await this.#getRequestHeaders(options);
+    headers['Content-Type'] = 'application/json';
+    const fetchResponse = await this.#fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
     });
-  }
-
-  #mapAutorampResponse(
-    response: NeoBankAutorampResponse,
-  ): AutorampRemoteSnapshot {
-    if (!response || typeof response !== 'object' || !response.id) {
-      throw new Error('Malformed response received from neo-bank autoramp API');
+    if (!fetchResponse.ok) {
+      await this.#throwHttpError(url, fetchResponse);
     }
-    return mapNeoBankAutorampToRemoteSnapshot(response);
+    return fetchResponse.json() as Promise<ResponseBody>;
   }
 
   /**
@@ -680,43 +865,51 @@ export class NeoBankService {
    * @returns Remote snapshot for controller apply/refresh.
    */
   async getAutoramp(autorampId: string): Promise<AutorampRemoteSnapshot> {
-    const response = await this.#getJson<NeoBankAutorampResponse>(
-      `autoramps/${encodeURIComponent(autorampId)}`,
+    const response = await this.fetchQuery({
+      queryKey: [`${this.name}:getAutoramp`, autorampId],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: AutorampResponseStruct,
+      queryFn: async () =>
+        this.#getJson<AutorampResponseBody>(
+          `autoramps/${encodeURIComponent(autorampId)}`,
+        ),
+    });
+    return mapNeoBankAutorampToRemoteSnapshot(
+      response as NeoBankAutorampResponse,
     );
-    return this.#mapAutorampResponse(response);
   }
 
   /**
-   * Fetches autoramp accounts, following MoonPay `cursor` pages until the
-   * list is complete.
+   * Fetches the caller's autoramp accounts, following MoonPay `cursor` pages
+   * until the list is complete. neobank-proxy scopes the list to the caller's
+   * customer from the verified JWT. Each request uses MoonPay's maximum
+   * `page_size`.
    *
-   * Pass `customerId` to scope the list to one MoonPay customer. Omitting it
-   * asks the proxy for the partner-wide list. Each request uses MoonPay's
-   * maximum `page_size`.
-   *
-   * @param params - Optional filters.
-   * @param params.customerId - MoonPay customer id.
    * @returns Remote snapshots for every page.
    */
-  async getAutoramps(
-    params: { customerId?: string } = {},
-  ): Promise<AutorampRemoteSnapshot[]> {
-    const autoramps: unknown[] = [];
+  async getAutoramps(): Promise<AutorampRemoteSnapshot[]> {
+    const autoramps: AutorampResponseBody[] = [];
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
 
     do {
-      const response = await this.#getJson<unknown>('autoramps', {
-        customer_id: params.customerId,
+      const query: NeoBankQueryParams = {
         page_size: AUTORAMP_LIST_PAGE_SIZE,
         cursor,
+      };
+      const response = await this.fetchQuery({
+        queryKey: [`${this.name}:getAutoramps`, toQueryKeyParams(query)],
+        staleTime: 0,
+        gcTime: 0,
+        responseStruct: AutorampListResponseStruct,
+        queryFn: async () =>
+          this.#getJson<Infer<typeof AutorampListResponseStruct>>(
+            'autoramps',
+            query,
+          ),
       });
-      autoramps.push(
-        ...readPagedItems(
-          response,
-          'Malformed response received from neo-bank autoramps API',
-        ),
-      );
+      autoramps.push(...readPagedItems(response));
       const nextCursor = readNextCursor(response);
       if (nextCursor === undefined || seenCursors.has(nextCursor)) {
         break;
@@ -726,7 +919,7 @@ export class NeoBankService {
     } while (cursor !== undefined);
 
     return autoramps.map((autoramp) =>
-      this.#mapAutorampResponse(autoramp as NeoBankAutorampResponse),
+      mapNeoBankAutorampToRemoteSnapshot(autoramp as NeoBankAutorampResponse),
     );
   }
 
@@ -743,22 +936,33 @@ export class NeoBankService {
   async getPixDepositInstructions(
     autorampId: string,
   ): Promise<PixDepositInstructions | null> {
-    const response = await this.#getJson<NeoBankAutorampResponse>(
-      `autoramps/${encodeURIComponent(autorampId)}`,
+    const response = await this.fetchQuery({
+      queryKey: [`${this.name}:getPixDepositInstructions`, autorampId],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: PixAutorampResponseStruct,
+      queryFn: async () =>
+        this.#getJson<Infer<typeof PixAutorampResponseStruct>>(
+          `autoramps/${encodeURIComponent(autorampId)}`,
+        ),
+    });
+    return extractPixDepositInstructions(
+      (response as Pick<NeoBankAutorampResponse, 'deposit_rails'>)
+        .deposit_rails,
     );
-    if (!response || typeof response !== 'object') {
-      throw new Error('Malformed response received from neo-bank autoramp API');
-    }
-    return extractPixDepositInstructions(response.deposit_rails);
   }
 
   /**
    * Loads deposit details for an autoramp, whichever rail it has.
    *
    * Calls `GET /neobank/autoramps/{id}` and reads the PIX rail, or else a US
-   * bank rail (`ACH`, `Wire`, `RTP`, or `FedNow`). Returns null until MoonPay
-   * has attached a supported rail. MoonPay only verifies the rail at
-   * `Approved`, so callers should not show these details before then.
+   * bank rail (`ACH`, `Wire`, `RTP`, or `FedNow`), or else the SEPA rail.
+   * SEPA details also carry the autoramp's `inbound_payment_reference` as
+   * `paymentReference` when MoonPay uses pay-by-reference, and `is_third_party`
+   * as `isThirdParty` when the response has one.
+   * Returns null until MoonPay has attached a supported rail. MoonPay only
+   * verifies the rail at `Approved`, so callers should not show these details
+   * before then.
    *
    * @param autorampId - MoonPay autoramp id.
    * @returns Deposit details discriminated by `type`, or null.
@@ -766,18 +970,43 @@ export class NeoBankService {
   async getDepositInstructions(
     autorampId: string,
   ): Promise<AutorampDepositInstructions | null> {
-    const response = await this.#getJson<NeoBankAutorampResponse>(
-      `autoramps/${encodeURIComponent(autorampId)}`,
-    );
-    if (!response || typeof response !== 'object') {
-      throw new Error('Malformed response received from neo-bank autoramp API');
-    }
-    const pix = extractPixDepositInstructions(response.deposit_rails);
+    const response = await this.fetchQuery({
+      queryKey: [`${this.name}:getDepositInstructions`, autorampId],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: PixAutorampResponseStruct,
+      queryFn: async () =>
+        this.#getJson<Infer<typeof PixAutorampResponseStruct>>(
+          `autoramps/${encodeURIComponent(autorampId)}`,
+        ),
+    });
+    const {
+      deposit_rails: depositRails,
+      inbound_payment_reference: inboundPaymentReference,
+      is_third_party: isThirdParty,
+    } = response as Pick<
+      NeoBankAutorampResponse,
+      'deposit_rails' | 'inbound_payment_reference' | 'is_third_party'
+    >;
+    const pix = extractPixDepositInstructions(depositRails);
     if (pix) {
       return { type: 'Pix', ...pix };
     }
-    const usBank = extractUsBankDepositInstructions(response.deposit_rails);
-    return usBank ? { type: 'UsBank', ...usBank } : null;
+    const usBank = extractUsBankDepositInstructions(depositRails);
+    if (usBank) {
+      return { type: 'UsBank', ...usBank };
+    }
+    const sepa = extractSepaDepositInstructions(depositRails);
+    if (!sepa) {
+      return null;
+    }
+    const paymentReference = readNonEmptyString(inboundPaymentReference);
+    return {
+      type: 'Sepa',
+      ...sepa,
+      ...(paymentReference ? { paymentReference } : {}),
+      ...(typeof isThirdParty === 'boolean' ? { isThirdParty } : {}),
+    };
   }
 
   /**
@@ -797,40 +1026,34 @@ export class NeoBankService {
     autorampId: string,
     options?: { pageSize?: number },
   ): Promise<AutorampTransactionSummary[]> {
-    const response = await this.#getJson<unknown>('autoramp-transactions', {
+    const query: NeoBankQueryParams = {
       autoramp_id: autorampId,
       sort_order: 'desc',
       ...(options?.pageSize === undefined
         ? {}
         : { page_size: options.pageSize }),
+    };
+    const response = await this.fetchQuery({
+      queryKey: [
+        `${this.name}:listAutorampTransactions`,
+        toQueryKeyParams(query),
+      ],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: AutorampTransactionListResponseStruct,
+      queryFn: async () =>
+        this.#getJson<Infer<typeof AutorampTransactionListResponseStruct>>(
+          'autoramp-transactions',
+          query,
+        ),
     });
-    const transactions = readPagedItems(
-      response,
-      'Malformed response received from neo-bank autoramp transactions API',
-    );
-    return transactions.map((transaction) => {
-      if (
-        transaction === null ||
-        typeof transaction !== 'object' ||
-        typeof (transaction as { id?: unknown }).id !== 'string'
-      ) {
-        throw new Error(
-          'Malformed response received from neo-bank autoramp transactions API',
-        );
-      }
-      const record = transaction as {
-        id: string;
+    return readPagedItems(response).map((transaction) => {
+      const record = transaction as typeof transaction & {
         autoramp_id?: unknown;
-        status?: unknown;
         source_amount?: unknown;
         destination_amount?: unknown;
         created_at?: unknown;
       };
-      if (typeof record.status !== 'string') {
-        throw new Error(
-          'Malformed response received from neo-bank autoramp transactions API',
-        );
-      }
       const createdAt =
         typeof record.created_at === 'string' && record.created_at.length > 0
           ? record.created_at
@@ -860,8 +1083,11 @@ export class NeoBankService {
   async registerPixAddress(
     body: Record<string, unknown>,
     options: NeoBankRequestOptions = {},
-  ): Promise<unknown> {
-    return this.#postJson('addresses/pix', body, options);
+  ): Promise<Json> {
+    return this.executeMutation({
+      mutationKey: [`${this.name}:registerPixAddress`],
+      mutationFn: async () => this.#postJson('addresses/pix', body, options),
+    });
   }
 
   /**
@@ -870,8 +1096,13 @@ export class NeoBankService {
    * @param query - Quote query params (forwarded as-is).
    * @returns Parsed proxy JSON response.
    */
-  async getAutorampQuote(query: NeoBankQueryParams = {}): Promise<unknown> {
-    return this.#getJson('autoramps/quote', query);
+  async getAutorampQuote(query: NeoBankQueryParams = {}): Promise<Json> {
+    return this.fetchQuery({
+      queryKey: [`${this.name}:getAutorampQuote`, toQueryKeyParams(query)],
+      staleTime: 0,
+      gcTime: 0,
+      queryFn: async () => this.#getJson('autoramps/quote', query),
+    });
   }
 
   /**
@@ -886,12 +1117,15 @@ export class NeoBankService {
     body: Record<string, unknown>,
     options: NeoBankRequestOptions = {},
   ): Promise<AutorampRemoteSnapshot> {
-    const response = await this.#postJson<NeoBankAutorampResponse>(
-      'autoramps',
-      body,
-      options,
+    const response = await this.executeMutation({
+      mutationKey: [`${this.name}:createAutoramp`],
+      responseStruct: AutorampResponseStruct,
+      mutationFn: async () =>
+        this.#postJson<AutorampResponseBody>('autoramps', body, options),
+    });
+    return mapNeoBankAutorampToRemoteSnapshot(
+      response as NeoBankAutorampResponse,
     );
-    return this.#mapAutorampResponse(response);
   }
 
   /**
@@ -905,11 +1139,21 @@ export class NeoBankService {
   async getAutorampQuoteForAutoramp(
     autorampId: string,
     query: NeoBankQueryParams = {},
-  ): Promise<unknown> {
-    return this.#getJson(
-      `autoramps/${encodeURIComponent(autorampId)}/quote`,
-      query,
-    );
+  ): Promise<Json> {
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:getAutorampQuoteForAutoramp`,
+        autorampId,
+        toQueryKeyParams(query),
+      ],
+      staleTime: 0,
+      gcTime: 0,
+      queryFn: async () =>
+        this.#getJson(
+          `autoramps/${encodeURIComponent(autorampId)}/quote`,
+          query,
+        ),
+    });
   }
 
   /**
@@ -925,30 +1169,35 @@ export class NeoBankService {
     autorampId: string,
     body: Record<string, unknown>,
     options: NeoBankRequestOptions = {},
-  ): Promise<unknown> {
-    return this.#postJson(
-      `autoramps/${encodeURIComponent(autorampId)}/quotes`,
-      body,
-      options,
-    );
+  ): Promise<Json> {
+    return this.executeMutation({
+      mutationKey: [`${this.name}:attachAutorampQuote`, autorampId],
+      mutationFn: async () =>
+        this.#postJson(
+          `autoramps/${encodeURIComponent(autorampId)}/quotes`,
+          body,
+          options,
+        ),
+    });
   }
 
   /**
-   * Fetches a customer by partner external id via neobank-proxy
-   * `GET /neobank/customers/{external_id}/external`.
+   * Fetches the caller's customer via neobank-proxy `GET /neobank/customers/me`,
+   * where the proxy resolves the caller from the verified JWT `sub`.
    *
-   * @param externalId - Partner-assigned external customer id.
    * @returns Parsed proxy JSON response.
    */
-  async getCustomerByExternalId(externalId: string): Promise<unknown> {
-    return this.#getJson(
-      `customers/${encodeURIComponent(externalId)}/external`,
-    );
+  async getCustomer(): Promise<Json> {
+    return this.fetchQuery({
+      queryKey: [`${this.name}:getCustomer`],
+      staleTime: 0,
+      gcTime: 0,
+      queryFn: async () => this.#getJson('customers/me'),
+    });
   }
 
   /**
-   * Resolves Iron's internal customer id via neobank-proxy customer lookup,
-   * using the MetaMask canonical profile id as the partner `external_id`.
+   * Resolves Iron's internal customer id via neobank-proxy `GET /neobank/customers/me`.
    *
    * @returns Iron's internal customer id.
    */
@@ -957,71 +1206,74 @@ export class NeoBankService {
   }
 
   /**
-   * Lists the customer's bank-link microdeposits via neobank-proxy
-   * `GET /neobank/customers/{customer_id}/microdeposits` (MoonPay
+   * Lists the caller's bank-link microdeposits via neobank-proxy
+   * `GET /neobank/customers/me/microdeposits` (MoonPay
    * `GET /api/customers/{id}/microdeposits`).
    *
-   * The customer id is resolved through {@link getMoonpayCustomerId} at most
-   * once per service instance; concurrent callers share the in-flight lookup
-   * and a failed lookup is retried by the next call. A 404 (from the customer
-   * lookup or the list) means there is no customer or no deposits yet and
-   * resolves `[]`. Any other non-2xx response throws an {@link HttpError}. The
-   * customer lookup is a single attempt: it does not go through the retry
-   * policy.
+   * A 404 means there is no customer or no deposits yet and resolves `[]`.
+   * Any other non-2xx response throws an {@link HttpError}.
    *
    * @returns MoonPay microdeposits, unmodified.
    */
   async getMicrodeposits(): Promise<NeoBankMicrodeposit[]> {
-    let response: unknown;
+    let response: Infer<typeof MicrodepositListResponseStruct>;
     try {
-      this.#customerIdPromise ??= this.getMoonpayCustomerId().catch(
-        (error: unknown) => {
-          this.#customerIdPromise = undefined;
-          // The lookup runs outside the service policy and throws
-          // WalletRegistrationError; surface HTTP failures as HttpError like
-          // every other method.
-          if (error instanceof WalletRegistrationError && error.httpStatus) {
-            throw new HttpError(
-              error.httpStatus,
-              `Fetching neo-bank customer lookup failed with status '${error.httpStatus}'${error.body ? ` - ${error.body}` : ''}`,
-            );
-          }
-          throw error;
-        },
-      );
-      const customerId = await this.#customerIdPromise;
-      response = await this.#getJson<unknown>(
-        `customers/${encodeURIComponent(customerId)}/microdeposits`,
-      );
+      response = await this.fetchQuery({
+        queryKey: [`${this.name}:getMicrodeposits`],
+        staleTime: 0,
+        gcTime: 0,
+        responseStruct: MicrodepositListResponseStruct,
+        queryFn: async () =>
+          this.#getJson<Infer<typeof MicrodepositListResponseStruct>>(
+            'customers/me/microdeposits',
+          ),
+      });
     } catch (error) {
       if ((error as { httpStatus?: unknown }).httpStatus === 404) {
         return [];
       }
       throw error;
     }
-    if (!Array.isArray(response)) {
-      throw new Error(
-        'Malformed response received from neo-bank microdeposits API',
-      );
-    }
     return response as NeoBankMicrodeposit[];
   }
 
   /**
-   * Checks whether a Monad Money Account address is already registered for the
-   * given Iron customer.
+   * Reads the caller's rail abilities via neobank-proxy
+   * `GET /neobank/customers/me/abilities` (MoonPay
+   * `GET /api/customers/{id}/abilities`).
    *
-   * @param params - Customer id and address to check.
-   * @param params.customerId - Iron / MoonPay customer UUID.
+   * MoonPay rejects an autoramp create with a 422 when the rail it needs is not
+   * `Active`, even for an `Active` customer. Any non-2xx response, including a
+   * 404 when there is no customer yet, throws an {@link HttpError}.
+   *
+   * @returns MoonPay customer abilities, unmodified.
+   */
+  async getCustomerAbilities(): Promise<NeoBankCustomerAbilities> {
+    const response = await this.fetchQuery({
+      queryKey: [`${this.name}:getCustomerAbilities`],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: CustomerAbilitiesResponseStruct,
+      queryFn: async () =>
+        this.#getJson<Infer<typeof CustomerAbilitiesResponseStruct>>(
+          'customers/me/abilities',
+        ),
+    });
+    return response as NeoBankCustomerAbilities;
+  }
+
+  /**
+   * Checks whether a Monad Money Account address is already registered for the
+   * caller's Iron customer.
+   *
+   * @param params - Address to check.
    * @param params.address - Money Account address.
    * @returns Active, disabled, or absent registration status.
    */
   async getWalletRegistrationStatus({
-    customerId,
     address,
   }: GetWalletRegistrationStatusParams): Promise<RegistrationStatus> {
     return await this.#getWalletRegistrationService().getRegistrationStatus({
-      customerId,
       address,
       blockchain: 'Monad',
     });
@@ -1041,46 +1293,5 @@ export class NeoBankService {
       ...params,
       blockchain: 'Monad',
     });
-  }
-
-  /**
-   * Resolves the MetaMask canonical profile id used as MoonPay's partner
-   * `external_id` for neobank customer lookup.
-   *
-   * @returns Canonical profile id.
-   */
-  async #getCanonicalExternalId(): Promise<string> {
-    const profile = await this.#messenger.call(
-      'AuthenticationController:getSessionProfile',
-    );
-    const canonical = profile?.canonicalProfileId;
-    const externalId =
-      typeof canonical === 'string' && canonical.length > 0
-        ? canonical
-        : profile?.profileId;
-    if (typeof externalId !== 'string' || externalId.length === 0) {
-      throw new Error(
-        'Unable to resolve MetaMask canonical profile id for MoonPay customer lookup',
-      );
-    }
-    return externalId;
-  }
-
-  onRetry(
-    listener: Parameters<ServicePolicy['onRetry']>[0],
-  ): ReturnType<ServicePolicy['onRetry']> {
-    return this.#policy.onRetry(listener);
-  }
-
-  onBreak(
-    listener: Parameters<ServicePolicy['onBreak']>[0],
-  ): ReturnType<ServicePolicy['onBreak']> {
-    return this.#policy.onBreak(listener);
-  }
-
-  onDegraded(
-    listener: Parameters<ServicePolicy['onDegraded']>[0],
-  ): ReturnType<ServicePolicy['onDegraded']> {
-    return this.#policy.onDegraded(listener);
   }
 }

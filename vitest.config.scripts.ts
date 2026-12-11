@@ -39,10 +39,7 @@ export default defineConfig({
     restoreMocks: true,
 
     coverage: {
-      enabled: true,
-
-      // Configure the coverage provider. We use `istanbul` here, because it is
-      // more stable than `v8`.
+      enabled: false,
       provider: 'istanbul',
 
       // The files to include in the coverage report.

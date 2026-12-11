@@ -237,6 +237,9 @@ function getInstanceOptions(): WalletOptions['instanceOptions'] {
     },
     clientConfigApiService: CLIENT_CONFIG_API_SERVICE_OPTIONS,
     remoteFeatureFlagController: {},
+    claimsService: { baseUrl: 'https://claims.test' },
+    shieldApiService: { baseUrl: 'https://shield.test' },
+    subscriptionService: { baseUrl: 'https://subscription.test' },
   };
 }
 

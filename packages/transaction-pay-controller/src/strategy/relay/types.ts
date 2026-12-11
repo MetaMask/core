@@ -14,6 +14,7 @@ export type RelayQuoteRequest = {
   }[];
   destinationChainId: number;
   destinationCurrency: Hex;
+  enableTrueExactOutput?: boolean;
   originChainId: number;
   originCurrency: Hex;
   originGasOverhead?: string;
@@ -161,7 +162,6 @@ export type RelayHyperliquidDepositStep = {
 
 type RelayQuoteMetamaskBase = {
   isExecute?: boolean;
-  isMaxGasStation?: boolean;
   isSubsidized?: boolean;
   signature?: string;
 };

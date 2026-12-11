@@ -7,6 +7,7 @@ import type {
 import nock from 'nock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getKycKalshiErrorCode, KycApiError } from './KycApiError.js';
 import type { EncryptionSchema, KycServiceMessenger } from './KycService.js';
 import { KycService } from './KycService.js';
 
@@ -353,16 +354,13 @@ describe('KycService', () => {
 
     it('creates a UKYC session and returns encryption schemas for wrapping', async () => {
       nock(MOCK_API_URL)
-        .post(
-          '/sessions',
-          (body: Record<string, unknown>) =>
-            body.jwtToken === undefined &&
-            body.vendorId === 'moonpay' &&
-            body.sessionClientPublicKey === SESSION_CLIENT_PUBLIC_KEY &&
-            body.residenceCountry === RESIDENCE_COUNTRY &&
-            body.wrappedEncryptionKey === undefined &&
-            body.ukycCapabilityToken === undefined,
-        )
+        .post('/sessions', {
+          vendorId: 'moonpay',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: { foo: 'bar' },
+        })
         .reply(200, response);
       const { service } = getService();
 
@@ -371,6 +369,78 @@ describe('KycService', () => {
           sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
           residenceCountry: RESIDENCE_COUNTRY,
           vendorMetadata: { foo: 'bar' },
+          aal2Token: AAL2_TOKEN,
+        }),
+      ).toStrictEqual(response);
+    });
+
+    it('sends kycLevel on the session request when it is given, including zero', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions', {
+          vendorId: 'kalshi',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: {},
+          kycLevel: 0,
+        })
+        .reply(200, response);
+      const { service } = getService();
+
+      expect(
+        await service.createUkycSession({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendor: 'kalshi',
+          aal2Token: AAL2_TOKEN,
+          kycLevel: 0,
+        }),
+      ).toStrictEqual(response);
+    });
+
+    it('sends the partner identity token, and no email, for kalshi', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions', {
+          vendorId: 'kalshi',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: {},
+          partnerIdentityToken: 'partner-token',
+        })
+        .reply(200, response);
+      const { service } = getService();
+
+      // kyc-api takes the email from the token's verified claim, so the
+      // client never says which address the vendor registers.
+      expect(
+        await service.createUkycSession({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendor: 'kalshi',
+          aal2Token: AAL2_TOKEN,
+          partnerIdentityToken: 'partner-token',
+        }),
+      ).toStrictEqual(response);
+    });
+
+    it('leaves the email out when none is given', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions', {
+          vendorId: 'kalshi',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: {},
+        })
+        .reply(200, response);
+      const { service } = getService();
+
+      expect(
+        await service.createUkycSession({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
         }),
       ).toStrictEqual(response);
@@ -392,6 +462,42 @@ describe('KycService', () => {
           residenceCountry: RESIDENCE_COUNTRY,
           aal2Token: AAL2_TOKEN,
           partnerIdentityToken: 'partner-identity-token',
+        }),
+      ).toStrictEqual(response);
+    });
+
+    it('forwards the phone-signed Kalshi calls and no email', async () => {
+      const signedRequests = [
+        {
+          path: '/trade-api/v2/isv/enrollment/intents',
+          headers: { Signature: 'signed-intent' },
+          body: '',
+        },
+        {
+          path: '/trade-api/v2/isv/users/link',
+          headers: { Signature: 'signed-link' },
+          body: '{"email":"a@b.co"}',
+        },
+      ];
+      nock(MOCK_API_URL)
+        .post('/sessions', {
+          vendorId: 'kalshi',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: {},
+          signedRequests,
+        })
+        .reply(200, response);
+      const { service } = getService();
+
+      expect(
+        await service.createUkycSession({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendor: 'kalshi',
+          aal2Token: AAL2_TOKEN,
+          signedRequests,
         }),
       ).toStrictEqual(response);
     });
@@ -537,14 +643,10 @@ describe('KycService', () => {
 
     it('posts the wrapped secrets and returns the session status', async () => {
       nock(MOCK_API_URL)
-        .post(
-          '/sessions/sid/authorizations',
-          (body: Record<string, unknown>) =>
-            JSON.stringify(body.wrappedEncryptionDataKey) ===
-              JSON.stringify(wrappedEncryptionDataKey) &&
-            JSON.stringify(body.wrappedUkycCapabilityToken) ===
-              JSON.stringify(wrappedUkycCapabilityToken),
-        )
+        .post('/sessions/sid/authorizations', {
+          wrappedEncryptionDataKey,
+          wrappedUkycCapabilityToken,
+        })
         .reply(200, statusResponse);
       const { service } = getService();
 
@@ -585,6 +687,111 @@ describe('KycService', () => {
           wrappedUkycCapabilityToken,
         }),
       ).rejects.toThrow(/Malformed response received from authorizations API/u);
+    });
+  });
+
+  describe('createDeletion', () => {
+    const encryptionSchema: EncryptionSchema = {
+      serverPublicKey: { kty: 'OKP', crv: 'X25519', x: 'spk-x' },
+      jwtChain: 'capability.jwt.chain',
+    };
+    const response = {
+      deletionId: 'deletion-1',
+      ukycCapabilityToken: encryptionSchema,
+    };
+
+    it('posts the client public key and returns the deletion wrapping key', async () => {
+      nock(MOCK_API_URL, {
+        reqheaders: { authorization: `Bearer ${AAL2_TOKEN}` },
+      })
+        .post(
+          '/deletions',
+          (body: Record<string, unknown>) =>
+            body.sessionClientPublicKey === SESSION_CLIENT_PUBLIC_KEY,
+        )
+        .reply(201, response);
+      const { service } = getService();
+
+      expect(
+        await service.createDeletion({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          aal2Token: AAL2_TOKEN,
+        }),
+      ).toStrictEqual(response);
+    });
+
+    it('throws when aal2Token is missing', async () => {
+      const { service } = getService();
+
+      await expect(
+        service.createDeletion({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          aal2Token: '',
+        }),
+      ).rejects.toThrow(/aal2Token is required/u);
+    });
+
+    it('throws on a malformed response', async () => {
+      nock(MOCK_API_URL).post('/deletions').reply(201, { unexpected: true });
+      const { service } = getService();
+
+      await expect(
+        service.createDeletion({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          aal2Token: AAL2_TOKEN,
+        }),
+      ).rejects.toThrow(/Malformed response received from deletions API/u);
+    });
+  });
+
+  describe('completeDeletion', () => {
+    const wrappedUkycCapabilityToken = { nonce: 'nonce-1', data: 'data-1' };
+
+    it('deletes with the wrapped token and accepts an empty response', async () => {
+      nock(MOCK_API_URL, {
+        reqheaders: { authorization: `Bearer ${AAL2_TOKEN}` },
+      })
+        .delete(
+          '/deletions/deletion-1',
+          (body: Record<string, unknown>) =>
+            JSON.stringify(body.wrappedUkycCapabilityToken) ===
+            JSON.stringify(wrappedUkycCapabilityToken),
+        )
+        .reply(204);
+      const { service } = getService();
+
+      expect(
+        await service.completeDeletion({
+          deletionId: 'deletion-1',
+          wrappedUkycCapabilityToken,
+          aal2Token: AAL2_TOKEN,
+        }),
+      ).toBeUndefined();
+    });
+
+    it('throws when aal2Token is missing', async () => {
+      const { service } = getService();
+
+      await expect(
+        service.completeDeletion({
+          deletionId: 'deletion-1',
+          wrappedUkycCapabilityToken,
+          aal2Token: '',
+        }),
+      ).rejects.toThrow(/aal2Token is required/u);
+    });
+
+    it('url-encodes the deletion id', async () => {
+      nock(MOCK_API_URL).delete('/deletions/a%2Fb').reply(204);
+      const { service } = getService();
+
+      expect(
+        await service.completeDeletion({
+          deletionId: 'a/b',
+          wrappedUkycCapabilityToken,
+          aal2Token: AAL2_TOKEN,
+        }),
+      ).toBeUndefined();
     });
   });
 
@@ -776,6 +983,52 @@ describe('KycService', () => {
       ).rejects.toThrow(/session_not_in_valid_state/u);
     });
 
+    it('keeps the error code kyc-api sends on a KycApiError', async () => {
+      nock(MOCK_API_URL).get('/sessions/sid/status').reply(400, {
+        code: 'kalshi_signed_request_rejected',
+        message: 'Kalshi refused the signature',
+      });
+      const { service } = getService();
+
+      await expect(
+        service.getSessionStatus({ sessionId: 'sid' }),
+      ).rejects.toMatchObject({
+        name: 'KycApiError',
+        httpStatus: 400,
+        code: 'kalshi_signed_request_rejected',
+        message: expect.stringContaining(
+          'Kalshi refused the signature: kalshi_signed_request_rejected',
+        ),
+      });
+    });
+
+    it('takes the error code from the error field beside a message', async () => {
+      nock(MOCK_API_URL).get('/sessions/sid/status').reply(400, {
+        error: 'otp_incorrect',
+        message: 'That code is wrong',
+      });
+      const { service } = getService();
+
+      await expect(
+        service.getSessionStatus({ sessionId: 'sid' }),
+      ).rejects.toMatchObject({
+        httpStatus: 400,
+        code: 'otp_incorrect',
+        message: expect.stringContaining('That code is wrong: otp_incorrect'),
+      });
+    });
+
+    it('has no error code when the body sends none', async () => {
+      nock(MOCK_API_URL)
+        .get('/sessions/sid/status')
+        .reply(500, { message: 'boom' });
+      const { service } = getService();
+
+      await expect(
+        service.getSessionStatus({ sessionId: 'sid' }),
+      ).rejects.toMatchObject({ httpStatus: 500, code: undefined });
+    });
+
     it('prefers a string error field when message is not a string', async () => {
       nock(MOCK_API_URL)
         .get('/sessions/sid/status')
@@ -863,6 +1116,747 @@ describe('KycService', () => {
       await expect(service.getSessionStatusForVendor('iron')).rejects.toThrow(
         /failed with status '500'/u,
       );
+    });
+  });
+
+  describe('getStep', () => {
+    it('returns the step kyc-api decides for the vendor', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .matchHeader('authorization', 'Bearer test-bearer')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'mfa' },
+          status: 'none',
+          sessionId: null,
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toStrictEqual({
+        step: { id: 'mfa' },
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
+    });
+
+    it('sends the accepted terms as a query parameter', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query({
+          acceptedDisclaimerIds: 'tos-v1,privacy-v1',
+        })
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'mfa' },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect(
+        await service.getStep('kalshi', {
+          acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
+        }),
+      ).toStrictEqual({
+        step: { id: 'mfa' },
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
+    });
+
+    it("returns the vendor's relay session id", async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'sumsub' },
+          status: 'none',
+          sessionId: 'relay-session-1',
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toStrictEqual({
+        step: { id: 'sumsub' },
+        status: 'none',
+        sessionId: 'relay-session-1',
+        reasons: [],
+      });
+    });
+
+    it('returns the retry reasons kyc-api sends', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'sumsub' },
+          status: 'retry',
+          sessionId: 'relay-session-1',
+          reasons: ['invalid_address', 'poa_required'],
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toStrictEqual({
+        step: { id: 'sumsub' },
+        status: 'retry',
+        sessionId: 'relay-session-1',
+        reasons: ['invalid_address', 'poa_required'],
+      });
+    });
+
+    it.each(['none', 'pending', 'approved', 'rejected', 'unrecognised'])(
+      'returns the reasons kyc-api sends for the %s status',
+      async (status) => {
+        nock(MOCK_API_URL)
+          .get('/vendors/kalshi/step')
+          .reply(200, {
+            vendor: 'kalshi',
+            step: { id: 'sumsub' },
+            status,
+            sessionId: 'relay-session-1',
+            reasons: ['invalid_address'],
+          });
+        const { service } = getService();
+
+        expect((await service.getStep('kalshi')).reasons)
+          .toMatchInlineSnapshot(`
+          [
+            "invalid_address",
+          ]
+        `);
+      },
+    );
+
+    it('returns no reasons for a retry answer that omits them', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'sumsub' },
+          status: 'retry',
+          sessionId: 'relay-session-1',
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toMatchInlineSnapshot(`
+        {
+          "reasons": [],
+          "sessionId": "relay-session-1",
+          "status": "retry",
+          "step": {
+            "id": "sumsub",
+          },
+        }
+      `);
+    });
+
+    it('returns where the vendor MFA code went in the kalshi_mfa_challenge metadata', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: {
+            id: 'kalshi_mfa_challenge',
+            metadata: { method: 'sms', hint: '0126' },
+          },
+          status: 'none',
+          sessionId: 'relay-session-1',
+          reasons: [],
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toMatchInlineSnapshot(`
+        {
+          "reasons": [],
+          "sessionId": "relay-session-1",
+          "status": "none",
+          "step": {
+            "id": "kalshi_mfa_challenge",
+            "metadata": {
+              "hint": "0126",
+              "method": "sms",
+            },
+          },
+        }
+      `);
+    });
+
+    it.each([
+      [
+        'a vendor MFA method this version does not know',
+        { method: 'passkey' },
+        { id: 'kalshi_mfa_challenge', metadata: { method: 'passkey' } },
+      ],
+      [
+        'no metadata before the first send',
+        undefined,
+        { id: 'kalshi_mfa_challenge' },
+      ],
+    ])(
+      'returns kalshi_mfa_challenge with %s',
+      async (_, metadata, expected) => {
+        nock(MOCK_API_URL)
+          .get('/vendors/kalshi/step')
+          .reply(200, {
+            vendor: 'kalshi',
+            step: { id: 'kalshi_mfa_challenge', metadata },
+            status: 'none',
+            sessionId: 'relay-session-1',
+          });
+        const { service } = getService();
+
+        expect((await service.getStep('kalshi')).step).toStrictEqual(expected);
+      },
+    );
+
+    it('turns kalshi_mfa_challenge metadata without a method into error', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'kalshi_mfa_challenge', metadata: { hint: '0126' } },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('kalshi')).step).toStrictEqual({
+        id: 'error',
+      });
+    });
+
+    it('returns a null session id when kyc-api omits it', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'terms' },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('kalshi')).sessionId).toBeNull();
+    });
+
+    it('sends the country the accepted terms were loaded for', async () => {
+      const queries: unknown[] = [];
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query((query) => {
+          queries.push(query);
+          return true;
+        })
+        .reply(200, { vendor: 'kalshi', step: { id: 'mfa' }, status: 'none' });
+      const { service } = getService();
+
+      await service.getStep('kalshi', {
+        vendorTermsAcceptedLocally: true,
+        acceptedDisclaimerIds: ['kalshi_privacy_policy'],
+        country: 'USA',
+      });
+
+      expect(queries).toMatchInlineSnapshot(`
+        [
+          {
+            "acceptedDisclaimerIds": "kalshi_privacy_policy",
+            "country": "USA",
+            "vendorTermsAcceptedLocally": "true",
+          },
+        ]
+      `);
+    });
+
+    it('sends an empty acceptedDisclaimerIds value for an empty list and omits it when undefined', async () => {
+      const queries: unknown[] = [];
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query((query) => {
+          queries.push(query);
+          return true;
+        })
+        .times(2)
+        .reply(200, { vendor: 'kalshi', step: { id: 'mfa' }, status: 'none' });
+      const { service } = getService();
+
+      await service.getStep('kalshi', {
+        acceptedDisclaimerIds: [],
+        country: 'USA',
+      });
+      await service.getStep('kalshi', { country: 'USA' });
+
+      expect(queries).toMatchInlineSnapshot(`
+        [
+          {
+            "acceptedDisclaimerIds": "",
+            "country": "USA",
+          },
+          {
+            "country": "USA",
+          },
+        ]
+      `);
+    });
+
+    it('sends the MFA and Iron terms flags as query parameters', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query({ mfaCompleted: 'true' })
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'terms' },
+          status: 'none',
+        });
+      nock(MOCK_API_URL)
+        .get('/vendors/iron/step')
+        .query({ vendorTermsAcceptedLocally: 'true' })
+        .reply(200, {
+          vendor: 'iron',
+          step: { id: 'mfa' },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect(
+        await service.getStep('kalshi', { mfaCompleted: true }),
+      ).toStrictEqual({
+        step: { id: 'terms' },
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
+      expect(
+        await service.getStep('iron', { vendorTermsAcceptedLocally: true }),
+      ).toStrictEqual({
+        step: { id: 'mfa' },
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
+    });
+
+    it('ignores a field kyc-api adds that this version does not know', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'kalshi_email_link' },
+          status: 'pending',
+          somethingNew: true,
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toStrictEqual({
+        step: { id: 'kalshi_email_link' },
+        status: 'pending',
+        sessionId: null,
+        reasons: [],
+      });
+    });
+
+    it('turns a step this version does not know into error', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/iron/step')
+        .reply(200, {
+          vendor: 'iron',
+          step: { id: 'brand_new_step' },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('iron')).step).toStrictEqual({
+        id: 'error',
+      });
+    });
+
+    it('ignores the metadata kyc-api sends for a step that takes none', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'sumsub', metadata: { someDetail: 'value' } },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('kalshi')).step).toMatchInlineSnapshot(`
+        {
+          "id": "sumsub",
+        }
+      `);
+    });
+
+    it('drops the metadata of a step this version does not know', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'brand_new_step', metadata: { someDetail: 'value' } },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('kalshi')).step).toMatchInlineSnapshot(`
+        {
+          "id": "error",
+        }
+      `);
+    });
+
+    it('throws when the step is a bare string instead of an object', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+      const { service } = getService();
+
+      await expect(service.getStep('kalshi')).rejects.toThrow(
+        /Malformed response received from vendor step API/u,
+      );
+    });
+
+    it('throws on a malformed response', async () => {
+      nock(MOCK_API_URL).get('/vendors/iron/step').reply(200, {});
+      const { service } = getService();
+
+      await expect(service.getStep('iron')).rejects.toThrow(
+        /Malformed response received from vendor step API/u,
+      );
+    });
+  });
+
+  describe('acceptVendorTerms', () => {
+    it('records the terms for the country', async () => {
+      const scope = nock(MOCK_API_URL)
+        .post('/vendors/kalshi/disclaimers', {
+          disclaimerIds: ['tos-v1'],
+          country: 'USA',
+        })
+        .reply(204);
+      const { service } = getService();
+
+      await service.acceptVendorTerms({
+        vendor: 'kalshi',
+        disclaimerIds: ['tos-v1'],
+        country: 'USA',
+      });
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('leaves the country out when none is given', async () => {
+      const scope = nock(MOCK_API_URL)
+        .post('/vendors/iron/disclaimers', { disclaimerIds: ['tos-v1'] })
+        .reply(204);
+      const { service } = getService();
+
+      await service.acceptVendorTerms({
+        vendor: 'iron',
+        disclaimerIds: ['tos-v1'],
+      });
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('reports nothing about the step, which is read separately', async () => {
+      nock(MOCK_API_URL).post('/vendors/iron/disclaimers').reply(204);
+      const { service } = getService();
+
+      expect(
+        await service.acceptVendorTerms({
+          vendor: 'iron',
+          disclaimerIds: ['a'],
+        }),
+      ).toBeUndefined();
+    });
+  });
+
+  describe('sendEmailOtp', () => {
+    const status = {
+      id: 'sid-1',
+      finalStatus: 'new',
+      externalUserId: 'ext-1',
+      kycStatus: 'new',
+      vendor: 'kalshi',
+      vendorStatus: 'new',
+      currentStep: 'emailOtpVerification',
+    };
+
+    it('sends an empty body when there is no signed request', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/email/resend-otp', {})
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(await service.sendEmailOtp({ sessionId: 'sid-1' })).toStrictEqual(
+        status,
+      );
+    });
+
+    it('forwards a signed Kalshi link', async () => {
+      const signedRequest = {
+        path: '/trade-api/v2/isv/users/link',
+        headers: { Signature: 'signed-link' },
+        body: '{"email":"ada@example.com"}',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/email/resend-otp', { signedRequest })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.sendEmailOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toStrictEqual(status);
+    });
+  });
+
+  describe('verifyEmailOtp', () => {
+    const status = {
+      id: 'sid-1',
+      finalStatus: 'new',
+      externalUserId: 'ext-1',
+      kycStatus: 'new',
+      vendor: 'kalshi',
+      vendorStatus: 'new',
+      currentStep: 'phoneOtpCollection',
+    };
+
+    it('posts the code', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/email/verify-otp', { otp: '123456' })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.verifyEmailOtp({ sessionId: 'sid-1', otp: '123456' }),
+      ).toStrictEqual(status);
+    });
+
+    it('forwards a signed Kalshi verify call with no otp', async () => {
+      const signedRequest = {
+        path: '/trade-api/v2/isv/users/link/verify',
+        headers: { Signature: 'signed-verify' },
+        body: '{"code":"123456"}',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/email/verify-otp', { signedRequest })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.verifyEmailOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toStrictEqual(status);
+    });
+  });
+
+  describe('an account that has not finished Kalshi KYC', () => {
+    const signedRequest = {
+      path: '/trade-api/v2/isv/users/link/verify',
+      headers: { Signature: 'signed' },
+      body: '{"code":"123456"}',
+    };
+
+    it.each([
+      ['email/verify-otp', 'verifyEmailOtp'],
+      ['vendor-mfa/send-otp', 'sendVendorMfaOtp'],
+      ['vendor-mfa/verify-otp', 'verifyVendorMfaOtp'],
+    ] as const)(
+      'surfaces vendor_account_unfinished from %s as a 409 KycApiError',
+      async (route, method) => {
+        nock(MOCK_API_URL)
+          .post(`/sessions/sid-1/onboarding/${route}`)
+          .reply(409, {
+            code: 'vendor_account_unfinished',
+            message: 'vendor_account_unfinished',
+          });
+        const { service } = getService();
+
+        const error = await service[method]({
+          sessionId: 'sid-1',
+          signedRequest,
+        }).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(KycApiError);
+        expect(error).toMatchObject({
+          httpStatus: 409,
+          code: 'vendor_account_unfinished',
+        });
+        expect(getKycKalshiErrorCode(error)).toBe('vendor_account_unfinished');
+      },
+    );
+  });
+
+  describe('sendPhoneOtp', () => {
+    it('posts the phone number and returns the status', async () => {
+      const status = {
+        id: 'sid-1',
+        finalStatus: 'new',
+        externalUserId: 'ext-1',
+        kycStatus: 'new',
+        vendor: 'kalshi',
+        vendorStatus: 'new',
+        currentStep: 'phoneOtpCollection',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/phone/send-otp', {
+          phoneNumber: '+18888888888',
+        })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.sendPhoneOtp({
+          sessionId: 'sid-1',
+          phoneNumber: '+18888888888',
+        }),
+      ).toStrictEqual(status);
+    });
+  });
+
+  describe('verifyPhoneOtp', () => {
+    it('posts the code and returns the status', async () => {
+      const status = {
+        id: 'sid-1',
+        finalStatus: 'new',
+        externalUserId: 'ext-1',
+        kycStatus: 'new',
+        vendor: 'kalshi',
+        vendorStatus: 'new',
+        currentStep: 'phoneOtpVerification',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/phone/verify-otp', { otp: '888888' })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.verifyPhoneOtp({ sessionId: 'sid-1', otp: '888888' }),
+      ).toStrictEqual(status);
+    });
+  });
+
+  describe('sendVendorMfaOtp', () => {
+    const signedRequest = {
+      path: '/trade-api/v2/isv/users/link/challenge',
+      headers: { Signature: 'signed-challenge' },
+      body: '',
+    };
+
+    it('forwards the signed challenge and returns the status', async () => {
+      const status = {
+        id: 'sid-1',
+        finalStatus: 'new',
+        externalUserId: 'ext-1',
+        kycStatus: 'new',
+        vendor: 'kalshi',
+        vendorStatus: 'new',
+        currentStep: 'vendorMfaCollection',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp', {
+          signedRequest,
+        })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toMatchInlineSnapshot(`
+        {
+          "currentStep": "vendorMfaCollection",
+          "externalUserId": "ext-1",
+          "finalStatus": "new",
+          "id": "sid-1",
+          "kycStatus": "new",
+          "vendor": "kalshi",
+          "vendorStatus": "new",
+        }
+      `);
+    });
+
+    it('reads Retry-After seconds from a rate-limited send', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp')
+        .reply(
+          429,
+          { code: 'vendor_rate_limited', message: 'vendor_rate_limited' },
+          { 'Retry-After': '30' },
+        );
+      const { service } = getService();
+
+      await expect(
+        service.sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).rejects.toMatchObject({
+        name: 'KycApiError',
+        httpStatus: 429,
+        code: 'vendor_rate_limited',
+        retryAfterSeconds: 30,
+      });
+    });
+
+    it.each([
+      ['no Retry-After header', {}],
+      [
+        'an HTTP-date Retry-After',
+        { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+      ],
+      ['a negative Retry-After', { 'Retry-After': '-5' }],
+    ])('has no retryAfterSeconds with %s', async (_name, headers) => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp')
+        .reply(429, { code: 'vendor_rate_limited' }, headers);
+      const { service } = getService();
+
+      const error = await service
+        .sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toMatchObject({ code: 'vendor_rate_limited' });
+      expect(error).toHaveProperty('retryAfterSeconds', undefined);
+    });
+  });
+
+  describe('verifyVendorMfaOtp', () => {
+    it('forwards the signed verify call and returns the status', async () => {
+      const signedRequest = {
+        path: '/trade-api/v2/isv/users/link/verify',
+        headers: { Signature: 'signed-verify' },
+        body: '{"code":"123456"}',
+      };
+      const status = {
+        id: 'sid-1',
+        finalStatus: 'new',
+        externalUserId: 'ext-1',
+        kycStatus: 'skipped',
+        vendor: 'kalshi',
+        vendorStatus: 'new',
+        currentStep: 'consents',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/verify-otp', {
+          signedRequest,
+        })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.verifyVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toStrictEqual(status);
+    });
+
+    it('keeps otp_incorrect on the KycApiError', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/verify-otp')
+        .reply(400, { code: 'otp_incorrect', message: 'otp_incorrect' });
+      const { service } = getService();
+
+      await expect(
+        service.verifyVendorMfaOtp({
+          sessionId: 'sid-1',
+          signedRequest: {
+            path: '/trade-api/v2/isv/users/link/verify',
+            headers: {},
+            body: '{"code":"000000"}',
+          },
+        }),
+      ).rejects.toMatchObject({ httpStatus: 400, code: 'otp_incorrect' });
     });
   });
 
@@ -1152,6 +2146,7 @@ describe('KycService', () => {
           url: 'https://sumsub.example/tos',
         },
       ],
+      kycConsumer: [],
     };
 
     it('returns the global disclaimer catalog for a country', async () => {
@@ -1164,6 +2159,74 @@ describe('KycService', () => {
       expect(
         await service.fetchSessionDisclaimersByCountry({ country: 'USA' }),
       ).toStrictEqual(documents);
+    });
+
+    it('keeps kycConsumer documents, including an empty list', async () => {
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'USA' })
+        .reply(200, {
+          ...documents,
+          kycConsumer: [
+            {
+              key: 'kalshi_privacy_policy',
+              version: 'current',
+              url: 'https://kalshi.example/privacy',
+            },
+            {
+              key: 'kalshi_exchange_rulebook',
+              version: 'current',
+              title: 'Exchange Rulebook',
+              url: 'https://kalshi.example/rulebook',
+            },
+          ],
+        });
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'GBR' })
+        .reply(200, documents);
+      const { service } = getService();
+
+      const catalogs = {
+        withDocuments: (
+          await service.fetchSessionDisclaimersByCountry({ country: 'USA' })
+        ).kycConsumer,
+        empty: (
+          await service.fetchSessionDisclaimersByCountry({ country: 'GBR' })
+        ).kycConsumer,
+      };
+
+      expect(catalogs).toMatchInlineSnapshot(`
+        {
+          "empty": [],
+          "withDocuments": [
+            {
+              "key": "kalshi_privacy_policy",
+              "url": "https://kalshi.example/privacy",
+              "version": "current",
+            },
+            {
+              "key": "kalshi_exchange_rulebook",
+              "title": "Exchange Rulebook",
+              "url": "https://kalshi.example/rulebook",
+              "version": "current",
+            },
+          ],
+        }
+      `);
+    });
+
+    it('throws when the global catalog is missing kycConsumer', async () => {
+      const { kycConsumer: _kycConsumer, ...withoutConsumer } = documents;
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'USA' })
+        .reply(200, withoutConsumer);
+      const { service } = getService();
+
+      await expect(
+        service.fetchSessionDisclaimersByCountry({ country: 'USA' }),
+      ).rejects.toThrow(/Malformed response received from disclaimers API/u);
     });
 
     it('throws when country is not a 3-character code', async () => {
@@ -1231,6 +2294,7 @@ describe('KycService', () => {
           consented: false,
         },
       ],
+      kycConsumer: [],
     };
     const catalog = {
       ...documents,
@@ -1248,8 +2312,56 @@ describe('KycService', () => {
       ).toStrictEqual(catalog);
     });
 
+    it('keeps kycConsumer documents with their consent state', async () => {
+      nock(MOCK_API_URL)
+        .get('/sessions/sid-1/disclaimers')
+        .reply(200, {
+          ...catalog,
+          kycConsumer: [
+            {
+              key: 'kalshi_klear_rulebook',
+              version: 'current',
+              title: 'Klear Rulebook',
+              url: 'https://kalshi.example/klear',
+              consented: false,
+            },
+          ],
+        });
+      const { service } = getService();
+
+      const { kycConsumer } = await service.fetchSessionDisclaimersBySessionId({
+        sessionId: 'sid-1',
+      });
+
+      expect(kycConsumer).toMatchInlineSnapshot(`
+        [
+          {
+            "consented": false,
+            "key": "kalshi_klear_rulebook",
+            "title": "Klear Rulebook",
+            "url": "https://kalshi.example/klear",
+            "version": "current",
+          },
+        ]
+      `);
+    });
+
     it('throws on a malformed response', async () => {
       nock(MOCK_API_URL).get('/sessions/sid-1/disclaimers').reply(200, {});
+      const { service } = getService();
+
+      await expect(
+        service.fetchSessionDisclaimersBySessionId({ sessionId: 'sid-1' }),
+      ).rejects.toThrow(
+        /Malformed response received from session disclaimers API/u,
+      );
+    });
+
+    it('throws when the session catalog is missing kycConsumer', async () => {
+      const { kycConsumer: _kycConsumer, ...withoutConsumer } = catalog;
+      nock(MOCK_API_URL)
+        .get('/sessions/sid-1/disclaimers')
+        .reply(200, withoutConsumer);
       const { service } = getService();
 
       await expect(
@@ -1326,6 +2438,7 @@ describe('KycService', () => {
           consented: true,
         },
       ],
+      kycConsumer: [],
       credentialReusabilityConsentGiven: true,
     };
 
@@ -1347,6 +2460,95 @@ describe('KycService', () => {
           credentialReusabilityConsentGiven: true,
         }),
       ).toStrictEqual(recorded);
+    });
+
+    it('posts kycConsumer records, including an empty list', async () => {
+      const bodies: unknown[] = [];
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/disclaimers', (body) => {
+          bodies.push(body);
+          return true;
+        })
+        .times(3)
+        .reply(200, recorded);
+      const { service } = getService();
+      const params = {
+        sessionId: 'sid-1',
+        idOS: [{ key: 'idos-tos', version: '1' }],
+        kycProvider: [{ key: 'sumsub-tos', version: '1' }],
+        credentialReusabilityConsentGiven: true,
+      };
+
+      await service.submitSessionDisclaimers({
+        ...params,
+        kycConsumer: [
+          { key: 'kalshi_exchange_rulebook', version: 'current' },
+          { key: 'kalshi_privacy_policy', version: 'current' },
+        ],
+      });
+      await service.submitSessionDisclaimers({ ...params, kycConsumer: [] });
+      await service.submitSessionDisclaimers(params);
+
+      expect(bodies).toMatchInlineSnapshot(`
+        [
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycConsumer": [
+              {
+                "key": "kalshi_exchange_rulebook",
+                "version": "current",
+              },
+              {
+                "key": "kalshi_privacy_policy",
+                "version": "current",
+              },
+            ],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycConsumer": [],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+        ]
+      `);
     });
 
     it('throws on a malformed response', async () => {
@@ -1409,15 +2611,12 @@ describe('KycService', () => {
         ukycCapabilityToken: encryptionSchema,
       };
       nock(MOCK_API_URL)
-        .post('/sessions', (body) => {
-          return (
-            body.vendorId === 'moonpay' &&
-            body.sessionClientPublicKey === SESSION_CLIENT_PUBLIC_KEY &&
-            body.residenceCountry === RESIDENCE_COUNTRY &&
-            body.vendorMetadata?.moonPayAccessToken === 'tok' &&
-            body.wrappedEncryptionKey === undefined &&
-            body.ukycCapabilityToken === undefined
-          );
+        .post('/sessions', {
+          vendorId: 'moonpay',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: { moonPayAccessToken: 'tok' },
         })
         .reply(200, response);
       const { service } = getService();
@@ -1439,13 +2638,12 @@ describe('KycService', () => {
         ukycCapabilityToken: encryptionSchema,
       };
       nock(MOCK_API_URL)
-        .post('/sessions', (body) => {
-          return (
-            body.vendorId === 'iron' &&
-            body.sessionClientPublicKey === SESSION_CLIENT_PUBLIC_KEY &&
-            body.residenceCountry === RESIDENCE_COUNTRY &&
-            JSON.stringify(body.vendorMetadata) === '{}'
-          );
+        .post('/sessions', {
+          vendorId: 'iron',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: {},
         })
         .reply(200, response);
       const { service } = getService();

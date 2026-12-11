@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.1` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@tanstack/query-core` from `^5.107.1` to `^5.108.4` ([#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+
+## [15.0.0]
+
+### Added
+
+- Add `MarketStatsService` for real-time spot prices over the shared backend WebSocket. `subscribe` and `unsubscribe` take one `{ assetId, currency }` or a list, and a required `caller` name. `subscribe` makes that caller's channels exactly the list it passes, and `unsubscribe` removes the caller from the listed channels. A channel stays open while any caller wants it. `getSubscriptions` returns the open channels and `getChainStatuses` returns chain health. Price batches, closed channels, and open channels on a chain reported down are published as `MarketStatsService:pricesUpdated` ([#11193](https://github.com/MetaMask/core/pull/11193))
+- Export `wssSupport` on `V3SpotPricesResponse` ([#11193](https://github.com/MetaMask/core/pull/11193))
+
+### Changed
+
+- **BREAKING:** Remove `BackendWebSocketService.getSubscriptionsByChannel` and the `BackendWebSocketService:getSubscriptionsByChannel` action. Close channels with `unsubscribeChannels`. `CHANNEL_SUBSCRIPTION_MANAGER_ALLOWED_ACTIONS`, and the OHLCV and launchpad allowed-action lists that spread it, grant `BackendWebSocketService:unsubscribeChannels` instead. `ACCOUNT_ACTIVITY_SERVICE_ALLOWED_ACTIONS` no longer grants `BackendWebSocketService:getSubscriptionsByChannel` ([#11193](https://github.com/MetaMask/core/pull/11193))
+- `BackendWebSocketService.subscribe` stores the `succeeded` list from the subscribe response and returns its `failed` list. A response with an empty `succeeded` list still rejects. Unsubscribing one channel leaves the others on that subscription open. `unsubscribeChannels` removes every named channel that shares a subscription in one frame and resolves with `{ failed }`, the channels the gateway refused, which stay stored for the caller to handle. `WebSocketSubscription.unsubscribe` resolves with the same `UnsubscribeResult`. An unsubscribe reply with no `failed` list rejects and keeps the channels stored. `MarketStatsService` keeps its own open set, sends the assets that are not already open in one frame, and closes the channels a caller drops in one unsubscribe frame per subscription. After a reconnect, those channels go out in one frame ([#11193](https://github.com/MetaMask/core/pull/11193))
+  - `MARKET_STATS_SERVICE_ALLOWED_ACTIONS` grants `BackendWebSocketService:unsubscribeChannels`.
+- `getV3SpotPricesQueryOptions` requests `wssSupport` by default. Pass `includeWssSupportField: false` to omit it ([#11193](https://github.com/MetaMask/core/pull/11193))
+- Bump `@metamask/keyring-controller` from `^28.2.0` to `^28.2.2` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537))
+- Bump `@metamask/profile-sync-controller` from `^36.1.1` to `^36.1.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@tanstack/query-core` from `^5.103.2` to `^5.107.1` ([#11645](https://github.com/MetaMask/core/pull/11645))
+- Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
+
+### Fixed
+
+- `AccountActivityService` keeps the account channels a subscribe response accepts when the gateway refuses others, and does not force a reconnection for that refusal or for a subscribe the gateway rejects outright. A transport failure still reconnects ([#11193](https://github.com/MetaMask/core/pull/11193))
+
+## [14.1.0]
+
+### Added
+
+- Add `AccountsApiClient.fetchV5TransactionById` and `getV5TransactionByIdQueryOptions` for Accounts API `GET /v5/accounts/{accountId}/transactions/{txId}` ([#11444](https://github.com/MetaMask/core/pull/11444))
+  - The response `data` is a `V5TransactionRecord`, the same row shape as `GET /v5/multiaccount/transactions`
+
+### Changed
+
+- V5 transaction types now use CAIP identifiers from `@metamask/utils` instead of `string` ([#11444](https://github.com/MetaMask/core/pull/11444))
+  - `V5TransactionRecord.accountId`, fee `payer`, `unprocessedAccounts`, and the `accountIds` arguments of the v5 transaction fetch methods are `CaipAccountId`
+  - `V5Transaction.chainId` and the `networks` filter are `CaipChainId`
+  - Value-transfer, fee, and misc-operation `assetId` fields, and the `assetIds` filter, are `CaipAssetType`
+- Bump `@metamask/profile-sync-controller` from `^36.0.0` to `^36.1.1` ([#11396](https://github.com/MetaMask/core/pull/11396), [#11419](https://github.com/MetaMask/core/pull/11419))
+- Bump `uuid` from `^14.0.1` to `^14.0.2` ([#11305](https://github.com/MetaMask/core/pull/11305))
+
+### Deprecated
+
+- Deprecate `AccountsApiClient.fetchV1TransactionByHash` and `getV1TransactionByHashQueryOptions` ([#11444](https://github.com/MetaMask/core/pull/11444))
+  - Fetch one transaction with `fetchV5TransactionById` (`GET /v5/accounts/{accountId}/transactions/{txId}`) instead of `GET /v1/networks/{chainId}/transactions/{txHash}`
+
+## [14.0.0]
+
+### Added
+
+- Add `TokenApiClient.fetchV2Assets` and `getV2AssetsQueryOptions` for Token API `GET /v2/assets`, supporting `includeLaunchpadData` and `includeTokenSecurityData`, along with `V2AssetResponse` and `V2AssetsQueryOptions` types ([#11251](https://github.com/MetaMask/core/pull/11251))
+- Add optional `subscriptionNamespace` to `OHLCVService` so callers can select the WebSocket channel namespace (default: `ohlcv.v1`) ([#11249](https://github.com/MetaMask/core/pull/11249))
+
+### Changed
+
+- **BREAKING:** `OHLCVService` WebSocket channels now use the `ohlcv.v1` namespace instead of `market-data.v1` ([#11249](https://github.com/MetaMask/core/pull/11249))
+  - Channel strings change from `market-data.v1.<assetId>.<interval>.<currency>` to `ohlcv.v1.<assetId>.<interval>.<currency>`, and system notifications move to `system-notifications.v1.ohlcv.v1`.
+  - Pass `subscriptionNamespace: 'market-data.v1'` when constructing `OHLCVService` to keep the previous stream until `ohlcv.v1` is available in production.
+- Bump `uuid` from `^14.0.0` to `^14.0.1` ([#11179](https://github.com/MetaMask/core/pull/11179))
+
 ## [13.0.0]
 
 ### Added
@@ -532,7 +598,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Type definitions** - Comprehensive TypeScript types for transactions, balances, WebSocket messages, and service configurations
 - **Logging infrastructure** - Structured logging with module-specific loggers for debugging and monitoring
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/core-backend@13.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/core-backend@15.0.0...HEAD
+[15.0.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@14.1.0...@metamask/core-backend@15.0.0
+[14.1.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@14.0.0...@metamask/core-backend@14.1.0
+[14.0.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@13.0.0...@metamask/core-backend@14.0.0
 [13.0.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@12.3.0...@metamask/core-backend@13.0.0
 [12.3.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@12.2.0...@metamask/core-backend@12.3.0
 [12.2.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@12.1.0...@metamask/core-backend@12.2.0

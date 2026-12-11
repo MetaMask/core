@@ -1,6 +1,7 @@
 import { hexToNumber } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
+import { CLAIM_PROOF_CLOCK_SKEW } from './constants.js';
 import type { MfaRequirement, MfaWhitelistConfig } from './types.js';
 import {
   decodeUtf8,
@@ -36,6 +37,45 @@ const CARD_SIGN_IN_PATTERN = new RegExp(
   'u',
 );
 
+/** Signed by `MoneyAccountUpgradeController` to link the MPC Money Account to the account it replaces. */
+const CHOMP_SUCCESSOR_PATTERN = new RegExp(
+  [
+    '^(?<domain>\\S+) wants you to sign in with your Ethereum account:',
+    '(?<address>0x[0-9a-fA-F]{40})',
+    '',
+    'Associate (?<successor>0x[0-9a-fA-F]{40}) as the successor of (?<predecessor>0x[0-9a-fA-F]{40}) for CHOMP Money Account migration\\.',
+    '',
+    'URI: (?<uri>\\S+)',
+    'Version: 1',
+    'Chain ID: (?<chainId>\\d+)',
+    'Nonce: \\S+',
+    'Issued At: (?<issuedAt>\\S+)',
+    'Expiration Time: (?<expirationTime>\\S+)',
+    'Request ID: \\S+',
+    'Resources:',
+    '- urn:chomp:profile:\\S+',
+    '- urn:chomp:purpose:ASSOCIATE_SUCCESSOR',
+    '- urn:chomp:predecessor:(?<resourcePredecessor>0x[0-9a-fA-F]{40})$',
+  ].join('\n'),
+  'u',
+);
+
+/**
+ * The Rewards backend's claim proof challenge, signed by the address that
+ * earned the rewards. The earning address is its `namespace:address` key.
+ */
+const REWARDS_CLAIM_PROOF_PATTERN = new RegExp(
+  [
+    '^MetaMask Rewards - authorize a claim of mUSD earnings',
+    'Earning address: eip155:(?<earningAddress>0x[0-9a-fA-F]{40})',
+    'Amount: \\d+ mUSD base units',
+    'Pay to: (?<payTo>0x[0-9a-fA-F]{40})',
+    'Claim intent: \\S+',
+    'Expires: (?<expires>\\S+)$',
+  ].join('\n'),
+  'u',
+);
+
 type PersonalMessageContext = {
   address: Hex;
   config: MfaWhitelistConfig;
@@ -57,6 +97,31 @@ function parseIsoTimestamp(value: string): number | undefined {
     return undefined;
   }
   return time;
+}
+
+/**
+ * Whether a sign-in message was issued recently and has not expired.
+ *
+ * @param groups - The named groups, with `issuedAt` and `expirationTime`.
+ * @param now - The current time in milliseconds.
+ * @param maxMessageAge - The maximum message age in milliseconds.
+ * @returns Whether the message is fresh.
+ */
+function isFreshSignIn(
+  groups: Record<string, string>,
+  now: number,
+  maxMessageAge: number,
+): boolean {
+  const issuedAt = parseIsoTimestamp(groups.issuedAt);
+  const expirationTime = parseIsoTimestamp(groups.expirationTime);
+  return (
+    issuedAt !== undefined &&
+    expirationTime !== undefined &&
+    isFresh(issuedAt, now, maxMessageAge) &&
+    expirationTime > issuedAt &&
+    expirationTime - issuedAt <= maxMessageAge &&
+    now <= expirationTime
+  );
 }
 
 /**
@@ -89,16 +154,7 @@ function getCardSignInRequirement(
     return requireMfa('Sign-in message is not for the Money Account chain');
   }
 
-  const issuedAt = parseIsoTimestamp(groups.issuedAt);
-  const expirationTime = parseIsoTimestamp(groups.expirationTime);
-  if (
-    issuedAt === undefined ||
-    expirationTime === undefined ||
-    !isFresh(issuedAt, now, maxMessageAge) ||
-    expirationTime <= issuedAt ||
-    expirationTime - issuedAt > maxMessageAge ||
-    now > expirationTime
-  ) {
+  if (!isFreshSignIn(groups, now, maxMessageAge)) {
     return requireMfa('Sign-in message is expired or not fresh');
   }
 
@@ -106,13 +162,98 @@ function getCardSignInRequirement(
 }
 
 /**
+ * Checks the CHOMP message that links the MPC Money Account, as successor, to
+ * the Money Account it replaces. Moving the funds needs the predecessor's own
+ * signature, so this only links the two addresses.
+ *
+ * @param groups - The named groups of {@link CHOMP_SUCCESSOR_PATTERN}.
+ * @param context - The request context.
+ * @param context.address - The Money Account address.
+ * @param context.config - The whitelist config.
+ * @param context.maxMessageAge - The maximum message age in milliseconds.
+ * @param context.now - The current time in milliseconds.
+ * @returns Whether MFA is required.
+ */
+function getChompSuccessorRequirement(
+  groups: Record<string, string>,
+  { address, config, maxMessageAge, now }: PersonalMessageContext,
+): MfaRequirement {
+  const { chompSignInDomain } = config;
+  if (!chompSignInDomain || groups.domain !== chompSignInDomain) {
+    return requireMfa('Sign-in message is not for the CHOMP domain');
+  }
+  if (groups.uri !== `https://${chompSignInDomain}/`) {
+    return requireMfa('Sign-in message URI does not match its domain');
+  }
+  if (
+    !isSameHex(groups.address, address) ||
+    !isSameHex(groups.successor, address)
+  ) {
+    return requireMfa('Sign-in message is not for the Money Account');
+  }
+  if (!isSameHex(groups.predecessor, groups.resourcePredecessor)) {
+    return requireMfa('Sign-in message names two predecessors');
+  }
+  if (groups.chainId !== String(hexToNumber(config.chainId))) {
+    return requireMfa('Sign-in message is not for the Money Account chain');
+  }
+  if (!isFreshSignIn(groups, now, maxMessageAge)) {
+    return requireMfa('Sign-in message is expired or not fresh');
+  }
+
+  return whitelisted('chomp-successor-association');
+}
+
+/**
+ * Checks the Rewards claim proof. It only proves the Money Account earned the
+ * rewards and asks for them to be paid to itself. The payout stays in the
+ * Money Account as long as the Rewards backend pays to the signed `Pay to`.
+ *
+ * @param groups - The named groups of {@link REWARDS_CLAIM_PROOF_PATTERN}.
+ * @param context - The request context.
+ * @param context.address - The Money Account address.
+ * @param context.maxMessageAge - The maximum message age in milliseconds.
+ * @param context.now - The current time in milliseconds.
+ * @returns Whether MFA is required.
+ */
+function getRewardsClaimProofRequirement(
+  groups: Record<string, string>,
+  { address, maxMessageAge, now }: PersonalMessageContext,
+): MfaRequirement {
+  if (
+    !isSameHex(groups.earningAddress, address) ||
+    !isSameHex(groups.payTo, address)
+  ) {
+    return requireMfa('Rewards claim proof is not for the Money Account');
+  }
+
+  const expires = parseIsoTimestamp(groups.expires);
+  if (
+    expires === undefined ||
+    now > expires ||
+    expires - now > maxMessageAge + CLAIM_PROOF_CLOCK_SKEW
+  ) {
+    return requireMfa('Rewards claim proof is expired or expires too late');
+  }
+
+  return whitelisted('rewards-claim-proof');
+}
+
+/**
  * Determines whether a personal message requires MFA.
  *
- * Whitelisted are the CHOMP authentication message, the card provider
- * sign-in message and the Rewards binding message, each with a fresh
- * timestamp. At worst, signing them without MFA lets someone tie the Money
- * Account to another CHOMP profile or Rewards subscription, which can deny
- * service but not move funds.
+ * Whitelisted are the CHOMP authentication message, the CHOMP successor
+ * association message, the card provider sign-in message and the Rewards
+ * binding message, each with a fresh timestamp. At worst, signing them
+ * without MFA lets someone tie the Money Account to another CHOMP profile or
+ * Rewards subscription, which can deny service but not move funds.
+ *
+ * Also whitelisted is the Rewards claim proof, which has an expiry instead of
+ * an issue time: it must not have expired and must expire within
+ * `maxMessageAge` plus one minute. Signing it leads to a payout, so the proof
+ * must name the Money Account as both the earning address and `Pay to`. That
+ * keeps the payout in the Money Account as long as the Rewards backend pays
+ * to the signed `Pay to`, which it does but this check can't enforce.
  *
  * @param message - The message as hex-encoded UTF-8.
  * @param context - The request context.
@@ -144,6 +285,16 @@ export function getPersonalMessageMfaRequirement(
     return isFresh(Number(rewards.timestamp), now, maxMessageAge)
       ? whitelisted('rewards-binding')
       : requireMfa('Rewards binding timestamp is not fresh');
+  }
+
+  const claimProof = REWARDS_CLAIM_PROOF_PATTERN.exec(text)?.groups;
+  if (claimProof) {
+    return getRewardsClaimProofRequirement(claimProof, context);
+  }
+
+  const chompSuccessor = CHOMP_SUCCESSOR_PATTERN.exec(text)?.groups;
+  if (chompSuccessor) {
+    return getChompSuccessorRequirement(chompSuccessor, context);
   }
 
   const cardSignIn = CARD_SIGN_IN_PATTERN.exec(text)?.groups;

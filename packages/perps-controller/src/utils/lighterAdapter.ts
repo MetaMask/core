@@ -12,13 +12,19 @@
  * - USDC collateral, single margin mode per account in the POC (cross).
  */
 
+import { BigNumber } from 'bignumber.js';
+
 import {
   LIGHTER_DATA_INTEGRITY_PREFIX,
+  LIGHTER_FEE_TICK_SCALE,
   LIGHTER_MARGIN_MODE_ISOLATED,
   LIGHTER_MAX_LEVERAGE,
-  LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX,
+  isLighterVenueOrderId,
   parseLighterStrictDecimal,
 } from '../constants/lighterConfig.js';
+import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
+import { accountReturnOnEquity } from '../internal/accountReturnOnEquity.js';
+import { buildMarketNumericValues } from '../internal/marketNumericValues.js';
 import type {
   AccountState,
   CrossMarginSummary,
@@ -29,6 +35,7 @@ import type {
   PerpsMarketData,
   Position,
   PriceUpdate,
+  PublicTrade,
   TriggerOrderType,
 } from '../types/index.js';
 import type {
@@ -42,6 +49,11 @@ import type {
   LighterWsMarketStat,
   LighterWsUserStats,
 } from '../types/lighter-types.js';
+import { calculateOpenInterestUSD } from './marketDataTransform.js';
+import {
+  buildPublicTrade,
+  sortPublicTradesNewestFirst,
+} from './publicTrades.js';
 
 /**
  * Parse an account-state number at the untrusted venue boundary. Account
@@ -117,6 +129,26 @@ export function adaptMarketFromLighter(
 }
 
 /**
+ * Lighter reports open interest in base units; convert it to USD with
+ * `calculateOpenInterestUSD`, as Hyperliquid does.
+ *
+ * @param baseAmount - Open interest in base units.
+ * @param price - Price to convert at.
+ * @returns Open interest in USD, or undefined without a positive price or a
+ * finite amount.
+ */
+function toUsdOpenInterest(
+  baseAmount: number | undefined,
+  price: number,
+): number | undefined {
+  if (!(price > 0)) {
+    return undefined;
+  }
+  const usd = calculateOpenInterestUSD(baseAmount, price);
+  return Number.isFinite(usd) ? usd : undefined;
+}
+
+/**
  * Transform a Lighter order book detail into UI-ready PerpsMarketData.
  *
  * @param detail - Market stats from `GET /api/v1/orderBookDetails`.
@@ -149,6 +181,8 @@ export function adaptMarketDataFromLighter(
       `${LIGHTER_DATA_INTEGRITY_PREFIX} invalid authoritative leverage for ${detail.symbol}`,
     );
   }
+  // The detail has no mark price, so convert at the last trade price.
+  const openInterestUsd = toUsdOpenInterest(detail.openInterest, price);
   return {
     symbol: detail.symbol,
     name: detail.symbol,
@@ -159,7 +193,16 @@ export function adaptMarketDataFromLighter(
     change24h: formatChange(changeAbs, formatters),
     change24hPercent: `${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(2)}%`,
     volume: formatters.formatVolume(detail.dailyQuoteTokenVolume ?? 0),
-    openInterest: formatters.formatVolume(detail.openInterest ?? 0),
+    openInterest:
+      openInterestUsd === undefined
+        ? PERPS_CONSTANTS.FallbackPriceDisplay
+        : formatters.formatVolume(openInterestUsd),
+    numericValues: buildMarketNumericValues({
+      price: detail.lastTradePrice,
+      change24hPercent: detail.dailyPriceChange,
+      volume: detail.dailyQuoteTokenVolume,
+      openInterest: openInterestUsd,
+    }),
   };
 }
 
@@ -175,13 +218,18 @@ export function adaptPriceUpdateFromLighter(
   detail: LighterOrderBookDetail,
   timestamp: number,
 ): PriceUpdate {
+  // The detail has no mark price, so convert at the last trade price.
+  const openInterest = toUsdOpenInterest(
+    detail.openInterest,
+    detail.lastTradePrice,
+  );
   return {
     symbol: detail.symbol,
     price: String(detail.lastTradePrice ?? 0),
     timestamp,
     percentChange24h: String(detail.dailyPriceChange ?? 0),
     volume24h: detail.dailyQuoteTokenVolume ?? 0,
-    openInterest: detail.openInterest ?? 0,
+    ...(openInterest !== undefined && { openInterest }),
     isTradable: detail.status === 'active',
   };
 }
@@ -204,6 +252,11 @@ export function adaptPriceUpdateFromLighterWsStat(
     Number.isFinite(bestBid) && Number.isFinite(bestAsk)
       ? String(bestAsk - bestBid)
       : undefined;
+  const markPrice = parseFloat(stat.markPrice);
+  const openInterest = toUsdOpenInterest(
+    parseFloat(stat.openInterest),
+    markPrice > 0 ? markPrice : parseFloat(stat.lastTradePrice),
+  );
   return {
     symbol: stat.symbol,
     price: stat.midPrice,
@@ -213,8 +266,9 @@ export function adaptPriceUpdateFromLighterWsStat(
     bestAsk: stat.bestAskPrice,
     spread,
     markPrice: stat.markPrice,
+    oraclePrice: stat.indexPrice,
     funding: parseFloat(stat.currentFundingRate ?? stat.fundingRate ?? '0'),
-    openInterest: parseFloat(stat.openInterest ?? '0'),
+    ...(openInterest !== undefined && { openInterest }),
     volume24h: stat.dailyQuoteTokenVolume ?? 0,
     isTradable: true,
   };
@@ -241,16 +295,22 @@ export function adaptAccountStateFromLighterUserStats(
     stats.portfolioValue,
     'WebSocket portfolio value',
   );
+  const marginUsed = Math.max(collateral - available, 0);
+  const unrealizedPnl = portfolioValue - collateral;
   return {
     totalBalance: String(portfolioValue),
     spendableBalance: String(available),
     withdrawableBalance: String(available),
-    marginUsed: String(Math.max(collateral - available, 0)),
-    unrealizedPnl: String(portfolioValue - collateral),
-    returnOnEquity:
-      collateral > 0
-        ? String(((portfolioValue - collateral) / collateral) * 100)
-        : '0',
+    // Lighter collateral is already the account value. There is no separate
+    // spot USDC to add, and this read is a known account, so the amount is 0
+    // rather than unknown.
+    spotCollateral: '0',
+    marginUsed: String(marginUsed),
+    unrealizedPnl: String(unrealizedPnl),
+    // Same rate as the REST account state: '0' only when no margin is used.
+    returnOnEquity: String(
+      accountReturnOnEquity(unrealizedPnl, marginUsed)?.toNumber() ?? 0,
+    ),
   };
 }
 
@@ -268,73 +328,65 @@ export function adaptAccountStateFromLighterUserStats(
  * position-before context, in the vocabulary client transforms consume
  * (`Open Long`, `Close Short`, `Long > Short`, ...).
  *
- * The venue reports the side's ABSOLUTE position size before the trade and
- * whether its sign changed. Combined with the trade side that is enough:
- * buying reduces shorts and opens longs; selling reduces longs and opens
- * shorts. A partial fill with no sign change is disambiguated by realized
- * pnl (closing realizes pnl, opening does not). Without position context
- * the side-only `Buy`/`Sell` vocabulary is used.
+ * The venue reports the side's SIGNED position size before the trade —
+ * positive long, negative short — captured on live mainnet rows (a
+ * 50-tick taker reducing a short reports `taker_position_size_before:
+ * '-0.012425'`), and whether its sign changed. The signed size makes the
+ * lifecycle definitive on its own: buying a long or selling a short adds
+ * to it, the opposite side reduces, and a reduce larger than the
+ * position's magnitude crossed zero. Realized pnl disambiguates nothing
+ * here anymore; it stays a validated, independently surfaced field.
  *
  * @param context - Trade side, size, and position-before data.
  * @param context.isBuy - Whether our side bought.
  * @param context.size - Trade size (base units, absolute).
- * @param context.positionBefore - Our side's absolute position size before.
- * @param context.signChanged - Whether our side's position sign changed.
- * @param context.pnl - Realized pnl for our side, or undefined when omitted.
+ * @param context.positionBefore - Our side's signed position size before.
  * @returns Client-facing direction string.
  */
 export function deriveLighterFillDirection(context: {
   isBuy: boolean;
   size: number;
   positionBefore: number;
-  signChanged: boolean | undefined;
-  pnl: number | undefined;
 }): string {
-  const { isBuy, size, positionBefore, signChanged, pnl } = context;
+  const { isBuy, size, positionBefore } = context;
   if (!Number.isFinite(positionBefore)) {
     return isBuy ? 'Buy' : 'Sell';
   }
   if (positionBefore === 0) {
     return isBuy ? 'Open Long' : 'Open Short';
   }
-  // A flat baseline proves an open. On an existing position, nonzero
-  // realized PnL proves reduction; otherwise an omitted flag is ambiguous.
-  if (signChanged === undefined && (pnl === undefined || pnl === 0)) {
+  // Adding to an existing position keeps the side-only vocabulary.
+  const reduces = positionBefore > 0 ? !isBuy : isBuy;
+  if (!reduces) {
     return isBuy ? 'Buy' : 'Sell';
   }
-  if (
-    signChanged ||
-    (signChanged === undefined && pnl !== undefined && pnl !== 0)
-  ) {
-    // Crossed past zero → flipped; landed exactly on zero → full close.
-    if (size > positionBefore * 1.000001) {
-      return isBuy ? 'Short > Long' : 'Long > Short';
-    }
-    return isBuy ? 'Close Short' : 'Close Long';
+  // Reducing is definitive under the signed convention: a size larger
+  // than the position's magnitude crossed zero (a flip); anything else
+  // closed it, fully when the sizes match and partially when they do not.
+  if (size > Math.abs(positionBefore) * 1.000001) {
+    return isBuy ? 'Short > Long' : 'Long > Short';
   }
-  // Partial fill on an existing position: realized pnl proves it reduced.
-  if (pnl !== undefined && pnl !== 0) {
-    return isBuy ? 'Close Short' : 'Close Long';
-  }
-  // Zero or unknown pnl with no sign change is ambiguous from this
-  // payload (a break-even partial close and an add both fit): fall back to
-  // the side-only vocabulary instead of asserting Open without evidence.
-  return isBuy ? 'Buy' : 'Sell';
+  return isBuy ? 'Close Short' : 'Close Long';
 }
 
 /**
- * Parse one optional venue fee without treating malformed supplied values as
- * an omitted zero.
+ * Parse one venue fee rate (in fee ticks) without treating malformed
+ * supplied values as an omitted zero.
+ *
+ * The venue omits the field when the rate is zero, so `undefined` maps to
+ * zero; any present value must be a finite nonnegative fee-tick rate — the
+ * unit is verified against the venue's own formula and live payloads
+ * (`fee = trade_quote_value × fee_value / 1e6`, so 100 ticks are 1 bp).
  *
  * @param value - Raw maker or taker fee.
  * @param tradeId - Trade identity for error context.
  * @param role - Fee role for error context.
- * @returns The finite nonnegative fee, with undefined mapped to venue-zero.
+ * @returns The fee-tick rate, with undefined mapped to venue-zero.
  */
-function parseLighterTradeFee(
+function parseLighterTradeFeeTicks(
   value: unknown,
   tradeId: number,
-  role: 'maker' | 'taker',
+  role: 'maker' | 'taker' | 'integrator maker' | 'integrator taker',
 ): number {
   let parsed: number | null;
   if (value === undefined) {
@@ -354,16 +406,118 @@ function parseLighterTradeFee(
   return parsed;
 }
 
+/**
+ * The trade's quote value in USDC, the base the venue's fee formula applies
+ * to. REST trade rows carry `usd_amount` (the venue's own quote value); a
+ * row without one falls back to `size × price`, which is exactly what the
+ * venue writes there for perpetual trades.
+ *
+ * @param trade - Trade row under adaptation.
+ * @param size - Parsed trade size.
+ * @param price - Parsed trade price.
+ * @param tradeId - Trade identity for error context.
+ * @returns The quote value in USDC.
+ */
+function parseLighterTradeQuoteValue(
+  trade: LighterRestTrade | LighterWsTrade,
+  size: number,
+  price: number,
+  tradeId: number,
+): number {
+  if (trade.usdAmount === undefined) {
+    return size * price;
+  }
+  const parsed = parseLighterStrictDecimal(trade.usdAmount);
+  if (parsed === null || !Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(
+      `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${tradeId} has invalid usd amount`,
+    );
+  }
+  return parsed;
+}
+
+/**
+ * The USDC fee one side paid on a trade, from the venue's own rate: the
+ * documented formula `trade_quote_value × fee_value / 1e6`, floored to the
+ * USDC ledger's six decimals the way a balance deduction is. Flooring never
+ * overstates what the side paid.
+ *
+ * @param quoteValue - The trade's quote value in USDC.
+ * @param feeTicks - The side's effective fee rate in fee ticks.
+ * @returns The fee as a USDC decimal string; `'0'` when nothing was charged.
+ */
+function formatLighterFillFee(quoteValue: number, feeTicks: number): string {
+  const fee = new BigNumber(quoteValue)
+    .times(feeTicks)
+    .dividedBy(LIGHTER_FEE_TICK_SCALE)
+    .decimalPlaces(6, BigNumber.ROUND_DOWN);
+  return fee.isZero() ? '0' : fee.toFixed();
+}
+
+/**
+ * Adapt Lighter public trades (REST `recentTrades` or the `trade/{market_id}`
+ * channel, camelized) to {@link PublicTrade}, newest first. Trades for
+ * another market and malformed trades are dropped. A maker ask means the
+ * taker (aggressor) bought.
+ *
+ * @param trades - Camelized venue trades.
+ * @param marketId - Requested market; other markets are dropped.
+ * @param symbol - Symbol to stamp on each trade.
+ * @returns The trades for the market, newest first.
+ */
+export function adaptPublicTradesFromLighter(
+  trades: readonly unknown[],
+  marketId: number,
+  symbol: string,
+): PublicTrade[] {
+  const adapted: PublicTrade[] = [];
+  for (const raw of trades) {
+    if (raw === null || typeof raw !== 'object') {
+      continue;
+    }
+    const trade = raw as Partial<Record<string, unknown>>;
+    if (trade.marketId !== marketId || typeof trade.isMakerAsk !== 'boolean') {
+      continue;
+    }
+    let id: string | undefined;
+    if (typeof trade.tradeIdStr === 'string') {
+      id = trade.tradeIdStr;
+    } else if (
+      typeof trade.tradeId === 'number' &&
+      Number.isSafeInteger(trade.tradeId) &&
+      trade.tradeId >= 0
+    ) {
+      id = String(trade.tradeId);
+    }
+    const publicTrade = buildPublicTrade({
+      id,
+      symbol,
+      price: trade.price,
+      size: trade.size,
+      side: trade.isMakerAsk ? 'buy' : 'sell',
+      timestamp: trade.timestamp,
+      txHash: typeof trade.txHash === 'string' ? trade.txHash : undefined,
+      providerId: 'lighter',
+    });
+    if (publicTrade) {
+      adapted.push(publicTrade);
+    }
+  }
+  return sortPublicTradesNewestFirst(adapted);
+}
+
 export function adaptFillFromLighterTrade(
   trade: LighterRestTrade | LighterWsTrade,
   symbol: string,
   accountIndex: number,
 ): OrderFill {
+  // The trade id and the account indexes are safe integers today. The ask
+  // and bid ORDER ids are not: captured mainnet rows carry them beyond the
+  // safe-integer range, where the JSON number is rounded, so their paired
+  // decimal-string form is the exact identity (see isLighterVenueOrderId).
   const identifiers = [
     ['trade id', trade.tradeId],
     ['market id', trade.marketId],
-    ['ask id', trade.askId],
-    ['bid id', trade.bidId],
     ['ask account id', trade.askAccountId],
     ['bid account id', trade.bidAccountId],
   ] as const;
@@ -374,6 +528,20 @@ export function adaptFillFromLighterTrade(
       );
     }
   }
+  for (const [field, value, idStr] of [
+    ['ask id', trade.askId, trade.askIdStr],
+    ['bid id', trade.bidId, trade.bidIdStr],
+  ] as const) {
+    if (!isLighterVenueOrderId(value, idStr)) {
+      throw new Error(
+        `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${String(trade.tradeId)} has invalid ${field}`,
+      );
+    }
+  }
+  // The string form is byte-exact; the numeric form rounds above the
+  // safe-integer range, so it is only a fallback for rows without one.
+  const exactIdentity = (value: number, idStr: string | undefined): string =>
+    idStr ?? String(value);
   const accountIsAsk = trade.askAccountId === accountIndex;
   const accountIsBid = trade.bidAccountId === accountIndex;
   if (accountIsAsk === accountIsBid) {
@@ -403,28 +571,59 @@ export function adaptFillFromLighterTrade(
       `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${trade.tradeId} is missing maker-role context`,
     );
   }
-  // Our side's role decides which fee applies; the venue includes the fee
-  // fields only when nonzero (zero is the current standard-account truth).
+  // Our side's role decides which fee applies. The venue includes the fee
+  // fields only when nonzero, and their wire unit is verified: an effective
+  // rate in fee ticks (1e6 = 100%), with the USDC fee paid computed as
+  // `trade_quote_value × fee_value / 1e6`. A valid nonzero counterparty
+  // fee is allowed, but malformed supplied counterparty data still
+  // invalidates the venue row.
   const accountIsMaker = accountIsAsk === trade.isMakerAsk;
-  // Standard accounts (the only supported type — the provider gates
-  // Premium at account resolution) pay zero fees, so zero is venue truth.
-  // A PRESENT nonzero fee ON OUR SIDE contradicts that gate and its wire
-  // unit is unverified: refusing loudly beats silently coercing a real fee
-  // to $0. A valid nonzero counterparty fee is allowed, but malformed
-  // supplied counterparty data still invalidates the venue row.
-  const makerFee = parseLighterTradeFee(trade.makerFee, trade.tradeId, 'maker');
-  const takerFee = parseLighterTradeFee(trade.takerFee, trade.tradeId, 'taker');
-  const ourFeeNumeric = accountIsMaker ? makerFee : takerFee;
-  if (ourFeeNumeric !== 0) {
-    throw new Error(
-      `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} nonzero fee in trade ${trade.tradeId}: fee unit is unverified`,
-    );
-  }
-  const fee = '0';
+  const makerFeeTicks = parseLighterTradeFeeTicks(
+    trade.makerFee,
+    trade.tradeId,
+    'maker',
+  );
+  const takerFeeTicks = parseLighterTradeFeeTicks(
+    trade.takerFee,
+    trade.tradeId,
+    'taker',
+  );
+  // The integrator fee is a separate charge on top of the venue's own
+  // rate, credited to the partner account the order attributed to. The
+  // side's role selects which pair applies; the same fail-closed parse
+  // applies to it, because a malformed row is malformed either way.
+  const integratorMakerFeeTicks = parseLighterTradeFeeTicks(
+    trade.integratorMakerFee,
+    trade.tradeId,
+    'integrator maker',
+  );
+  const integratorTakerFeeTicks = parseLighterTradeFeeTicks(
+    trade.integratorTakerFee,
+    trade.tradeId,
+    'integrator taker',
+  );
+  const ourFeeTicks = accountIsMaker ? makerFeeTicks : takerFeeTicks;
+  const ourIntegratorFeeTicks = accountIsMaker
+    ? integratorMakerFeeTicks
+    : integratorTakerFeeTicks;
+  const hasFee = ourFeeTicks > 0 || ourIntegratorFeeTicks > 0;
+  // A zero-fee row never reads the quote value: the venue's omitted amount
+  // cannot break an otherwise valid fill.
+  const quoteValue = hasFee
+    ? parseLighterTradeQuoteValue(trade, size, price, trade.tradeId)
+    : 0;
+  const fee = hasFee
+    ? formatLighterFillFee(quoteValue, ourFeeTicks + ourIntegratorFeeTicks)
+    : '0';
+  const metamaskFee =
+    ourIntegratorFeeTicks === 0
+      ? undefined
+      : formatLighterFillFee(quoteValue, ourIntegratorFeeTicks);
   const isBuy = !accountIsAsk;
   // The account's maker/taker role selects the matching pre-trade position
-  // context. Omitted sign-change flags retain an unknown direction for
-  // existing positions; malformed supplied context still fails closed.
+  // context: a SIGNED size (positive long, negative short — captured on
+  // live mainnet rows). Omitted sign-change flags carry no direction
+  // information anymore; malformed supplied context still fails closed.
   const positionBeforeRaw = accountIsMaker
     ? trade.makerPositionSizeBefore
     : trade.takerPositionSizeBefore;
@@ -435,7 +634,6 @@ export function adaptFillFromLighterTrade(
   if (
     positionBefore === null ||
     !Number.isFinite(positionBefore) ||
-    positionBefore < 0 ||
     (signChanged !== undefined && typeof signChanged !== 'boolean')
   ) {
     throw new Error(
@@ -460,25 +658,21 @@ export function adaptFillFromLighterTrade(
     isBuy,
     size,
     positionBefore,
-    signChanged,
-    pnl: parsedPnl,
   });
-  // Signed pre-trade position, derivable whenever the direction proved the
-  // orientation: closing/flipping a long means it was +before, a short
-  // -before; opens start from zero. Clients size flip displays from this.
-  let startPosition: string | undefined;
-  if (direction.startsWith('Open')) {
-    startPosition = '0';
-  } else if (direction === 'Close Long' || direction === 'Long > Short') {
-    startPosition = String(positionBefore);
-  } else if (direction === 'Close Short' || direction === 'Short > Long') {
-    startPosition = String(-positionBefore);
-  }
+  // The signed pre-trade position IS the start position: opens act from
+  // zero, reductions from the signed size the fill acted on. Clients size
+  // flip displays from this.
+  const startPosition = String(positionBefore);
   return {
-    orderId: String(accountIsAsk ? trade.askId : trade.bidId),
-    // Lighter's unique execution id, validated as a safe non-negative
-    // integer above. Order id alone cannot separate two fills of one order.
-    fillId: String(trade.tradeId),
+    // The venue's exact decimal-string identity when it supplies one; the
+    // numeric form rounds above the safe-integer range.
+    orderId: exactIdentity(
+      accountIsAsk ? trade.askId : trade.bidId,
+      accountIsAsk ? trade.askIdStr : trade.bidIdStr,
+    ),
+    // Lighter's unique execution id. Order id alone cannot separate two
+    // fills of one order.
+    fillId: trade.tradeIdStr ?? String(trade.tradeId),
     symbol,
     side: accountIsAsk ? 'sell' : 'buy',
     size: trade.size,
@@ -486,13 +680,14 @@ export function adaptFillFromLighterTrade(
     // The venue reports realized pnl per side of the trade.
     ...(pnl === undefined ? {} : { pnl }),
     direction,
-    ...(startPosition === undefined ? {} : { startPosition }),
+    startPosition,
     fee,
     feeToken: 'USDC',
     timestamp: trade.timestamp,
     // Lets clients apply venue-specific presentation rules (e.g. the
     // ambiguous side-only vocabulary) without guessing the source.
     providerId: 'lighter',
+    ...(metamaskFee === undefined ? {} : { metamaskFee }),
   };
 }
 
@@ -506,15 +701,15 @@ export function adaptFillFromLighterTrade(
  *
  * @param positionValue - Position value in USDC.
  * @param initialMarginFraction - Initial margin fraction, in percent.
- * @returns Margin used in USDC; the full value when no fraction is set.
+ * @returns Margin used in USDC, or undefined without a positive fraction.
  */
 function deriveLighterPositionMarginUsed(
   positionValue: number,
   initialMarginFraction: number,
-): number {
-  return initialMarginFraction > 0
+): number | undefined {
+  return Number.isFinite(initialMarginFraction) && initialMarginFraction > 0
     ? (positionValue * initialMarginFraction) / 100
-    : positionValue;
+    : undefined;
 }
 
 /**
@@ -550,16 +745,37 @@ export function adaptPositionFromLighter(
     );
   }
   const size = magnitude * position.sign;
-  const positionValue = parseFloat(position.positionValue);
-  const marginFraction = parseFloat(position.initialMarginFraction);
+  // Malformed values must not turn into NaN margin or RoE.
+  const positionValue = parseStrictAccountDecimal(
+    position.positionValue,
+    `REST position value for ${position.symbol}`,
+  );
+  const unrealizedPnl = parseStrictAccountDecimal(
+    position.unrealizedPnl,
+    `REST unrealized PnL for ${position.symbol}`,
+  );
+  const marginFraction =
+    parseLighterStrictDecimal(position.initialMarginFraction) ?? Number.NaN;
   // initialMarginFraction is a percentage (e.g. "20" => 5x leverage).
-  const leverageValue =
-    marginFraction > 0 ? Math.round(100 / marginFraction) : 1;
-  const marginUsed = deriveLighterPositionMarginUsed(
+  // Without a usable fraction leverage, margin and RoE are unknown, not 1x.
+  const derivedMargin = deriveLighterPositionMarginUsed(
     positionValue,
     marginFraction,
   );
-  const unrealizedPnl = parseFloat(position.unrealizedPnl);
+  if (derivedMargin === undefined && size !== 0) {
+    throw new Error(
+      `${LIGHTER_DATA_INTEGRITY_PREFIX} initial margin fraction '${String(position.initialMarginFraction)}' for open position ${position.symbol}`,
+    );
+  }
+  const leverageValue =
+    derivedMargin === undefined ? undefined : Math.round(100 / marginFraction);
+  // A flat row (filtered downstream) uses no margin.
+  const marginUsed = derivedMargin ?? 0;
+  // Optional on the wire: without it the collateral stays unknown.
+  const allocatedMargin =
+    position.marginMode === 1
+      ? parseLighterStrictDecimal(position.allocatedMargin ?? '')
+      : null;
   const liquidationPrice = parseFloat(position.liquidationPrice);
 
   return {
@@ -569,6 +785,11 @@ export function adaptPositionFromLighter(
     positionValue: position.positionValue,
     unrealizedPnl: position.unrealizedPnl,
     marginUsed: String(marginUsed),
+    ...(allocatedMargin !== null &&
+    Number.isFinite(allocatedMargin) &&
+    allocatedMargin >= 0
+      ? { allocatedMargin: position.allocatedMargin }
+      : {}),
     leverage: {
       // Older venue captures omit marginMode and therefore retain the
       // historical cross default. Current payloads use 1 for isolated.
@@ -582,11 +803,8 @@ export function adaptPositionFromLighter(
     maxLeverage,
     // A fraction (0.1 = 10%), the unit Hyperliquid positions use.
     returnOnEquity: marginUsed > 0 ? String(unrealizedPnl / marginUsed) : '0',
-    cumulativeFunding: {
-      allTime: '0',
-      sinceOpen: '0',
-      sinceChange: '0',
-    },
+    // The account payload carries no funding, so cumulativeFunding is
+    // omitted (unknown) rather than reported as zero.
     takeProfitCount: 0,
     stopLossCount: 0,
     providerId: 'lighter',
@@ -614,7 +832,11 @@ export function adaptAccountStateFromLighter(
     account.availableBalance,
     'REST available balance',
   );
-  const positions = account.positions ?? [];
+  const { positions } = account;
+  if (!positions) {
+    // Without positions, unrealized PnL and the total balance are unknown.
+    throw new Error(`${LIGHTER_DATA_INTEGRITY_PREFIX} REST positions missing`);
+  }
   const unrealizedPnl = positions.reduce(
     (sum, position) =>
       sum +
@@ -631,10 +853,16 @@ export function adaptAccountStateFromLighter(
     totalBalance: String(totalBalance),
     spendableBalance: String(available),
     withdrawableBalance: String(available),
+    // Lighter collateral is already the account value. There is no separate
+    // spot USDC to add, and this read is a known account, so the amount is 0
+    // rather than unknown.
+    spotCollateral: '0',
     marginUsed: String(marginUsed),
     unrealizedPnl: String(unrealizedPnl),
-    returnOnEquity:
-      marginUsed > 0 ? String((unrealizedPnl / marginUsed) * 100) : '0',
+    // '0' only when no margin is used, as before.
+    returnOnEquity: String(
+      accountReturnOnEquity(unrealizedPnl, marginUsed)?.toNumber() ?? 0,
+    ),
     providerId: 'lighter',
   };
 }
@@ -652,7 +880,8 @@ export function adaptAccountStateFromLighter(
  * @param getMaintenanceFraction - Maintenance margin fraction (0.024 = 2.4%)
  * for a market symbol, or undefined when the market has none.
  * @returns The cross-margin summary, or undefined when the payload omits
- * positions or an open cross position's market has no maintenance fraction.
+ * positions or an open cross position has no maintenance or initial margin
+ * fraction.
  */
 export function adaptCrossMarginSummaryFromLighter(
   account: LighterSubAccount,
@@ -687,6 +916,9 @@ export function adaptCrossMarginSummaryFromLighter(
       position.positionValue,
       `REST position value for ${position.symbol}`,
     );
+    if (position.initialMarginFraction === undefined) {
+      return undefined;
+    }
     const initialMarginFraction = parseStrictAccountDecimal(
       position.initialMarginFraction,
       `REST initial margin fraction for ${position.symbol}`,
@@ -695,11 +927,15 @@ export function adaptCrossMarginSummaryFromLighter(
     if (maintenanceFraction === undefined) {
       return undefined;
     }
-    notional += positionValue;
-    marginUsed += deriveLighterPositionMarginUsed(
+    const positionMargin = deriveLighterPositionMarginUsed(
       positionValue,
       initialMarginFraction,
     );
+    if (positionMargin === undefined) {
+      return undefined;
+    }
+    notional += positionValue;
+    marginUsed += positionMargin;
     maintenanceMargin += positionValue * maintenanceFraction;
   }
   return {
@@ -772,7 +1008,7 @@ export function adaptOrderFromLighter(
       ? Math.max(original - remaining, 0)
       : parseFloat(order.filledBaseAmount);
 
-  const isTrigger = !['market', 'limit'].includes(order.type);
+  const isTrigger = !['market', 'limit', 'twap'].includes(order.type);
   const triggerPrice =
     order.triggerPrice !== undefined && parseFloat(order.triggerPrice) > 0
       ? order.triggerPrice
@@ -810,13 +1046,14 @@ export function adaptOrderFromLighter(
     },
   };
   const triggerMeta = triggerTypeMeta[order.type];
+  const placementType =
+    order.type === 'market' || order.type === 'twap' ? order.type : 'limit';
 
   return {
     orderId: String(order.orderIndex),
     symbol,
     side: order.isAsk ? 'sell' : 'buy',
-    orderType:
-      triggerMeta?.orderType ?? (order.type === 'market' ? 'market' : 'limit'),
+    orderType: triggerMeta?.orderType ?? placementType,
     ...(triggerMeta
       ? {
           triggerOrderType: triggerMeta.triggerOrderType,

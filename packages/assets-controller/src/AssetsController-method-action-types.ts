@@ -43,8 +43,8 @@ export type AssetsControllerGetAssetMetadataAction = {
  * `fiatValue`) for an account directly from controller state.
  *
  * Reuses the same state-composition and filtering logic as `getAssets`
- * (balance and metadata are required, a missing price falls back to
- * `{ price: 0, lastUpdated: 0 }` with `fiatValue: 0`, and hidden or
+ * (balance and metadata are required, a missing price falls back to a
+ * fungible price of `0` with `fiatValue: 0`, and hidden or
  * otherwise filtered assets are excluded) so the returned shape never
  * drifts from `getAssets`. Reads from current state only and does not
  * trigger a data-source refresh.
@@ -150,6 +150,10 @@ export type AssetsControllerGetStateForTransactionPayAction = {
  * @param accountId - The account ID to add the custom asset for.
  * @param assetId - The CAIP-19 asset ID to add.
  * @param pendingMetadata - Optional token metadata from the UI (pendingTokens format).
+ * @param bypassServerCache - Also bypass server-side HTTP caches (e.g. the
+ * Accounts API's 60s cache) on the force-fetch, e.g. right after a
+ * transaction that changed this asset's balance. Only applies when
+ * `accountId` belongs to the selected account group.
  */
 export type AssetsControllerAddCustomAssetAction = {
   type: `AssetsController:addCustomAsset`;

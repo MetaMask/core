@@ -348,6 +348,38 @@ export function getPriceTick(params: {
 }
 
 /**
+ * Adverse distance of a chase's most recently rested child from its arrival
+ * price, in whole basis points, clamped at zero.
+ *
+ * @param params - The measurement inputs, all from the session.
+ * @param params.isBuy - Side the chase rests on.
+ * @param params.restingPrice - Price the child rested at.
+ * @param params.arrivalPrice - The chase's arrival price.
+ * @returns The rounded bps figure, or undefined for unmeasurable prices.
+ */
+export function measuredDistanceBps(params: {
+  isBuy: boolean;
+  restingPrice: string;
+  arrivalPrice: string;
+}): number | undefined {
+  const arrival = Number(params.arrivalPrice);
+  const resting = Number(params.restingPrice);
+  if (
+    !Number.isFinite(arrival) ||
+    arrival <= 0 ||
+    !Number.isFinite(resting) ||
+    resting <= 0
+  ) {
+    return undefined;
+  }
+  const adverseDistance = params.isBuy ? resting - arrival : arrival - resting;
+  const bps = Math.round(
+    (Math.max(0, adverseDistance) / arrival) * BASIS_POINTS_DIVISOR,
+  );
+  return Number.isFinite(bps) ? bps : undefined;
+}
+
+/**
  * Price a chase order against the book it is chasing.
  *
  * The venue's own definition: a chase rests one tick *inside* the spread —
@@ -991,6 +1023,7 @@ function formatTpslSize(params: {
  * never going to be accepted.
  *
  * @param params - Price and size parameters
+ * @param params.price - Limit price the order fills at, if any
  * @param params.triggerPrice - Trigger price for a trigger placement, if any
  * @param params.takeProfitPrice - Attached take profit price, if any
  * @param params.stopLossPrice - Attached stop loss price, if any
@@ -1000,6 +1033,7 @@ function formatTpslSize(params: {
  * @returns Validation result with isValid flag and optional error message
  */
 export function validateOrderPrecision(params: {
+  price?: string;
   triggerPrice?: string;
   takeProfitPrice?: string;
   stopLossPrice?: string;
@@ -1008,6 +1042,7 @@ export function validateOrderPrecision(params: {
   szDecimals: number;
 }): { isValid: boolean; error?: string } {
   const {
+    price: limitPrice,
     triggerPrice,
     takeProfitPrice,
     stopLossPrice,
@@ -1046,6 +1081,7 @@ export function validateOrderPrecision(params: {
   // formats to '0'. Every one of these becomes a `triggerPx` the exchange
   // rejects outright.
   const priceChecks: [string | undefined, string][] = [
+    [limitPrice, PERPS_ERROR_CODES.ORDER_PRICE_POSITIVE],
     [triggerPrice, PERPS_ERROR_CODES.ORDER_TRIGGER_PRICE_POSITIVE],
     [takeProfitPrice, PERPS_ERROR_CODES.ORDER_PRICE_POSITIVE],
     [stopLossPrice, PERPS_ERROR_CODES.ORDER_PRICE_POSITIVE],

@@ -3,6 +3,8 @@ import type { DelegationControllerMessenger } from '@metamask/delegation-control
 import {
   ANY_BENEFICIARY,
   ROOT_AUTHORITY,
+  createAllowedCalldataTerms,
+  createERC20TokenPeriodTransferTerms,
   createERC20TransferAmountTerms,
   createExactExecutionBatchTerms,
   createExactExecutionTerms,
@@ -46,8 +48,10 @@ const MONAD_CONTRACTS = DELEGATOR_CONTRACTS['1.3.0'][143] as Record<
 >;
 
 export const CONTRACTS: DelegationFrameworkContracts = {
+  AllowedCalldataEnforcer: MONAD_CONTRACTS.AllowedCalldataEnforcer,
   DelegationManager: MONAD_CONTRACTS.DelegationManager,
   EIP7702StatelessDeleGatorImpl: MONAD_CONTRACTS.EIP7702StatelessDeleGatorImpl,
+  ERC20PeriodTransferEnforcer: MONAD_CONTRACTS.ERC20PeriodTransferEnforcer,
   ERC20TransferAmountEnforcer: MONAD_CONTRACTS.ERC20TransferAmountEnforcer,
   ExactExecutionBatchEnforcer: MONAD_CONTRACTS.ExactExecutionBatchEnforcer,
   ExactExecutionEnforcer: MONAD_CONTRACTS.ExactExecutionEnforcer,
@@ -74,7 +78,23 @@ export const PREMIUM_VAULT = {
   vedaVaultAdapterAddress: '0x9999999999999999999999999999999999999999',
 } as const;
 
+export const SUBSCRIPTION_TREASURY: Hex =
+  '0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa';
+
+export const MONTHLY_PERIOD = 28 * 24 * 60 * 60;
+
+export const YEARLY_PERIOD = 365 * 24 * 60 * 60;
+
+export const SUBSCRIPTION = {
+  tokenAddress: PREMIUM_VAULT.boringVault,
+  treasuryAddress: SUBSCRIPTION_TREASURY,
+  maxMonthlyAmount: '10000000',
+  maxYearlyAmount: '100000000',
+} as const;
+
 export const CARD_SIGN_IN_DOMAIN = 'link.metamask.io';
+
+export const CHOMP_SIGN_IN_DOMAIN = 'chomp.example.com';
 
 export const NOW = Date.parse('2026-10-09T12:00:00.000Z');
 
@@ -85,6 +105,8 @@ export const CONFIG: MfaWhitelistConfig = {
   chompDelegateAddress: CHOMP_DELEGATE,
   vaults: [VAULT, PREMIUM_VAULT],
   cardSignInDomain: CARD_SIGN_IN_DOMAIN,
+  chompSignInDomain: CHOMP_SIGN_IN_DOMAIN,
+  subscription: SUBSCRIPTION,
 };
 
 export const MAX_UINT256 = 2n ** 256n - 1n;
@@ -194,6 +216,41 @@ export function buildDepositCalls({
   ];
 }
 
+const EIP3009 = new Interface([
+  'function receiveWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes signature)',
+]);
+
+/**
+ * Builds the calls of a Rewards claim with the same ABI as Mobile's
+ * `submitClaimVoucher`: the EIP-3009 voucher on mUSD, then the vault deposit.
+ *
+ * @param options - Options.
+ * @param options.amount - The voucher and deposit amount.
+ * @param options.to - The voucher recipient.
+ * @returns The receive, approve and deposit calls.
+ */
+export function buildClaimCalls({
+  amount = 1_000_000n,
+  to = MONEY_ACCOUNT,
+}: { amount?: bigint; to?: Hex } = {}): Execution[] {
+  return [
+    {
+      target: MUSD,
+      value: 0n,
+      callData: EIP3009.encodeFunctionData('receiveWithAuthorization', [
+        RECIPIENT,
+        to,
+        amount,
+        0n,
+        1_800_000_000n,
+        `0x${'cd'.repeat(32)}`,
+        `0x${'ef'.repeat(65)}`,
+      ]) as Hex,
+    },
+    ...buildDepositCalls({ amount }),
+  ];
+}
+
 /**
  * Builds the vault withdraw calls with the same ABI as
  * `buildMoneyAccountWithdrawBatch` in `@metamask/money-account-utils`.
@@ -275,6 +332,8 @@ export function wrapInExecute(calls: Execution[]): Execution {
  * Mobile does, instead of `LimitedCalls` first, as the extension does.
  * @param options.deadline - Adds a `Timestamp` caveat after `LimitedCalls`
  * that expires at this Unix time, as the transaction controller does.
+ * @param options.redeemers - Adds a `Redeemer` caveat after the deadline that
+ * limits redemption to these addresses, as Mobile's gasless relay does.
  * @returns The unsigned delegation.
  */
 export function buildSingleUseDelegation(
@@ -282,7 +341,8 @@ export function buildSingleUseDelegation(
   {
     mobileOrder = false,
     deadline,
-  }: { mobileOrder?: boolean; deadline?: number } = {},
+    redeemers,
+  }: { mobileOrder?: boolean; deadline?: number; redeemers?: Hex[] } = {},
 ): UnsignedDelegation {
   const limitedCalls = {
     enforcer: CONTRACTS.LimitedCallsEnforcer,
@@ -318,6 +378,15 @@ export function buildSingleUseDelegation(
                 afterThreshold: 0,
                 beforeThreshold: deadline,
               }),
+              args: '0x' as Hex,
+            },
+          ]),
+      ...(redeemers === undefined
+        ? []
+        : [
+            {
+              enforcer: CONTRACTS.RedeemerEnforcer,
+              terms: createRedeemerTerms({ redeemers }),
               args: '0x' as Hex,
             },
           ]),
@@ -365,6 +434,68 @@ export function buildStandingDelegation({
       },
     ],
     salt: `0x${'cd'.repeat(32)}`,
+  };
+}
+
+/**
+ * Encodes the calldata prefix a subscription delegation allows: the ERC-20
+ * `transfer` selector followed by the recipient, so only the amount is free.
+ *
+ * @param recipient - The transfer recipient.
+ * @returns The calldata prefix.
+ */
+export function encodeTransferToPrefix(recipient: Hex): Hex {
+  return `0xa9059cbb${recipient.slice(2).toLowerCase().padStart(64, '0')}`;
+}
+
+/**
+ * Builds a Money Account Plus subscription delegation, as
+ * `SubscriptionDelegationService` does, and as CHOMP requires for a
+ * cash-subscription intent.
+ *
+ * @param options - Options.
+ * @param options.tokenAddress - The token the subscription is paid in.
+ * @param options.periodAmount - The most each period may transfer.
+ * @param options.periodDuration - The period length in seconds.
+ * @param options.recipient - The only recipient a transfer may go to.
+ * @returns The unsigned delegation.
+ */
+export function buildSubscriptionDelegation({
+  tokenAddress = SUBSCRIPTION.tokenAddress,
+  periodAmount = BigInt(SUBSCRIPTION.maxMonthlyAmount),
+  periodDuration = MONTHLY_PERIOD,
+  recipient = SUBSCRIPTION_TREASURY,
+}: {
+  tokenAddress?: Hex;
+  periodAmount?: bigint;
+  periodDuration?: number;
+  recipient?: Hex;
+} = {}): UnsignedDelegation {
+  return {
+    delegate: CHOMP_DELEGATE,
+    delegator: MONEY_ACCOUNT,
+    authority: ROOT_AUTHORITY,
+    caveats: [
+      {
+        enforcer: CONTRACTS.ERC20PeriodTransferEnforcer,
+        terms: createERC20TokenPeriodTransferTerms({
+          tokenAddress,
+          periodAmount,
+          periodDuration,
+          startDate: Math.floor(NOW / 1000),
+        }),
+        args: '0x',
+      },
+      {
+        enforcer: CONTRACTS.AllowedCalldataEnforcer,
+        terms: createAllowedCalldataTerms({
+          startIndex: 0,
+          value: encodeTransferToPrefix(recipient),
+        }),
+        args: '0x',
+      },
+    ],
+    salt: `0x${'ef'.repeat(32)}`,
   };
 }
 

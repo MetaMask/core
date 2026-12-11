@@ -305,9 +305,22 @@ describe('Lighter bounded Chase provider probe', () => {
       buildProvider({ chaseTestnetProbe: true, isTestnet: false }),
     ).toThrow('testnet-only');
     const built = setup();
-    expect(
-      await built.provider.getOrderCapabilities({ symbol: 'BTC' }),
-    ).toMatchObject({ supportedStrategies: ['scale', 'chase'] });
+    const capabilities = await built.provider.getOrderCapabilities({
+      symbol: 'BTC',
+    });
+    expect(capabilities).toMatchObject({
+      supportedStrategies: ['scale', 'chase'],
+    });
+    expect(capabilities).toMatchObject({
+      strategyRules: {
+        scale: { minOrders: 2, maxOrders: 20 },
+        chase: { defaultIntervalMs: 15_000, minIntervalMs: 1_000 },
+      },
+    });
+    // Lighter puts no cap on concurrent chases, so it reports none.
+    expect(capabilities).not.toHaveProperty(
+      'strategyRules.chase.maxActiveSessions',
+    );
     expect((await buildProvider().provider.placeOrder(intent)).success).toBe(
       false,
     );
@@ -477,6 +490,7 @@ describe('Lighter bounded Chase provider probe', () => {
     ).length;
     expect((await built.provider.getChaseOrders())[0]).toMatchObject({
       status: 'canceled',
+      stopReason: 'backgrounded',
       restingOrderId: null,
     });
     expect((await built.provider.getNativeChaseRecords())[0].stopReason).toBe(
@@ -1222,6 +1236,39 @@ describe('Lighter bounded Chase provider probe', () => {
   describe('bounded Chase provider settlement', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
+
+    it('stops a selected Chase child before submitting the ordinary cancel batch', async () => {
+      const built = setup();
+      try {
+        expect((await built.provider.placeOrder(intent)).success).toBe(true);
+        let stateAtDispatch;
+        built.clientInstance.sendTxBatch.mockImplementationOnce(async () => {
+          stateAtDispatch = await built.provider.getChaseOrders();
+          return ['accepted'];
+        });
+        const targets = [
+          { symbol: 'BTC', orderId: '8800' },
+          { symbol: 'BTC', orderId: '9001' },
+        ];
+        const result = await built.provider.cancelOrders(targets);
+        expect(stateAtDispatch).toMatchObject([
+          { status: 'canceled', restingOrderId: null },
+        ]);
+        expect(result.results).toStrictEqual(
+          targets.map((target) => ({
+            ...target,
+            success: true,
+            providerId: 'lighter',
+          })),
+        );
+        expect(built.clientInstance.sendTxBatch.mock.calls[0][0]).toStrictEqual(
+          [LIGHTER_TX_TYPE_CANCEL_ORDER],
+        );
+        expect(built.clientInstance.sendTx).toHaveBeenCalledTimes(2); // Chase placement and cleanup
+      } finally {
+        await built.provider.disconnect();
+      }
+    });
 
     it.each(['live', 'missing'] as const)(
       'reports success after delayed exact %s cancellation visibility',
@@ -2098,13 +2145,21 @@ describe('Lighter bounded Chase provider probe', () => {
         );
         expect(result).toMatchObject({
           status: 'unresolved',
-          order: { status: 'termination_pending', restingOrderId: '9001' },
+          order: {
+            status: 'termination_pending',
+            restingOrderId: '9001',
+            cancellationFailure: 'rejected',
+          },
         });
         const current = (
           await env.restored.provider.getNativeChaseRecords()
         )[0];
         expect(current.children[0].cancellations).toStrictEqual([
-          { ...env.retained.children[0].cancellations[0], phase: 'failed' },
+          {
+            ...env.retained.children[0].cancellations[0],
+            phase: 'failed',
+            rejected: true,
+          },
         ]);
         expectNoDispatch(env.restored);
         // Ordinary explicit cancellation retains its existing financial behavior.
@@ -2138,6 +2193,104 @@ describe('Lighter bounded Chase provider probe', () => {
           ),
         ).toHaveLength(1);
         expect(env.restored.clientInstance.sendTx).toHaveBeenCalledTimes(1);
+      } finally {
+        await env.restored.provider.disconnect();
+      }
+    });
+    it('reports rejected cancellationFailure on live cancelOrder when getTx reports a failed transaction', async () => {
+      const deps = diskDependencies();
+      const built = setup({ platformDependencies: deps });
+      try {
+        const placed = await built.provider.placeOrder({
+          ...intent,
+          chaseIntervalMs: 120000,
+          chaseMaxDurationMs: 180000,
+        });
+        expect(placed.success).toBe(true);
+        const handle = String(placed.orderId);
+        const initial = (await built.provider.getNativeChaseRecords())[0];
+        bindRetainedChaseLookup(built, initial, () => false);
+        built.clientInstance.getTx.mockImplementation(async (hash: string) => ({
+          code: 200,
+          hash,
+          accountIndex: 28,
+          apiKeyIndex: 7,
+          nonce: Number(
+            [...built.calls]
+              .reverse()
+              .find((call) => call.function === '_signCancelOrder')?.params[3],
+          ),
+          status: LIGHTER_TRANSACTION_STATUS.Failed,
+        }));
+
+        const canceled = await settled(
+          built.provider.cancelOrder(cancelParams(handle)),
+        );
+        expect(canceled.success).toBe(false);
+        expect((await built.provider.getChaseOrders())[0]).toMatchObject({
+          status: 'termination_pending',
+          stopReason: 'canceled',
+          restingOrderId: '9001',
+          cancellationFailure: 'rejected',
+        });
+        expect(
+          (await built.provider.getNativeChaseRecords())[0].children[0]
+            .cancellations[0],
+        ).toMatchObject({
+          phase: 'failed',
+          rejected: true,
+        });
+      } finally {
+        await built.provider.disconnect();
+      }
+    });
+    it('reports rejected cancellationFailure when expired unacknowledged cancel leaves the exact child open', async () => {
+      const env = await retainedCancellation(false);
+      vi.setSystemTime(
+        env.params.cancellation.expiresAt + LIGHTER_TX_EXPIRY_SLACK_MS + 1,
+      );
+      env.restored.clientInstance.getTx.mockResolvedValue(null);
+      env.restored.clientInstance.getNextNonce.mockResolvedValue({
+        code: 200,
+        nonce: env.params.cancellation.nonce,
+      });
+      const { controller, host } = ownershipController(env.restored.provider);
+      try {
+        await controller.init();
+        const result = await settled(
+          host.messenger.call(
+            'PerpsController:reconcileChaseOrderCancellation',
+            env.params,
+          ),
+        );
+        expect(result).toMatchObject({
+          status: 'unresolved',
+          order: {
+            status: 'termination_pending',
+            stopReason: 'canceled',
+            restingOrderId: '9001',
+            cancellationFailure: 'rejected',
+          },
+        });
+        expect((await env.restored.provider.getChaseOrders())[0]).toMatchObject(
+          {
+            status: 'termination_pending',
+            stopReason: 'canceled',
+            restingOrderId: '9001',
+            cancellationFailure: 'rejected',
+          },
+        );
+        const current = (
+          await env.restored.provider.getNativeChaseRecords()
+        )[0];
+        expect(current.children[0].cancellations).toStrictEqual([
+          {
+            ...env.retained.children[0].cancellations[0],
+            phase: 'failed',
+            rejected: true,
+          },
+        ]);
+        expectNoDispatch(env.restored);
       } finally {
         await env.restored.provider.disconnect();
       }
@@ -3013,7 +3166,10 @@ describe('Lighter bounded Chase provider probe', () => {
         ).toMatchObject({ success: true });
         const settled = (await restored.provider.getNativeChaseRecords())[0];
         expect(settled.children[0].cancellations).toHaveLength(2);
-        expect(settled.children[0].cancellations[0].phase).toBe('failed');
+        expect(settled.children[0].cancellations[0]).toMatchObject({
+          phase: 'failed',
+          rejected: true,
+        });
         expect(
           restored.calls.filter((call) => call.function === '_signCancelOrder'),
         ).toHaveLength(1);

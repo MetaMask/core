@@ -9,9 +9,8 @@ const TOKEN_MOCK = '0x3333333333333333333333333333333333333333' as Hex;
 
 const REQUEST_MOCK = {
   from: FROM_MOCK,
+  sourceAssetId: `eip155:137/erc20:${TOKEN_MOCK}`,
   sourceBalanceRaw: '1000',
-  sourceChainId: '0x89',
-  sourceTokenAddress: TOKEN_MOCK,
   sourceTokenAmount: '1000',
 } as unknown as QuoteRequest;
 
@@ -52,6 +51,17 @@ describe('post-quote', () => {
       expect(requote).not.toHaveBeenCalled();
     });
 
+    it('returns the quote when the source is not an EVM asset', async () => {
+      const quote = buildQuote({
+        isSourceGasFeeToken: false,
+        request: { sourceAssetId: 'lighter:mainnet/perps:usdc' },
+      });
+      const requote = vi.fn();
+
+      expect(await reservePostQuoteGas({ quote, requote })).toBe(quote);
+      expect(requote).not.toHaveBeenCalled();
+    });
+
     it('requotes with the buffered gas cost subtracted when gas is paid with the source token', async () => {
       const quote = buildQuote();
       const adjustedQuote = buildQuote();
@@ -69,7 +79,9 @@ describe('post-quote', () => {
     ])('requotes when the source is %s', async (_title, sourceTokenAddress) => {
       const quote = buildQuote({
         isSourceGasFeeToken: false,
-        request: { sourceTokenAddress: sourceTokenAddress as Hex },
+        request: {
+          sourceAssetId: `eip155:137/erc20:${sourceTokenAddress as Hex}`,
+        },
       });
       const requote = vi.fn().mockResolvedValue(quote);
 

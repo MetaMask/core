@@ -6,6 +6,12 @@ import type {
   AccountTreeControllerUninitializedEvent,
 } from '@metamask/account-tree-controller';
 import type { AccountsControllerGetSelectedAccountAction } from '@metamask/accounts-controller';
+import type {
+  AuthenticatedUserStorageServiceGetUserAssetsAction,
+  AuthenticatedUserStorageServiceHideTokensAction,
+  AuthenticatedUserStorageServiceImportTokensAction,
+  AuthenticatedUserStorageServiceSetUserAssetsAction,
+} from '@metamask/authenticated-user-storage';
 import { BaseController } from '@metamask/base-controller';
 import type {
   ControllerGetStateAction,
@@ -23,6 +29,7 @@ import type {
   ApiPlatformClient,
   AccountActivityServiceBalanceUpdatedEvent,
   AccountActivityServiceStatusChangedEvent,
+  MarketStatsServiceActions,
   SupportedCurrency,
 } from '@metamask/core-backend';
 import type { Transaction as KeyringTransaction } from '@metamask/keyring-api';
@@ -110,7 +117,6 @@ import {
   getDefaultAssetMetadata,
 } from './defaults.js';
 import { projectLogger, createModuleLogger } from './logger.js';
-import { CustomAssetGraduationMiddleware } from './middlewares/CustomAssetGraduationMiddleware.js';
 import {
   createParallelBalanceMiddleware,
   createParallelMiddleware,
@@ -129,7 +135,12 @@ import {
   buildWsUpdateSources,
   executeAssetsPipeline,
 } from './pipeline/index.js';
-import { trackAssetsLoading } from './trackAssetsLoading.js';
+import { syncAusUserAssets } from './syncAusUserAssets.js';
+import {
+  trackAssetsLoading,
+  trackBackgroundAssetsLoading,
+} from './trackAssetsLoading.js';
+import type { AssetsLoadingStateUpdater } from './trackAssetsLoading.js';
 import type {
   AccountId,
   AssetsControllerState,
@@ -156,7 +167,6 @@ import {
   UNKNOWN_EVM_NATIVE_ASSET_REFERENCE,
   ZERO_ADDRESS,
 } from './utils/constants.js';
-import { pickRpcCustomAssetsSupplement } from './utils/customAssetsRpcSupplement.js';
 import {
   normalizeAmountString,
   normalizeAssetId,
@@ -303,15 +313,9 @@ export type AssetsControllerBalanceChangedEvent = {
   ];
 };
 
-export type AssetsControllerPriceChangedEvent = {
-  type: `${typeof CONTROLLER_NAME}:priceChanged`;
-  payload: [{ prices: Record<Caip19AssetId, AssetPrice> }];
-};
-
 export type AssetsControllerEvents =
   | AssetsControllerStateChangeEvent
-  | AssetsControllerBalanceChangedEvent
-  | AssetsControllerPriceChangedEvent;
+  | AssetsControllerBalanceChangedEvent;
 
 type AllowedActions =
   // AssetsController
@@ -333,7 +337,15 @@ type AllowedActions =
   // PhishingController
   | PhishingControllerBulkScanTokensAction
   // AccountsApiDataSource (Accounts API v6 balances feature flag)
-  | RemoteFeatureFlagControllerGetStateAction;
+  | RemoteFeatureFlagControllerGetStateAction
+  // AuthenticatedUserStorageService (fire-and-forget AUS user-assets sync
+  // via @syncAusUserAssets on add/remove/hide/unhide)
+  | AuthenticatedUserStorageServiceGetUserAssetsAction
+  | AuthenticatedUserStorageServiceSetUserAssetsAction
+  | AuthenticatedUserStorageServiceImportTokensAction
+  | AuthenticatedUserStorageServiceHideTokensAction
+  // PriceDataSource market-stats stream. Absent at runtime, prices stay on the poll.
+  | MarketStatsServiceActions;
 
 type AllowedEvents =
   // AssetsController — account tree lifecycle and group switches
@@ -453,41 +465,47 @@ export type AssetsControllerOptions = {
 const stateMetadata: StateMetadata<AssetsControllerState> = {
   assetsInfo: {
     persist: true,
-    includeInStateLogs: false,
+    includeInStateLogs: true,
     includeInDebugSnapshot: false,
     usedInUi: true,
   },
   assetsBalance: {
     persist: true,
-    includeInStateLogs: false,
+    includeInStateLogs: true,
     includeInDebugSnapshot: false,
     usedInUi: true,
   },
   assetsPrice: {
     persist: true,
-    includeInStateLogs: false,
+    includeInStateLogs: true,
     includeInDebugSnapshot: false,
     usedInUi: true,
   },
   customAssets: {
     persist: true,
-    includeInStateLogs: false,
+    includeInStateLogs: true,
     includeInDebugSnapshot: false,
     usedInUi: true,
   },
   assetPreferences: {
     persist: true,
-    includeInStateLogs: false,
+    includeInStateLogs: true,
     includeInDebugSnapshot: false,
     usedInUi: true,
   },
   selectedCurrency: {
     persist: true,
-    includeInStateLogs: false,
+    includeInStateLogs: true,
     includeInDebugSnapshot: false,
     usedInUi: true,
   },
   assetsLoadingStatus: {
+    persist: false,
+    includeInStateLogs: true,
+    includeInDebugSnapshot: true,
+    usedInUi: true,
+  },
+  assetsBackgroundLoadingStatus: {
     persist: false,
     includeInStateLogs: true,
     includeInDebugSnapshot: true,
@@ -553,79 +571,19 @@ function normalizeResponse(response: DataResponse): DataResponse {
     normalized.updateMode = response.updateMode;
   }
 
-  if (response.replaceCoveredChainBalances) {
-    normalized.replaceCoveredChainBalances = true;
-  }
-
   return normalized;
 }
 
 /**
- * Compute the effective account balances from a data-source response and prior state.
- *
- * @param previousBalances - Balances already in state for this account.
- * @param accountBalances - Balances from the incoming response.
- * @param customAssetIds - Custom assets to preserve when replacing covered chains
- *   on the Accounts API v5 path (`replaceCoveredChainBalances`).
- * @param replaceCoveredChains - When true (v5 force refresh), drop prior balances
- *   on chains present in the response before applying it, then restore custom assets.
- * @returns The effective balance map for the account.
- */
-function effectiveAccountBalancesV5(
-  previousBalances: Record<string, AssetBalance>,
-  accountBalances: Record<string, AssetBalance>,
-  customAssetIds: Caip19AssetId[],
-  replaceCoveredChains: boolean,
-): Record<string, AssetBalance> {
-  if (!replaceCoveredChains) {
-    return { ...previousBalances, ...accountBalances };
-  }
-
-  const coveredChains = new Set(
-    Object.keys(accountBalances).map((assetId) => assetId.split('/')[0]),
-  );
-
-  const next: Record<string, AssetBalance> = {};
-  for (const [assetId, balance] of Object.entries(previousBalances)) {
-    if (!coveredChains.has(assetId.split('/')[0])) {
-      next[assetId] = balance;
-    }
-  }
-
-  Object.assign(next, accountBalances);
-
-  for (const customId of customAssetIds) {
-    if (!Object.prototype.hasOwnProperty.call(next, customId)) {
-      const prev = previousBalances[customId];
-      next[customId] = prev ?? getZeroAssetBalance(customId);
-    }
-  }
-
-  // Staked vault balances are owned by StakedBalanceDataSource. When an
-  // Accounts API (or other) chain-slice replace omits them, keep the prior
-  // on-chain staked amount instead of clearing it to missing/0.
-  for (const [assetId, balance] of Object.entries(previousBalances)) {
-    if (
-      isStakingContractAssetId(assetId) &&
-      !Object.prototype.hasOwnProperty.call(next, assetId)
-    ) {
-      next[assetId] = balance;
-    }
-  }
-
-  return next;
-}
-
-/**
- * Compute the effective account balances for an Accounts API v6 update.
+ * Compute the effective account balances for an update.
  *
  * `merge` overlays the incoming balances on prior state (Account Activity,
- * Snap events, staking). `full` replaces each covered chain slice. v6 asks
- * for natives, pins, and default tracked assets through `includeAssetIds`
- * and either returns them (at zero when the account holds none) or names
- * them in `unprocessedIncludeAssetIds`. Assets the client tracks on purpose
- * survive a `full` replace even when the response omits them, so an upstream
- * gap cannot wipe them — see `shouldKeepAsset`.
+ * Snap events, staking). `full` replaces each covered chain slice. The client
+ * asks for natives, pins, and default tracked assets through
+ * `includeAssetIds` and either gets them back (at zero when the account holds
+ * none) or sees them in `unprocessedIncludeAssetIds`. Assets the client tracks
+ * on purpose survive a `full` replace even when the response omits them, so an
+ * upstream gap cannot wipe them — see `shouldKeepAsset`.
  *
  * @param previousBalances - Balances already in state for this account.
  * @param updatedBalances - Balances from the incoming response.
@@ -637,7 +595,7 @@ function effectiveAccountBalancesV5(
  *   each updated chain slice except undeletable and staking assets.
  * @returns The effective balance map for the account.
  */
-function effectiveAccountBalancesV6(
+function resolveAccountBalances(
   previousBalances: Record<string, AssetBalance>,
   updatedBalances: Record<string, AssetBalance>,
   undeletableAssetIds: Set<string>,
@@ -895,8 +853,6 @@ export class AssetsController extends BaseController<
 
   readonly #priceDataSource: PriceDataSource;
 
-  readonly #customAssetGraduationMiddleware: CustomAssetGraduationMiddleware;
-
   readonly #rpcFallbackMiddleware: RpcFallbackMiddleware;
 
   readonly #tokenDataSource: TokenDataSource;
@@ -990,8 +946,6 @@ export class AssetsController extends BaseController<
       queryApiClient,
       onActiveChainsUpdated: this.#onActiveChainsUpdated,
       ...accountsApiDataSourceConfig,
-      isBalanceV6Enabled: (): boolean => this.#isBalanceV6Enabled(),
-      getAssetsState: (): AssetsControllerState => this.state,
       getAssetVisibility: this.#getAssetVisibility.bind(this),
     });
     this.#snapDataSource = new SnapDataSource({
@@ -999,14 +953,12 @@ export class AssetsController extends BaseController<
       onActiveChainsUpdated: this.#onActiveChainsUpdated,
       onAssetsUpdate: (response): Promise<void> =>
         this.handleAssetsUpdate(response, 'SnapDataSource'),
-      isBalanceV6Enabled: (): boolean => this.#isBalanceV6Enabled(),
       getAssetVisibility: this.#getAssetVisibility.bind(this),
       getAssetsState: (): AssetsControllerState => this.state,
     });
     this.#rpcDataSource = new RpcDataSource({
       messenger: this.messenger,
       getAssetsState: (): AssetsControllerState => this.state,
-      isBalanceV6Enabled: (): boolean => this.#isBalanceV6Enabled(),
       getAssetVisibility: this.#getAssetVisibility.bind(this),
       onActiveChainsUpdated: this.#onActiveChainsUpdated,
       getNativeAssetForChain: (chainId: ChainId): Caip19AssetId | undefined =>
@@ -1033,28 +985,13 @@ export class AssetsController extends BaseController<
     });
     this.#priceDataSource = new PriceDataSource({
       queryApiClient,
+      messenger: this.messenger,
       getSelectedCurrency: (): SupportedCurrency => this.state.selectedCurrency,
       getAssetsState: (): AssetsControllerState => this.state,
       ...priceDataSourceConfig,
     });
-    this.#customAssetGraduationMiddleware = new CustomAssetGraduationMiddleware(
-      {
-        getSelectedAccountId: (): AccountId | undefined => {
-          try {
-            return this.#getSelectedAccounts()[0]?.id;
-          } catch {
-            return undefined;
-          }
-        },
-        removeCustomAsset: (accountId, assetId): void =>
-          this.removeCustomAsset(accountId, assetId),
-        getAssetsState: (): AssetsControllerState => this.state,
-      },
-    );
     this.#rpcFallbackMiddleware = new RpcFallbackMiddleware({
       rpcDataSource: this.#rpcDataSource,
-      isBalanceV6Enabled: (): boolean => this.#isBalanceV6Enabled(),
-      getAssetsState: (): AssetsControllerState => this.state,
     });
 
     log('Initializing AssetsController', {
@@ -1376,9 +1313,9 @@ export class AssetsController extends BaseController<
   }
 
   /**
-   * One-time cleanup of balances a v5 update stamped onto accounts after a
-   * group switch. Runs on unlock, the same point as spam cleanup, and only
-   * touches the selected accounts (their scopes are what define ownership).
+   * One-time cleanup of balances written onto accounts outside their scopes
+   * after a group switch. Runs on unlock, the same point as spam cleanup, and
+   * only touches the selected accounts (their scopes are what define ownership).
    */
   #runOutOfScopeBalanceCleanup(): void {
     const accounts = this.#getSelectedAccounts();
@@ -1528,8 +1465,14 @@ export class AssetsController extends BaseController<
     const previous: ChainId[] = previousChains;
 
     const previousSet = new Set(previous);
-    const addedChains = activeChains.filter((ch) => !previousSet.has(ch));
-    const removedChains = previous.filter((ch) => !activeChains.includes(ch));
+    // Only enabled chains are subscribed by this controller, so a change on a
+    // disabled chain has nothing to hand off or refresh.
+    const addedChains = activeChains.filter(
+      (ch) => !previousSet.has(ch) && this.#enabledChains.has(ch),
+    );
+    const removedChains = previous.filter(
+      (ch) => !activeChains.includes(ch) && this.#enabledChains.has(ch),
+    );
 
     // Refresh subscriptions to use updated data source availability.
     if (addedChains.length > 0 || removedChains.length > 0) {
@@ -1663,7 +1606,7 @@ export class AssetsController extends BaseController<
   }
 
   /**
-   * Run a forced fetch on the v5 or v6 pipeline.
+   * Run a forced fetch.
    *
    * @param params - Accounts, chains, and request fields for this fetch.
    * @param params.accounts - Accounts in this fetch.
@@ -1687,87 +1630,19 @@ export class AssetsController extends BaseController<
     const pipelineTrace = this.#firstInitFetchReported
       ? undefined
       : this.#trace;
-
-    if (this.#isBalanceV6Enabled()) {
-      await this.#forceUpdateAssetsV6({
-        accounts,
-        chainIds,
-        request: this.#buildDataRequest(accounts, chainIds, requestOptions),
-        pipelineTrace,
-      });
-      return;
-    }
-
-    await this.#forceUpdateAssetsV5({
-      accounts,
-      chainIds,
-      request: this.#buildForceUpdateRequestV5(
-        accounts,
-        chainIds,
-        requestOptions,
-      ),
-      pipelineTrace,
-    });
-  }
-
-  /**
-   * v5 force-update request: every pin of the requested accounts, unscoped.
-   * Delete with the rest of the v5 path when `assetsAccountsApiV6` is the default.
-   *
-   * @param accounts - Accounts in this fetch.
-   * @param chainIds - Chains in this fetch.
-   * @param requestOptions - Shared force-update request fields.
-   * @param requestOptions.assetTypes - Asset types to fetch.
-   * @param requestOptions.dataTypes - Data types to fetch.
-   * @param requestOptions.forceUpdate - Always `true` to bypass caches.
-   * @param requestOptions.bypassServerCache - Also bypass server-side HTTP caches.
-   * @returns The v5 data request.
-   */
-  #buildForceUpdateRequestV5(
-    accounts: InternalAccount[],
-    chainIds: ChainId[],
-    requestOptions: {
-      assetTypes: AssetType[];
-      dataTypes: DataType[];
-      forceUpdate: true;
-      bypassServerCache?: boolean;
-    },
-  ): DataRequest {
-    const customAssets: Caip19AssetId[] = [];
-    for (const account of accounts) {
-      customAssets.push(...this.getCustomAssets(account.id));
-    }
-
-    return this.#buildDataRequest(accounts, chainIds, {
-      ...requestOptions,
-      customAssets: customAssets.length > 0 ? customAssets : undefined,
-    });
-  }
-
-  async #forceUpdateAssetsV5({
-    accounts,
-    chainIds,
-    request,
-    pipelineTrace,
-  }: {
-    accounts: InternalAccount[];
-    chainIds: ChainId[];
-    request: DataRequest;
-    pipelineTrace?: TraceCallback;
-  }): Promise<void> {
     const isBasicFunctionality = this.#isBasicFunctionality();
+    const request = this.#buildDataRequest(accounts, chainIds, requestOptions);
     const fastSources = buildFastFetchSources(
       {
         accountsApiDataSource: this.#accountsApiDataSource,
-        customAssetGraduationMiddleware: this.#customAssetGraduationMiddleware,
         rpcFallbackMiddleware: this.#rpcFallbackMiddleware,
         tokenDataSource: this.#tokenDataSource,
         priceDataSource: this.#priceDataSource,
       },
-      { isBasicFunctionality, includeCustomAssetGraduation: true },
+      { isBasicFunctionality },
     );
 
-    const fastResponse = await this.#runFastFetchV5({
+    const fastResponse = await this.#runFastFetch({
       accounts,
       chainIds,
       request,
@@ -1786,103 +1661,7 @@ export class AssetsController extends BaseController<
     });
   }
 
-  async #forceUpdateAssetsV6({
-    accounts,
-    chainIds,
-    request,
-    pipelineTrace,
-  }: {
-    accounts: InternalAccount[];
-    chainIds: ChainId[];
-    request: DataRequest;
-    pipelineTrace?: TraceCallback;
-  }): Promise<void> {
-    const isBasicFunctionality = this.#isBasicFunctionality();
-    const fastSources = buildFastFetchSources(
-      {
-        accountsApiDataSource: this.#accountsApiDataSource,
-        customAssetGraduationMiddleware: this.#customAssetGraduationMiddleware,
-        rpcFallbackMiddleware: this.#rpcFallbackMiddleware,
-        tokenDataSource: this.#tokenDataSource,
-        priceDataSource: this.#priceDataSource,
-      },
-      {
-        isBasicFunctionality,
-        includeCustomAssetGraduation: false,
-      },
-    );
-
-    const fastResponse = await this.#runFastFetchV6({
-      accounts,
-      chainIds,
-      request,
-      pipelineTrace,
-      fastSources,
-      isBasicFunctionality,
-    });
-    this.#firstInitFetchReported = true;
-
-    this.#runBackgroundFetch({
-      accounts,
-      request,
-      pipelineTrace,
-      chainIds: this.#getSlowPipelineChainIds(chainIds, fastResponse),
-      isBasicFunctionality,
-    });
-  }
-
-  async #runFastFetchV5({
-    accounts,
-    chainIds,
-    request,
-    pipelineTrace,
-    fastSources,
-    isBasicFunctionality,
-  }: {
-    accounts: InternalAccount[];
-    chainIds: ChainId[];
-    request: DataRequest;
-    pipelineTrace?: TraceCallback;
-    fastSources: AssetsDataSource[];
-    isBasicFunctionality: boolean;
-  }): Promise<DataResponse> {
-    const { response } = await withTrace({
-      name: TRACE_FETCH_PIPELINE,
-      trace: pipelineTrace,
-      data: {
-        chain_count: chainIds.length,
-        account_count: accounts.length,
-        basic_functionality: isBasicFunctionality,
-      },
-      fn: async (parentContext) => {
-        const startTime = performance.now();
-        const result = await this.#executeMiddlewares({
-          sources: fastSources,
-          request,
-          parentContext,
-          trace: pipelineTrace,
-        });
-        await this.#updateState({
-          ...result.response,
-          updateMode: 'merge',
-          replaceCoveredChainBalances: true,
-        });
-        this.#emitFastFetchTraces({
-          accounts,
-          chainIds,
-          result,
-          durationMs: performance.now() - startTime,
-          isBasicFunctionality,
-          parentContext,
-          pipelineTrace,
-        });
-        return result;
-      },
-    });
-    return response;
-  }
-
-  async #runFastFetchV6({
+  async #runFastFetch({
     accounts,
     chainIds,
     request,
@@ -1950,33 +1729,38 @@ export class AssetsController extends BaseController<
       : [this.#rpcDataSource];
     const slowRequest = { ...request, chainIds };
 
-    withTrace({
-      name: TRACE_BACKGROUND_FETCH,
-      trace: pipelineTrace,
-      data: {
-        chain_count: chainIds.length,
-        account_count: accounts.length,
-      },
-      fn: async (parentContext) => {
-        const { response } = await this.#executeMiddlewares({
-          sources: [
-            createParallelBalanceMiddleware(slowSources),
-            ...(isBasicFunctionality
-              ? [
-                  createParallelMiddleware([
-                    this.#tokenDataSource,
-                    this.#priceDataSource,
-                  ]),
-                ]
-              : []),
-          ],
-          request: slowRequest,
-          parentContext,
+    trackBackgroundAssetsLoading(
+      this as unknown as AssetsLoadingStateUpdater,
+      accounts,
+      () =>
+        withTrace({
+          name: TRACE_BACKGROUND_FETCH,
           trace: pipelineTrace,
-        });
-        await this.#updateState(response);
-      },
-    }).catch((error: unknown) => log('Background pipeline failed', { error }));
+          data: {
+            chain_count: chainIds.length,
+            account_count: accounts.length,
+          },
+          fn: async (parentContext) => {
+            const { response } = await this.#executeMiddlewares({
+              sources: [
+                createParallelBalanceMiddleware(slowSources),
+                ...(isBasicFunctionality
+                  ? [
+                      createParallelMiddleware([
+                        this.#tokenDataSource,
+                        this.#priceDataSource,
+                      ]),
+                    ]
+                  : []),
+              ],
+              request: slowRequest,
+              parentContext,
+              trace: pipelineTrace,
+            });
+            await this.#updateState(response);
+          },
+        }),
+    ).catch((error: unknown) => log('Background pipeline failed', { error }));
   }
 
   #emitFastFetchTraces({
@@ -2071,8 +1855,8 @@ export class AssetsController extends BaseController<
    * `fiatValue`) for an account directly from controller state.
    *
    * Reuses the same state-composition and filtering logic as `getAssets`
-   * (balance and metadata are required, a missing price falls back to
-   * `{ price: 0, lastUpdated: 0 }` with `fiatValue: 0`, and hidden or
+   * (balance and metadata are required, a missing price falls back to a
+   * fungible price of `0` with `fiatValue: 0`, and hidden or
    * otherwise filtered assets are excluded) so the returned shape never
    * drifts from `getAssets`. Reads from current state only and does not
    * trigger a data-source refresh.
@@ -2321,11 +2105,17 @@ export class AssetsController extends BaseController<
    * @param accountId - The account ID to add the custom asset for.
    * @param assetId - The CAIP-19 asset ID to add.
    * @param pendingMetadata - Optional token metadata from the UI (pendingTokens format).
+   * @param bypassServerCache - Also bypass server-side HTTP caches (e.g. the
+   * Accounts API's 60s cache) on the force-fetch, e.g. right after a
+   * transaction that changed this asset's balance. Only applies when
+   * `accountId` belongs to the selected account group.
    */
+  @syncAusUserAssets
   async addCustomAsset(
     accountId: AccountId,
     assetId: Caip19AssetId,
     pendingMetadata?: PendingTokenMetadata,
+    bypassServerCache?: boolean,
   ): Promise<void> {
     const normalizedAssetId = normalizeAssetId(assetId);
 
@@ -2396,6 +2186,7 @@ export class AssetsController extends BaseController<
         dataTypes: ['balance', 'metadata', 'price'],
         assetTypes: ['fungible'],
         forceUpdate: true,
+        bypassServerCache,
       });
     }
 
@@ -2409,6 +2200,7 @@ export class AssetsController extends BaseController<
    * @param accountId - The account ID to remove the custom asset from.
    * @param assetId - The CAIP-19 asset ID to remove.
    */
+  @syncAusUserAssets
   removeCustomAsset(accountId: AccountId, assetId: Caip19AssetId): void {
     const normalizedAssetId = normalizeAssetId(assetId);
 
@@ -2452,6 +2244,7 @@ export class AssetsController extends BaseController<
    *
    * @param assetId - The CAIP-19 asset ID to hide.
    */
+  @syncAusUserAssets
   hideAsset(assetId: Caip19AssetId): void {
     const normalizedAssetId = normalizeAssetId(assetId);
 
@@ -2476,6 +2269,7 @@ export class AssetsController extends BaseController<
    *
    * @param assetId - The CAIP-19 asset ID to unhide.
    */
+  @syncAusUserAssets
   async unhideAsset(assetId: Caip19AssetId): Promise<void> {
     const normalizedAssetId = normalizeAssetId(assetId);
 
@@ -2505,26 +2299,6 @@ export class AssetsController extends BaseController<
     }
 
     this.#subscribeAssets();
-  }
-
-  /**
-   * Whether Accounts API v6 (and the v6 custom-asset path) is enabled.
-   * Injected into AccountsApiDataSource and RpcFallbackMiddleware.
-   *
-   * `RemoteFeatureFlagController` resolves a threshold-scoped flag to the
-   * selected group's `value`, so processed state is a boolean.
-   *
-   * @returns `true` when the v6 remote flag is on.
-   */
-  #isBalanceV6Enabled(): boolean {
-    try {
-      const { remoteFeatureFlags } = this.messenger.call(
-        'RemoteFeatureFlagController:getState',
-      );
-      return remoteFeatureFlags?.assetsAccountsApiV6 === true;
-    } catch {
-      return false;
-    }
   }
 
   // ============================================================================
@@ -2557,15 +2331,21 @@ export class AssetsController extends BaseController<
     }
 
     // Currency changed — old cached prices are in the wrong currency.
+    // Open the new channels after those prices are stored, so a live tick is
+    // not applied against fiat still in the previous currency.
     this.#priceDataSource.invalidatePriceCache();
-
-    this.syncAssetsPrices(
-      Object.values(this.state.assetsBalance).flatMap(
-        (balances) => Object.keys(balances) as Caip19AssetId[],
-      ),
-    ).catch((error) => {
-      log('Failed to fetch asset prices after current currency change', error);
-    });
+    const assetIds = Object.values(this.state.assetsBalance).flatMap(
+      (balances) => Object.keys(balances) as Caip19AssetId[],
+    );
+    this.syncAssetsPrices(assetIds)
+      .then(async () => {
+        if (this.state.selectedCurrency === selectedCurrency) {
+          await this.#priceDataSource.resubscribeForCurrencyChange();
+        }
+      })
+      .catch((error) => {
+        log('Failed to refresh prices after current currency change', error);
+      });
   }
 
   // ============================================================================
@@ -2685,7 +2465,7 @@ export class AssetsController extends BaseController<
   }
 
   /**
-   * Lowercased asset IDs a v6 `full` snapshot must keep for an account, even
+   * Lowercased asset IDs a `full` snapshot must keep for an account, even
    * when the response omits them: natives, pins, and default tracked assets
    * the client asked for. Hidden assets are sent as `excludeAssetIds` and are
    * dropped here; unhide is expected to fetch a new snapshot. Everything else
@@ -2962,7 +2742,6 @@ export class AssetsController extends BaseController<
   async #updateState(response: DataResponse): Promise<void> {
     const normalizedResponse = normalizeResponse(response);
     const mode: AssetsUpdateMode = normalizedResponse.updateMode ?? 'merge';
-    const isBalanceV6Enabled = this.#isBalanceV6Enabled();
 
     const releaseLock = await this.#controllerMutex.acquire();
 
@@ -3047,103 +2826,12 @@ export class AssetsController extends BaseController<
         }
 
         if (normalizedResponse.assetsBalance) {
-          const applyV5AccountBalanceUpdate = (
+          const applyAccountBalanceUpdate = (
             accountId: string,
             accountBalances: Record<string, AssetBalance>,
             previousBalances: Record<string, AssetBalance>,
           ): void => {
-            const customAssetIds =
-              (state.customAssets as Record<string, Caip19AssetId[]>)[
-                accountId
-              ] ?? [];
-
-            const replaceCoveredChains =
-              mode === 'full' ||
-              normalizedResponse.replaceCoveredChainBalances === true;
-
-            const effectiveAccountBalances = effectiveAccountBalancesV5(
-              previousBalances,
-              accountBalances,
-              customAssetIds,
-              replaceCoveredChains,
-            );
-
-            // Ensure native tokens have an entry (0 if missing) for chains this account supports
-            const account = this.#getSelectedAccounts().find(
-              (a) => a.id === accountId,
-            );
-            const nativeAssetIdsForAccount = account
-              ? this.#getNativeAssetIdsForAccount(account)
-              : [];
-            for (const nativeAssetId of nativeAssetIdsForAccount) {
-              if (
-                !Object.prototype.hasOwnProperty.call(
-                  effectiveAccountBalances,
-                  nativeAssetId,
-                )
-              ) {
-                effectiveAccountBalances[nativeAssetId] =
-                  getDefaultNativeAssetBalance(nativeAssetId);
-              }
-            }
-
-            for (const [assetId, balance] of Object.entries(
-              effectiveAccountBalances,
-            )) {
-              const previousBalance = previousBalances[
-                assetId as Caip19AssetId
-              ] as AssetBalance | undefined;
-              // Coerce amounts (e.g. "1e-18" from a data source stringifying
-              // a JS Number) into a plain decimal so downstream BigInt()
-              // consumers don't crash. Decimals are read from the freshest
-              // merged metadata when available; when metadata is not yet
-              // known, the amount is left at its natural precision (only
-              // exponent form is rewritten) so balances arriving before
-              // their metadata aren't lossily truncated.
-              const assetDecimals = (
-                metadata[assetId] as { decimals?: number } | undefined
-              )?.decimals;
-              const newAmount = normalizeAmountString(
-                (balance as { amount: unknown }).amount,
-                assetDecimals,
-              );
-              const newMetadata =
-                (balance as FungibleAssetBalance).metadata ??
-                (previousBalance as FungibleAssetBalance | undefined)?.metadata;
-              effectiveAccountBalances[assetId] = {
-                amount: newAmount,
-                ...(newMetadata === undefined ? {} : { metadata: newMetadata }),
-              };
-              const oldAmount = previousBalance?.amount;
-              const isNewSeededZero =
-                oldAmount === undefined &&
-                newAmount === '0' &&
-                (nativeAssetIdsForAccount.includes(assetId as Caip19AssetId) ||
-                  getDefaultAssetMetadata(assetId as Caip19AssetId) !==
-                    undefined);
-              if (oldAmount !== newAmount && !isNewSeededZero) {
-                changedBalances.push({
-                  accountId,
-                  assetId,
-                  oldAmount,
-                  newAmount,
-                });
-              }
-            }
-
-            if (!isEqual(previousBalances, effectiveAccountBalances)) {
-              balances[accountId] = effectiveAccountBalances;
-            }
-          };
-
-          // Delete with the rest of the v6 path if `assetsAccountsApiV6` is
-          // rolled back; v5 keeps using `applyV5AccountBalanceUpdate`.
-          const applyV6AccountBalanceUpdate = (
-            accountId: string,
-            accountBalances: Record<string, AssetBalance>,
-            previousBalances: Record<string, AssetBalance>,
-          ): void => {
-            const effectiveAccountBalances = effectiveAccountBalancesV6(
+            const effectiveAccountBalances = resolveAccountBalances(
               previousBalances,
               accountBalances,
               this.#getUndeletableAssetIds(
@@ -3175,7 +2863,7 @@ export class AssetsController extends BaseController<
                 ...(newMetadata === undefined ? {} : { metadata: newMetadata }),
               };
               const oldAmount = previousBalance?.amount;
-              // A v6 snapshot reports assets the account holds none of (its
+              // A snapshot reports assets the account holds none of (its
               // `includeAssetIds`) at zero. Publishing those as a change would
               // emit `0 -> 0`, since a missing previous amount reads as '0'.
               const isNewZero = oldAmount === undefined && newAmount === '0';
@@ -3200,19 +2888,11 @@ export class AssetsController extends BaseController<
             const previousBalances =
               previousState.assetsBalance[accountId] ?? {};
 
-            if (isBalanceV6Enabled) {
-              applyV6AccountBalanceUpdate(
-                accountId,
-                accountBalances,
-                previousBalances,
-              );
-            } else {
-              applyV5AccountBalanceUpdate(
-                accountId,
-                accountBalances,
-                previousBalances,
-              );
-            }
+            applyAccountBalanceUpdate(
+              accountId,
+              accountBalances,
+              previousBalances,
+            );
           }
         }
 
@@ -3266,25 +2946,24 @@ export class AssetsController extends BaseController<
           newAmount: change.newAmount,
         });
       }
-
-      // Publish price changed event with full price data
-      if (changedPriceAssets.length > 0 && normalizedResponse.assetsPrice) {
-        // Build prices object with only changed prices
-        const changedPrices: Record<Caip19AssetId, AssetPrice> = {};
-        for (const assetId of changedPriceAssets) {
-          const price =
-            normalizedResponse.assetsPrice[assetId as Caip19AssetId];
-          if (price) {
-            changedPrices[assetId as Caip19AssetId] = price;
-          }
-        }
-        this.messenger.publish('AssetsController:priceChanged', {
-          prices: changedPrices,
-        });
-      }
     } finally {
       releaseLock();
     }
+
+    this.#postUpdateState();
+  }
+
+  /**
+   * Work that follows a state write and must not delay it.
+   *
+   * Balances and prices are in state by now, so the market-stats channels can
+   * be reconciled against them. Not awaited: reconciling can wait on the
+   * WebSocket, and a failure only leaves prices on the poll.
+   */
+  #postUpdateState(): void {
+    this.#priceDataSource.reconcileMarketStreams().catch((error: unknown) => {
+      log('Failed to reconcile market stats after state update', { error });
+    });
   }
 
   #getAssetsFromState(
@@ -3384,7 +3063,9 @@ export class AssetsController extends BaseController<
 
     const priceRaw = this.state.assetsPrice[assetId];
     const price: AssetPrice = priceRaw ?? {
+      assetPriceType: 'fungible',
       price: 0,
+      usdPrice: 0,
       lastUpdated: 0,
     };
 
@@ -3563,10 +3244,9 @@ export class AssetsController extends BaseController<
    * 2. Map chains to accounts based on their scopes
    * 3. Split by data source (priority order) — each source gets one
    *    subscription for the chains it was assigned (accounts + chains only).
-   *    v6 sources read pins/hides/defaults from state themselves (Accounts API
-   *    sends `includeAssetIds` / `excludeAssetIds`; RPC polls native, balances,
-   *    pins, and default tracked assets). v5 uses a separate RPC
-   *    `customAssetsOnly` supplement for pins on chains another source owns.
+   *    Sources read pins, hides, and defaults from state themselves (Accounts
+   *    API sends `includeAssetIds` / `excludeAssetIds`; RPC polls native,
+   *    balances, pins, and default tracked assets).
    *
    * @param accounts - Accounts to subscribe balance updates for.
    * @param chainIds - Chain IDs to subscribe for.
@@ -3586,7 +3266,6 @@ export class AssetsController extends BaseController<
     const balanceDataSources = this.#isBasicFunctionality()
       ? this.#allBalanceDataSources
       : [this.#rpcDataSource];
-    let rpcAssignedChains: Set<ChainId> = new Set();
 
     for (const source of balanceDataSources) {
       const availableChains = new Set(source.getActiveChainsSync());
@@ -3601,9 +3280,6 @@ export class AssetsController extends BaseController<
       if (assignedChains.length === 0) {
         this.#unsubscribeDataSource(source);
         continue;
-      }
-      if (source === this.#rpcDataSource) {
-        rpcAssignedChains = new Set(assignedChains);
       }
       const seenIds = new Set<string>();
       const accountsForSource = assignedChains
@@ -3624,59 +3300,6 @@ export class AssetsController extends BaseController<
         });
       }
     }
-
-    if (!this.#isBalanceV6Enabled()) {
-      this.#subscribeRpcCustomAssetsSupplement(
-        accounts,
-        chainToAccounts,
-        rpcAssignedChains,
-      );
-    }
-  }
-
-  /**
-   * Guarantee that customAssets are **always** polled by RPC, even when
-   * AccountsApi or another data source has claimed the chain in the
-   * regular handoff. RPC is the sole balance fetcher for user-imported
-   * tokens on the Accounts API v5 path (see `pickRpcCustomAssetsSupplement`).
-   *
-   * @param accounts - Accounts to consider for customAssets.
-   * @param chainToAccounts - Map of chain → accounts (built by caller).
-   * @param rpcAssignedChains - Chains RPC was assigned in the regular handoff.
-   */
-  #subscribeRpcCustomAssetsSupplement(
-    accounts: InternalAccount[],
-    chainToAccounts: Map<ChainId, InternalAccount[]>,
-    rpcAssignedChains: Set<ChainId>,
-  ): void {
-    const rpc = this.#rpcDataSource;
-    const supplementalKey = `ds:${rpc.getName()}:custom`;
-
-    const decision = pickRpcCustomAssetsSupplement({
-      accountIds: accounts.map((account) => account.id),
-      customAssetsByAccount: this.state.customAssets,
-      rpcAssignedChains,
-      rpcAvailableChains: new Set(rpc.getActiveChainsSync()),
-      enabledChains: new Set(chainToAccounts.keys()),
-    });
-
-    if (decision.chains.length === 0) {
-      this.#unsubscribeBySubscriptionKey(rpc, supplementalKey);
-      return;
-    }
-
-    const supplementalAccounts = accounts.filter((account) =>
-      decision.accountIds.has(account.id),
-    );
-    if (supplementalAccounts.length === 0) {
-      this.#unsubscribeBySubscriptionKey(rpc, supplementalKey);
-      return;
-    }
-
-    this.#subscribeDataSource(rpc, supplementalAccounts, decision.chains, {
-      subscriptionKey: supplementalKey,
-      customAssetsOnly: true,
-    });
   }
 
   /**
@@ -3767,8 +3390,6 @@ export class AssetsController extends BaseController<
    * @param chains - Array of chain IDs to subscribe for.
    * @param options - Optional subscription overrides.
    * @param options.subscriptionKey - Custom subscription key (default: `ds:<sourceId>`).
-   * @param options.customAssetsOnly - When true, only poll customAssets for these
-   * chains (Accounts API v5 supplemental RPC subscription).
    * @param options.skipInitialFetch - When true, skip the data source's subscribe-time fetch.
    */
   #subscribeDataSource(
@@ -3777,7 +3398,6 @@ export class AssetsController extends BaseController<
     chains: ChainId[],
     options: {
       subscriptionKey?: string;
-      customAssetsOnly?: boolean;
       skipInitialFetch?: boolean;
     } = {},
   ): void {
@@ -3792,7 +3412,6 @@ export class AssetsController extends BaseController<
       isUpdate,
       accountCount: accounts.length,
       chainCount: chains.length,
-      customAssetsOnly: options.customAssetsOnly === true,
       skipInitialFetch: options.skipInitialFetch === true,
     });
 
@@ -3801,9 +3420,6 @@ export class AssetsController extends BaseController<
         assetTypes: ['fungible'],
         dataTypes: ['balance'],
         updateInterval: this.#defaultUpdateInterval,
-        ...(options.customAssetsOnly === true
-          ? { customAssetsOnly: true }
-          : {}),
       }),
       subscriptionId: subscriptionKey,
       isUpdate,
@@ -4206,8 +3822,9 @@ export class AssetsController extends BaseController<
   /**
    * Handle assets updated from a data source.
    * Called via the onAssetsUpdate callback passed in SubscriptionRequest when the controller subscribes to a data source.
-   * Runs detection, then (when basic functionality is enabled) token metadata and price enrichment before updating state.
-   * When basic functionality is disabled (RPC-only mode), only detection runs; token and price APIs are not used.
+   * Runs enrichment, then updates state.
+   * When basic functionality is enabled, token metadata and price enrichment run.
+   * When basic functionality is disabled (RPC-only mode), those APIs are not used.
    *
    * @param response - The data response with updated assets
    * @param sourceId - The data source ID reporting the update
@@ -4224,86 +3841,6 @@ export class AssetsController extends BaseController<
       assetsPrice: response.assetsPrice,
     });
 
-    if (this.#isBalanceV6Enabled()) {
-      await this.#handleAssetsUpdateV6(response, sourceId, request);
-      return;
-    }
-    await this.#handleAssetsUpdateV5(response, sourceId, request);
-  }
-
-  async #handleAssetsUpdateV5(
-    response: DataResponse,
-    sourceId: string,
-    request?: DataRequest,
-  ): Promise<void> {
-    const pipelineTrace = this.#firstInitFetchReported
-      ? undefined
-      : this.#trace;
-    await withTrace({
-      name: TRACE_UPDATE_PARENT,
-      trace: pipelineTrace,
-      data: this.#getUpdateTraceData(response, sourceId),
-      fn: async (parentContext) => {
-        const updateStart = performance.now();
-        const pipelineRequest = this.#getUpdatePipelineRequest(request);
-        const isBasicFunctionality = this.#isBasicFunctionality();
-        const isAccountsApiUpdate = sourceId === 'AccountsApiDataSource';
-        const enrichmentSources: AssetsDataSource[] =
-          sourceId === 'AccountActivityDataSource'
-            ? buildWsUpdateSources(
-                {
-                  customAssetGraduationMiddleware:
-                    this.#customAssetGraduationMiddleware,
-                  rpcFallbackMiddleware: this.#rpcFallbackMiddleware,
-                  tokenDataSource: this.#tokenDataSource,
-                  priceDataSource: this.#priceDataSource,
-                },
-                { isBasicFunctionality, includeCustomAssetGraduation: true },
-              )
-            : buildUpdateSources(
-                {
-                  customAssetGraduationMiddleware:
-                    this.#customAssetGraduationMiddleware,
-                  rpcFallbackMiddleware: this.#rpcFallbackMiddleware,
-                  tokenDataSource: this.#tokenDataSource,
-                  priceDataSource: this.#priceDataSource,
-                },
-                {
-                  isBasicFunctionality,
-                  includeCustomAssetGraduation: isAccountsApiUpdate,
-                  includeRpcFallback: isAccountsApiUpdate,
-                },
-              );
-
-        const { response: enrichedResponse } = await this.#executeMiddlewares({
-          sources: enrichmentSources,
-          request: pipelineRequest,
-          initialResponse: response,
-          parentContext,
-          trace: pipelineTrace,
-        });
-
-        await this.#updateState({
-          ...enrichedResponse,
-          replaceCoveredChainBalances: response.replaceCoveredChainBalances,
-        });
-        this.#emitUpdateTrace({
-          response,
-          sourceId,
-          enrichedResponse,
-          updateStart,
-          pipelineTrace,
-          parentContext,
-        });
-      },
-    });
-  }
-
-  async #handleAssetsUpdateV6(
-    response: DataResponse,
-    sourceId: string,
-    request?: DataRequest,
-  ): Promise<void> {
     const pipelineTrace = this.#firstInitFetchReported
       ? undefined
       : this.#trace;
@@ -4319,25 +3856,20 @@ export class AssetsController extends BaseController<
           sourceId === 'AccountActivityDataSource'
             ? buildWsUpdateSources(
                 {
-                  customAssetGraduationMiddleware:
-                    this.#customAssetGraduationMiddleware,
                   rpcFallbackMiddleware: this.#rpcFallbackMiddleware,
                   tokenDataSource: this.#tokenDataSource,
                   priceDataSource: this.#priceDataSource,
                 },
-                { isBasicFunctionality, includeCustomAssetGraduation: false },
+                { isBasicFunctionality },
               )
             : buildUpdateSources(
                 {
-                  customAssetGraduationMiddleware:
-                    this.#customAssetGraduationMiddleware,
                   rpcFallbackMiddleware: this.#rpcFallbackMiddleware,
                   tokenDataSource: this.#tokenDataSource,
                   priceDataSource: this.#priceDataSource,
                 },
                 {
                   isBasicFunctionality,
-                  includeCustomAssetGraduation: false,
                   includeRpcFallback: isBasicFunctionality,
                 },
               );

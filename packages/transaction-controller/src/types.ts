@@ -4,7 +4,7 @@ import type { AccessList } from '@ethereumjs/tx';
 import type { AccountsController } from '@metamask/accounts-controller';
 import type { GasFeeState } from '@metamask/gas-fee-controller';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { CaipAssetType, Hex, Json } from '@metamask/utils';
 import type { Operation } from 'fast-json-patch';
 
 import type { TransactionControllerMessenger } from './TransactionController.js';
@@ -843,6 +843,21 @@ export enum TransactionType {
   perpsDepositAndOrder = 'perpsDepositAndOrder',
 
   /**
+   * Deposit funds to be available for trading via Perps on Lighter.
+   */
+  perpsLighterDeposit = 'perpsLighterDeposit',
+
+  /**
+   * Deposit funds and place an order for trading via Perps on Lighter.
+   */
+  perpsLighterDepositAndOrder = 'perpsLighterDepositAndOrder',
+
+  /**
+   * Withdraw funds from Perps on Lighter.
+   */
+  perpsLighterWithdraw = 'perpsLighterWithdraw',
+
+  /**
    * Deposit funds for a Relay quote when the parent transaction is a Perps deposit.
    */
   perpsRelayDeposit = 'perpsRelayDeposit',
@@ -888,6 +903,16 @@ export enum TransactionType {
    * Deposit funds and place an order via Predict.
    */
   predictDepositAndOrder = 'predictDepositAndOrder',
+
+  /**
+   * Deposit funds for predictions on Kalshi via Predict.
+   */
+  predictKalshiDeposit = 'predictKalshiDeposit',
+
+  /**
+   * Withdraw funds from Predict to Kalshi.
+   */
+  predictKalshiWithdraw = 'predictKalshiWithdraw',
 
   /**
    * Sell a position via Predict.
@@ -1025,6 +1050,9 @@ export enum TransactionType {
 export enum TransactionContainerType {
   /** Transaction has been converted to a delegation including caveats to validate the simulated balance changes. */
   EnforcedSimulations = 'enforcedSimulations',
+
+  /** Transaction has calls appended that reset any token approvals granted and spent by the transaction. */
+  RevokeApproval = 'revokeApproval',
 }
 
 /**
@@ -2203,6 +2231,12 @@ export type AssetsFiatValues = {
 
 /** Metadata specific to the MetaMask Pay feature. */
 export type MetamaskPayMetadata = {
+  /**
+   * ID of an `InternalAccount` overriding the default account for the transaction.
+   * Output recipient when `isPostQuote` is true, funding payer when false.
+   */
+  accountOverride?: string;
+
   /** Total fee from any bridge transactions, in fiat currency. */
   bridgeFeeFiat?: string;
 
@@ -2211,6 +2245,11 @@ export type MetamaskPayMetadata = {
 
   /** Fiat on-ramp metadata (order ID and provider). */
   fiat?: {
+    /**
+     * Whether the order on-ramps mUSD directly into the Money Account, rather
+     * than an intermediate asset bridged by another strategy.
+     */
+    isDirectMusd?: boolean;
     /** Order ID (normalized format: /providers/{provider}/orders/{id}). */
     orderId: string;
     /** Provider code (e.g. "transak-native"). */
@@ -2225,6 +2264,49 @@ export type MetamaskPayMetadata = {
 
   /** Total network fee in fiat currency, including the original and bridge transactions. */
   networkFeeFiat?: string;
+
+  /**
+   * Payment override selected for the transaction (e.g. "moneyAccount"),
+   * persisted so the payment override data can be rebuilt after a restart.
+   * TC does not read this field.
+   */
+  paymentOverride?: string;
+
+  /**
+   * Provider the pay controller submitted the request to (e.g. "relay",
+   * "m0"), persisted so its status can be polled again after a restart.
+   * TC does not read this field.
+   */
+  provider?: string;
+
+  /**
+   * ID of the request submitted to `provider`, persisted so its status can be
+   * polled again after a restart.
+   * TC does not read this field.
+   */
+  requestId?: string;
+
+  /**
+   * Whether the pay controller must submit a second leg once the funds
+   * settle, persisted so it can still be submitted after a restart.
+   * TC does not read this field.
+   */
+  requiresSecondLeg?: boolean;
+
+  /**
+   * Timestamp (ms since epoch) set by the pay controller when it first starts
+   * resuming this transaction after a restart. Later restarts keep resuming
+   * until the pay controller's resume timeout has passed since this time.
+   * TC does not read this field.
+   */
+  resumeAttemptedAt?: number;
+
+  /**
+   * ID of the transaction submitted as the second leg, persisted so a resume
+   * after a restart does not submit it again.
+   * TC does not read this field.
+   */
+  secondLegTransactionId?: string;
 
   /** Source chain transaction hash if no local transaction. */
   sourceHash?: Hex;
@@ -2384,6 +2466,12 @@ export type RequiredAsset = {
 
   /** Amount of the asset required. */
   amount: Hex;
+
+  /**
+   * CAIP-19 asset type of the asset, when it is not identified by `address`
+   * alone, for example a balance held off-chain such as `lighter:mainnet/perps:usdc`.
+   */
+  assetId?: CaipAssetType;
 
   /** Token standard of the asset (e.g., 'erc20'). */
   standard: string;
