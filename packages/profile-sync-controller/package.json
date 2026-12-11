@@ -75,7 +75,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/address-book-controller": "^8.0.0",
+    "@metamask/address-book-controller": "^8.1.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/cryptography": "^1.1.2",
@@ -96,8 +96,8 @@
     "@lavamoat/preinstall-always-fail": "^3.0.2",
     "@metamask/auto-changelog": "^7.1.0",
     "@metamask/eth-hd-keyring": "^16.0.0",
-    "@metamask/keyring-api": "^24.3.0",
-    "@metamask/keyring-internal-api": "^12.1.2",
+    "@metamask/keyring-api": "^24.4.0",
+    "@metamask/keyring-internal-api": "^12.2.0",
     "@metamask/providers": "^22.1.1",
     "@metamask/rpc-errors": "^7.0.3",
     "@typescript/native": "npm:typescript@^7.0.2",

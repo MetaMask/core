@@ -22,6 +22,10 @@ export enum QuoteStreamCompleteReason {
   RWA_GEO_RESTRICTED = 'RWA_GEO_RESTRICTED',
   RWA_NATIVE_TOKEN_UNSUPPORTED = 'RWA_NATIVE_TOKEN_UNSUPPORTED',
   RWA_MARKET_UNAVAILABLE = 'RWA_MARKET_UNAVAILABLE',
+  /*
+   * same-asset Monad mUSD swaps have no quotes and must use money-account withdraw/deposit
+   */
+  MONEY_ACCOUNT_OPERATION = 'MONEY_ACCOUNT_OPERATION',
 }
 
 export const QuoteStreamCompleteSchema = type({

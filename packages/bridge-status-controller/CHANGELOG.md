@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.0.2` ([#12069](https://github.com/MetaMask/core/pull/12069), [#12080](https://github.com/MetaMask/core/pull/12080))
 - Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+### Fixed
+
+- Remove `paymentOverride` from deposit MM Pay transaction config so it's treated as a direct route ([#12082](https://github.com/MetaMask/core/pull/12082))
+  - TransactionPayController started throwing "MetaMask Pay: Missing quote" whenever a tx had `paymentOverride` and only a no-op quote
+  - BridgeStatusController was tagging post-swap Money deposits with `paymentOverride = MoneyAccount` even when gas is sponsored on Monad, and Pay only needs a no-op, which caused transaction publishing to fail
 
 ## [80.1.1]
 

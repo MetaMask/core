@@ -730,6 +730,48 @@ type LighterOrderBookState = {
   nonce: number;
 };
 
+/**
+ * The best `limit` levels of one book side, best price first.
+ *
+ * A Lighter book holds thousands of levels per side and the UI reads a few,
+ * so this keeps a short ordered list instead of sorting the whole side on
+ * every frame.
+ *
+ * @param levels - The side's levels, price to size.
+ * @param side - `bids` ranks the highest price first, `asks` the lowest.
+ * @param limit - How many levels to return.
+ * @returns Up to `limit` [price, size] entries, best first.
+ */
+function selectBestLevels(
+  levels: Map<string, string>,
+  side: 'bids' | 'asks',
+  limit: number,
+): [string, string][] {
+  if (limit <= 0) {
+    return [];
+  }
+  const isBetter =
+    side === 'bids'
+      ? (price: number, other: number): boolean => price > other
+      : (price: number, other: number): boolean => price < other;
+  const best: { price: number; entry: [string, string] }[] = [];
+  for (const [priceKey, size] of levels) {
+    const price = Number(priceKey);
+    if (best.length === limit && !isBetter(price, best[limit - 1].price)) {
+      continue;
+    }
+    let index = best.length;
+    while (index > 0 && isBetter(price, best[index - 1].price)) {
+      index -= 1;
+    }
+    best.splice(index, 0, { price, entry: [priceKey, size] });
+    if (best.length > limit) {
+      best.pop();
+    }
+  }
+  return best.map(({ entry }) => entry);
+}
+
 const NOOP_UNSUBSCRIBE = (): void => undefined;
 
 const LIGHTER_INACTIVE_HISTORY_ROW_LIMIT = 10_000;
@@ -22801,14 +22843,13 @@ export class LighterProvider implements PerpsProvider {
       return;
     }
     const currentState = this.#orderBookState.get(marketId);
-    let nextState: LighterOrderBookState;
-    if (type.startsWith('subscribed')) {
-      nextState = { bids: new Map(), asks: new Map(), nonce };
-    } else if (
-      !currentState ||
-      typeof beginNonce !== 'number' ||
-      !Number.isSafeInteger(beginNonce) ||
-      beginNonce !== currentState.nonce
+    const isSnapshot = type.startsWith('subscribed');
+    if (
+      !isSnapshot &&
+      (!currentState ||
+        typeof beginNonce !== 'number' ||
+        !Number.isSafeInteger(beginNonce) ||
+        beginNonce !== currentState.nonce)
     ) {
       // A delta cannot be applied to an unknown or discontinuous base.
       // Drop the local book and request a new subscribed snapshot.
@@ -22821,13 +22862,17 @@ export class LighterProvider implements PerpsProvider {
         this.#sendSubscribe(channelName);
       }
       return;
-    } else {
-      nextState = {
-        bids: new Map(currentState.bids),
-        asks: new Map(currentState.asks),
-        nonce: currentState.nonce,
-      };
     }
+    // Check every level before changing the book, so a malformed frame
+    // leaves the previous book and nonce intact. A delta then updates the
+    // book in place: copying thousands of levels per frame starved the JS
+    // thread on busy Lighter markets.
+    const changes: {
+      side: 'bids' | 'asks';
+      price: string;
+      size: string;
+      isRemoval: boolean;
+    }[] = [];
     for (const side of ['bids', 'asks'] as const) {
       for (const level of message.orderBook[side] ?? []) {
         const price = parseStrictDecimal(level?.price);
@@ -22844,11 +22889,23 @@ export class LighterProvider implements PerpsProvider {
             `${LIGHTER_DATA_INTEGRITY_PREFIX} malformed order-book level`,
           );
         }
-        if (size === 0) {
-          nextState[side].delete(level.price);
-        } else {
-          nextState[side].set(level.price, level.size);
-        }
+        changes.push({
+          side,
+          price: level.price,
+          size: level.size,
+          isRemoval: size === 0,
+        });
+      }
+    }
+    const nextState: LighterOrderBookState =
+      isSnapshot || !currentState
+        ? { bids: new Map(), asks: new Map(), nonce }
+        : currentState;
+    for (const change of changes) {
+      if (change.isRemoval) {
+        nextState[change.side].delete(change.price);
+      } else {
+        nextState[change.side].set(change.price, change.size);
       }
     }
     nextState.nonce = nonce;
@@ -22880,17 +22937,14 @@ export class LighterProvider implements PerpsProvider {
         };
       });
     };
-    for (const subscriber of subscribers) {
-      const levels = subscriber.levels ?? 10;
+    // Subscribers asking for the same depth share one book per frame.
+    const booksByDepth = new Map<number, OrderBookData>();
+    const buildBook = (levels: number): OrderBookData => {
       const bids = toContractLevels(
-        [...nextState.bids.entries()]
-          .sort((a, b) => Number(b[0]) - Number(a[0]))
-          .slice(0, levels),
+        selectBestLevels(nextState.bids, 'bids', levels),
       );
       const asks = toContractLevels(
-        [...nextState.asks.entries()]
-          .sort((a, b) => Number(a[0]) - Number(b[0]))
-          .slice(0, levels),
+        selectBestLevels(nextState.asks, 'asks', levels),
       );
       const top = calculateOrderBookSpread({
         bestBid: bids[0]?.price,
@@ -22900,7 +22954,7 @@ export class LighterProvider implements PerpsProvider {
         Number(bids[bids.length - 1]?.total ?? '0'),
         Number(asks[asks.length - 1]?.total ?? '0'),
       );
-      const book: OrderBookData = {
+      return {
         bids,
         asks,
         spread: String(top?.spread ?? 0),
@@ -22909,6 +22963,14 @@ export class LighterProvider implements PerpsProvider {
         lastUpdated: Date.now(),
         maxTotal: String(maxTotal),
       };
+    };
+    for (const subscriber of subscribers) {
+      const levels = subscriber.levels ?? 10;
+      let book = booksByDepth.get(levels);
+      if (!book) {
+        book = buildBook(levels);
+        booksByDepth.set(levels, book);
+      }
       try {
         subscriber.callback(book);
       } catch (error) {
