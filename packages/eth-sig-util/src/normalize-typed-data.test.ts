@@ -268,7 +268,7 @@ describe('TypedDataUtils.normalizeTypedData', () => {
         );
       });
 
-      it('normalizes a decimal address of the same account', () => {
+      it('normalizes a decimal spender to the owner address it encodes', () => {
         const owner = '0x6d404afe1a6a07aa3cbcbf9fd027671df628ebfc';
         const normalized = expectSameHash(
           buildPermit({ spender: BigInt(owner).toString(10) }),
@@ -357,8 +357,8 @@ describe('TypedDataUtils.normalizeTypedData', () => {
       });
 
       it('does not change a number in a string field', () => {
-        // The number is encoded as bytes rather than as text, so there is no
-        // string with the same encoding.
+        // The number is encoded as raw bytes rather than as decimal text, and
+        // not every number has a UTF-8 string with the same encoding.
         expect(normalizeField('string', 10, version)).toBe(10);
       });
 
@@ -497,6 +497,25 @@ describe('TypedDataUtils.normalizeTypedData', () => {
         });
       });
 
+      it('does not change a field whose name is declared more than once as a number and a string', () => {
+        const typedData = {
+          types: {
+            EIP712Domain: DOMAIN_TYPE,
+            Message: [
+              { name: 1, type: 'bytes' },
+              { name: '1', type: 'address' },
+            ],
+          },
+          primaryType: 'Message',
+          domain: DOMAIN,
+          message: { '1': 10 },
+        } as unknown as TypedMessage<MessageTypes>;
+
+        const normalized = expectSameHash(typedData, version);
+
+        expect(normalized).toBe(typedData);
+      });
+
       it('normalizes a struct with many fields in linear time', () => {
         const fields = Array.from({ length: 20_000 }, (_, index) => ({
           name: `field${index}`,
@@ -568,7 +587,7 @@ describe('TypedDataUtils.normalizeTypedData', () => {
         });
       });
 
-      it('normalizes a delegation delegator', () => {
+      it('normalizes a short hex delegator to the address that is signed', () => {
         const delegator = '0x0dd9b8a3c1b4e6e3c5f0b0d3d0a7b1c2d3e4f5a6';
         const typedData: TypedMessage<MessageTypes> = {
           types: {

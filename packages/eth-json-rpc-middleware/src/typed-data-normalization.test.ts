@@ -193,6 +193,23 @@ describe('createTypedDataNormalizationMiddleware', () => {
         ]);
       });
 
+      it('replaces typed data that is an already normalized object with a JSON string', async () => {
+        const { engine, requests } = createEngine();
+        const typedData = buildPermit();
+
+        await engine.handle(
+          ...createHandleParams({
+            method,
+            params: [ACCOUNT, typedData as unknown as Json],
+          }),
+        );
+
+        expect(requests[0].params).toStrictEqual([
+          ACCOUNT,
+          JSON.stringify(typedData),
+        ]);
+      });
+
       it('does not change typed data that is already normalized', async () => {
         const { engine, requests } = createEngine();
         const typedData = JSON.stringify(buildPermit());
@@ -246,6 +263,46 @@ describe('createTypedDataNormalizationMiddleware', () => {
           ),
         ).rejects.toThrow('Invalid input.');
         expect(requests).toHaveLength(0);
+      });
+
+      it('normalizes typed data with a number that is not finite in an undeclared key, keeping the number and the hash', async () => {
+        const { engine, requests } = createEngine();
+        const permit = buildPermit({ nonce: ' 1', junk: 'NON_FINITE' });
+        const typedData = JSON.stringify({
+          ...permit,
+          types: {
+            ...permit.types,
+            EIP712Domain: permit.types.EIP712Domain.slice(0, 3),
+          },
+          domain: { ...permit.domain, verifyingContract: undefined },
+        }).replace('"NON_FINITE"', '1e400');
+
+        await engine.handle(
+          ...createHandleParams({ method, params: [ACCOUNT, typedData] }),
+        );
+
+        const normalizedTypedData = (requests[0].params as string[])[1];
+        const normalizedMessage = parse(normalizedTypedData).message;
+        expect(normalizedMessage.nonce).toBe('1');
+        expect(normalizedMessage.junk).toBe(Infinity);
+        expect(hash(normalizedTypedData)).toBe(hash(typedData));
+      });
+
+      it('normalizes typed data with a number that is not finite and a verifying contract', async () => {
+        const { engine, requests } = createEngine();
+        const typedData = JSON.stringify(buildPermit({ nonce: ' 1' })).replace(
+          '"value":"1000"',
+          '"value":1e400',
+        );
+
+        await engine.handle(
+          ...createHandleParams({ method, params: [ACCOUNT, typedData] }),
+        );
+
+        expect(requests[0].params).toStrictEqual([
+          ACCOUNT,
+          JSON.stringify(buildPermit({ nonce: '1', value: null })),
+        ]);
       });
     },
   );
@@ -376,8 +433,9 @@ describe('createTypedDataNormalizationMiddleware', () => {
     });
 
     it('processes the same typed data without the normalization middleware', async () => {
-      const { engine, processed } = createWalletEngine({ normalize: false });
-      const { engine: normalizingEngine, processed: normalized } =
+      const { engine, processed: processedWithoutMiddleware } =
+        createWalletEngine({ normalize: false });
+      const { engine: normalizingEngine, processed: processedWithMiddleware } =
         createWalletEngine();
       const request = {
         method: 'eth_signTypedData_v4',
@@ -390,7 +448,39 @@ describe('createTypedDataNormalizationMiddleware', () => {
       await engine.handle(...createHandleParams(request));
       await normalizingEngine.handle(...createHandleParams(request));
 
-      expect(processed[0].data).toBe(normalized[0].data);
+      expect(processedWithoutMiddleware[0].data).toBe(
+        processedWithMiddleware[0].data,
+      );
     });
+
+    it.each([
+      ['canonical', buildPermit()],
+      ['changed', buildPermit({ nonce: ' 1' })],
+    ])(
+      'processes %s typed data that is an object as a JSON string, with and without the normalization middleware',
+      async (_, typedData) => {
+        const { engine, processed: processedWithoutMiddleware } =
+          createWalletEngine({ normalize: false });
+        const {
+          engine: normalizingEngine,
+          processed: processedWithMiddleware,
+        } = createWalletEngine();
+        const request = {
+          method: 'eth_signTypedData_v4',
+          params: [ACCOUNT, typedData as unknown as Json],
+        };
+
+        await engine.handle(...createHandleParams(request));
+        await normalizingEngine.handle(...createHandleParams(request));
+
+        expect(typeof processedWithoutMiddleware[0].data).toBe('string');
+        expect(processedWithoutMiddleware[0].data).toBe(
+          processedWithMiddleware[0].data,
+        );
+        expect(hash(processedWithMiddleware[0].data)).toBe(
+          hash(JSON.stringify(typedData)),
+        );
+      },
+    );
   });
 });

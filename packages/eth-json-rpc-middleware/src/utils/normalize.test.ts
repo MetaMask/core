@@ -120,19 +120,6 @@ describe('normalizeTypedMessage', () => {
     );
   });
 
-  it('should throw if verifyingContract is not a valid address', () => {
-    const messageData = {
-      ...MESSAGE_DATA_MOCK,
-      domain: {
-        ...MESSAGE_DATA_MOCK.domain,
-        verifyingContract:
-          'Notparsableaddress1234567890123456789012345678901234567890',
-      },
-    };
-
-    expect(() => parseNormalizerResult(messageData)).toThrow('Invalid input.');
-  });
-
   it.each([
     ['cosmos', '0x0000000000000000000000000000000000167004'],
     ['', '0x0000000000000000000000000000000000000000'],
@@ -173,10 +160,10 @@ describe('normalizeTypedMessage', () => {
     });
   });
 
-  it('should return the same object if nothing is normalized', () => {
+  it('should return an object as a JSON string if nothing is normalized', () => {
     expect(
       normalizeTypedMessage(MESSAGE_DATA_MOCK, SignTypedDataVersion.V4),
-    ).toBe(MESSAGE_DATA_MOCK);
+    ).toBe(JSON.stringify(MESSAGE_DATA_MOCK));
   });
 
   it('should normalize values of an object to a JSON string', () => {
@@ -216,6 +203,68 @@ describe('normalizeTypedMessage', () => {
     expect(normalizedData.primaryType).toStrictEqual(
       MESSAGE_DATA_MOCK.primaryType,
     );
+  });
+
+  describe('with a number that is not finite', () => {
+    const buildMessageData = (domain: Record<string, unknown>): string =>
+      JSON.stringify({
+        types: {
+          EIP712Domain: [],
+          Message: [
+            { name: 's', type: 'string' },
+            { name: 'u', type: 'uint256' },
+          ],
+        },
+        primaryType: 'Message',
+        domain,
+        message: { s: 'NON_FINITE', u: ' 1 ' },
+      }).replace('"NON_FINITE"', '1e400');
+
+    it('should normalize a string without a verifyingContract and keep the number', () => {
+      const normalizedMessageData = normalizeTypedMessage(
+        buildMessageData({}),
+        SignTypedDataVersion.V4,
+      );
+      const normalizedData: TypedMessage<MessageTypes> = JSON.parse(
+        normalizedMessageData,
+      );
+
+      expect(normalizedMessageData).toContain('"s":1e999');
+      expect(normalizedData.message).toStrictEqual({ s: Infinity, u: '1' });
+    });
+
+    it('should keep negative numbers and numbers in nested values', () => {
+      const messageData = buildMessageData({}).replace(
+        '"message":{',
+        '"extra":[-1e400,{"a":1e400}],"message":{',
+      );
+      const normalizedData: { extra: unknown } = JSON.parse(
+        normalizeTypedMessage(messageData, SignTypedDataVersion.V4),
+      );
+
+      expect(normalizedData.extra).toStrictEqual([-Infinity, { a: Infinity }]);
+    });
+
+    it('should return a string without a verifyingContract as is if nothing is normalized', () => {
+      const messageData = buildMessageData({}).replace('" 1 "', '"1"');
+
+      expect(normalizeTypedMessage(messageData, SignTypedDataVersion.V4)).toBe(
+        messageData,
+      );
+    });
+
+    it('should normalize a string with a verifyingContract, as it was serialized before', () => {
+      const normalizedData: TypedMessage<MessageTypes> = JSON.parse(
+        normalizeTypedMessage(
+          buildMessageData({
+            verifyingContract: MESSAGE_DATA_MOCK.domain.verifyingContract,
+          }),
+          SignTypedDataVersion.V4,
+        ),
+      );
+
+      expect(normalizedData.message).toStrictEqual({ s: null, u: '1' });
+    });
   });
 
   it('should return data as is if not parsable', () => {

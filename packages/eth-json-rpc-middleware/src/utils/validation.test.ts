@@ -14,6 +14,7 @@ import {
   validateParams,
   validateTransactionParams,
   validateTypedMessageKeys,
+  validateVerifyingContract,
 } from './validation.js';
 
 vi.mock(import('@metamask/superstruct'), async (importOriginal) => ({
@@ -218,6 +219,38 @@ describe('Validation Utils', () => {
           test1 > test2 - test message
           test3 - test message 2]
         `);
+    });
+  });
+
+  describe('validateVerifyingContract', () => {
+    it.each([
+      ['a hex address', '0xae7ab96520de3a18e5e111b5eaab095312d7fe84'],
+      [
+        'a hex address with a 0X prefix',
+        '0Xae7ab96520de3a18e5e111b5eaab095312d7fe84',
+      ],
+      ['"cosmos"', 'cosmos'],
+      ['an empty string', ''],
+      ['undefined', undefined],
+    ])('does not throw for %s', (_, verifyingContract) => {
+      expect(() =>
+        validateVerifyingContract(
+          JSON.stringify({ domain: { verifyingContract } }),
+        ),
+      ).not.toThrow();
+    });
+
+    it('does not throw for typed data that cannot be parsed', () => {
+      expect(() => validateVerifyingContract('invalid')).not.toThrow();
+    });
+
+    it.each([
+      ['a decimal string', '917551056842671309452305380979543736893630245704'],
+      ['a short hex string', '0x1234'],
+    ])('throws for %s', (_, verifyingContract) => {
+      expect(() =>
+        validateVerifyingContract({ domain: { verifyingContract } }),
+      ).toThrow('Invalid input.');
     });
   });
 
