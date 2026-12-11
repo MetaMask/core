@@ -4343,16 +4343,10 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-createSession.ts": {
     "id-denylist": {
-      "count": 1
-    },
-    "typescript/explicit-function-return-type": {
       "count": 1
     },
     "typescript/prefer-nullish-coalescing": {
@@ -4398,9 +4392,6 @@
   },
   "packages/multichain-api-middleware/src/handlers/wallet-revokeSession.ts": {
     "id-denylist": {
-      "count": 1
-    },
-    "typescript/consistent-type-imports": {
       "count": 1
     },
     "typescript/explicit-function-return-type": {

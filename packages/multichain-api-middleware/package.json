@@ -51,11 +51,13 @@
   },
   "dependencies": {
     "@metamask/accounts-controller": "^40.2.2",
+    "@metamask/analytics-controller": "^4.4.0",
     "@metamask/api-specs": "^0.15.0",
     "@metamask/chain-agnostic-permission": "^3.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/eip-5792-middleware": "^5.0.0",
     "@metamask/json-rpc-engine": "^11.0.0",
+    "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/rpc-errors": "^7.0.3",

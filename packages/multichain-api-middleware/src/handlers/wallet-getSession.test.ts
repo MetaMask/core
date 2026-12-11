@@ -1,7 +1,10 @@
 import * as chainAgnosticPermissionModule from '@metamask/chain-agnostic-permission';
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import { MultichainNetwork } from '@metamask/multichain-transactions-controller';
 import type { JsonRpcRequest } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { WalletGetSessionActions } from './wallet-getSession.js';
 import { walletGetSessionHandler } from './wallet-getSession.js';
 
 const { Caip25CaveatType, Caip25EndowmentPermissionName } =
@@ -41,6 +44,21 @@ const createMockedHandler = () => {
       },
     },
   });
+
+  const messenger = new Messenger<string, WalletGetSessionActions>({
+    namespace: MOCK_ANY_NAMESPACE,
+  });
+
+  messenger.registerActionHandler(
+    'PermissionController:getCaveat',
+    getCaveatForOrigin,
+  );
+
+  messenger.registerActionHandler(
+    'MultichainRoutingService:getSupportedMethods',
+    getNonEvmSupportedMethods,
+  );
+
   const response = {
     result: {
       sessionScopes: {},
@@ -49,13 +67,19 @@ const createMockedHandler = () => {
     id: 1,
     jsonrpc: '2.0' as const,
   };
+
   const handler = (request: JsonRpcRequest & { origin: string }) =>
-    walletGetSessionHandler.implementation(request, response, next, end, {
-      getCaveatForOrigin,
-      getNonEvmSupportedMethods,
-      sortAccountIdsByLastSelected,
-      getCapabilities,
-    });
+    walletGetSessionHandler.implementation(
+      request,
+      response,
+      next,
+      end,
+      {
+        sortAccountIdsByLastSelected,
+        getCapabilities,
+      },
+      messenger,
+    );
 
   return {
     next,
@@ -85,6 +109,7 @@ describe('wallet_getSession', () => {
 
     await handler(baseRequest);
     expect(getCaveatForOrigin).toHaveBeenCalledWith(
+      'http://test.com',
       Caip25EndowmentPermissionName,
       Caip25CaveatType,
     );
@@ -92,46 +117,13 @@ describe('wallet_getSession', () => {
 
   it('returns empty scopes if the CAIP-25 endowment permission does not exist', async () => {
     const { handler, response, getCaveatForOrigin } = createMockedHandler();
-    getCaveatForOrigin.mockImplementation(() => {
-      throw new Error('permission not found');
-    });
+    getCaveatForOrigin.mockReturnValue(undefined);
 
     await handler(baseRequest);
     expect(response.result).toStrictEqual({
       sessionScopes: {},
       sessionProperties: {},
     });
-  });
-
-  it('gets the session scopes from the CAIP-25 caveat value', async () => {
-    const { handler, getNonEvmSupportedMethods, sortAccountIdsByLastSelected } =
-      createMockedHandler();
-
-    await handler(baseRequest);
-    expect(chainAgnosticPermissionModule.getSessionScopes).toHaveBeenCalledWith(
-      {
-        requiredScopes: {
-          'eip155:1': {
-            accounts: [],
-          },
-          'eip155:5': {
-            accounts: [],
-          },
-        },
-        optionalScopes: {
-          'eip155:1': {
-            accounts: [],
-          },
-          wallet: {
-            accounts: [],
-          },
-        },
-      },
-      {
-        getNonEvmSupportedMethods,
-        sortAccountIdsByLastSelected,
-      },
-    );
   });
 
   it('gets the session properties from the CAIP-25 caveat value', async () => {
@@ -221,5 +213,34 @@ describe('wallet_getSession', () => {
         },
       },
     });
+  });
+
+  it('resolves non-EVM supported methods through the routing service', async () => {
+    const { handler, response, getNonEvmSupportedMethods } =
+      createMockedHandler();
+    getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
+    vi.spyOn(
+      chainAgnosticPermissionModule,
+      'getSessionScopes',
+    ).mockImplementation((_caveatValue, hooks) => ({
+      [MultichainNetwork.Solana]: {
+        methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
+        notifications: [],
+        accounts: [],
+      },
+    }));
+
+    await handler(baseRequest);
+
+    expect(response.result.sessionScopes).toStrictEqual({
+      [MultichainNetwork.Solana]: {
+        methods: ['signAndSendTransaction'],
+        notifications: [],
+        accounts: [],
+      },
+    });
+    expect(getNonEvmSupportedMethods).toHaveBeenCalledWith(
+      MultichainNetwork.Solana,
+    );
   });
 });

@@ -6,14 +6,10 @@ import type { WalletGetSessionHooks } from './wallet-getSession.js';
 import { walletGetSessionHandler } from './wallet-getSession.js';
 import type { WalletInvokeMethodHooks } from './wallet-invokeMethod.js';
 import { walletInvokeMethodHandler } from './wallet-invokeMethod.js';
-import type { WalletRevokeSessionHooks } from './wallet-revokeSession.js';
 import { walletRevokeSessionHandler } from './wallet-revokeSession.js';
 
 export type MethodHandlerHooks = UnionToIntersection<
-  | WalletCreateSessionHooks
-  | WalletGetSessionHooks
-  | WalletInvokeMethodHooks
-  | WalletRevokeSessionHooks
+  WalletCreateSessionHooks | WalletGetSessionHooks | WalletInvokeMethodHooks
 >;
 
 const MethodNames = {
