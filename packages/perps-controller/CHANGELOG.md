@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore: bump keyring-api to ^24.4.0 and keyring-internal-api to ^12.2.0 ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Release 1505.0.0 ([#12070](https://github.com/MetaMask/core/pull/12070))
+
 ### Added
 
 - Add the MetaMask integrator fee on Lighter orders: a Standard account the provider moves to the MetaMask tier now pays MetaMask's 10 bps retail fee on Lighter perps trades, charged through Lighter's Partner Attribution (`integratorAccountIndex` / `integratorTakerFee` / `integratorMakerFee` tx attributes) and credited to the client's configured fee collector. ([#12077](https://github.com/MetaMask/core/pull/12077))
@@ -32,7 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `LighterClientService.changeAccountTier`: move an account to another tier with `POST /api/v1/changeAccountTier`, form-encoded and authenticated with the account's own auth token. The request tier must carry a venue-confirmed `new_tier` value (the MetaMask Base tier's value is `metamask`); tiers without one are refused locally. The tier mapping now classifies the venue's `metamask` tier value as `metamask_base`. ([#12063](https://github.com/MetaMask/core/pull/12063))
 - Add the optional `httpStatus` field on `LighterApiError`, carrying the HTTP status of the response that produced the error alongside its application `code`. ([#12064](https://github.com/MetaMask/core/pull/12064))
 - Add the Lighter MetaMask tier move: when the Lighter provider is enabled for the user (the client's local `providerCredentials.lighter.enabled` override, else the version-gated remote `perpsLighterProviderEnabled` flag with a venue signer bridge), the provider moves a Standard-tier account to the MetaMask Base tier through `changeAccountTier` right after its signer becomes ready. The move never blocks or fails trading: only a confirmed Standard tier is moved (Plus, Premium, MetaMask tiers and VIP are skipped), fee collector accounts are never moved (one collector wallet per client — Terminal, Mobile, Extension — skipped as one union on every network), the per-account outcome persists in the disk cache with exponential backoff and a day-long hold after a venue 4xx refusal, the endpoint's ~8 calls/minute budget is respected, failures report under the `account_tier_change` error action without ever logging the auth token, and an acceptance force-refreshes the tier snapshot. ([#12064](https://github.com/MetaMask/core/pull/12064))
-
 - Add optional `providerId` attribution to aggregated funding and ledger updates, and expose the attribution on `UserHistoryItem`. ([#11986](https://github.com/MetaMask/core/pull/11986))
 - Add `throwOnUnavailable` to fills, cached fills, funding, user history, and non-funding ledger reads. Best-effort reads remain the default. ([#11986](https://github.com/MetaMask/core/pull/11986))
   - Aggregated strict reads throw the exported `HistoryDiscoveryError` with successful rows and per-venue error codes. Narrow `error.partial.method` for typed healthy rows; a shared venue failure code is also the top-level code.
