@@ -1016,6 +1016,60 @@ describe('MultichainAccountWallet', () => {
       expect(statusAtEnsureReady[0]).toBe('ready');
     });
 
+    it('aligns surviving groups but skips a group replaced during deferred readiness', async () => {
+      const originalAccount = MockAccountBuilder.from(MOCK_WALLET_1_EVM_ACCOUNT)
+        .withGroupIndex(1)
+        .withUuid()
+        .get();
+      const replacementAccount = MockAccountBuilder.from(originalAccount)
+        .withUuid()
+        .get();
+      const { wallet, providers, messenger } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT, originalAccount], []],
+      });
+      const [evmProvider, solProvider] = providers;
+      const readiness = createDeferredPromise<void>();
+      solProvider.ensureReady.mockReturnValueOnce(readiness.promise);
+
+      const [survivingGroup, originalGroup] =
+        await wallet.createMultichainAccountGroups({ from: 0, to: 1 });
+
+      vi.spyOn(messenger, 'captureException').mockImplementation(
+        () => undefined,
+      );
+      evmProvider.deleteAccounts.mockResolvedValueOnce({
+        ok: false,
+        failures: [
+          {
+            id: MOCK_WALLET_1_EVM_ACCOUNT.id,
+            error: new Error('Cannot delete group 0'),
+          },
+        ],
+      });
+      await expect(wallet.deleteAllMultichainAccountGroups()).rejects.toThrow(
+        'Failed to delete EVM accounts during wallet removal',
+      );
+
+      mockCreateAccountsOnce(evmProvider, [replacementAccount]);
+      const replacement = await wallet.createMultichainAccountGroup(1, {
+        waitForAllProvidersToFinishCreatingAccounts: true,
+      });
+      expect(replacement).not.toBe(originalGroup);
+      expect(replacement.id).toBe(originalGroup.id);
+      solProvider.createAccounts.mockClear();
+      mockCreateAccountsOnce(solProvider, [MOCK_WALLET_1_SOL_ACCOUNT]);
+
+      readiness.resolve();
+      await vi.waitFor(() => expect(survivingGroup.isAligned()).toBe(true));
+
+      expect(solProvider.createAccounts).toHaveBeenCalledExactlyOnceWith({
+        type: AccountCreationType.Bip44DeriveIndexRange,
+        entropySource: wallet.entropySource,
+        range: { from: 0, to: 0 },
+      });
+      expect(replacement.isAligned()).toBe(false);
+    });
+
     it('skips a provider that fails ensureReady but still aligns the others', async () => {
       // EVM + two non-EVM providers; SOL fails ensureReady, BTC succeeds.
       const { wallet, providers } = setup({
