@@ -38,9 +38,11 @@ const DEPENDENCY_ACTIONS: {
   AssetsController: 'AssetsController:getState',
   GasFeeController: 'GasFeeController:getState',
   KeyringController: 'KeyringController:getState',
+  MultichainTransactionsController: 'MultichainTransactionsController:getState',
   NetworkController: 'NetworkController:getState',
   RampsController: 'RampsController:getState',
   RemoteFeatureFlagController: 'RemoteFeatureFlagController:getState',
+  SnapController: 'SnapController:getState',
   TransactionController: 'TransactionController:getState',
 };
 

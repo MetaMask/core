@@ -18,6 +18,7 @@ import type { NetworkControllerGetNetworkConfigurationByChainIdAction } from '@m
 import type { PerpsControllerSubmitLighterTransferAction } from '@metamask/perps-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { SentinelApiServiceSimulateTransactionsAction } from '@metamask/sentinel-api-service';
+import type { SnapControllerHandleRequestAction } from '@metamask/snaps-controllers';
 import type {
   TransactionControllerAddTransactionAction,
   TransactionControllerAddTransactionBatchAction,
@@ -140,6 +141,10 @@ export function getMessengerMock({
     TransactionPayControllerGetFiatOptionsAction['handler']
   > = vi.fn();
 
+  const snapHandleRequestMock: MockedFunction<
+    SnapControllerHandleRequestAction['handler']
+  > = vi.fn();
+
   const getPaymentOverrideDataMock: MockedFunction<
     TransactionPayControllerGetPaymentOverrideDataAction['handler']
   > = vi.fn().mockResolvedValue({ calls: [] });
@@ -198,6 +203,11 @@ export function getMessengerMock({
     messenger.registerActionHandler(
       'TransactionPayController:getStrategy',
       getStrategyMock,
+    );
+
+    messenger.registerActionHandler(
+      'SnapController:handleRequest',
+      snapHandleRequestMock,
     );
 
     messenger.registerActionHandler(
@@ -363,6 +373,7 @@ export function getMessengerMock({
     polymarketSubmitDepositWalletBatchMock,
     publish,
     simulateTransactionsMock,
+    snapHandleRequestMock,
     updateTransactionMock,
   };
 }

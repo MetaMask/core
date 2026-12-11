@@ -40,6 +40,7 @@ import {
 } from '../../utils/polymarket/withdraw.js';
 import { getNetworkClientId, rpcRequest } from '../../utils/provider.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
+import { isSnapQuoteRequest } from '../../utils/snap-transaction.js';
 import {
   getEvmQuoteSource,
   getLiveTokenBalanceOrUndefined,
@@ -60,6 +61,7 @@ import {
   ServerApiError,
   submitServerIntent,
 } from './server-api.js';
+import { submitServerSnapTransaction } from './server-snap.js';
 import type {
   ServerAuthorization,
   ServerQuote,
@@ -359,6 +361,8 @@ async function executeSingleServerQuote(
       messenger,
       transaction,
     );
+  } else if (isSnapQuoteRequest(quote.request)) {
+    await submitServerSnapTransaction(quote, messenger, transaction);
   } else {
     statusId = await submitTransactionSteps(quote, messenger, transaction);
   }
@@ -1353,7 +1357,7 @@ async function submitViaTransactionController(
       },
       (tx) => {
         tx.metamaskPay ??= {};
-        tx.metamaskPay.sourceHash = sourceHash as Hex;
+        tx.metamaskPay.sourceHash = sourceHash;
       },
     );
   }

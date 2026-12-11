@@ -33,7 +33,7 @@ Each `PayStrategy` dictates how the `quotes` are retrieved, which detail the ass
 `TransactionPayController` provides an ordered strategy list via internal `getStrategies` callback configuration.
 The quote flow iterates strategies in order, applies `supports(...)` compatibility checks when present, and falls back to the next compatible strategy if quote retrieval fails or returns no quotes.
 
-Every payment token produces quote requests the same way, with one `QuoteRequest` shape for every protocol. Each request identifies its source by the CAIP-19 `sourceAssetId` and the CAIP-10 `sourceAccountId` of the account holding the source token, EVM included. Shared quote code does not branch on the source protocol. Strategies opt in to a source protocol through `supports(...)`; every strategy currently supports `eip155` sources only, so a non-EVM payment token gets no quotes yet. EVM code that needs a Hex chain ID or token address derives them from `sourceAssetId` with `getEvmQuoteSource`. Post-quote flows with a non-EVM destination token produce no quote requests.
+Every payment token produces quote requests the same way, with one `QuoteRequest` shape for every protocol. Each request identifies its source by the CAIP-19 `sourceAssetId` and the CAIP-10 `sourceAccountId` of the account holding the source token, EVM included. Shared quote code does not branch on the source protocol. Strategies opt in to a source protocol through `supports(...)`; the `ServerStrategy` also supports a single non-EVM source request, currently enabled for `solana` only, and every other strategy supports `eip155` sources only. EVM code that needs a Hex chain ID or token address derives them from `sourceAssetId` with `getEvmQuoteSource`. Post-quote flows with a non-EVM destination token produce no quote requests.
 
 ### Bridge
 
@@ -50,6 +50,12 @@ The `RelayStrategy` also requires a payment or source token.
 Quotes are retrieved from the [Relay API](https://docs.relay.link/what-is-relay), then submitted via a transaction directly to the `TransactionController`.
 
 The resulting transaction deposits the necessary funds (on the source network), then a Relayer on the target chain immediately transfers the necessary funds and optionally executes any requested call data.
+
+### Server
+
+The `ServerStrategy` retrieves quotes from the MetaMask intents API, which routes them to a provider such as Relay, then submits the returned steps and polls the intents API until the funds settle on the target chain.
+
+A non-EVM source quote returns a single chain-agnostic `snapTransaction` step with the CAIP-2 `chainId` and the unsigned `transaction`, encoded as the account Snap of that chain expects. For Solana, the intents API builds it from the provider instructions, sets the source account as fee payer and a recent blockhash, and compresses it with the provider lookup tables, as the bridge API does. Core does not encode non-EVM transactions or read non-EVM RPC. It prices the network fee through the account Snap `computeFee`, reads the native asset from the fee, and checks that the source account can pay the amount, the network fee, and the native reserve (the rent-exempt minimum on Solana). Quotes refresh before the transaction expires. On submit, Core signs and broadcasts the transaction with one Snap `signAndSendTransaction` request. It then waits until `MultichainTransactionsController` reports the transaction as confirmed or failed, and polls the intents API as for EVM sources. If the transaction is not reported in time, Core defers to the intents API status. Only Solana sources are enabled, when the `confirmations_pay_server.solanaEnabled` flag is `true`, so other non-EVM chains only need the intents API and the flag to be enabled.
 
 ## Lifecycle
 

@@ -242,6 +242,7 @@ type ServerFeatureFlagsRaw = {
   enabledTransactionTypes?: string[];
   gaslessEnabled?: boolean;
   pollingInterval?: number;
+  solanaEnabled?: boolean;
   validationEnabled?: ServerValidationEnabledConfig;
 };
 
@@ -782,6 +783,23 @@ export function isRelayValidationEnabled(
     featureFlags.payStrategies?.relay?.validationEnabled,
     transaction,
   );
+}
+
+/**
+ * Whether the server strategy may quote Solana source assets.
+ *
+ * Fails closed, configured via the `confirmations_pay_server.solanaEnabled`
+ * flag. Only `true` enables Solana sources, so they can be rolled out and
+ * rolled back independently of the transaction types enabled for the server
+ * strategy.
+ *
+ * @param messenger - Controller messenger.
+ * @returns True if Solana source quotes are enabled.
+ */
+export function isServerSolanaEnabled(
+  messenger: TransactionPayControllerMessenger,
+): boolean {
+  return getServerFeatureFlags(messenger).solanaEnabled === true;
 }
 
 /**

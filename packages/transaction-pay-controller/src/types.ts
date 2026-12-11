@@ -18,6 +18,10 @@ import type {
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
 import type {
+  MultichainTransactionsControllerGetStateAction,
+  MultichainTransactionsControllerStateChange,
+} from '@metamask/multichain-transactions-controller';
+import type {
   NetworkControllerFindNetworkClientIdByChainIdAction,
   NetworkControllerGetStateAction,
 } from '@metamask/network-controller';
@@ -32,6 +36,10 @@ import type {
 } from '@metamask/ramps-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { SentinelApiServiceActions } from '@metamask/sentinel-api-service';
+import type {
+  SnapControllerGetStateAction,
+  SnapControllerHandleRequestAction,
+} from '@metamask/snaps-controllers';
 import type {
   AuthorizationList,
   TransactionControllerAddTransactionBatchAction,
@@ -77,6 +85,7 @@ export type AllowedActions =
   | GetGasFeeState
   | KeyringControllerGetStateAction
   | KeyringControllerSignTypedMessageAction
+  | MultichainTransactionsControllerGetStateAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetNetworkClientByIdAction
   | NetworkControllerGetNetworkConfigurationByChainIdAction
@@ -87,6 +96,8 @@ export type AllowedActions =
   | RampsControllerGetStateAction
   | RemoteFeatureFlagControllerGetStateAction
   | SentinelApiServiceActions
+  | SnapControllerGetStateAction
+  | SnapControllerHandleRequestAction
   | TransactionControllerAddTransactionAction
   | TransactionControllerAddTransactionBatchAction
   | TransactionControllerEstimateGasAction
@@ -100,6 +111,7 @@ export type AllowedActions =
 export type AllowedEvents =
   | AssetsControllerStateChangeEvent
   | KeyringControllerUnlockEvent
+  | MultichainTransactionsControllerStateChange
   | TransactionControllerStateChangeEvent
   | TransactionControllerUnapprovedTransactionAddedEvent;
 
