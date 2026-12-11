@@ -108,20 +108,157 @@ const HYPERLIQUID_ERROR_MAPPINGS: readonly {
 /**
  * Detects expected cancellation/abort errors that should not be reported to Sentry.
  * These occur during normal navigation or view teardown when in-flight fetch requests
- * are cancelled via AbortController.
+ * are cancelled via AbortController. The SDK also wraps aborts in its own transport
+ * errors, so the original abort is matched anywhere in the `cause` chain.
  *
  * @param error - The error to check.
- * @returns True if the error is an expected abort/cancellation.
+ * @returns True if the error, or any error in its cause chain, is an expected abort/cancellation.
  */
 export function isAbortError(error: unknown): boolean {
-  if (error instanceof Error) {
-    return (
-      error.name === 'AbortError' ||
-      error.message.includes('signal is aborted') ||
-      error.message.includes('The operation was aborted')
-    );
+  return hasErrorInCauseChain(error, (current) =>
+    isAbortErrorMessage(current.name, current.message),
+  );
+}
+
+/**
+ * Check one error for the abort signatures shared by `AbortError` instances,
+ * DOMExceptions, and engines that abort with a plain Error instead.
+ *
+ * @param name - The error's `name` property.
+ * @param message - The error's `message` property.
+ * @returns True when the name/message pair identifies an abort.
+ */
+function isAbortErrorMessage(name: string, message: string): boolean {
+  return (
+    name === 'AbortError' ||
+    message.includes('signal is aborted') ||
+    message.includes('The operation was aborted')
+  );
+}
+
+/**
+ * iOS URLSession connectivity codes. Numeric NSURLErrorDomain codes survive
+ * localization, unlike English connectivity phrases.
+ *
+ * Left out on purpose: -999 cancelled, -1011 bad server response,
+ * -1013 auth required, -1018 roaming off, -1020 data not allowed, -1022 ATS,
+ * -1200 secure connection failed, -1202 to -1206 certificate. Android
+ * net::ERR_CERT_* and net::ERR_SSL_* are the same failure class and also
+ * stay reportable.
+ */
+const IOS_CONNECTIVITY_ERROR_CODES = {
+  timedOut: -1001,
+  cannotFindHost: -1003,
+  cannotConnectToHost: -1004,
+  networkConnectionLost: -1005,
+  notConnectedToInternet: -1009,
+} as const;
+
+const IOS_CONNECTIVITY_ERROR_PATTERN = new RegExp(
+  String.raw`NSURLErrorDomain Code=(${Object.values(
+    IOS_CONNECTIVITY_ERROR_CODES,
+  ).join('|')})\b`,
+  'u',
+);
+
+/**
+ * Android TLS/certificate net::ERR_* codes. These are kept out of the
+ * connectivity class: a rejected certificate points at a misconfigured
+ * endpoint or traffic interception and stays reportable. The exclusion also
+ * covers transport messages that merely quote a certificate failure, such as
+ * a "connection reset" wrapper around a certificate cause.
+ */
+const DEVICE_TLS_ERROR_PATTERN = /net::ERR_(?:CERT|SSL)_/iu;
+
+/**
+ * Chromium/Cronet net::ERR_* codes that identify device-side connectivity
+ * failures. An explicit allowlist keeps everything else reportable: codes
+ * like ERR_TOO_MANY_REDIRECTS, ERR_BLOCKED_BY_CLIENT or the TLS-class
+ * ERR_PROXY_CERTIFICATE_INVALID / ERR_INSECURE_RESPONSE /
+ * ERR_BAD_SSL_CLIENT_AUTH_CERT point at the endpoint, a proxy or
+ * interception rather than the device's connection.
+ */
+const CRONET_CONNECTIVITY_CODES = [
+  'NAME_NOT_RESOLVED',
+  'NAME_RESOLUTION_FAILED',
+  'DNS_TIMED_OUT',
+  'INTERNET_DISCONNECTED',
+  'NETWORK_CHANGED',
+  'ADDRESS_UNREACHABLE',
+  'CONNECTION_REFUSED',
+  'CONNECTION_RESET',
+  'CONNECTION_ABORTED',
+  'CONNECTION_CLOSED',
+  'CONNECTION_TIMED_OUT',
+  'TIMED_OUT',
+  'PROXY_CONNECTION_FAILED',
+  'TUNNEL_CONNECTION_FAILED',
+] as const;
+
+const CRONET_CONNECTIVITY_PATTERN = new RegExp(
+  String.raw`net::ERR_(?:${CRONET_CONNECTIVITY_CODES.join('|')})\b`,
+  'iu',
+);
+
+/**
+ * Patterns that identify transient device-side connectivity failures rather
+ * than application bugs. They surface differently across transports (Android
+ * Cronet via nitro-fetch, React Native default fetch, iOS URLSession), so we
+ * match the substrings each of them emits.
+ */
+const DEVICE_NETWORK_ERROR_PATTERNS: readonly RegExp[] = [
+  // Chromium/Cronet (Android nitro-fetch) connectivity codes. TLS codes are
+  // excluded separately, before this list is consulted.
+  CRONET_CONNECTIVITY_PATTERN,
+  // React Native default fetch (OkHttp / iOS). Note: "Failed to fetch" is
+  // browser-only phrasing and is deliberately not matched, because providers
+  // throw app-level errors like "Failed to fetch related tags" for non-OK
+  // HTTP responses, which are actionable and must reach Sentry.
+  /Network request failed/iu,
+  // Common cross-platform connectivity phrases.
+  /connection (was |)(timed out|refused|reset|closed)/iu,
+  // Request timeouts only. A bare "timeout" also matches response bodies.
+  /request tim(?:ed |e ?)out/iu,
+  /network is unreachable/iu,
+  /(the )?internet connection appears to be offline/iu,
+  /name (not resolved|resolution failed)/iu,
+  /could not (connect|resolve host)/iu,
+  IOS_CONNECTIVITY_ERROR_PATTERN,
+];
+
+/**
+ * Determines whether an error represents a transient device-side network
+ * failure (DNS resolution, offline device, connection reset/closed, request
+ * timeout) as opposed to an application or venue problem. Device network
+ * conditions are not actionable in Sentry, so callers downgrade them to
+ * debug logging.
+ *
+ * The SDK wraps transport failures in its own errors (for example
+ * `HttpRequestError: Unknown HTTP request error: ...`) and keeps the
+ * original failure as `cause`, so the failure is matched anywhere in the
+ * `cause` chain. TLS/certificate failures are excluded so they remain
+ * reportable even when an outer message also mentions connectivity.
+ *
+ * Only `Error` messages are classified; other thrown values have no
+ * meaningful message to match.
+ *
+ * @param error - The caught error (Error, or any other thrown value).
+ * @returns True when the error, or any error in its cause chain, looks like a
+ * device connectivity failure.
+ */
+export function isDeviceNetworkError(error: unknown): boolean {
+  if (
+    hasErrorInCauseChain(error, (current) =>
+      DEVICE_TLS_ERROR_PATTERN.test(current.message),
+    )
+  ) {
+    return false;
   }
-  return false;
+  return hasErrorInCauseChain(error, (current) =>
+    DEVICE_NETWORK_ERROR_PATTERNS.some((pattern) =>
+      pattern.test(current.message),
+    ),
+  );
 }
 
 /**

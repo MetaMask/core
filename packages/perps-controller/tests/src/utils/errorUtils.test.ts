@@ -5,11 +5,30 @@ import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import {
   isAbortError,
   ensureError,
+  isDeviceNetworkError,
   isHyperLiquidMultiSigRequiredError,
   isHyperLiquidUserNotFoundError,
   isKeyringLockedError,
   normalizeHyperLiquidError,
 } from '../../../src/utils/errorUtils.js';
+
+/**
+ * Build an error shaped like the Hyperliquid SDK's `HttpRequestError` for a
+ * fetch that failed before a response existed: the message embeds the cause
+ * and the original failure rides along as `cause`.
+ *
+ * @param cause - The transport-level failure the SDK wrapped.
+ * @returns An HttpRequestError-shaped error wrapping the cause.
+ */
+const httpTransportFailure = (cause: unknown): Error =>
+  Object.assign(
+    new Error(
+      `Unknown HTTP request error: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+    ),
+    { name: 'HttpRequestError', cause },
+  );
 
 describe('errorUtils', () => {
   describe('isAbortError', () => {
@@ -50,6 +69,208 @@ describe('errorUtils', () => {
       error.name = 'TypeError';
 
       expect(isAbortError(error)).toBe(false);
+    });
+
+    it('returns true for an SDK error wrapping an abort cause', () => {
+      const cause = new Error('The operation was aborted.');
+      cause.name = 'AbortError';
+      const error = Object.assign(new Error('Request aborted'), {
+        name: 'HttpRequestError',
+        cause,
+      });
+
+      expect(isAbortError(error)).toBe(true);
+    });
+
+    it('returns true for a cause chain carrying a non-abort abort message', () => {
+      const cause = new Error('AbortError: signal is aborted without reason');
+      const error = Object.assign(new Error('spot refresh failed'), {
+        cause,
+      });
+
+      expect(isAbortError(error)).toBe(true);
+    });
+
+    it('returns false when only an unrelated error sits in the cause chain', () => {
+      const error = Object.assign(new Error('request failed'), {
+        cause: new Error('Insufficient margin'),
+      });
+
+      expect(isAbortError(error)).toBe(false);
+    });
+
+    it('returns false for cyclic causes without an abort', () => {
+      const error = new Error('request failed') as Error & { cause?: unknown };
+      error.cause = error;
+
+      expect(isAbortError(error)).toBe(false);
+    });
+  });
+
+  describe('isDeviceNetworkError', () => {
+    it('returns true for an iOS hostname-resolution failure wrapped by the SDK', () => {
+      const cause = new Error(
+        'Error Domain=NSURLErrorDomain Code=-1003 "A server with the specified hostname could not be found."',
+      );
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(true);
+    });
+
+    it('returns true for an iOS offline failure wrapped by the SDK', () => {
+      const cause = new Error(
+        'Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline."',
+      );
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(true);
+    });
+
+    it('returns true for an iOS connection-lost code without a phrase', () => {
+      const cause = new Error('Error Domain=NSURLErrorDomain Code=-1005');
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(true);
+    });
+
+    it('returns true for a Cronet name-resolution failure wrapped by the SDK', () => {
+      const cause = new Error(
+        'Cronet failed: Exception in CronetUrlRequest: net::ERR_NAME_NOT_RESOLVED',
+      );
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(true);
+    });
+
+    it('returns true for a Cronet connection-reset failure wrapped by the SDK', () => {
+      const cause = new Error(
+        'Cronet failed: Exception in CronetUrlRequest: net::ERR_CONNECTION_RESET',
+      );
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(true);
+    });
+
+    it.each([
+      'net::ERR_INTERNET_DISCONNECTED',
+      'net::ERR_CONNECTION_CLOSED',
+      'net::ERR_ADDRESS_UNREACHABLE',
+    ])('returns true for the Cronet code %s', (code) => {
+      expect(
+        isDeviceNetworkError(
+          httpTransportFailure(
+            new Error(`Cronet failed: Exception in CronetUrlRequest: ${code}`),
+          ),
+        ),
+      ).toBe(true);
+    });
+
+    it('returns true for a React Native "Network request failed" transport error', () => {
+      expect(
+        isDeviceNetworkError(
+          httpTransportFailure(new Error('Network request failed')),
+        ),
+      ).toBe(true);
+    });
+
+    it('returns true for a bare offline connectivity error', () => {
+      expect(
+        isDeviceNetworkError(
+          new Error('The Internet connection appears to be offline.'),
+        ),
+      ).toBe(true);
+    });
+
+    it('returns true for an SDK HTTP timeout', () => {
+      expect(
+        isDeviceNetworkError(new Error('Request timed out after 10000 ms')),
+      ).toBe(true);
+      expect(isDeviceNetworkError(new Error('Request time out'))).toBe(true);
+    });
+
+    it.each([
+      'net::ERR_TOO_MANY_REDIRECTS',
+      'net::ERR_BLOCKED_BY_CLIENT',
+      'net::ERR_PROXY_CERTIFICATE_INVALID',
+      'net::ERR_INSECURE_RESPONSE',
+      'net::ERR_BAD_SSL_CLIENT_AUTH_CERT',
+    ])('returns false for the non-connectivity Cronet code %s', (code) => {
+      expect(
+        isDeviceNetworkError(
+          httpTransportFailure(
+            new Error(`Cronet failed: Exception in CronetUrlRequest: ${code}`),
+          ),
+        ),
+      ).toBe(false);
+    });
+
+    it('returns false for a TLS certificate failure so it stays reportable', () => {
+      const cause = new Error(
+        'Cronet failed: Exception in CronetUrlRequest: net::ERR_CERT_AUTHORITY_INVALID',
+      );
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(false);
+    });
+
+    it('returns false for an SSL protocol failure so it stays reportable', () => {
+      const cause = new Error(
+        'Cronet failed: Exception in CronetUrlRequest: net::ERR_SSL_PROTOCOL_ERROR',
+      );
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(false);
+    });
+
+    it('returns false for an iOS certificate code so it stays reportable', () => {
+      const cause = new Error(
+        'Error Domain=NSURLErrorDomain Code=-1202 "The certificate for this server is invalid."',
+      );
+
+      expect(isDeviceNetworkError(httpTransportFailure(cause))).toBe(false);
+    });
+
+    it('returns false for a connectivity phrase sitting above a certificate cause', () => {
+      const error = Object.assign(
+        new Error('Unknown HTTP request error: connection reset by peer'),
+        {
+          name: 'HttpRequestError',
+          cause: new Error('net::ERR_CERT_DATE_INVALID'),
+        },
+      );
+
+      expect(isDeviceNetworkError(error)).toBe(false);
+    });
+
+    it('returns false for genuine Hyperliquid API errors', () => {
+      expect(
+        isDeviceNetworkError(
+          httpTransportFailure(
+            new Error('Insufficient margin available to place order'),
+          ),
+        ),
+      ).toBe(false);
+      expect(isDeviceNetworkError(new Error('500 Internal Server Error'))).toBe(
+        false,
+      );
+      expect(
+        isDeviceNetworkError(new Error('User or API wallet does not exist')),
+      ).toBe(false);
+    });
+
+    it('returns false for errors that only mention failure without connectivity', () => {
+      expect(
+        isDeviceNetworkError(new Error('WebSocket connection failed')),
+      ).toBe(false);
+      expect(
+        isDeviceNetworkError(new Error('Failed to fetch related tags')),
+      ).toBe(false);
+    });
+
+    it('returns false for non-Error values', () => {
+      expect(isDeviceNetworkError('net::ERR_NAME_NOT_RESOLVED')).toBe(false);
+      expect(isDeviceNetworkError(null)).toBe(false);
+      expect(isDeviceNetworkError(undefined)).toBe(false);
+    });
+
+    it('returns false for cyclic causes without connectivity', () => {
+      const error = new Error('request failed') as Error & { cause?: unknown };
+      error.cause = error;
+
+      expect(isDeviceNetworkError(error)).toBe(false);
     });
   });
 

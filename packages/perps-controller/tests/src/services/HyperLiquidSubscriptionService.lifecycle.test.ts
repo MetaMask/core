@@ -724,6 +724,29 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(typeof unsubscribe).toBe('function');
     });
 
+    it('downgrades a device network error from the background spot refresh to debug logging', async () => {
+      const dnsCause = new Error(
+        'Error Domain=NSURLErrorDomain Code=-1003 "A server with the specified hostname could not be found."',
+      );
+      const transportError = Object.assign(
+        new Error(`Unknown HTTP request error: ${dnsCause.message}`),
+        { name: 'HttpRequestError', cause: dnsCause },
+      );
+      mockSpotClearinghouseState.mockRejectedValue(transportError);
+
+      const unsubscribe = service.subscribeToAccount({ callback: vi.fn() });
+      await vi.runAllTimersAsync();
+      unsubscribe();
+
+      expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+        expect.stringContaining('[Perps suppressed connection error]'),
+      );
+      expect(mockDeps.logger.error).not.toHaveBeenCalledWith(
+        transportError,
+        expect.anything(),
+      );
+    });
+
     it('should handle missing subscription client in position subscription', async () => {
       mockClientService.getSubscriptionClient.mockReturnValue(undefined);
 
