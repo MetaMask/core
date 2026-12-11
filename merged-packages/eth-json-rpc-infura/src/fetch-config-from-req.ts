@@ -42,7 +42,7 @@ export function fetchConfigFromReq({
   projectId: string;
   extraHeaders?: RequestHeaders;
   req: ExtendedJsonRpcRequest<JsonRpcParams>;
-  source?: string;
+  source?: string | undefined;
 }): FetchConfig {
   // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const requestOrigin = req.origin || 'internal';
@@ -78,6 +78,6 @@ function normalizeReq(
     id: req.id,
     jsonrpc: req.jsonrpc,
     method: req.method,
-    params: req.params,
+    ...(req.params === undefined ? {} : { params: req.params }),
   };
 }

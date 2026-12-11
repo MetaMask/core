@@ -137,7 +137,7 @@ function createInfuraMiddlewareWithRpcService({
           id: req.id,
           jsonrpc: req.jsonrpc,
           method: req.method,
-          params: req.params,
+          ...(req.params === undefined ? {} : { params: req.params }),
         },
         {
           headers,
