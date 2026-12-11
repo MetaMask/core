@@ -248,6 +248,38 @@ describe('server-support', () => {
       ).toBe(ServerUnsupportedReason.DisabledTransactionType);
     });
 
+    it('supports a non-EVM target without the allowlist', () => {
+      expect(
+        getServerUnsupportedReason({
+          enabledTransactionTypes: [],
+          requests: [
+            {
+              targetAssetIdOverride:
+                'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501' as CaipAssetType,
+              isPostQuote: false,
+            } as QuoteRequest,
+          ],
+          transaction: { type: TransactionType.simpleSend } as TransactionMeta,
+        }),
+      ).toBeUndefined();
+    });
+
+    it('does not support a declared EVM target without the allowlist', () => {
+      expect(
+        getServerUnsupportedReason({
+          enabledTransactionTypes: [],
+          requests: [
+            {
+              targetAssetIdOverride:
+                'eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831' as CaipAssetType,
+              isPostQuote: false,
+            } as QuoteRequest,
+          ],
+          transaction: { type: TransactionType.simpleSend } as TransactionMeta,
+        }),
+      ).toBe(ServerUnsupportedReason.DisabledTransactionType);
+    });
+
     it('does not support a Perps withdraw that is not a post-quote transfer', () => {
       expect(
         getServerUnsupportedReason({

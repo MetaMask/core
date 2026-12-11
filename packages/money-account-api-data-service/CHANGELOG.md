@@ -7,9 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add required `yield_breakdown` support to `VaultCompositionResponse`, including status-discriminated availability, nullable unavailable values, signed decimal residual rates, and the exported `VaultCompositionYieldBreakdown` type ([#12088](https://github.com/MetaMask/core/pull/12088))
+
 ### Changed
 
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+### Fixed
+
+- Align `fetchInterestHistory`, `fetchApyHistory`, and `fetchVaultComposition` cache keys with their Messenger argument shapes, and use a 15-minute stale time for interest history ([#12088](https://github.com/MetaMask/core/pull/12088))
+- Allow vault composition yield breakdowns to preserve unrecognized `unavailable_reason` values returned by the API ([#12088](https://github.com/MetaMask/core/pull/12088))
 
 ## [2.6.0]
 

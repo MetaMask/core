@@ -4,9 +4,9 @@ import type { Caip19AssetId, ChainId, FungibleAssetBalance } from '../types.js';
 import { isNativeAssetId } from './native-assets.js';
 
 /**
- * Balance-row metadata the Accounts API / Snap attaches to Stellar native XLM
- * and XRPL native XRP. Seeded at zero so an unfunded account still has a
- * well-formed native row instead of a bare `{ amount: '0' }`.
+ * Balance-row metadata the Accounts API / Snap attaches to Stellar native XLM.
+ * Seeded at zero so an unfunded account still has a well-formed native row
+ * instead of a bare `{ amount: '0' }`.
  */
 export const STELLAR_NATIVE_ZERO_BALANCE_METADATA = {
   minimumReserveBalance: '0',
@@ -14,11 +14,14 @@ export const STELLAR_NATIVE_ZERO_BALANCE_METADATA = {
 } as const;
 
 /**
- * Alias for XRPL native zero metadata — same shape as Stellar natives
- * (`spendableBalance` / `minimumReserveBalance`).
+ * Balance-row metadata the XRPL Snap attaches to native XRP.
+ * Seeded at zero so an unfunded account still has a well-formed native row
+ * instead of a bare `{ amount: '0' }`.
  */
-export const XRPL_NATIVE_ZERO_BALANCE_METADATA =
-  STELLAR_NATIVE_ZERO_BALANCE_METADATA;
+export const XRPL_NATIVE_ZERO_BALANCE_METADATA = {
+  minimumReserveBalance: '0',
+  spendableBalance: '0',
+} as const;
 
 /**
  * Balance-row metadata the Accounts API attaches to Stellar trustlines.
@@ -57,6 +60,13 @@ export function getZeroNativeAssetBalance(
     return {
       amount: '0',
       metadata: { ...STELLAR_NATIVE_ZERO_BALANCE_METADATA },
+    };
+  }
+
+  if (isXrplChain(chainId)) {
+    return {
+      amount: '0',
+      metadata: { ...XRPL_NATIVE_ZERO_BALANCE_METADATA },
     };
   }
 

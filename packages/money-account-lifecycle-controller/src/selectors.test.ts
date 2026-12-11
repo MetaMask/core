@@ -80,7 +80,7 @@ function buildState(
 ): MoneyAccountLifecycleControllerState {
   return {
     ...getDefaultMoneyAccountLifecycleControllerState(),
-    moneyAccounts: { [PREVIOUS_ADDRESS]: lifecycle },
+    moneyAccountLifecycles: { [PREVIOUS_ADDRESS]: lifecycle },
     bindingMigrations: {
       migrationId: '0x01',
       previousAddress: PREVIOUS_ADDRESS,

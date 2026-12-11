@@ -232,7 +232,9 @@ export const MOCK_XRP_ACCOUNT_1: Bip44Account<InternalAccount> = {
       type: KeyringAccountEntropyTypeOption.Mnemonic,
       id: MOCK_HD_KEYRING_2.metadata.id,
       groupIndex: 0,
-      derivationPath: `m/44'/144'/0'`,
+      // XRPL secp256k1 account index 0 — matches xrpl-wallet-snap
+      // `getDerivationPath(0)` → `m/44'/144'/0'/0/0`.
+      derivationPath: `m/44'/144'/0'/0/0`,
     },
   },
   methods: XRP_METHODS,
@@ -250,7 +252,7 @@ export const MOCK_XRP_ACCOUNT_1: Bip44Account<InternalAccount> = {
 export const MOCK_XRP_DISCOVERED_ACCOUNT_1: DiscoveredAccount = {
   type: 'bip44',
   scopes: [XrpScope.Mainnet],
-  derivationPath: `m/44'/144'/0'`,
+  derivationPath: `m/44'/144'/0'/0/0`,
 };
 
 export const MOCK_BTC_P2TR_DISCOVERED_ACCOUNT_1: DiscoveredAccount = {
