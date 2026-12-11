@@ -1727,7 +1727,7 @@ describe('VendorOnboardingController', () => {
   });
 
   describe('getPartnerEmail', () => {
-    it('reads the verified email from a token for the vendor without recording consent', async () => {
+    it('records identity-sharing consent and reads the verified email from a token for the vendor', async () => {
       await withController(async ({ controller, handlers }) => {
         handlers.getPartnerIdentityToken.mockResolvedValue(
           partnerTokenFor('ann@example.com'),
@@ -1736,7 +1736,10 @@ describe('VendorOnboardingController', () => {
         const email = await controller.getPartnerEmail({ vendor: 'kalshi' });
 
         expect(email).toBe('ann@example.com');
-        expect(handlers.putIdentitySharingConsent).not.toHaveBeenCalled();
+        expect(handlers.putIdentitySharingConsent).toHaveBeenCalledWith({
+          audience: 'kalshi',
+          granted: true,
+        });
         expect(handlers.getPartnerIdentityToken).toHaveBeenCalledWith(
           ['email'],
           'kalshi',
