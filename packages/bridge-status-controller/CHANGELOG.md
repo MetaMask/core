@@ -19,12 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - TransactionPayController started throwing "MetaMask Pay: Missing quote" whenever a tx had `paymentOverride` and only a no-op quote
   - BridgeStatusController was tagging post-swap Money deposits with `paymentOverride = MoneyAccount` even when gas is sponsored on Monad, and Pay only needs a no-op, which caused transaction publishing to fail
 
-### Fixed
-
-- Remove `paymentOverride` from deposit MM Pay transaction config so it's treated as a direct route ([#12082](https://github.com/MetaMask/core/pull/12082))
-  - TransactionPayController started throwing "MetaMask Pay: Missing quote" whenever a tx had `paymentOverride` and only a no-op quote
-  - BridgeStatusController was tagging post-swap Money deposits with `paymentOverride = MoneyAccount` even when gas is sponsored on Monad, and Pay only needs a no-op, which caused transaction publishing to fail
-
 ## [80.1.1]
 
 ### Changed
