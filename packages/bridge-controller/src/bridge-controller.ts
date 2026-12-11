@@ -326,6 +326,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
 
   readonly #getShouldYieldAfterFirstQuote?: () => boolean;
   readonly #getShouldFetchFirstQuoteImmediately?: () => boolean;
+  readonly #getShouldWriteQuoteBeforeFees?: () => boolean;
 
   #initialFetch?: Promise<void>;
 
@@ -342,6 +343,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     getUseAssetsControllerForRates,
     getShouldYieldAfterFirstQuote,
     getShouldFetchFirstQuoteImmediately,
+    getShouldWriteQuoteBeforeFees,
   }: {
     messenger: BridgeControllerMessenger;
     state?: Partial<BridgeControllerState>;
@@ -369,6 +371,12 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     getShouldYieldAfterFirstQuote?: () => boolean;
     /** When it returns true, the first quote fetch starts without waiting for the first poll. */
     getShouldFetchFirstQuoteImmediately?: () => boolean;
+    /**
+     * When it returns true, streamed quotes are written to state before their network fees
+     * (L1 gas or non-EVM Snap fees) are appended, and the fees are patched in once they resolve.
+     * Only applies to single quote requests. quotesLoadingStatus stays LOADING until all fees resolve.
+     */
+    getShouldWriteQuoteBeforeFees?: () => boolean;
   }) {
     super({
       name: BRIDGE_CONTROLLER_NAME,
@@ -395,6 +403,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     this.#getShouldYieldAfterFirstQuote = getShouldYieldAfterFirstQuote;
     this.#getShouldFetchFirstQuoteImmediately =
       getShouldFetchFirstQuoteImmediately;
+    this.#getShouldWriteQuoteBeforeFees = getShouldWriteQuoteBeforeFees;
 
     this.messenger.registerMethodActionHandlers(
       this,
@@ -1118,6 +1127,71 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
      * before setting quotesLoadingStatus to FETCHED
      */
     const pendingFeeAppendPromises = new Set<Promise<void>>();
+    const trackFeeAppendPromise = (feeAppendPromise: Promise<void>): void => {
+      pendingFeeAppendPromises.add(feeAppendPromise);
+      feeAppendPromise
+        .catch((error) => {
+          // Catch errors to prevent them from breaking stream processing
+          console.error('Error appending fees to quote', error);
+        })
+        .finally(() => {
+          pendingFeeAppendPromises.delete(feeAppendPromise);
+        });
+    };
+    const shouldWriteQuoteBeforeFees =
+      quoteRequests.length === 1 &&
+      Boolean(this.#getShouldWriteQuoteBeforeFees?.());
+
+    const addQuotes = async (quotes: QuoteResponse[]): Promise<void> => {
+      if (quotes.length > 0) {
+        validQuotesCounter += 1;
+        traceProviderFirstResult(quotes[0].quote);
+      }
+      this.update((state) => {
+        // Clear previous quotes and quotes load time when first quote in the current
+        // polling loop is received
+        // This enables clients to continue showing the previous quotes while new
+        // quotes are loading
+        // Note: If there are no valid quotes until the 2nd fetch, quotesInitialLoadTime will be > refreshRate
+        if (validQuotesCounter === 1) {
+          state.quotes = DEFAULT_BRIDGE_CONTROLLER_STATE.quotes;
+          if (!state.quotesInitialLoadTime && this.#quotesFirstFetched) {
+            // Set the initial load time after the first quote is received
+            state.quotesInitialLoadTime = Date.now() - this.#quotesFirstFetched;
+          }
+        }
+        state.quotes = [...state.quotes, ...quotes];
+      });
+      if (
+        validQuotesCounter === 1 &&
+        quotes.length > 0 &&
+        this.#getShouldYieldAfterFirstQuote?.()
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+
+    const patchFees = async (quote: QuoteResponse): Promise<void> => {
+      const [quoteWithFees] = await appendFeesToQuotes(
+        quote.chainId,
+        [quote],
+        this.messenger,
+        this.#getLayer1GasFee,
+        selectedAccount,
+      );
+      if (signal?.aborted || !quoteWithFees) {
+        return;
+      }
+      this.update((state) => {
+        const index = state.quotes.findIndex(
+          ({ quote: { requestId } }) => requestId === quote.quote.requestId,
+        );
+        // The quote is gone if a newer stream replaced the quotes list
+        if (index !== -1) {
+          state.quotes[index] = quoteWithFees;
+        }
+      });
+    };
 
     await fetchBridgeQuoteStream(
       this.#fetchFn,
@@ -1131,52 +1205,26 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
         onQuoteValidationFailure: (validationFailures) =>
           this.#trackQuoteValidationFailures(validationFailures, featureId),
         onValidQuoteReceived: async (quote: QuoteResponse) => {
+          if (shouldWriteQuoteBeforeFees) {
+            await addQuotes([quote]);
+            // Not awaited so fee lookups don't block parsing the next quote
+            // onClose waits for pendingFeeAppendPromises before setting FETCHED
+            trackFeeAppendPromise(patchFees(quote));
+            return;
+          }
           const feeAppendPromise = (async () => {
-            const quotesWithFees = await appendFeesToQuotes(
-              quote.chainId,
-              [quote],
-              this.messenger,
-              this.#getLayer1GasFee,
-              selectedAccount,
+            await addQuotes(
+              await appendFeesToQuotes(
+                quote.chainId,
+                [quote],
+                this.messenger,
+                this.#getLayer1GasFee,
+                selectedAccount,
+              ),
             );
-            if (quotesWithFees.length > 0) {
-              validQuotesCounter += 1;
-              traceProviderFirstResult(quote.quote);
-            }
-            this.update((state) => {
-              // Clear previous quotes and quotes load time when first quote in the current
-              // polling loop is received
-              // This enables clients to continue showing the previous quotes while new
-              // quotes are loading
-              // Note: If there are no valid quotes until the 2nd fetch, quotesInitialLoadTime will be > refreshRate
-              if (validQuotesCounter === 1) {
-                state.quotes = DEFAULT_BRIDGE_CONTROLLER_STATE.quotes;
-                if (!state.quotesInitialLoadTime && this.#quotesFirstFetched) {
-                  // Set the initial load time after the first quote is received
-                  state.quotesInitialLoadTime =
-                    Date.now() - this.#quotesFirstFetched;
-                }
-              }
-              state.quotes = [...state.quotes, ...quotesWithFees];
-            });
-            if (
-              validQuotesCounter === 1 &&
-              quotesWithFees.length > 0 &&
-              this.#getShouldYieldAfterFirstQuote?.()
-            ) {
-              await new Promise((resolve) => setTimeout(resolve, 0));
-            }
           })();
-          pendingFeeAppendPromises.add(feeAppendPromise);
-          feeAppendPromise
-            .catch((error) => {
-              // Catch errors to prevent them from breaking stream processing
-              // If appendFeesToQuotes throws, the state update never happens, so no invalid entry is added
-              console.error('Error appending fees to quote', error);
-            })
-            .finally(() => {
-              pendingFeeAppendPromises.delete(feeAppendPromise);
-            });
+          // If appendFeesToQuotes throws, the state update never happens, so no invalid entry is added
+          trackFeeAppendPromise(feeAppendPromise);
           // Await the promise to ensure errors are caught and handled before continuing
           // The promise is also tracked in pendingFeeAppendPromises for onClose to wait for
           await feeAppendPromise;
