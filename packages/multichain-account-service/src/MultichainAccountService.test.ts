@@ -1811,6 +1811,39 @@ describe('MultichainAccountService', () => {
       expect(groupStatusChange).toHaveBeenCalledTimes(1);
       expect(groupStatusChange).toHaveBeenCalledWith(group?.id, 'aligned');
     });
+
+    it('publishes misaligned on re-enable before alignment can fail', async () => {
+      const { service, rootMessenger } = await setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+      });
+      const wallet = service.getMultichainAccountWallet({
+        entropySource: MOCK_HD_KEYRING_1.metadata.id,
+      });
+      const group = wallet.getMultichainAccountGroup(0);
+      await service.setBasicFunctionality(false);
+      expect(group?.status).toBe('aligned');
+
+      const groupStatusChange = vi.fn();
+      rootMessenger.subscribe(
+        'MultichainAccountService:groupStatusChange',
+        groupStatusChange,
+      );
+      const alignmentError = new Error('Alignment failed');
+      const alignWallets = vi
+        .spyOn(service, 'alignWallets')
+        .mockRejectedValueOnce(alignmentError);
+
+      await expect(service.setBasicFunctionality(true)).rejects.toThrow(
+        alignmentError,
+      );
+
+      expect(group?.status).toBe('misaligned');
+      expect(groupStatusChange).toHaveBeenCalledExactlyOnceWith(
+        group?.id,
+        'misaligned',
+      );
+      expect(groupStatusChange).toHaveBeenCalledBefore(alignWallets);
+    });
   });
 
   describe('AccountProviderWrapper', () => {
