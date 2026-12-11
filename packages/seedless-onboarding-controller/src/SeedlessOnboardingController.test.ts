@@ -9547,8 +9547,14 @@ describe('SeedlessOnboardingController', () => {
               statusCode: 401,
             });
             mockRefreshJWTToken.mockImplementationOnce(async () => {
-              // @ts-expect-error - simulate concurrent rotation while refresh is in flight
-              controller.update((state) => {
+              // Avoid calling protected BaseController.update from the test.
+              (
+                controller as unknown as {
+                  update: (
+                    fn: (state: { refreshToken?: string }) => void,
+                  ) => void;
+                }
+              ).update((state) => {
                 state.refreshToken = 'rotated-refresh-token';
               });
               throw httpError;
