@@ -1324,6 +1324,61 @@ describe('MultichainAccountWallet', () => {
       expect(providers[1].createAccounts).not.toHaveBeenCalled();
     });
 
+    it('tracks alignment for a large range without exhausting the call stack', async () => {
+      const groupCount = 10_000;
+      const evmAccounts = Array.from({ length: groupCount }, (_, groupIndex) =>
+        MockAccountBuilder.from(MOCK_WALLET_1_EVM_ACCOUNT)
+          .withGroupIndex(groupIndex)
+          .withUuid()
+          .get(),
+      );
+      const { wallet, providers } = setup({ accounts: [evmAccounts, []] });
+      const groups = wallet.getMultichainAccountGroups();
+      let statusesDuringAlignment: Set<string> | undefined;
+      providers[1].createAccounts.mockImplementationOnce(async () => {
+        statusesDuringAlignment = new Set(groups.map((group) => group.status));
+        return [];
+      });
+
+      await wallet.alignAccounts();
+
+      expect(groups).toHaveLength(groupCount);
+      expect(statusesDuringAlignment).toStrictEqual(
+        new Set(['in-progress:alignment']),
+      );
+      expect(new Set(groups.map((group) => group.status))).toStrictEqual(
+        new Set(['misaligned']),
+      );
+    });
+
+    it('reports every group status failure after alignment work finishes', async () => {
+      const evmAccount1 = MockAccountBuilder.from(MOCK_WALLET_1_EVM_ACCOUNT)
+        .withGroupIndex(1)
+        .withUuid()
+        .get();
+      const { wallet, providers } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT, evmAccount1], []],
+      });
+      const [, solProvider] = providers;
+      const firstFailure = new Error('Could not settle the first group');
+      const secondFailure = new Error('Could not settle the second group');
+      solProvider.createAccounts.mockImplementationOnce(async () => {
+        solProvider.isAligned
+          .mockImplementationOnce(() => {
+            throw firstFailure;
+          })
+          .mockImplementationOnce(() => {
+            throw secondFailure;
+          });
+        return [];
+      });
+
+      await expect(wallet.alignAccounts()).rejects.toMatchObject({
+        name: 'AggregateError',
+        errors: [firstFailure, secondFailure],
+      });
+    });
+
     it('tracks in-progress:alignment on unaligned groups while providers run and settles afterward', async () => {
       const evmAccount0 = MockAccountBuilder.from(MOCK_HD_ACCOUNT_1)
         .withEntropySource(MOCK_HD_KEYRING_1.metadata.id)

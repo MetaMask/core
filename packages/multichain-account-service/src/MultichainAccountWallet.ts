@@ -15,7 +15,7 @@ import {
 import type { TraceCallback, TraceRequest } from '@metamask/controller-utils';
 import { AccountCreationType } from '@metamask/keyring-api';
 import type { EntropySourceId, KeyringAccount } from '@metamask/keyring-api';
-import { assert } from '@metamask/utils';
+import { assert, createDeferredPromise } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 
 import {
@@ -749,17 +749,36 @@ export class MultichainAccountWallet<
     status: 'in-progress:create-accounts' | 'in-progress:alignment',
     operation: () => Promise<Return>,
   ): Promise<Return> {
-    // `withState` is a scoped wrapper (enter -> await -> finally finalize), so
-    // to keep every group in `status` for the entire `operation`, we nest their
-    // calls around `operation` from the inside out. Iterating in reverse ensures
-    // groups enter `status` in their original index order (0, 1, ...).
-    let run = operation;
-    for (let i = groups.length - 1; i >= 0; i--) {
-      const group = groups[i];
-      const next = run;
-      run = async (): Promise<Return> => await group.withState(status, next);
+    // Enter each group scope before starting work. Release them all together
+    // when the operation finishes, even if it throws.
+    const { promise: finished, resolve: release } = createDeferredPromise();
+    const groupStatesSettled = Promise.allSettled(
+      groups.map((group) => group.withState(status, () => finished)),
+    );
+    let result: Return;
+    let groupStateResults: PromiseSettledResult<void>[];
+    try {
+      result = await operation();
+    } finally {
+      release();
+      groupStateResults = await groupStatesSettled;
     }
-    return await run();
+    const failures: unknown[] = [];
+    for (const groupStateResult of groupStateResults) {
+      if (groupStateResult.status === 'rejected') {
+        failures.push(groupStateResult.reason);
+      }
+    }
+    if (failures.length === 1) {
+      throw failures[0];
+    }
+    if (failures.length > 1) {
+      throw new AggregateError(
+        failures,
+        'Failed to settle account group statuses',
+      );
+    }
+    return result;
   }
 
   /**
