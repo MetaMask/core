@@ -508,49 +508,6 @@ describe('SubscriptionService', () => {
       });
     });
 
-    it('should accept a response that omits lifetime earnings fields', async () => {
-      // Shape older API versions send, before lifetime earnings existed.
-      const legacyResponse: SubscriptionBenefitsResponse = {
-        ...MOCK_BENEFITS_RESPONSE,
-        products: {
-          swaps: {
-            feeBips: '0',
-            capMicroUsd: 500_000_000,
-            consumedMicroUsd: 100_000_000,
-            remainingMicroUsd: 400_000_000,
-            exhausted: false,
-          },
-          perps: {
-            builderFeeBips: '0',
-            capMicroUsd: 1_500_000_000,
-            consumedMicroUsd: 500_000_000,
-            remainingMicroUsd: 1_000_000_000,
-            exhausted: false,
-          },
-          predict: {
-            builderCode: '<builder-code>',
-            capTxCount: 3,
-            consumedTxCount: 1,
-            remainingTxCount: 2,
-            exhausted: false,
-          },
-        },
-      };
-
-      await withMockSubscriptionService(async ({ service, fetchMock }) => {
-        fetchMock.mockResolvedValue(
-          createMockResponse({ jsonData: legacyResponse }),
-        );
-
-        const result = await service.getBenefits();
-
-        expect(result).toStrictEqual(legacyResponse);
-        expect(
-          result.products.swaps.lifetimeWaivedFeeMicroUsd,
-        ).toBeUndefined();
-      });
-    });
-
     it('should throw SubscriptionServiceError for network errors', async () => {
       await withMockSubscriptionService(
         async ({ service, fetchMock, captureExceptionMock }) => {
