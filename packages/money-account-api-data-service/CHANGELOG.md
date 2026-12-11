@@ -7,14 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
+## [3.0.0]
 
 ### Added
 
-- Add required `yield_breakdown` support to `VaultCompositionResponse`, including status-discriminated availability, nullable unavailable values, signed decimal residual rates, and the exported `VaultCompositionYieldBreakdown` type ([#12088](https://github.com/MetaMask/core/pull/12088))
+- **BREAKING:** Add required `yield_breakdown` support to `VaultCompositionResponse`, including status-discriminated availability, nullable unavailable values, signed decimal residual rates, and the exported `VaultCompositionYieldBreakdown` type ([#12088](https://github.com/MetaMask/core/pull/12088))
 
 ### Changed
 
@@ -162,7 +159,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fetch cursor-paginated cash-flow history (`fetchHistory`)
   - Fetch vault exchange-rate time series (`fetchRateHistory`)
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.6.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@3.0.0...HEAD
+[3.0.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.6.0...@metamask/money-account-api-data-service@3.0.0
 [2.6.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.5.0...@metamask/money-account-api-data-service@2.6.0
 [2.5.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.4.0...@metamask/money-account-api-data-service@2.5.0
 [2.4.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-api-data-service@2.3.1...@metamask/money-account-api-data-service@2.4.0
