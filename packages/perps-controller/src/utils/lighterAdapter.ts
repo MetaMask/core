@@ -34,6 +34,7 @@ import type {
   OrderFill,
   PerpsMarketData,
   Position,
+  PositionTriggerOrder,
   PriceUpdate,
   PublicTrade,
   TriggerOrderType,
@@ -50,6 +51,10 @@ import type {
   LighterWsUserStats,
 } from '../types/lighter-types.js';
 import { calculateOpenInterestUSD } from './marketDataTransform.js';
+import {
+  buildPositionTriggerOrderFromOrder,
+  resolvePositionTriggerSummaryPrice,
+} from './orderTypes.js';
 import {
   buildPublicTrade,
   sortPublicTradesNewestFirst,
@@ -811,6 +816,84 @@ export function adaptPositionFromLighter(
   };
 }
 
+/**
+ * Keep `parentOrderId` only while the parent order is still open. Once an
+ * entry fills, its TP/SL are ordinary position protection and must no longer
+ * read as children of a resting order (matches Hyperliquid).
+ *
+ * @param orders - Open orders adapted from Lighter.
+ * @returns The orders, without links to parents that are no longer open.
+ */
+export function dropFilledParentLinks(orders: Order[]): Order[] {
+  const openIds = new Set(orders.map((order) => order.orderId));
+  return orders.map((order) => {
+    if (!order.parentOrderId || openIds.has(order.parentOrderId)) {
+      return order;
+    }
+    const { parentOrderId: _filledParent, ...rest } = order;
+    return rest;
+  });
+}
+
+/**
+ * Attach open reduce-only trigger orders to the positions they close.
+ *
+ * Lighter account payloads carry no TP/SL, so the protection is read from the
+ * open orders. Orders that still carry a `parentOrderId` (the TP/SL of a
+ * resting entry) are excluded, so callers pass orders already normalized by
+ * `dropFilledParentLinks`.
+ *
+ * @param positions - Adapted positions without TP/SL.
+ * @param orders - Open orders, or undefined while they are unknown.
+ * @returns Positions with TP/SL fields, unchanged when orders are unknown.
+ */
+export function attachLighterPositionTriggers(
+  positions: Position[],
+  orders: Order[] | undefined,
+): Position[] {
+  if (!orders) {
+    return positions;
+  }
+  return positions.map((position) => {
+    const closeSide = parseFloat(position.size) > 0 ? 'sell' : 'buy';
+    const triggers = orders
+      .filter(
+        (order) =>
+          order.symbol === position.symbol &&
+          order.reduceOnly &&
+          order.side === closeSide &&
+          !order.parentOrderId,
+      )
+      .map((order) =>
+        buildPositionTriggerOrderFromOrder({
+          order,
+          positionSize: position.size,
+          entryPrice: position.entryPrice,
+        }),
+      )
+      .filter((trigger): trigger is PositionTriggerOrder => Boolean(trigger));
+    const takeProfitOrders = triggers.filter(
+      (trigger) => trigger.direction === 'take_profit',
+    );
+    const stopLossOrders = triggers.filter(
+      (trigger) => trigger.direction === 'stop',
+    );
+    return {
+      ...position,
+      takeProfitOrders,
+      stopLossOrders,
+      takeProfitCount: takeProfitOrders.length,
+      stopLossCount: stopLossOrders.length,
+      takeProfitPrice: resolvePositionTriggerSummaryPrice({
+        triggerOrders: takeProfitOrders,
+      }),
+      stopLossPrice: resolvePositionTriggerSummaryPrice({
+        triggerOrders: stopLossOrders,
+      }),
+    };
+  });
+}
+
 // ============================================================================
 // Account Transformation
 // ============================================================================
@@ -1048,6 +1131,13 @@ export function adaptOrderFromLighter(
   const triggerMeta = triggerTypeMeta[order.type];
   const placementType =
     order.type === 'market' || order.type === 'twap' ? order.type : 'limit';
+  // The venue links by number or exact decimal string; absent is 0 or '0'.
+  // Number() rounds the string like `orderIndex`, so the result compares to
+  // the `orderId` of the parent.
+  const parentIndex = Math.max(
+    order.parentOrderIndex ?? 0,
+    Number(order.parentOrderId) || 0,
+  );
 
   return {
     orderId: String(order.orderIndex),
@@ -1075,6 +1165,7 @@ export function adaptOrderFromLighter(
     timestamp:
       order.timestamp < 1e12 ? order.timestamp * 1000 : order.timestamp,
     reduceOnly: Boolean(order.reduceOnly),
+    ...(parentIndex > 0 ? { parentOrderId: String(parentIndex) } : {}),
     providerId: 'lighter',
   };
 }

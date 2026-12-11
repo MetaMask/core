@@ -892,6 +892,126 @@ describe('LighterProvider', () => {
       });
     });
 
+    describe('position TP/SL', () => {
+      const takeProfitRow = {
+        orderIndex: 777,
+        clientOrderIndex: 2,
+        marketIndex: 1,
+        ownerAccountIndex: 28,
+        initialBaseAmount: '0.1',
+        remainingBaseAmount: '0.1',
+        price: '99000',
+        triggerPrice: '100000',
+        isAsk: true,
+        type: 'take-profit',
+        timeInForce: 'immediate-or-cancel',
+        reduceOnly: 1,
+        status: 'open',
+        orderExpiry: 0,
+        timestamp: 1700000000000,
+      };
+
+      it('does not read orders, or start key setup, without a ready trading key', async () => {
+        const { provider, clientInstance } = buildProvider();
+
+        const positions = await provider.getPositions();
+
+        expect(positions[0]).toMatchObject({ takeProfitCount: 0 });
+        expect(clientInstance.getActiveOrders).not.toHaveBeenCalled();
+      });
+
+      it('attaches TP/SL from open orders once a trading key is ready', async () => {
+        const { provider, clientInstance } = buildProvider();
+        await provider.initialize();
+        await provider.getOpenOrders();
+        clientInstance.getActiveOrders.mockResolvedValue({
+          code: 200,
+          orders: [takeProfitRow],
+        });
+
+        const positions = await provider.getPositions();
+
+        expect(positions[0]).toMatchObject({
+          symbol: 'BTC',
+          takeProfitPrice: '100000',
+          takeProfitCount: 1,
+          stopLossCount: 0,
+        });
+      });
+
+      it('resolves market symbols before matching TP/SL when markets are not loaded', async () => {
+        const { provider, clientInstance } = buildProvider();
+        clientInstance.getActiveOrders.mockResolvedValue({
+          code: 200,
+          orders: [takeProfitRow],
+        });
+        await provider.getOpenOrders();
+
+        const positions = await provider.getPositions();
+
+        expect(positions[0]).toMatchObject({
+          symbol: 'BTC',
+          takeProfitPrice: '100000',
+          takeProfitCount: 1,
+        });
+      });
+
+      it('skips the orders read when protection is not requested', async () => {
+        const { provider, clientInstance } = buildProvider();
+        await provider.initialize();
+        await provider.getOpenOrders();
+        clientInstance.getActiveOrders.mockClear();
+
+        await provider.getPositions({ includeProtection: false });
+
+        expect(clientInstance.getActiveOrders).not.toHaveBeenCalled();
+      });
+
+      it.each([false, true])(
+        'rejects instead of returning the old wallet positions when the wallet switches during the orders read (throwOnUnavailable: %s)',
+        async (throwOnUnavailable) => {
+          const { provider, clientInstance, getUserAddressMock } =
+            buildProvider();
+          await provider.initialize();
+          await provider.getOpenOrders();
+          const heldOrders = createDeferred<{
+            code: number;
+            orders: never[];
+          }>();
+          clientInstance.getActiveOrders.mockImplementationOnce(
+            () => heldOrders.promise as never,
+          );
+
+          const positions = provider
+            .getPositions({ throwOnUnavailable })
+            .catch((error: unknown) => error);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          getUserAddressMock.mockReturnValue(
+            '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          );
+          await provider.getOpenOrders().catch(() => undefined);
+          heldOrders.resolve({ code: 200, orders: [] });
+
+          expect(await positions).toBeInstanceOf(Error);
+        },
+      );
+
+      it('still returns positions when the orders read fails', async () => {
+        const { provider, clientInstance } = buildProvider();
+        await provider.initialize();
+        await provider.getOpenOrders();
+        clientInstance.getActiveOrders.mockRejectedValue(new Error('down'));
+
+        const positions = await provider.getPositions();
+
+        expect(positions).toHaveLength(1);
+        expect(positions[0]).toMatchObject({
+          symbol: 'BTC',
+          takeProfitCount: 0,
+        });
+      });
+    });
+
     it('preserves retired-market positions when risk metadata is zeroed', async () => {
       const built = buildProvider();
       const inactiveMarket = {

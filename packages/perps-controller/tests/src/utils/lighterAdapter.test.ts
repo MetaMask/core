@@ -5,6 +5,8 @@ import { convertKeysToCamelCase } from '../../../src/services/LighterClientServi
 import type {
   CrossMarginSummary,
   MarketDataFormatters,
+  Order,
+  Position,
 } from '../../../src/types/index.js';
 import type {
   LighterApiOrder,
@@ -27,6 +29,8 @@ import {
   adaptPositionFromLighter,
   adaptPriceUpdateFromLighter,
   adaptPriceUpdateFromLighterWsStat,
+  attachLighterPositionTriggers,
+  dropFilledParentLinks,
 } from '../../../src/utils/lighterAdapter.js';
 import { CAPTURED_MAINNET_50_TICK_TRADE_WIRE } from '../../fixtures/lighterMainnetSamples.js';
 
@@ -1513,6 +1517,260 @@ describe('lighterAdapter', () => {
       expect(() =>
         adaptOrderFromLighter({ ...order, status: 'venue-added-state' }, 'BTC'),
       ).toThrow('Invalid Lighter venue data');
+    });
+
+    it('maps a positive parent order index to parentOrderId', () => {
+      expect(
+        adaptOrderFromLighter({ ...order, parentOrderIndex: 500 }, 'BTC')
+          .parentOrderId,
+      ).toBe('500');
+    });
+
+    it('falls back to the parent order id string when there is no index', () => {
+      expect(
+        adaptOrderFromLighter({ ...order, parentOrderId: '777' }, 'BTC')
+          .parentOrderId,
+      ).toBe('777');
+    });
+
+    it('links an exact parent id above the safe integer range to the parent orderId', () => {
+      const parent = adaptOrderFromLighter(
+        { ...order, orderIndex: Number('9007199254740993') },
+        'BTC',
+      );
+      const child = adaptOrderFromLighter(
+        { ...order, parentOrderId: '9007199254740993' },
+        'BTC',
+      );
+
+      expect(child.parentOrderId).toBe(parent.orderId);
+    });
+
+    it.each([
+      ['an absent link', {}],
+      ['index 0', { parentOrderIndex: 0 }],
+      ["the '0' id sentinel", { parentOrderId: '0' }],
+      [
+        'index 0 with the sentinel',
+        { parentOrderIndex: 0, parentOrderId: '0' },
+      ],
+    ])('omits parentOrderId for %s', (_label, link) => {
+      const adapted = adaptOrderFromLighter({ ...order, ...link }, 'BTC');
+
+      expect(adapted).not.toHaveProperty('parentOrderId');
+    });
+  });
+
+  describe('attachLighterPositionTriggers', () => {
+    const longPosition: Position = {
+      symbol: 'ETH',
+      size: '0.5',
+      entryPrice: '2000',
+      positionValue: '1000',
+      unrealizedPnl: '0',
+      marginUsed: '333',
+      leverage: { type: 'cross', value: 3 },
+      liquidationPrice: null,
+      maxLeverage: 25,
+      returnOnEquity: '0',
+      takeProfitCount: 0,
+      stopLossCount: 0,
+      providerId: 'lighter',
+    };
+    const shortPosition: Position = { ...longPosition, size: '-0.5' };
+
+    const trigger = (overrides: Partial<Order>): Order => ({
+      orderId: '1',
+      symbol: 'ETH',
+      side: 'sell',
+      orderType: 'market',
+      triggerOrderType: 'take_profit_market',
+      isTrigger: true,
+      size: '0.5',
+      originalSize: '0.5',
+      price: '2376',
+      triggerPrice: '2400',
+      filledSize: '0',
+      remainingSize: '0.5',
+      status: 'open',
+      timestamp: 1,
+      reduceOnly: true,
+      providerId: 'lighter',
+      ...overrides,
+    });
+    const takeProfit = trigger({ orderId: 'tp' });
+    const stopLoss = trigger({
+      orderId: 'sl',
+      triggerOrderType: 'stop_market',
+      price: '1782',
+      triggerPrice: '1800',
+    });
+
+    it('returns positions unchanged while orders are unknown', () => {
+      const positions = [longPosition];
+
+      expect(attachLighterPositionTriggers(positions, undefined)).toBe(
+        positions,
+      );
+    });
+
+    it('attaches a take profit and a stop loss to a long', () => {
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        [takeProfit, stopLoss],
+      );
+
+      expect(position).toMatchObject({
+        takeProfitPrice: '2400',
+        stopLossPrice: '1800',
+        takeProfitCount: 1,
+        stopLossCount: 1,
+        takeProfitOrders: [
+          { orderId: 'tp', direction: 'take_profit', isPartial: false },
+        ],
+        stopLossOrders: [{ orderId: 'sl', direction: 'stop' }],
+      });
+    });
+
+    it('attaches buy-side triggers to a short', () => {
+      const [position] = attachLighterPositionTriggers(
+        [shortPosition],
+        [
+          trigger({ orderId: 'tp', side: 'buy', triggerPrice: '1800' }),
+          trigger({
+            orderId: 'sl',
+            side: 'buy',
+            triggerOrderType: 'stop_market',
+            triggerPrice: '2400',
+          }),
+        ],
+      );
+
+      expect(position).toMatchObject({
+        takeProfitPrice: '1800',
+        stopLossPrice: '2400',
+        takeProfitCount: 1,
+        stopLossCount: 1,
+      });
+    });
+
+    it('sizes a zero-size trigger to the position', () => {
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        [trigger({ size: '0.0000' })],
+      );
+
+      expect(position.takeProfitOrders).toStrictEqual([
+        expect.objectContaining({ size: '0.5', isPartial: false }),
+      ]);
+    });
+
+    it('marks a trigger smaller than the position as partial', () => {
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        [trigger({ size: '0.2' })],
+      );
+
+      expect(position.takeProfitOrders?.[0].isPartial).toBe(true);
+    });
+
+    it('reports a count without a summary price for two take profits', () => {
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        [takeProfit, trigger({ orderId: 'tp2', triggerPrice: '2600' })],
+      );
+
+      expect(position.takeProfitCount).toBe(2);
+      expect(position.takeProfitPrice).toBeUndefined();
+    });
+
+    it.each([
+      ['the opening side', { side: 'buy' as const }],
+      ['a non-reduce-only order', { reduceOnly: false }],
+      ['another market', { symbol: 'BTC' }],
+      ['a non-trigger order', { isTrigger: false }],
+    ])('ignores %s', (_label, overrides) => {
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        [trigger(overrides)],
+      );
+
+      expect(position).toMatchObject({
+        takeProfitCount: 0,
+        stopLossCount: 0,
+        takeProfitOrders: [],
+        stopLossOrders: [],
+      });
+      expect(position.takeProfitPrice).toBeUndefined();
+    });
+
+    it('ignores the child of a still-open entry order', () => {
+      const entry = trigger({
+        orderId: 'entry',
+        side: 'buy',
+        orderType: 'limit',
+        isTrigger: false,
+        reduceOnly: false,
+      });
+      const child = trigger({ size: '0.0000', parentOrderId: 'entry' });
+
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        [entry, child],
+      );
+
+      expect(position.takeProfitCount).toBe(0);
+    });
+
+    it('counts the child once its entry order is no longer open', () => {
+      const child = trigger({ size: '0.0000', parentOrderId: 'entry' });
+
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        dropFilledParentLinks([child]),
+      );
+
+      expect(position.takeProfitCount).toBe(1);
+      expect(position.takeProfitPrice).toBe('2400');
+    });
+  });
+
+  describe('dropFilledParentLinks', () => {
+    const entry = {
+      orderId: 'entry',
+      symbol: 'ETH',
+      side: 'buy',
+      orderType: 'limit',
+      size: '0.5',
+      originalSize: '0.5',
+      price: '2000',
+      filledSize: '0',
+      remainingSize: '0.5',
+      status: 'open',
+      timestamp: 1,
+      providerId: 'lighter',
+    } as Order;
+    const child = {
+      ...entry,
+      orderId: 'child',
+      side: 'sell',
+      reduceOnly: true,
+      parentOrderId: 'entry',
+    } as Order;
+
+    it('keeps the link while the parent is open', () => {
+      expect(dropFilledParentLinks([entry, child])).toStrictEqual([
+        entry,
+        child,
+      ]);
+    });
+
+    it('removes the link once the parent is no longer open, without mutating the input', () => {
+      const [normalized] = dropFilledParentLinks([child]);
+
+      expect(normalized).not.toHaveProperty('parentOrderId');
+      expect(normalized.orderId).toBe('child');
+      expect(child.parentOrderId).toBe('entry');
     });
   });
 });
