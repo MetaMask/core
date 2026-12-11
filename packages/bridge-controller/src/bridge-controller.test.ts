@@ -135,7 +135,7 @@ const BRIDGE_CONTROLLER_ALLOWED_EXTERNAL_ACTIONS = [
   'NetworkController:findNetworkClientIdByChainId',
   'NetworkController:getNetworkClientById',
   'RemoteFeatureFlagController:getState',
-  'AssetsController:getExchangeRatesForBridge',
+  'AssetsController:getState',
 ] as const;
 
 const messengerCallMock = vi.fn();
@@ -542,6 +542,62 @@ describe('BridgeController', function () {
       },
     );
   });
+
+  it.each([
+    { useAssetsControllerForRates: true, expectedCurrency: 'eur' },
+    { useAssetsControllerForRates: false, expectedCurrency: 'gbp' },
+  ])(
+    'fetches asset exchange rates in the selected currency when useAssetsControllerForRates is $useAssetsControllerForRates',
+    async function ({ useAssetsControllerForRates, expectedCurrency }) {
+      vi.useFakeTimers();
+      await withController(
+        {
+          options: {
+            getUseAssetsControllerForRates: () => useAssetsControllerForRates,
+          },
+        },
+        async ({ rootMessenger }) => {
+          vi.spyOn(balanceUtils, 'hasSufficientBalance').mockResolvedValue(
+            true,
+          );
+          vi.spyOn(fetchUtils, 'fetchBridgeQuotes').mockResolvedValue({
+            quotes: [],
+            validationFailures: [],
+          });
+          messengerCallMock.mockReturnValue({
+            address: '0x123',
+            provider: vi.fn(),
+            remoteFeatureFlags: { bridgeConfig },
+            selectedCurrency: 'eur',
+            currentCurrency: 'gbp',
+          });
+
+          await rootMessenger.call(
+            'BridgeController:updateBridgeQuoteRequestParams',
+            {
+              srcChainId: '0x1',
+              destChainId: '0xa',
+              srcTokenAddress: '0x0000000000000000000000000000000000000000',
+              destTokenAddress: '0x1f9840a85d5af5bf1d1762f925bdaddc4201f984',
+              srcTokenAmount: '1000000000000000000',
+              slippage: 0.5,
+              walletAddress: '0x123',
+            },
+            metricsContext,
+          );
+          vi.advanceTimersToNextTimer();
+          await flushPromises();
+
+          expect(fetchAssetPricesSpy).toHaveBeenCalledTimes(1);
+          expect(fetchAssetPricesSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+              currencies: new Set([expectedCurrency, 'usd']),
+            }),
+          );
+        },
+      );
+    },
+  );
 
   it('updateBridgeQuoteRequestParams should trigger quote polling if request is valid', async function () {
     vi.useFakeTimers();

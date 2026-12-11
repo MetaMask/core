@@ -320,7 +320,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
    * Returns whether to use AssetsController for exchange rates.
    * Set via constructor option getUseAssetsControllerForRates; defaults to false.
    *
-   * @returns True when exchange rates should be read from AssetsController:getExchangeRatesForBridge.
+   * @returns True when exchange rates should be read from AssetsController.
    */
   readonly #getUseAssetsControllerForRates: () => boolean;
 
@@ -359,7 +359,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     traceFn: SwapTraceFunction<TraceName>;
     /**
      * When provided, called to determine whether to use AssetsController for exchange rates.
-     * When true, rates are read from AssetsController:getExchangeRatesForBridge instead of
+     * When true, rates are read from AssetsController instead of
      * MultichainAssetsRatesController, TokenRatesController, and CurrencyRateController.
      */
     getUseAssetsControllerForRates?: () => boolean;
@@ -642,8 +642,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     );
 
     const currency = this.#getUseAssetsControllerForRates()
-      ? this.messenger.call('AssetsController:getExchangeRatesForBridge')
-          .currentCurrency
+      ? this.messenger.call('AssetsController:getState').selectedCurrency
       : this.messenger.call('CurrencyRateController:getState').currentCurrency;
 
     if (assetIds.size === 0) {
