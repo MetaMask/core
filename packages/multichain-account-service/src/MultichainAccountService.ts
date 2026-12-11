@@ -219,8 +219,7 @@ export class MultichainAccountService {
           trace,
         ),
       ),
-      // Custom account providers that can be provided by the MetaMask client
-      // (e.g. XrpAccountProvider while XRPL is still feature-flagged / optional).
+      // Custom account providers that can be provided by the MetaMask client.
       ...providers,
     ];
     this.#assertUniqueProviderNames(this.#providers);
