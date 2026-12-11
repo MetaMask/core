@@ -28,21 +28,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
+    "audit-script": "node ./scripts/audit-script.ts",
     "build": "tsc --project tsconfig.build.json",
-    "build:clean": "rimraf dist && yarn build",
+    "build:docs": "typedoc",
     "lint": "yarn lint:oxlint && yarn lint:constraints && yarn lint:misc --check && yarn lint:dependencies --check && yarn lint:changelog",
     "lint:changelog": "auto-changelog validate --formatter oxfmt",
+    "lint:constraints": "yarn constraints",
+    "lint:dependencies": "yarn lint:dependencies:knip && yarn lint:dependencies:dedupe --check",
+    "lint:dependencies:knip": "knip --dependencies",
+    "lint:dependencies:dedupe": "yarn dedupe",
+    "lint:dependencies:fix": "yarn lint:dependencies:knip && yarn lint:dependencies:dedupe",
+    "lint:oxlint": "oxlint .",
     "lint:fix": "yarn lint:oxlint --fix && yarn lint:constraints --fix && yarn lint:misc --write && yarn lint:dependencies:fix && yarn lint:changelog --fix",
     "lint:misc": "oxfmt --ignore-path .gitignore",
-    "prepublishOnly": "yarn build:clean && yarn lint && yarn test",
     "test": "vitest",
-    "test:watch": "vitest --watch",
-    "lint:oxlint": "oxlint .",
-    "lint:constraints": "yarn constraints",
-    "lint:dependencies": "knip --dependencies && yarn lint:dependencies:dedupe --check",
-    "lint:dependencies:dedupe": "yarn dedupe",
-    "lint:dependencies:fix": "knip --dependencies && yarn lint:dependencies:dedupe",
-    "build:docs": "typedoc"
+    "test:watch": "vitest --watch"
   },
   "dependencies": {
     "@metamask/json-rpc-engine": "^11.0.0",
@@ -50,7 +50,8 @@
     "@metamask/utils": "^11.12.0"
   },
   "devDependencies": {
-    "@lavamoat/allow-scripts": "^2.3.1",
+    "@lavamoat/allow-scripts": "^5.1.1",
+    "@lavamoat/preinstall-always-fail": "^3.0.2",
     "@metamask/auto-changelog": "^7.1.0",
     "@metamask/network-controller": "37.0.0",
     "@metamask/oxlint-config": "^0.2.0",
@@ -59,6 +60,7 @@
     "@metamask/oxlint-config-typescript": "^0.2.0",
     "@metamask/oxlint-config-vitest": "^0.2.0",
     "@types/node": "^22.13.14",
+    "@types/yargs": "^17.0.35",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.1.2",
     "@yarnpkg/types": "^4.0.1",
@@ -67,11 +69,11 @@
     "oxfmt": "^0.72.0",
     "oxlint": "^1.85.0",
     "oxlint-tsgolint": "^7.0.2002",
-    "rimraf": "^3.0.2",
     "typedoc": "^0.26.11",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yargs": "^18.2.0"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
@@ -83,5 +85,23 @@
       "@metamask/network-controller>@metamask/config-registry-controller>@metamask/keyring-controller>ethereumjs-wallet>ethereum-cryptography>keccak": false,
       "@metamask/network-controller>@metamask/config-registry-controller>@metamask/keyring-controller>ethereumjs-wallet>ethereum-cryptography>secp256k1": false
     }
+  },
+  "scriptsConfig": {
+    "#default": "lavamoat/scripts.strict.json",
+    "audit-script": "lavamoat/scripts.yarn.json",
+    "build": "lavamoat/scripts.build.json",
+    "lint": "lavamoat/scripts.yarn.json",
+    "lint:changelog": "lavamoat/scripts.lint.json",
+    "lint:constraints": "lavamoat/scripts.yarn.json",
+    "lint:dependencies": "lavamoat/scripts.yarn.json",
+    "lint:dependencies:knip": "lavamoat/scripts.test.json",
+    "lint:dependencies:fix": "lavamoat/scripts.yarn.json",
+    "lint:dependencies:dedupe": "lavamoat/scripts.yarn.json",
+    "lint:oxlint": "lavamoat/scripts.lint.json",
+    "lint:fix": "lavamoat/scripts.yarn.json",
+    "lint:misc": "lavamoat/scripts.lint.json",
+    "prepack": "lavamoat/scripts.yarn.json",
+    "test": "lavamoat/scripts.test.json",
+    "test:watch": "lavamoat/scripts.test.json"
   }
 }
