@@ -27,6 +27,7 @@ import {
   validateTypedDataForPrototypePollution,
   validateTypedDataV1ForPrototypePollution,
   validateTypedMessageKeys,
+  validateVerifyingContract,
 } from './utils/validation.js';
 
 export type TransactionParams = {
@@ -395,6 +396,7 @@ export function createWalletMiddleware({
       context,
     );
     const version = SignTypedDataVersion.V3;
+    validateVerifyingContract(params[1]);
     const message = normalizeTypedMessage(params[1], version);
     validatePrimaryType(message);
     validateTypedDataForPrototypePollution(message);
@@ -439,6 +441,7 @@ export function createWalletMiddleware({
       context,
     );
     const version = SignTypedDataVersion.V4;
+    validateVerifyingContract(params[1]);
     const message = normalizeTypedMessage(params[1], version);
     validateTypedMessageKeys(message);
     validatePrimaryType(message);

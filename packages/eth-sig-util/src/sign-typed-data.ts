@@ -549,6 +549,12 @@ function coerceBytes(value: unknown): unknown {
  * Values that are already in a canonical format, and values that cannot be
  * encoded for the type, are returned unchanged.
  *
+ * The types are matched more strictly than by the `startsWith` checks of
+ * {@link encodeField}, on purpose. Types that only the encoder accepts, such as
+ * `bytes0`, `bytes33` and `int7`, are encoded for backwards compatibility, but
+ * their values are not coerced, so they are not changed by
+ * {@link normalizeTypedData}.
+ *
  * @param type - The type of the value.
  * @param value - The value to coerce.
  * @returns The coerced value.
@@ -587,7 +593,7 @@ function coerceAtomicValue(type: string, value: unknown): unknown {
  * @param types - All type definitions.
  * @param name - The name of the field to encode.
  * @param type - The type of the field being encoded.
- * @param value - The value to encode.
+ * @param rawValue - The value to encode.
  * @param version - The EIP-712 version the encoding should comply with.
  * @returns Encoded representation of the field.
  */
@@ -595,37 +601,14 @@ function encodeField(
   types: Record<string, MessageTypeProperty[]>,
   name: string,
   type: string,
-  value: unknown,
-  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
-): [type: string, value: bigint | boolean | string | Uint8Array] {
-  return encodeCoercedField(
-    types,
-    name,
-    type,
-    types[type] === undefined ? coerceAtomicValue(type, value) : value,
-    version,
-  );
-}
-
-/**
- * Encode a single field, after its value is coerced by {@link encodeField}.
- *
- * @param types - All type definitions.
- * @param name - The name of the field to encode.
- * @param type - The type of the field being encoded.
- * @param value - The value to encode.
- * @param version - The EIP-712 version the encoding should comply with.
- * @returns Encoded representation of the field.
- */
-function encodeCoercedField(
-  types: Record<string, MessageTypeProperty[]>,
-  name: string,
-  type: string,
-  // TODO: constrain type on `value`
-  value: any,
+  rawValue: unknown,
   version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
 ): [type: string, value: bigint | boolean | string | Uint8Array] {
   validateVersion(version, [SignTypedDataVersion.V3, SignTypedDataVersion.V4]);
+
+  // TODO: constrain type on `value`
+  let value: any =
+    types[type] === undefined ? coerceAtomicValue(type, rawValue) : rawValue;
 
   if (types[type] !== undefined) {
     return [
@@ -1002,9 +985,11 @@ function normalizeStruct(
     return data;
   }
 
-  const declarationCounts = new Map<unknown, number>();
+  // The names are counted as property keys, because names such as `1` and
+  // `'1'` read and write the same property.
+  const declarationCounts = new Map<string, number>();
   for (const field of fields) {
-    const name: unknown = isPlainObject(field) ? field.name : undefined;
+    const name = String(isPlainObject(field) ? field.name : undefined);
     declarationCounts.set(name, (declarationCounts.get(name) ?? 0) + 1);
   }
 
@@ -1017,9 +1002,9 @@ function normalizeStruct(
 
     const { name, type: fieldType } = field;
 
-    // A value that is declared more than once is encoded once for each
-    // declaration, possibly with different types, so it is not changed.
-    if (declarationCounts.get(name) !== 1) {
+    // A field whose name is declared more than once is encoded once for each
+    // declaration, possibly with different types, so its value is not changed.
+    if (declarationCounts.get(String(name)) !== 1) {
       continue;
     }
 
@@ -1055,9 +1040,9 @@ function normalizeStruct(
  * Only values that are not in a canonical format are changed:
  *
  * - `address`: values other than `0x`-prefixed, 40-digit hex strings are
- * converted to the `0x`-prefixed, 20-byte hex string that is signed. A `0X`
- * prefix is replaced with `0x`, and the case of the digits is kept. Other
- * values are converted to lowercase.
+ * converted to the lowercase, `0x`-prefixed, 20-byte hex string that is signed.
+ * The one exception is a 40-digit hex string with a `0X` prefix: only its
+ * prefix is replaced with `0x`, and the case of its digits is kept.
  * - `intN` and `uintN`: values other than safe integer numbers, decimal strings
  * without leading zeros, and `0x`-prefixed hex strings of at most 32 bytes are
  * converted to a decimal string.
@@ -1067,8 +1052,9 @@ function normalizeStruct(
  * - `string`: `null` is converted to an empty string.
  *
  * Values that cannot be encoded are not changed, so the encoder still throws
- * for them. Numbers in `string` fields are not changed either: they are encoded
- * as bytes rather than as text, and there is no string with the same encoding.
+ * for them. Numbers in `string` fields are not changed either, because they are
+ * encoded as raw bytes rather than as decimal text, and not every number has a
+ * UTF-8 string with the same encoding.
  * Fields and keys that are not declared in `types` are not changed, and
  * neither are fields whose name is declared more than once in the same type.
  *
