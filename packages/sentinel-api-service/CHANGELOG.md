@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@tanstack/query-core` from `^5.108.4` to `^5.108.7` ([#12123](https://github.com/MetaMask/core/pull/12123))
+
 ## [2.5.0]
 
 ### Added
