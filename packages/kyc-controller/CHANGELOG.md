@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `KycController.recordSessionDisclaimers` now rethrows non-409 errors from `KycService:submitSessionDisclaimers` instead of swallowing them ([#12057](https://github.com/MetaMask/core/pull/12057))
+- `VendorOnboardingController.getPartnerEmail` now mints the partner identity token through the same path as the other vendor calls, so it can return the verified email before a session exists. It records identity-sharing consent for the vendor's audience first, and still returns `undefined` when no token can be minted ([#12089](https://github.com/MetaMask/core/pull/12089))
 
 ## [6.0.0]
 
