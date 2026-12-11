@@ -506,9 +506,9 @@ export class MultichainAccountWallet<
         groupIndex,
         messenger: this.#messenger,
       });
+      group.init(groupState);
 
       this.#accountGroups.set(groupIndex, group);
-      group.init(groupState);
 
       this.#log(`Group created: [${group.id}]`);
 
