@@ -14,10 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: default-branch
     permissions:
-      contents: read
-      pull-requests: read
-      checks: read
-      statuses: read
       id-token: write
     steps:
       - name: Send Dependabot PR reminders

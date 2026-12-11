@@ -81,6 +81,9 @@ export const LIGHTER_TX_TYPE_WITHDRAW = 13;
 /** L2 transaction type: ModifyOrder (reprice/resize a resting order). */
 export const LIGHTER_TX_TYPE_MODIFY_ORDER = 17;
 
+/** L2 transaction type: ApproveIntegrator (authorize a partner's fees). */
+export const LIGHTER_TX_TYPE_APPROVE_INTEGRATOR = 45;
+
 /** USDC collateral asset index on zkLighter (asset indexing starts at 1). */
 export const LIGHTER_USDC_ASSET_INDEX = 1;
 
@@ -628,3 +631,222 @@ export const LIGHTER_CHASE_HANDLE_MAX_LENGTH = 128;
 
 /** Maximum duration of a post-only crossing-check book read. */
 export const LIGHTER_POST_ONLY_QUOTE_MAX_AGE_MS = 5_000;
+
+// ============================================================================
+// MetaMask tier move
+// ============================================================================
+
+/**
+ * Bounded policy for the automatic MetaMask tier move.
+ *
+ * The move is best-effort background work: it must never block or fail
+ * trading, so every failure postpones rather than retries immediately, and
+ * the endpoint's own rate limit (~8 changeAccountTier calls per minute) is
+ * respected with a dedicated budget on top of the shared REST budget.
+ */
+export const LIGHTER_TIER_MOVE_CONFIG = {
+  /** changeAccountTier calls the endpoint's budget allows per window. */
+  MaxCallsPerWindow: 8,
+  /** Sliding window the endpoint budget is counted over. */
+  BudgetWindowMs: 60_000,
+  /** First postpone after a transient failure; doubles per postpone. */
+  RetryBaseDelayMs: 60_000,
+  /** Longest postpone; a failure this old is retried again. */
+  RetryMaxDelayMs: 24 * 60 * 60 * 1000,
+  /** Hold after a venue 4xx refusal before the next attempt. */
+  ClientErrorHoldMs: 24 * 60 * 60 * 1000,
+} as const;
+
+/**
+ * MetaMask's per-client Lighter fee collector wallets, keyed by the client
+ * each belongs to. Source of truth: the Lighter partner thread with Hasan
+ * Bal (Dylan Butler's message, 2026-11-12); Lighter confirmed the fee
+ * collectors stay on the Standard tier:
+ *
+ * - terminal:  `0x29999016d65885315c8dd28e094a2c2011313660` (index 768703)
+ * - mobile:    `0x8b5a9b25cb3ffbda3c03c7ef6e93d2ffb96413ff` (index 768706)
+ * - extension: `0xe0b7373f12ba62cd696469126c9b8be22714d583` (index 768705)
+ *
+ * These are mainnet indexes, applied on every network: skipping an account
+ * can only leave its tier untouched, never damage it, while a network
+ * mismatch must not send a fee collector up a tier. The GUARD is the union
+ * of every client's collector, not the running client's entry — a fee
+ * collector wallet may connect through any client (e.g. someone opening
+ * the mobile fee wallet in Terminal), so per-repo injection would weaken
+ * it. Per-client builder-fee configuration, if ever needed, can be passed
+ * down separately; this skip list must stay the union.
+ */
+export const LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES = {
+  terminal: 768703,
+  mobile: 768706,
+  extension: 768705,
+} as const;
+
+/**
+ * Lighter account indexes that must NEVER be moved to the MetaMask tier:
+ * the union of every client's fee collector above.
+ */
+export const LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES: readonly number[] =
+  Object.values(LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES);
+
+// ============================================================================
+// MetaMask integrator fee
+// ============================================================================
+
+/**
+ * MetaMask's retail integrator fee on Lighter, in fee ticks (1e6 = 100%;
+ * 100 = 1 bp). Same rate as the HyperLiquid builder fee (10 bps): the
+ * unified fee resolver expresses discounts off this rate, so rewards and
+ * VIP discounts apply on Lighter the way they do on HyperLiquid.
+ */
+export const LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS = 1_000;
+
+/**
+ * Lighter's public Premium perps fees, the highest fee any tier pays
+ * (https://apidocs.lighter.xyz, `feeTiers`). The integrator floor keeps
+ * the account's TOTAL fee — the tier's venue fee plus the MetaMask
+ * integrator fee — from pricing below what a Premium account pays.
+ */
+export const LIGHTER_PREMIUM_MAKER_FEE_TICKS = 40;
+export const LIGHTER_PREMIUM_TAKER_FEE_TICKS = 280;
+
+/**
+ * The venue fee each private MetaMask tier charges, in fee ticks, per the
+ * Lighter partner thread. The integrator floor is derived from these
+ * constants (Premium fee minus tier fee) rather than from a live
+ * `accountLimits` read, so a stale or degraded tier read can never move
+ * the user's MetaMask fee; a venue-side change to a tier's fee updates
+ * these constants with it.
+ */
+export const LIGHTER_METAMASK_TIER_FEES = {
+  metamask_base: { makerFeeTicks: 50, takerFeeTicks: 50 },
+  metamask_vip: { makerFeeTicks: 30, takerFeeTicks: 30 },
+} as const;
+
+/**
+ * The lowest MetaMask integrator fee the account's tier allows, in fee
+ * ticks, per side: the tier's venue fee plus the integrator fee must
+ * reach Lighter's public Premium fee. Derived as
+ * `LIGHTER_PREMIUM_*_FEE_TICKS - LIGHTER_METAMASK_TIER_FEES[tier].*`,
+ * floored at zero — on MetaMask Base (venue 0.5 bps) the maker floor is
+ * negative, so any maker fee qualifies.
+ */
+export const LIGHTER_INTEGRATOR_FEE_FLOORS = {
+  metamask_base: {
+    makerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_MAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_base.makerFeeTicks,
+    ),
+    takerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_TAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_base.takerFeeTicks,
+    ),
+  },
+  metamask_vip: {
+    makerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_MAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_vip.makerFeeTicks,
+    ),
+    takerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_TAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_vip.takerFeeTicks,
+    ),
+  },
+} as const;
+
+/** Ticks in one basis point of integrator fee. */
+export const LIGHTER_FEE_TICKS_PER_BIP = 100;
+
+/**
+ * Integrators a client may have approved at once
+ * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
+ */
+export const LIGHTER_MAX_APPROVED_INTEGRATORS = 4;
+
+/**
+ * How long an `ApproveIntegrator` approval the provider submits lasts.
+ * Deliberately long: a lapse would need a fresh user `personal_sign`
+ * before discounted fees can resume, so the approval runs to the
+ * venue's maximum horizon (2^48 − 1 ms) without approaching it.
+ */
+export const LIGHTER_INTEGRATOR_APPROVAL_EXPIRY_MS =
+  10 * 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * Margin the approval's expiry must clear at signing time. The venue
+ * checks the approval when the ORDER is accepted, not when it fills, so
+ * this only guards against signing a fee at the exact expiry boundary.
+ */
+export const LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS = 60_000;
+
+/**
+ * TTL for the cached `systemConfig` read that carries the platform's
+ * integrator fee caps. Stable venue configuration; a long cache keeps
+ * order placement free of an extra read.
+ */
+export const LIGHTER_SYSTEM_CONFIG_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * Venue API error codes around integrator attribution
+ * (https://docs.lighter.xyz/developers/reference/data-structures-constants-and-errors).
+ * `21159` (self-trade modes with non-zero fees) cannot occur here: this
+ * provider never sets self-trade attributes.
+ */
+export const LIGHTER_API_ERROR_MAX_APPROVED_INTEGRATORS = 21145;
+export const LIGHTER_API_ERROR_INTEGRATOR_NOT_APPROVED = 21149;
+export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_APPROVED = 21150;
+export const LIGHTER_API_ERROR_INTEGRATOR_ACCOUNT_TYPE_INVALID = 21151;
+export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_SYSTEM = 21152;
+export const LIGHTER_API_ERROR_INTEGRATOR_FREE_TIER = 21520;
+
+/**
+ * How many orders one account's integrator-fee placement record retains,
+ * newest last. The record exists so a native edit re-signs the SAME
+ * attribution the order was created with; the venue's order rows do not
+ * expose integrator fields, so once an entry is evicted an edit of that
+ * order falls back to the fee-free signature the venue itself would apply.
+ */
+export const LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT = 64;
+
+/**
+ * One order's integrator attribution, as recorded at placement so a later
+ * native edit re-signs the SAME attribution. Fee ticks may be zero: a side
+ * the resolver waived (or floored to nothing) still carries the collector
+ * attribution the order was signed with.
+ */
+export type LighterIntegratorFeeEntry = {
+  /** The order's client identity. */
+  clientOrderIndex: string;
+  integratorAccountIndex: number;
+  takerFeeTicks: number;
+  makerFeeTicks: number;
+};
+
+/**
+ * Validate a parsed integrator-fee placement record's entry.
+ *
+ * @param value - The parsed entry.
+ * @returns Whether the entry is well-formed.
+ */
+export function isLighterIntegratorFeeEntry(
+  value: unknown,
+): value is LighterIntegratorFeeEntry {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.clientOrderIndex === 'string' &&
+    /^\d+$/u.test(entry.clientOrderIndex) &&
+    Number.isSafeInteger(entry.integratorAccountIndex) &&
+    (entry.integratorAccountIndex as number) > 0 &&
+    Number.isSafeInteger(entry.takerFeeTicks) &&
+    (entry.takerFeeTicks as number) >= 0 &&
+    Number.isSafeInteger(entry.makerFeeTicks) &&
+    (entry.makerFeeTicks as number) >= 0
+  );
+}

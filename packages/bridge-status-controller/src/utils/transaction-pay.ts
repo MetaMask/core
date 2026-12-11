@@ -1,5 +1,4 @@
 import { formatAddressToAssetId } from '@metamask/bridge-controller';
-import { PaymentOverride } from '@metamask/transaction-pay-controller';
 import type { TransactionConfig } from '@metamask/transaction-pay-controller';
 
 import type { BridgeStatusControllerMessenger } from '../types.js';
@@ -19,7 +18,6 @@ export const setTransactionConfigForMmPay = (
         config.isPostQuote = true;
       }
       if (operation === Operation.DEPOSIT) {
-        config.paymentOverride = PaymentOverride.MoneyAccount;
         config.accountOverride = undefined;
       }
       config.refundTo = moneyAccount.address; // failed fill returns here
