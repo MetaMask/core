@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Quotes send the CAIP-19 source asset with the source account as sender and refund address, and expect a single `snapTransaction` step with the unsigned transaction built by the intents API.
   - The source network fee is the account Snap `computeFee` of that transaction. A native source must also cover the amount, fee and native reserve (the Solana rent-exempt minimum), and a token source needs the native asset for the fee and reserve, or the quote reports `insufficient-source-balance`.
   - Native max quotes are re-quoted with the network fee and reserve withheld.
+  - Calls that cannot be embedded in the quote, such as a Money Account vault deposit, run as a second leg on the target chain once the funds settle when the request is non-atomic (`atomic: false`). No payment override is needed.
   - Submission makes one `signAndSendTransaction` Snap request, waits until `MultichainTransactionsController` reports the transaction as confirmed or failed, and then polls the intents API as for EVM sources.
   - Gated by the fail-closed `confirmations_pay_server.solanaEnabled` flag, in addition to `confirmations_pay_server.enabledTransactionTypes` like every server flow.
   - Resumes after a restart through the server strategy resume, which polls the intents API without signing the Snap transaction again.

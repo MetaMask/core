@@ -3467,6 +3467,23 @@ describe('server-quotes', () => {
       );
     });
 
+    it('runs the calls of a non-atomic request as a second leg without a payment override', async () => {
+      const [quote] = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...SOLANA_REQUEST_MOCK, atomic: false }],
+        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
+      });
+
+      expect(SOLANA_REQUEST_MOCK.paymentOverride).toBeUndefined();
+      expect(fetchServerQuoteMock.mock.calls[0][1]).toStrictEqual(
+        expect.not.objectContaining({ calls: expect.anything() }),
+      );
+      expect(fetchServerQuoteMock.mock.calls[0][1].recipient).toBe(FROM_MOCK);
+      expect(quote.requiresSecondLeg).toBe(true);
+    });
+
     it('embeds the delegation calls of a contract call', async () => {
       await getServerQuotes({
         accountSupports7702: true,
