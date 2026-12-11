@@ -36,4 +36,5 @@ export {
 export * from './providerAsMiddleware.js';
 export { validateTransactionParams } from './utils/validation.js';
 export * from './retryOnEmpty.js';
+export { createTypedDataNormalizationMiddleware } from './typed-data-normalization.js';
 export * from './wallet.js';

@@ -11,11 +11,11 @@ import {
   union,
   validate,
 } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
-import { hexToBigInt } from '@metamask/utils';
+import type { Hex, Json } from '@metamask/utils';
+import { hexToBigInt, isValidHexAddress } from '@metamask/utils';
 
 import type { WalletMiddlewareContext } from '../wallet.js';
-import { parseTypedMessage } from './normalize.js';
+import { normalizeContractAddress, parseTypedMessage } from './normalize.js';
 
 type GetNetworkClientById = (id: string) => {
   configuration: { chainId: Hex };
@@ -239,6 +239,51 @@ export function validateTypedDataForPrototypePollution(data: string): void {
   // Check message recursively for dangerous properties
   if (message !== undefined) {
     checkObjectForPrototypePollution(message);
+  }
+}
+
+/**
+ * Checks the `domain.verifyingContract` of V3/V4 typed data.
+ *
+ * This function allows the verifyingContract to be either:
+ * - A valid hex address, with a `0x` or `0X` prefix
+ * - The string "cosmos" (as it is hard-coded in some Cosmos ecosystem's EVM adapters)
+ * - An empty string
+ *
+ * Typed data that cannot be parsed is not checked.
+ *
+ * @param data - The typed data, as a JSON string or an object.
+ * @returns Whether the verifyingContract is valid, or the typed data cannot be
+ * parsed.
+ */
+export function isValidVerifyingContract(data: Json): boolean {
+  let verifyingContract;
+  try {
+    verifyingContract = parseTypedMessage(data as string).domain
+      ?.verifyingContract;
+  } catch {
+    return true;
+  }
+
+  // Explicit check for cosmos here has been added to address this issue
+  // https://github.com/MetaMask/eth-json-rpc-middleware/issues/337
+  return (
+    !verifyingContract ||
+    (verifyingContract as string) === 'cosmos' ||
+    isValidHexAddress(normalizeContractAddress(verifyingContract))
+  );
+}
+
+/**
+ * Validates the `domain.verifyingContract` of V3/V4 typed data, as described in
+ * {@link isValidVerifyingContract}.
+ *
+ * @param data - The typed data, as a JSON string or an object.
+ * @throws rpcErrors.invalidInput() if the verifyingContract is invalid.
+ */
+export function validateVerifyingContract(data: Json): void {
+  if (!isValidVerifyingContract(data)) {
+    throw rpcErrors.invalidInput();
   }
 }
 

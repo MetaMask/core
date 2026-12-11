@@ -7,8 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `createTypedDataNormalizationMiddleware`, which replaces each value in the typed data of `eth_signTypedData_v3` and `eth_signTypedData_v4` requests with the value that is signed for it ([#12039](https://github.com/MetaMask/core/pull/12039))
+  - Add it before any middleware that reads the typed data, so that the typed data that is displayed and validated is the typed data that is signed.
+  - The values are normalized with `TypedDataUtils.normalizeTypedData` from `@metamask/eth-sig-util`. For example, an `address` value that is a decimal string is replaced with the hex address that is signed.
+  - Typed data that is a JSON string and is already normalized, or that cannot be parsed, is not changed. Typed data that is an object is always replaced with a JSON string, as `SignatureController` does.
+  - Requests with an invalid `domain.verifyingContract` are not changed, so `createWalletMiddleware` still rejects them, and clients that do not validate it still handle them as before.
+  - `domain.chainId` is not changed, so chain ID checks accept the same values as before.
+
 ### Changed
 
+- **BREAKING:** `createWalletMiddleware` now passes normalized typed data to `processTypedMessageV3` and `processTypedMessageV4` ([#12039](https://github.com/MetaMask/core/pull/12039))
+  - The typed data is normalized in the same way as by `createTypedDataNormalizationMiddleware`, whether or not that middleware is used. For example, an `address` value of `10` is passed as `0x000000000000000000000000000000000000000a`, a `verifyingContract` of `"cosmos"` is passed as `0x0000000000000000000000000000000000167004`, and a `uint256` value of `" 12 "` is passed as `"12"`.
+  - The signature of the normalized typed data is the same as the signature of the original typed data.
+  - Hooks that display, compare or forward the values that they receive must expect the normalized values.
+  - `domain.verifyingContract` is validated before it is normalized, so the values that were accepted before are still accepted.
+  - `domain.chainId` is passed as it was sent.
+  - V3 and V4 typed data that is an object is always passed as a JSON string, as `SignatureController` does.
 - Bump `@metamask/eth-block-tracker` from `^16.0.0` to `^16.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/eth-json-rpc-provider` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))

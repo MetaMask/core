@@ -13,9 +13,12 @@ import {
   bigIntToBytes,
   bytesToHex,
   concatBytes,
+  hasProperty,
   hexToBytes,
+  isPlainObject,
   isStrictHexString,
   numberToBytes,
+  remove0x,
   signedBigIntToBytes,
   stringToBytes,
 } from '@metamask/utils';
@@ -167,18 +170,38 @@ function parseNumber(type: string, value: string | number | bigint): bigint {
 
   const bigIntValue = BigInt(value);
 
-  const length = getLength(type);
-  const maxValue = BigInt(2) ** BigInt(length) - BigInt(1);
-
-  // Note that this is not accurate, since the actual maximum value for unsigned
-  // integers is `2 ^ (length - 1) - 1`, but this is required for backwards
-  // compatibility with the old implementation.
   assert(
-    bigIntValue >= -maxValue && bigIntValue <= maxValue,
+    isInSignedIntegerRange(bigIntValue, getLength(type)),
     `Unable to encode value: Number "${value}" is out of range for type "${type}".`,
   );
 
   return bigIntValue;
+}
+
+/**
+ * Check if a value is in the range accepted for an `intN` field.
+ *
+ * Note that this is not accurate, since the actual maximum value for signed
+ * integers is `2 ^ (length - 1) - 1`, but this is required for backwards
+ * compatibility with the old implementation.
+ *
+ * @param value - The value to check.
+ * @param length - The bit length of the type.
+ * @returns Whether the value is accepted for the type.
+ */
+function isInSignedIntegerRange(value: bigint, length: number): boolean {
+  const maxValue = getMaxIntegerValue(length);
+  return value >= -maxValue && value <= maxValue;
+}
+
+/**
+ * Get the maximum value of an unsigned integer with the given bit length.
+ *
+ * @param length - The bit length of the type.
+ * @returns The maximum value.
+ */
+function getMaxIntegerValue(length: number): bigint {
+  return BigInt(2) ** BigInt(length) - BigInt(1);
 }
 
 /**
@@ -232,9 +255,48 @@ function normalizeBool(value: unknown): boolean {
  * @returns The parsed address.
  */
 function reallyStrangeAddressToBytes(address: string): Uint8Array {
+  return padStart(
+    bigIntToBytes(reallyStrangeAddressToBigInt(address, 0, address.length)),
+    20,
+  );
+}
+
+/**
+ * The maximum number of characters that {@link reallyStrangeAddressToBigInt}
+ * parses one character at a time. Longer strings are split in halves.
+ */
+const REALLY_STRANGE_ADDRESS_MAX_CHUNK_LENGTH = 256;
+
+/**
+ * Parse (part of) an address string to a `bigint`, as described in
+ * {@link reallyStrangeAddressToBytes}.
+ *
+ * Long strings are split in two halves, so that the cost of parsing does not
+ * grow quadratically with the length of the string. The result is the same as
+ * parsing the string one character at a time.
+ *
+ * @param address - The address to parse.
+ * @param start - The index of the first character to parse.
+ * @param end - The index after the last character to parse.
+ * @returns The parsed value. This can be negative for characters below `'0'`.
+ */
+function reallyStrangeAddressToBigInt(
+  address: string,
+  start: number,
+  end: number,
+): bigint {
+  if (end - start > REALLY_STRANGE_ADDRESS_MAX_CHUNK_LENGTH) {
+    const middle = Math.floor((start + end) / 2);
+    return (
+      reallyStrangeAddressToBigInt(address, start, middle) *
+        BigInt(10) ** BigInt(end - middle) +
+      reallyStrangeAddressToBigInt(address, middle, end)
+    );
+  }
+
   let addressValue = BigInt(0);
 
-  for (let i = 0; i < address.length; i++) {
+  for (let i = start; i < end; i++) {
     const character = BigInt(address.charCodeAt(i) - 48);
     addressValue *= BigInt(10);
 
@@ -252,16 +314,286 @@ function reallyStrangeAddressToBytes(address: string): Uint8Array {
     }
   }
 
-  return padStart(bigIntToBytes(addressValue), 20);
+  return addressValue;
+}
+
+/**
+ * A `0x`-prefixed, 20-byte hex address.
+ */
+const HEX_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/u;
+
+/**
+ * A decimal integer without leading zeros, plus signs or whitespace.
+ */
+const DECIMAL_INTEGER_PATTERN = /^(?:0|-?[1-9][0-9]*)$/u;
+
+/**
+ * A `0x`-prefixed hex integer of at most 32 bytes.
+ */
+const HEX_INTEGER_PATTERN = /^0x[0-9a-fA-F]{1,64}$/u;
+
+/**
+ * A `0x`-prefixed hex string with an even number of digits.
+ */
+const HEX_BYTES_PATTERN = /^0x(?:[0-9a-fA-F]{2})*$/u;
+
+/**
+ * A trimmed, non-empty string that `BigInt` parses without throwing.
+ */
+const BIG_INT_STRING_PATTERN =
+  /^(?:[+-]?[0-9]+|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)$/u;
+
+/**
+ * A Solidity `bytesN` type.
+ */
+const FIXED_BYTES_TYPE_PATTERN = /^bytes(?:[1-9]|[12][0-9]|3[0-2])$/u;
+
+/**
+ * A Solidity `intN` or `uintN` type.
+ */
+const INTEGER_TYPE_PATTERN = /^(?<unsigned>u?)int(?<length>[0-9]*)$/u;
+
+/**
+ * Coerce an `address` value to the `0x`-prefixed, 20-byte hex address that is
+ * encoded for it.
+ *
+ * @param value - The value to coerce.
+ * @returns The encoded address, or the value itself if it is already a hex
+ * address or cannot be encoded as an address.
+ */
+function coerceAddress(value: unknown): unknown {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0
+      ? bytesToHex(padStart(numberToBytes(value), 20))
+      : value;
+  }
+
+  if (typeof value !== 'string' || HEX_ADDRESS_PATTERN.test(value)) {
+    return value;
+  }
+
+  if (isStrictHexString(value)) {
+    const digits = remove0x(value);
+
+    if (digits.length === 40) {
+      return `0x${digits}`;
+    }
+
+    return digits.length < 40
+      ? `0x${digits.toLowerCase().padStart(40, '0')}`
+      : value;
+  }
+
+  const addressValue = reallyStrangeAddressToBigInt(value, 0, value.length);
+  if (addressValue < BigInt(0)) {
+    return value;
+  }
+
+  const addressBytes = bigIntToBytes(addressValue);
+  return addressBytes.length <= 20
+    ? bytesToHex(padStart(addressBytes, 20))
+    : value;
+}
+
+/**
+ * Parse a value to a `bigint` in the same way as the encoder of an integer
+ * field.
+ *
+ * Signed fields are parsed with the `BigInt` constructor, which also accepts
+ * booleans and arrays. Unsigned fields only accept numbers and strings.
+ *
+ * @param value - The value to parse.
+ * @param signed - Whether the field is a signed integer field.
+ * @returns The parsed value, or `undefined` if the value cannot be parsed.
+ */
+function parseIntegerValue(
+  value: unknown,
+  signed: boolean,
+): bigint | undefined {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? BigInt(value) : undefined;
+  }
+
+  if (typeof value === 'string') {
+    // `BigInt` ignores the same leading and trailing whitespace as `trim`, and
+    // parses an empty string as zero.
+    const trimmedValue = value.trim();
+    return trimmedValue === '' || BIG_INT_STRING_PATTERN.test(trimmedValue)
+      ? BigInt(trimmedValue)
+      : undefined;
+  }
+
+  if (signed && typeof value === 'boolean') {
+    return BigInt(value);
+  }
+
+  if (signed && Array.isArray(value)) {
+    return parseIntegerValue(String(value), signed);
+  }
+
+  return undefined;
+}
+
+/**
+ * Coerce an `intN` or `uintN` value to the decimal string of the integer that
+ * is encoded for it.
+ *
+ * Safe integer numbers, decimal strings without leading zeros and hex strings
+ * of at most 32 bytes are not changed.
+ *
+ * @param type - The integer type.
+ * @param value - The value to coerce.
+ * @returns The decimal string of the encoded integer, or the value itself if it
+ * is not changed or cannot be encoded for the type.
+ */
+function coerceInteger(type: string, value: unknown): unknown {
+  const groups = type.match(INTEGER_TYPE_PATTERN)?.groups;
+  const length = groups?.length ? Number(groups.length) : 256;
+
+  if (!groups || length < 8 || length > 256 || length % 8 !== 0) {
+    return value;
+  }
+
+  if (
+    (typeof value === 'number' && Number.isSafeInteger(value)) ||
+    (typeof value === 'string' &&
+      (DECIMAL_INTEGER_PATTERN.test(value) || HEX_INTEGER_PATTERN.test(value)))
+  ) {
+    return value;
+  }
+
+  const signed = groups.unsigned === '';
+  const integerValue = parseIntegerValue(value, signed);
+
+  if (integerValue === undefined) {
+    return value;
+  }
+
+  // Negative values are encoded as `int256`, so they must also fit in
+  // `int256`, even though `isInSignedIntegerRange` accepts larger values for
+  // `int256` fields.
+  const isInRange = signed
+    ? isInSignedIntegerRange(integerValue, length) &&
+      integerValue >= -(BigInt(2) ** BigInt(255))
+    : integerValue >= BigInt(0) && integerValue <= getMaxIntegerValue(length);
+
+  return isInRange ? integerValue.toString(10) : value;
+}
+
+/**
+ * Coerce a `bytesN` value to the hex string of the bytes that are encoded for
+ * it.
+ *
+ * @param value - The value to coerce.
+ * @returns The hex string of the encoded bytes, or the value itself if it is
+ * already an even-length hex string or cannot be encoded as `bytesN`.
+ */
+function coerceFixedBytes(value: unknown): unknown {
+  if (typeof value === 'number') {
+    if (value < 0) {
+      return '0x00';
+    }
+
+    if (!Number.isInteger(value)) {
+      return value;
+    }
+
+    const bytes = bigIntToBytes(BigInt(value));
+    return bytes.length <= 32 ? bytesToHex(bytes) : value;
+  }
+
+  if (
+    typeof value !== 'string' ||
+    HEX_BYTES_PATTERN.test(value) ||
+    !isStrictHexString(value)
+  ) {
+    return value;
+  }
+
+  const bytes = hexToBytes(value);
+  return bytes.length <= 32 ? bytesToHex(bytes) : value;
+}
+
+/**
+ * Coerce a `bytes` value to the hex string of the bytes that are encoded for
+ * it. Strings that are not hex strings are encoded as UTF-8 and are not
+ * changed.
+ *
+ * @param value - The value to coerce.
+ * @returns The hex string of the encoded bytes, or the value itself if it is
+ * not changed or cannot be encoded as `bytes`.
+ */
+function coerceBytes(value: unknown): unknown {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0
+      ? bytesToHex(numberToBytes(value))
+      : value;
+  }
+
+  if (
+    typeof value !== 'string' ||
+    HEX_BYTES_PATTERN.test(value) ||
+    !isStrictHexString(value)
+  ) {
+    return value;
+  }
+
+  return bytesToHex(hexToBytes(value));
+}
+
+/**
+ * Coerce a value of an atomic or dynamic type to the value that is encoded for
+ * it. This is the single source of truth for the values that are encoded by
+ * {@link encodeField} and returned by {@link normalizeTypedData}.
+ *
+ * Values that are already in a canonical format, and values that cannot be
+ * encoded for the type, are returned unchanged.
+ *
+ * The types are matched more strictly than by the `startsWith` checks of
+ * {@link encodeField}, on purpose. Types that only the encoder accepts, such as
+ * `bytes0`, `bytes33` and `int7`, are encoded for backwards compatibility, but
+ * their values are not coerced, so they are not changed by
+ * {@link normalizeTypedData}.
+ *
+ * @param type - The type of the value.
+ * @param value - The value to coerce.
+ * @returns The coerced value.
+ */
+function coerceAtomicValue(type: string, value: unknown): unknown {
+  if (type === 'address') {
+    return coerceAddress(value);
+  }
+
+  if (type === 'bytes') {
+    return coerceBytes(value);
+  }
+
+  if (FIXED_BYTES_TYPE_PATTERN.test(type)) {
+    return coerceFixedBytes(value);
+  }
+
+  if (INTEGER_TYPE_PATTERN.test(type)) {
+    return coerceInteger(type, value);
+  }
+
+  if (type === 'string' && value === null) {
+    return '';
+  }
+
+  return value;
 }
 
 /**
  * Encode a single field.
  *
+ * Values of atomic and dynamic types are first coerced with
+ * {@link coerceAtomicValue}, so that the encoded value is the value returned by
+ * {@link normalizeTypedData}.
+ *
  * @param types - All type definitions.
  * @param name - The name of the field to encode.
  * @param type - The type of the field being encoded.
- * @param value - The value to encode.
+ * @param rawValue - The value to encode.
  * @param version - The EIP-712 version the encoding should comply with.
  * @returns Encoded representation of the field.
  */
@@ -269,11 +601,14 @@ function encodeField(
   types: Record<string, MessageTypeProperty[]>,
   name: string,
   type: string,
-  // TODO: constrain type on `value`
-  value: any,
+  rawValue: unknown,
   version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
 ): [type: string, value: bigint | boolean | string | Uint8Array] {
   validateVersion(version, [SignTypedDataVersion.V3, SignTypedDataVersion.V4]);
+
+  // TODO: constrain type on `value`
+  let value: any =
+    types[type] === undefined ? coerceAtomicValue(type, rawValue) : rawValue;
 
   if (types[type] !== undefined) {
     return [
@@ -347,7 +682,7 @@ function encodeField(
     if (typeof value === 'number') {
       value = numberToBytes(value);
     } else {
-      value = stringToBytes(value ?? '');
+      value = stringToBytes(value);
     }
     return ['bytes32', keccak256(value)];
   }
@@ -595,6 +930,177 @@ function eip712Hash<T extends MessageTypes>(
 }
 
 /**
+ * Normalize a field value, as described in {@link normalizeTypedData}.
+ *
+ * @param types - Type definitions for all types included in the message.
+ * @param type - The type of the field.
+ * @param value - The value of the field.
+ * @param version - The EIP-712 version the encoding should comply with.
+ * @returns The normalized value, or the same value if nothing changed.
+ */
+function normalizeField(
+  types: Record<string, MessageTypeProperty[]>,
+  type: string,
+  value: unknown,
+  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
+): unknown {
+  if (types[type] !== undefined) {
+    return normalizeStruct(types, type, value, version);
+  }
+
+  if (type.endsWith(']')) {
+    if (version === SignTypedDataVersion.V3 || !Array.isArray(value)) {
+      return value;
+    }
+
+    const itemType = type.slice(0, type.lastIndexOf('['));
+    const items = value.map((item: unknown) =>
+      normalizeField(types, itemType, item, version),
+    );
+
+    return items.some((item, index) => item !== value[index]) ? items : value;
+  }
+
+  return coerceAtomicValue(type, value);
+}
+
+/**
+ * Normalize the fields of a struct, as described in {@link normalizeTypedData}.
+ *
+ * @param types - Type definitions for all types included in the message.
+ * @param type - The struct type.
+ * @param data - The struct value.
+ * @param version - The EIP-712 version the encoding should comply with.
+ * @returns The normalized struct, or the same value if nothing changed.
+ */
+function normalizeStruct(
+  types: Record<string, MessageTypeProperty[]>,
+  type: string,
+  data: unknown,
+  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
+): unknown {
+  const fields = types[type];
+
+  if (!isPlainObject(data) || !Array.isArray(fields)) {
+    return data;
+  }
+
+  // The names are counted as property keys, because names such as `1` and
+  // `'1'` read and write the same property.
+  const declarationCounts = new Map<string, number>();
+  for (const field of fields) {
+    const name = String(isPlainObject(field) ? field.name : undefined);
+    declarationCounts.set(name, (declarationCounts.get(name) ?? 0) + 1);
+  }
+
+  let normalizedData: Record<PropertyKey, unknown> | undefined;
+
+  for (const field of fields) {
+    if (!isPlainObject(field) || typeof field.type !== 'string') {
+      continue;
+    }
+
+    const { name, type: fieldType } = field;
+
+    // A field whose name is declared more than once is encoded once for each
+    // declaration, possibly with different types, so its value is not changed.
+    if (declarationCounts.get(String(name)) !== 1) {
+      continue;
+    }
+
+    const value = hasProperty(data, name) ? data[name] : undefined;
+
+    if (value === undefined) {
+      continue;
+    }
+
+    const normalizedValue = normalizeField(types, fieldType, value, version);
+
+    if (normalizedValue !== value) {
+      normalizedData ??= { ...data };
+      normalizedData[name] = normalizedValue;
+    }
+  }
+
+  return normalizedData ?? data;
+}
+
+/**
+ * Normalize the values of a typed message to the values that are encoded for
+ * them by {@link eip712Hash}, {@link signTypedData} and
+ * {@link recoverTypedSignature}.
+ *
+ * The encoder accepts several formats for some types, and converts them to the
+ * value that is signed. For example, an `address` can be a number, a hex string
+ * with fewer than 40 digits, or another string that is parsed as described in
+ * {@link reallyStrangeAddressToBytes}. Normalizing a typed message before it is
+ * displayed or validated ensures that the displayed and validated values are
+ * the values that are signed.
+ *
+ * Only values that are not in a canonical format are changed:
+ *
+ * - `address`: values other than `0x`-prefixed, 40-digit hex strings are
+ * converted to the lowercase, `0x`-prefixed, 20-byte hex string that is signed.
+ * The one exception is a 40-digit hex string with a `0X` prefix: only its
+ * prefix is replaced with `0x`, and the case of its digits is kept.
+ * - `intN` and `uintN`: values other than safe integer numbers, decimal strings
+ * without leading zeros, and `0x`-prefixed hex strings of at most 32 bytes are
+ * converted to a decimal string.
+ * - `bytesN` and `bytes`: numbers, odd-length hex strings, and hex strings with
+ * a `0X` prefix are converted to an even-length, lowercase, `0x`-prefixed hex
+ * string.
+ * - `string`: `null` is converted to an empty string.
+ *
+ * Values that cannot be encoded are not changed, so the encoder still throws
+ * for them. Numbers in `string` fields are not changed either, because they are
+ * encoded as raw bytes rather than as decimal text, and not every number has a
+ * UTF-8 string with the same encoding.
+ * Fields and keys that are not declared in `types` are not changed, and
+ * neither are fields whose name is declared more than once in the same type.
+ *
+ * The typed message is not modified. If no value is changed, the same object is
+ * returned.
+ *
+ * @param typedData - The typed message to normalize.
+ * @param version - The EIP-712 version the encoding should comply with.
+ * @returns The normalized typed message.
+ */
+function normalizeTypedData<Types extends MessageTypes>(
+  typedData: TypedMessage<Types>,
+  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
+): TypedMessage<Types> {
+  validateVersion(version, [SignTypedDataVersion.V3, SignTypedDataVersion.V4]);
+
+  const { types, primaryType, domain, message } = typedData;
+
+  if (!isPlainObject(types)) {
+    return typedData;
+  }
+
+  const normalizedDomain = normalizeStruct(
+    { EIP712Domain: types.EIP712Domain },
+    'EIP712Domain',
+    domain,
+    version,
+  );
+
+  const normalizedMessage =
+    typeof primaryType === 'string' && primaryType !== 'EIP712Domain'
+      ? normalizeStruct(types, primaryType, message, version)
+      : message;
+
+  if (normalizedDomain === domain && normalizedMessage === message) {
+    return typedData;
+  }
+
+  return {
+    ...typedData,
+    domain: normalizedDomain as TypedMessage<Types>['domain'],
+    message: normalizedMessage as TypedMessage<Types>['message'],
+  };
+}
+
+/**
  * A collection of utility functions used for signing typed data.
  */
 export const TypedDataUtils = {
@@ -606,6 +1112,7 @@ export const TypedDataUtils = {
   sanitizeData,
   eip712Hash,
   eip712DomainHash,
+  normalizeTypedData,
 };
 
 /**
