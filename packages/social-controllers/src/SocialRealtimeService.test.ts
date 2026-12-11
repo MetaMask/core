@@ -206,7 +206,73 @@ describe('SocialRealtimeService', () => {
     );
   });
 
-  it('drops malformed items without rejecting valid items in a batch', async () => {
+  it('normalizes raw hydrated position events', async () => {
+    const { call, service } = createService();
+    const listener = vi.fn();
+    service.addListener(listener);
+    const rawEvent = {
+      ...event,
+      data: {
+        itemId: 'position-raw',
+        timestamp: 100,
+        cardLatestTradeAt: 101,
+        actor: {
+          type: 'user',
+          address: '0x123',
+          name: 'Trader',
+          images: { raw: null, xs: null, sm: 'small-avatar' },
+          profile: { id: 'profile-1', metadata: {} },
+        },
+        metadata: {
+          tokenChain: 'base',
+          tokenSymbol: 'TKN',
+          tokenName: 'Token',
+          tokenAddress: '0xtoken',
+          positionAmount: 1,
+          positionStats: {
+            boughtUSD: 10,
+            soldUSD: 0,
+            realizedGainsUSD: 0,
+            holdingsCostBasisUSD: 10,
+            receivedCostBasisUSD: 0,
+            holdingReceivedCostBasisUSD: 0,
+            isOpen: true,
+          },
+          trades: [],
+        },
+        metrics: {
+          reactions: [],
+          userReaction: null,
+          commentCount: 0,
+          replyCount: 0,
+        },
+      },
+    };
+
+    await service.setActive(true);
+    getFeedCallback(call)({
+      channel: SOCIAL_FEED_CHANNELS.trending,
+      data: rawEvent,
+    });
+
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: 'event-1',
+        data: expect.objectContaining({
+          positionId: 'position-raw',
+          chain: 'base',
+          lastTradeAt: 101,
+          actor: expect.objectContaining({
+            profileId: 'profile-1',
+            imageUrl: 'small-avatar',
+          }),
+        }),
+      }),
+      'trending',
+    );
+  });
+
+  it('drops a malformed item without dropping the rest of its batch', async () => {
     const { call, service } = createService();
     const listener = vi.fn();
     service.addListener(listener);
@@ -214,14 +280,23 @@ describe('SocialRealtimeService', () => {
     await service.setActive(true);
     getFeedCallback(call)({
       channel: SOCIAL_FEED_CHANNELS.trending,
-      data: [event, { ...event, eventId: 'invalid', data: null }],
+      data: [
+        // A hydrated card whose `metadata` is missing everything the mapping
+        // reads, so normalizing it throws.
+        { ...event, eventId: 'event-malformed', data: { metadata: {} } },
+        event,
+      ],
     });
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(event, 'trending');
   });
 
-  it('ignores non-object feed events', async () => {
+  it.each([
+    ['a non-object entry', null],
+    ['an entry of another kind', { ...event, kind: 'feed-item-removed' }],
+    ['an entry with no payload', { ...event, data: null }],
+  ])('ignores %s', async (_description, entry) => {
     const { call, service } = createService();
     const listener = vi.fn();
     service.addListener(listener);
@@ -229,36 +304,11 @@ describe('SocialRealtimeService', () => {
     await service.setActive(true);
     getFeedCallback(call)({
       channel: SOCIAL_FEED_CHANNELS.trending,
-      data: null,
+      data: entry,
     });
 
     expect(listener).not.toHaveBeenCalled();
   });
-
-  it.each([
-    ['version', { version: 2 }],
-    ['kind', { kind: 'other' }],
-    ['eventId', { eventId: 1 }],
-    ['feedItemId', { feedItemId: 1 }],
-    ['revision', { revision: '1' }],
-    ['occurredAt', { occurredAt: 1 }],
-    ['data', { data: null }],
-  ])(
-    'ignores feed events with an invalid %s field',
-    async (_field, invalid) => {
-      const { call, service } = createService();
-      const listener = vi.fn();
-      service.addListener(listener);
-
-      await service.setActive(true);
-      getFeedCallback(call)({
-        channel: SOCIAL_FEED_CHANNELS.trending,
-        data: { ...event, ...invalid },
-      });
-
-      expect(listener).not.toHaveBeenCalled();
-    },
-  );
 
   it('ignores notifications for other channels', async () => {
     const { call, service } = createService();
