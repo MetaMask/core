@@ -1532,6 +1532,19 @@ describe('lighterAdapter', () => {
       ).toBe('777');
     });
 
+    it('links an exact parent id above the safe integer range to the parent orderId', () => {
+      const parent = adaptOrderFromLighter(
+        { ...order, orderIndex: Number('9007199254740993') },
+        'BTC',
+      );
+      const child = adaptOrderFromLighter(
+        { ...order, parentOrderId: '9007199254740993' },
+        'BTC',
+      );
+
+      expect(child.parentOrderId).toBe(parent.orderId);
+    });
+
     it.each([
       ['an absent link', {}],
       ['index 0', { parentOrderIndex: 0 }],

@@ -1112,16 +1112,13 @@ export function adaptOrderFromLighter(
   const triggerMeta = triggerTypeMeta[order.type];
   const placementType =
     order.type === 'market' || order.type === 'twap' ? order.type : 'limit';
-  // Absent linkage is index 0 or the string sentinel '0'.
-  let parentOrderId: string | undefined;
-  if (
-    typeof order.parentOrderIndex === 'number' &&
-    order.parentOrderIndex > 0
-  ) {
-    parentOrderId = String(order.parentOrderIndex);
-  } else if (order.parentOrderId && order.parentOrderId !== '0') {
-    parentOrderId = order.parentOrderId;
-  }
+  // The venue links by number or exact decimal string; absent is 0 or '0'.
+  // Number() rounds the string like `orderIndex`, so the result compares to
+  // the `orderId` of the parent.
+  const parentIndex = Math.max(
+    order.parentOrderIndex ?? 0,
+    Number(order.parentOrderId) || 0,
+  );
 
   return {
     orderId: String(order.orderIndex),
@@ -1149,7 +1146,7 @@ export function adaptOrderFromLighter(
     timestamp:
       order.timestamp < 1e12 ? order.timestamp * 1000 : order.timestamp,
     reduceOnly: Boolean(order.reduceOnly),
-    ...(parentOrderId === undefined ? {} : { parentOrderId }),
+    ...(parentIndex > 0 ? { parentOrderId: String(parentIndex) } : {}),
     providerId: 'lighter',
   };
 }

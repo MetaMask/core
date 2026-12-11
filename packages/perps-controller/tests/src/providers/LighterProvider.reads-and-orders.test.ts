@@ -939,6 +939,23 @@ describe('LighterProvider', () => {
         });
       });
 
+      it('resolves market symbols before matching TP/SL when markets are not loaded', async () => {
+        const { provider, clientInstance } = buildProvider();
+        clientInstance.getActiveOrders.mockResolvedValue({
+          code: 200,
+          orders: [takeProfitRow],
+        });
+        await provider.getOpenOrders();
+
+        const positions = await provider.getPositions();
+
+        expect(positions[0]).toMatchObject({
+          symbol: 'BTC',
+          takeProfitPrice: '100000',
+          takeProfitCount: 1,
+        });
+      });
+
       it('skips the orders read when protection is not requested', async () => {
         const { provider, clientInstance } = buildProvider();
         await provider.initialize();

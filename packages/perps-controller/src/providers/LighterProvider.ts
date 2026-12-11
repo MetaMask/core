@@ -12424,7 +12424,7 @@ export class LighterProvider implements PerpsProvider {
         params?.includeProtection === false ||
         this.#readyApiKeyIndex === null
           ? undefined
-          : await this.#readOpenOrdersStrict().catch(() => undefined));
+          : await this.#readOpenOrdersStrict(true).catch(() => undefined));
       return attachLighterPositionTriggers(positions, orders);
     } catch (caughtError) {
       if (
