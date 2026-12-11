@@ -34,6 +34,7 @@ import type {
   OrderFill,
   PerpsMarketData,
   Position,
+  PositionTriggerOrder,
   PriceUpdate,
   PublicTrade,
   TriggerOrderType,
@@ -50,6 +51,10 @@ import type {
   LighterWsUserStats,
 } from '../types/lighter-types.js';
 import { calculateOpenInterestUSD } from './marketDataTransform.js';
+import {
+  buildPositionTriggerOrderFromOrder,
+  resolvePositionTriggerSummaryPrice,
+} from './orderTypes.js';
 import {
   buildPublicTrade,
   sortPublicTradesNewestFirst,
@@ -811,6 +816,65 @@ export function adaptPositionFromLighter(
   };
 }
 
+/**
+ * Attach open reduce-only trigger orders to the positions they close.
+ *
+ * Lighter account payloads carry no TP/SL, so the protection is read from the
+ * open orders. Children of a still-open parent order (the TP/SL of a resting
+ * entry) are excluded until that entry fills.
+ *
+ * @param positions - Adapted positions without TP/SL.
+ * @param orders - Open orders, or undefined while they are unknown.
+ * @returns Positions with TP/SL fields, unchanged when orders are unknown.
+ */
+export function attachLighterPositionTriggers(
+  positions: Position[],
+  orders: Order[] | undefined,
+): Position[] {
+  if (!orders) {
+    return positions;
+  }
+  const openOrderIds = new Set(orders.map((order) => order.orderId));
+  return positions.map((position) => {
+    const closeSide = parseFloat(position.size) > 0 ? 'sell' : 'buy';
+    const triggers = orders
+      .filter(
+        (order) =>
+          order.symbol === position.symbol &&
+          order.reduceOnly &&
+          order.side === closeSide &&
+          !(order.parentOrderId && openOrderIds.has(order.parentOrderId)),
+      )
+      .map((order) =>
+        buildPositionTriggerOrderFromOrder({
+          order,
+          positionSize: position.size,
+          entryPrice: position.entryPrice,
+        }),
+      )
+      .filter((trigger): trigger is PositionTriggerOrder => Boolean(trigger));
+    const takeProfitOrders = triggers.filter(
+      (trigger) => trigger.direction === 'take_profit',
+    );
+    const stopLossOrders = triggers.filter(
+      (trigger) => trigger.direction === 'stop',
+    );
+    return {
+      ...position,
+      takeProfitOrders,
+      stopLossOrders,
+      takeProfitCount: takeProfitOrders.length,
+      stopLossCount: stopLossOrders.length,
+      takeProfitPrice: resolvePositionTriggerSummaryPrice({
+        triggerOrders: takeProfitOrders,
+      }),
+      stopLossPrice: resolvePositionTriggerSummaryPrice({
+        triggerOrders: stopLossOrders,
+      }),
+    };
+  });
+}
+
 // ============================================================================
 // Account Transformation
 // ============================================================================
@@ -1048,6 +1112,16 @@ export function adaptOrderFromLighter(
   const triggerMeta = triggerTypeMeta[order.type];
   const placementType =
     order.type === 'market' || order.type === 'twap' ? order.type : 'limit';
+  // Absent linkage is index 0 or the string sentinel '0'.
+  let parentOrderId: string | undefined;
+  if (
+    typeof order.parentOrderIndex === 'number' &&
+    order.parentOrderIndex > 0
+  ) {
+    parentOrderId = String(order.parentOrderIndex);
+  } else if (order.parentOrderId && order.parentOrderId !== '0') {
+    parentOrderId = order.parentOrderId;
+  }
 
   return {
     orderId: String(order.orderIndex),
@@ -1075,6 +1149,7 @@ export function adaptOrderFromLighter(
     timestamp:
       order.timestamp < 1e12 ? order.timestamp * 1000 : order.timestamp,
     reduceOnly: Boolean(order.reduceOnly),
+    ...(parentOrderId === undefined ? {} : { parentOrderId }),
     providerId: 'lighter',
   };
 }

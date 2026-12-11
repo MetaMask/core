@@ -350,6 +350,7 @@ import {
   adaptPositionFromLighter,
   adaptPriceUpdateFromLighter,
   adaptPriceUpdateFromLighterWsStat,
+  attachLighterPositionTriggers,
 } from '../utils/lighterAdapter.js';
 import {
   LIGHTER_ATTACHED_MAX_GROUPS,
@@ -919,6 +920,37 @@ const snapToLighterSizeGrid = (
   } catch {
     return size;
   }
+};
+
+/**
+ * Convert a USD amount to a grid-snapped base size. Opening orders round up
+ * one size step when the nearest step would spend less than requested, so a
+ * minimum-sized USD amount never lands below the venue minimum. Reduce-only
+ * orders keep nearest rounding so a close never exceeds the position.
+ *
+ * @param usdAmount - Requested notional in USD.
+ * @param referencePrice - Price the notional converts at.
+ * @param supportedSizeDecimals - Market size decimals.
+ * @param reduceOnly - Whether the order can only reduce a position.
+ * @returns The grid-snapped size.
+ */
+const lighterSizeFromUsd = (
+  usdAmount: number,
+  referencePrice: number,
+  supportedSizeDecimals: number,
+  reduceOnly: boolean,
+): number => {
+  const rawSize = usdAmount / referencePrice;
+  const snapped = snapToLighterSizeGrid(rawSize, supportedSizeDecimals);
+  // Relative tolerance: an amount already on the grid must not be bumped by
+  // float error.
+  if (reduceOnly || snapped >= rawSize * (1 - 1e-9)) {
+    return snapped;
+  }
+  return snapToLighterSizeGrid(
+    snapped + 10 ** -supportedSizeDecimals,
+    supportedSizeDecimals,
+  );
 };
 
 /**
@@ -2744,6 +2776,7 @@ export class LighterProvider implements PerpsProvider {
       this.#marketsById = new Map(
         markets.map((market) => [market.marketId, market]),
       );
+      this.#remapStreamOrderSymbols();
       this.#deps.debugLogger.log('[LighterProvider] Initialized', {
         markets: markets.length,
       });
@@ -12375,7 +12408,7 @@ export class LighterProvider implements PerpsProvider {
       // Adapt BEFORE filtering: the adapter strict-validates raw numeric
       // sizes, and a prefix-parsing filter would silently drop (or keep)
       // malformed entries like '0oops' before validation could fire.
-      return rows
+      const positions = rows
         .map((position) =>
           adaptPositionFromLighter(
             position,
@@ -12383,6 +12416,16 @@ export class LighterProvider implements PerpsProvider {
           ),
         )
         .filter((position) => parseFloat(position.size) !== 0);
+      // TP/SL is best effort: an orders read never fails the positions read,
+      // and without a ready trading key it must not start key setup.
+      const orders =
+        this.#knownStreamOrders() ??
+        (positions.length === 0 ||
+        params?.includeProtection === false ||
+        this.#readyApiKeyIndex === null
+          ? undefined
+          : await this.#readOpenOrdersStrict().catch(() => undefined));
+      return attachLighterPositionTriggers(positions, orders);
     } catch (caughtError) {
       if (
         this.#isUnsupportedCapabilityError(caughtError) ||
@@ -12989,7 +13032,7 @@ export class LighterProvider implements PerpsProvider {
     }
     // Venue state decides, never the caller's possibly-stale
     // existingPositionLeverage snapshot.
-    const positions = await this.getPositions();
+    const positions = await this.getPositions({ includeProtection: false });
     const held = positions.find(
       (position) => position.symbol === params.symbol,
     );
@@ -14054,9 +14097,11 @@ export class LighterProvider implements PerpsProvider {
         // reference price), so it is snapped onto the venue size grid the
         // way wire integerization will round it — an explicit size string
         // is exact user intent and is never adjusted here.
-        requestedSize = snapToLighterSizeGrid(
-          usdAmount / referencePrice,
+        requestedSize = lighterSizeFromUsd(
+          usdAmount,
+          referencePrice,
           market.supportedSizeDecimals,
+          Boolean(params.reduceOnly),
         );
       }
       if (!(requestedSize > 0)) {
@@ -20718,9 +20763,11 @@ export class LighterProvider implements PerpsProvider {
       const requestedSize =
         usdAmount === undefined
           ? parseFloat(params.size)
-          : snapToLighterSizeGrid(
-              usdAmount / referencePrice,
+          : lighterSizeFromUsd(
+              usdAmount,
+              referencePrice,
               market.supportedSizeDecimals,
+              Boolean(params.reduceOnly),
             );
       if (usdAmount === undefined) {
         try {
@@ -21636,7 +21683,7 @@ export class LighterProvider implements PerpsProvider {
       // listener that joins during the discovery window gets the same base.
       params.callback([]);
     } else if (this.#wsPositions.size > 0) {
-      params.callback([...this.#wsPositions.values()]);
+      params.callback(this.#streamPositions());
     }
     this.#ensureAccountChannels({ existingKeysOnly: true });
     return () => {
@@ -22622,14 +22669,7 @@ export class LighterProvider implements PerpsProvider {
       for (const [marketId, position] of nextPositions) {
         this.#wsPositions.set(marketId, position);
       }
-      const positions = [...this.#wsPositions.values()];
-      for (const subscriber of this.#positionSubscribers) {
-        try {
-          subscriber.callback(positions);
-        } catch (error) {
-          this.#logSubscriberError('positions', error);
-        }
-      }
+      this.#emitPositions();
       return;
     }
     if (type.includes('order_book')) {
@@ -22704,10 +22744,7 @@ export class LighterProvider implements PerpsProvider {
           this.#ordersSnapshotRepair = null;
         }
         this.#wsOrders = nextOrders;
-        const orders = this.#knownStreamOrders();
-        if (orders) {
-          this.#emitToOrderSubscribers(orders);
-        }
+        this.#emitStreamOrders();
       } catch (error) {
         if (
           type.startsWith('subscribed') &&
@@ -22734,6 +22771,62 @@ export class LighterProvider implements PerpsProvider {
       return undefined;
     }
     return [...this.#wsOrders.values()];
+  }
+
+  #streamPositions(): Position[] {
+    return attachLighterPositionTriggers(
+      [...this.#wsPositions.values()],
+      this.#knownStreamOrders(),
+    );
+  }
+
+  /**
+   * Emit the stream orders, and the positions whose TP/SL derive from them.
+   */
+  #emitStreamOrders(): void {
+    const orders = this.#knownStreamOrders();
+    if (!orders) {
+      return;
+    }
+    this.#emitToOrderSubscribers(orders);
+    // Before the first positions frame an emission would read as flat.
+    if (this.#wsPositions.size > 0) {
+      this.#emitPositions();
+    }
+  }
+
+  #emitPositions(): void {
+    const positions = this.#streamPositions();
+    for (const subscriber of this.#positionSubscribers) {
+      try {
+        subscriber.callback(positions);
+      } catch (error) {
+        this.#logSubscriberError('positions', error);
+      }
+    }
+  }
+
+  /**
+   * Re-resolve order symbols that fell back to a market index because the
+   * order frame arrived before market metadata loaded.
+   */
+  #remapStreamOrderSymbols(): void {
+    if (!this.#wsOrders) {
+      return;
+    }
+    let changed = false;
+    for (const [orderId, order] of this.#wsOrders) {
+      const symbol = /^\d+$/u.test(order.symbol)
+        ? this.#marketsById.get(Number(order.symbol))?.symbol
+        : undefined;
+      if (symbol) {
+        this.#wsOrders.set(orderId, { ...order, symbol });
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#emitStreamOrders();
+    }
   }
 
   #repairOrdersSnapshot(): void {
