@@ -1468,7 +1468,7 @@ describe('MultichainTransactionsController', () => {
             address: 'TAddress',
             asset: {
               unit: 'USDT',
-              type: 'tron:728126428/token:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+              type: 'tron:728126428/trc20:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
               amount: '100',
               fungible: true as const,
             },
@@ -1482,6 +1482,57 @@ describe('MultichainTransactionsController', () => {
         new Map([
           ['solana', [MINT_A, MINT_B, MINT_FEE]],
           ['tron', ['TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t']],
+        ]),
+      );
+    });
+
+    it('extractTokensByChain includes trc20 and stellar asset namespaces and skips unsupported namespaces', () => {
+      const fungibleMovement = (type: string): Transaction['from'][number] => ({
+        address: 'address',
+        asset: {
+          unit: 'TOKEN',
+          type: type as CaipAssetType,
+          amount: '1',
+          fungible: true as const,
+        },
+      });
+
+      const tx: Transaction = {
+        id: 'tx-multi-namespace',
+        account: mockSolAccount.id,
+        chain: 'tron:728126428',
+        type: 'swap' as const,
+        status: 'confirmed' as const,
+        timestamp: Date.now(),
+        from: [
+          fungibleMovement(
+            'tron:728126428/trc20:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+          ),
+          fungibleMovement('tron:728126428/trc10:1002000'),
+          fungibleMovement('tron:728126428/slip44:195'),
+        ],
+        to: [
+          fungibleMovement(
+            'stellar:pubnet/asset:USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+          ),
+          fungibleMovement('stellar:pubnet/slip44:148'),
+          fungibleMovement(
+            'eip155:1/erc20:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+          ),
+        ],
+        fees: [],
+        events: [{ status: 'confirmed' as const, timestamp: Date.now() }],
+      };
+
+      const result = extractTokensByChain([tx]);
+
+      expect(result).toStrictEqual(
+        new Map([
+          ['tron', ['TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t']],
+          [
+            'stellar',
+            ['USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'],
+          ],
         ]),
       );
     });

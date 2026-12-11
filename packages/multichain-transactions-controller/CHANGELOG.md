@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Scan fungible `token:` assets via `PhishingController:bulkScanTokens` on initial fetch, live updates, and persisted state hydration
+- Scan fungible non-EVM assets via `PhishingController:bulkScanTokens` on initial fetch, live updates, and persisted state hydration. Scanned namespaces are `token` (Solana), `trc20` (Tron), and `asset` (Stellar)
 
 ### Changed
 

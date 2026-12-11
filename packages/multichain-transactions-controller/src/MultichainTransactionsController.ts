@@ -23,6 +23,7 @@ import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { KeyringClient } from '@metamask/keyring-snap-client';
 import type { Messenger } from '@metamask/messenger';
 import type { PhishingControllerBulkScanTokensAction } from '@metamask/phishing-controller';
+import { isScannableNonEvmAssetNamespace } from '@metamask/phishing-controller';
 import type { SnapControllerHandleRequestAction } from '@metamask/snaps-controllers';
 import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
@@ -45,8 +46,9 @@ const MESSENGER_EXPOSED_METHODS = ['updateTransactionsForAccount'] as const;
 const BULK_SCAN_BATCH_SIZE = 100;
 
 /**
- * Extracts unique fungible `token:` asset references from transactions,
- * grouped by CAIP-2 chain namespace (e.g. `solana`).
+ * Extracts unique fungible asset references from transactions whose CAIP-19
+ * namespace is scannable (`token`, `trc20`, `asset`), grouped by
+ * CAIP-2 chain namespace (e.g. `solana`, `tron`).
  *
  * @param transactions - The transactions to inspect.
  * @returns Map of chain namespace to unique token addresses.
@@ -74,7 +76,7 @@ export function extractTokensByChain(
       }
 
       const parsed = parseCaipAssetType(asset.type);
-      if (parsed.assetNamespace !== 'token') {
+      if (!isScannableNonEvmAssetNamespace(parsed.assetNamespace)) {
         continue;
       }
 
