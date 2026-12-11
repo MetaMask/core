@@ -75,7 +75,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/address-book-controller": "^8.0.0",
+    "@metamask/address-book-controller": "^8.1.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/cryptography": "^1.1.2",

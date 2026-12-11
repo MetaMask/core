@@ -54,7 +54,7 @@
   },
   "dependencies": {
     "@metamask/messenger": "^3.0.0",
-    "@metamask/storage-service": "^2.0.0",
+    "@metamask/storage-service": "^2.1.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
     "@tanstack/query-core": "^5.108.4",
