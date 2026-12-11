@@ -1229,6 +1229,8 @@ export class VendorOnboardingController extends BaseController<
    * @param options - The options.
    * @param options.supersede - Whether to start a new read instead of joining
    * one already in flight. Defaults to `false`.
+   * @param options.silent - When `true`, a failed read does not set
+   * `stepReadFailed` on state. Defaults to `false`.
    * @returns What kyc-api answered with.
    */
   async #readStepInfo(
