@@ -1,6 +1,6 @@
 {
   "name": "@metamask/name-controller",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Stores and suggests names for values such as Ethereum addresses",
   "keywords": [
     "Ethereum",

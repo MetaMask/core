@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The stand-in is never treated as the payment token, so a quote is always requested.
   - The server strategy is always used for such transactions, without the `confirmations_pay_server.enabledTransactionTypes` allowlist, as no other strategy can quote a non-EVM target.
 
+### Changed
+
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
 ## [35.0.2]
 
 ### Changed
