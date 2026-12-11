@@ -19,14 +19,20 @@ import type { Draft } from 'immer';
 import type { AutorampTransactionSummary } from './autoramp-types.js';
 import type {
   AutorampAccount,
+  AutorampDestination,
   AutorampRemoteSnapshot,
   CreateAutorampRequest,
 } from './autorampAccount.js';
 import {
   applyAutorampRemoteStatus,
+  AutorampDestinationConflictError,
+  autorampRouteMatches,
   AutorampStatus,
   createAutorampAccount,
+  getDefaultAutorampDestination,
+  isTerminalAutorampStatus,
   markAutorampNotified,
+  readAutorampDestination,
 } from './autorampAccount.js';
 import type {
   AutorampTransactionChange,
@@ -544,27 +550,33 @@ function resolveVbaKycStatus(
 }
 
 /**
- * Idempotency key for a standing fiat to mUSD autoramp on Monad.
+ * Idempotency key for a standing fiat to destination autoramp.
  *
- * The source fiat, customer, and wallet keep retries of one create on the
- * same key (`brl-musd-monad` versus `usd-musd-monad`). Rejected or cancelled
- * route ids are appended, sorted, so a replacement create is a new key and
- * MoonPay does not replay the terminal route.
+ * The source fiat, destination token and chain, customer, and wallet keep
+ * retries of one create on the same key (`brl-musd-monad` and
+ * `usd-musd-monad` as before, `eur-usdc-monad` for EUR to USDC). Rejected or
+ * cancelled route ids for the same route are appended, sorted, so a
+ * replacement create is a new key and MoonPay does not replay the terminal
+ * route.
  *
  * @param sourceCurrencyCode - Fiat code from the create body. Trimmed and lowercased here.
+ * @param destination - Destination token and chain of the create.
  * @param customerId - MoonPay customer id.
- * @param walletAddress - Money Account address that receives mUSD.
- * @param terminalAutorampIds - Ids of rejected or cancelled routes for this wallet.
+ * @param walletAddress - Money Account address that receives the token.
+ * @param terminalAutorampIds - Ids of rejected or cancelled routes for this route.
  * @returns Idempotency-Key value.
  */
-function buildMusdAutorampIdempotencyKey(
+function buildAutorampIdempotencyKey(
   sourceCurrencyCode: string,
+  destination: AutorampDestination,
   customerId: string,
   walletAddress: string,
   terminalAutorampIds: readonly string[],
 ): string {
   const fiatPrefix = sourceCurrencyCode.trim().toLowerCase();
-  const base = `${fiatPrefix}-musd-monad:${customerId}:${walletAddress.trim().toLowerCase()}`;
+  const token = destination.token.trim().toLowerCase();
+  const chain = destination.blockchain.trim().toLowerCase();
+  const base = `${fiatPrefix}-${token}-${chain}:${customerId}:${walletAddress.trim().toLowerCase()}`;
   if (terminalAutorampIds.length === 0) {
     return base;
   }
@@ -4108,17 +4120,20 @@ export class RampsController extends BaseController<
    * {@link RampsController.resolveAutorampCustomerId} and injected into the
    * request (any caller-supplied `customer_id` is overwritten). The caller
    * supplies the fiat body. When that body names a source fiat and a
-   * recipient wallet, the idempotency key is derived from that fiat
-   * (`brl-musd-monad` or `usd-musd-monad`), the customer, the wallet, and
-   * rejected or cancelled autoramp ids. A caller-supplied key is used only
-   * when the body has no source fiat or recipient address.
+   * recipient wallet, the idempotency key is derived from the `(fiat,
+   * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
+   * the wallet, and rejected or cancelled autoramp ids for that same route. A
+   * caller-supplied key is used only when the body has no source fiat or
+   * recipient address. The destination comes from the body, or from
+   * {@link getDefaultAutorampDestination} when the body has none.
    *
    * When the create returns HTTP 409 (conflict), the method refetches the
-   * autoramp list and returns a matching existing autoramp if one is found
-   * for the same customer and recipient address. Source currency mismatches
-   * do not prevent the match, so an existing BRL autoramp matches a USD create
-   * request for the same wallet. When no matching autoramp is found after a
-   * 409, an error is thrown with a descriptive message.
+   * autoramp list and returns the route stored for the same customer, wallet
+   * and `(fiat, destination)` route, or a route whose stored fiat or
+   * destination is unknown. A candidate whose stored fiat or destination is
+   * known and differs throws {@link AutorampDestinationConflictError}. When no
+   * candidate is found for the wallet after a 409, an error is thrown with a
+   * descriptive message.
    *
    * @param request - CreateAutoramp payload, including the source fiat.
    * @param options - Optional idempotency key forwarded when the body does
@@ -4134,15 +4149,26 @@ export class RampsController extends BaseController<
     const customerId = await this.resolveAutorampCustomerId();
     const fiatCode = readCreateAutorampFiatCode(request);
     const walletAddress = readCreateAutorampWalletAddress(request);
+    const requestedRoute = {
+      sourceCurrency: fiatCode ?? undefined,
+      destination:
+        readAutorampDestination(request.destination_currency) ??
+        (fiatCode ? getDefaultAutorampDestination(fiatCode) : undefined),
+    };
     const requestOptions =
-      fiatCode && walletAddress
+      fiatCode && walletAddress && requestedRoute.destination
         ? {
             ...options,
-            idempotencyKey: buildMusdAutorampIdempotencyKey(
+            idempotencyKey: buildAutorampIdempotencyKey(
               fiatCode,
+              requestedRoute.destination,
               customerId,
               walletAddress,
-              this.#terminalAutorampIdsForWallet(walletAddress),
+              this.#terminalAutorampIdsForRoute(
+                walletAddress,
+                requestedRoute.sourceCurrency,
+                requestedRoute.destination,
+              ),
             ),
           }
         : options;
@@ -4158,17 +4184,39 @@ export class RampsController extends BaseController<
       return this.#applyAutorampRemoteSnapshot(remote);
     } catch (error) {
       if (error instanceof HttpError && error.httpStatus === 409) {
-        // Conflict: an autoramp already exists. Refetch the list and find
-        // the matching autoramp by wallet address only, ignoring source
-        // currency mismatches.
+        // Conflict: an autoramp already exists. Refetch the list and return
+        // the open route that serves the requested (fiat, destination).
         await this.#replaceAutorampCursorFromList();
 
         const match = walletAddress
-          ? this.#findMatchingAutorampForWallet(walletAddress)
+          ? this.#findMatchingAutorampForRoute(
+              walletAddress,
+              requestedRoute.sourceCurrency,
+              requestedRoute.destination,
+            )
           : null;
 
         if (match) {
           return match;
+        }
+
+        // A route for this wallet is stored but its known fiat or destination
+        // differs from the request, so returning it would report a route that
+        // funds another token as ready.
+        const conflicting = walletAddress
+          ? this.state.autoramps.find(
+              (autoramp) =>
+                autoramp.walletAddress.trim().toLowerCase() ===
+                  walletAddress.trim().toLowerCase() &&
+                !autorampRouteMatches(autoramp, requestedRoute),
+            )
+          : undefined;
+        if (conflicting) {
+          throw new AutorampDestinationConflictError({
+            existingAutorampId: conflicting.id,
+            existing: conflicting,
+            requested: requestedRoute,
+          });
         }
 
         // No matching autoramp found after 409. This can happen if the
@@ -4626,19 +4674,27 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Ids of rejected or cancelled autoramps for a wallet, used in create keys.
+   * Ids of rejected or cancelled autoramps for a route, used in create keys.
+   * A route whose stored fiat or destination is unknown stays in the key, so
+   * learning the route later never removes an id that was already in a key.
    *
    * @param walletAddress - Destination wallet address.
-   * @returns Terminal autoramp ids for that wallet.
+   * @param sourceCurrency - Requested source fiat.
+   * @param destination - Requested destination token and chain.
+   * @returns Terminal autoramp ids for that wallet and route.
    */
-  #terminalAutorampIdsForWallet(walletAddress: string): string[] {
+  #terminalAutorampIdsForRoute(
+    walletAddress: string,
+    sourceCurrency: string | undefined,
+    destination: AutorampDestination | undefined,
+  ): string[] {
     const normalized = walletAddress.trim().toLowerCase();
     return this.state.autoramps
       .filter(
         (autoramp) =>
           autoramp.walletAddress.toLowerCase() === normalized &&
-          (autoramp.status === AutorampStatus.Rejected ||
-            autoramp.status === AutorampStatus.Cancelled),
+          isTerminalAutorampStatus(autoramp.status) &&
+          autorampRouteMatches(autoramp, { sourceCurrency, destination }),
       )
       .map((autoramp) => autoramp.id);
   }
@@ -4660,24 +4716,28 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Finds a matching autoramp by recipient wallet address only.
-   * Matches on wallet address only (not source currency), so an existing BRL
-   * autoramp matches a USD create request for the same wallet. This prevents
-   * 409 infinite loops when the source currency differs.
+   * Finds an autoramp that serves a route: the same wallet, and a stored fiat
+   * and destination that are unknown or match the request.
    *
    * Returns the first usable (non-terminal) match, or the most recently
    * updated terminal autoramp if no usable match is found.
    *
    * @param walletAddress - Destination wallet address.
+   * @param sourceCurrency - Requested source fiat.
+   * @param destination - Requested destination token and chain.
    * @returns The matching autoramp, or null when none is found.
    */
-  #findMatchingAutorampForWallet(
+  #findMatchingAutorampForRoute(
     walletAddress: string,
+    sourceCurrency: string | undefined,
+    destination: AutorampDestination | undefined,
   ): AutorampAccount | null {
     const normalizedWallet = walletAddress.trim().toLowerCase();
 
     const candidates = this.state.autoramps.filter(
-      (autoramp) => autoramp.walletAddress.toLowerCase() === normalizedWallet,
+      (autoramp) =>
+        autoramp.walletAddress.toLowerCase() === normalizedWallet &&
+        autorampRouteMatches(autoramp, { sourceCurrency, destination }),
     );
 
     if (candidates.length === 0) {
