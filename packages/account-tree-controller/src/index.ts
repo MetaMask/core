@@ -1,7 +1,7 @@
 export type { AccountWalletObject } from './wallet.js';
 export { isMultichainAccountWallet } from './wallet.js';
 export type { AccountGroupObject } from './group.js';
-export { isAccountGroupNameUnique } from './group.js';
+export { isAccountGroupNameUnique, isMultichainAccountGroup } from './group.js';
 
 export {
   USER_STORAGE_GROUPS_FEATURE_KEY,
