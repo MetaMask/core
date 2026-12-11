@@ -5,7 +5,13 @@ import {
   convertHexToDecimal,
   toChecksumHexAddress,
 } from '@metamask/controller-utils';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import { toEvmCaipChainId } from '@metamask/multichain-network-controller';
 import {
   isCaipChainId,
@@ -27,6 +33,7 @@ import {
   isSolanaChainId,
   isStellarChainId,
   isTronChainId,
+  isXrplChainId,
 } from './bridge.js';
 
 /**
@@ -59,6 +66,9 @@ export const formatChainIdToCaip = (
     }
     return XlmScope.Pubnet;
   }
+  if (isXrplChainId(chainId)) {
+    return XrpScope.Mainnet;
+  }
   return toEvmCaipChainId(numberToHex(Number(chainId)));
 };
 
@@ -85,6 +95,9 @@ export const formatChainIdToDec = (
   }
   if (isStellarChainId(chainId)) {
     return ChainId.STELLAR;
+  }
+  if (isXrplChainId(chainId)) {
+    return ChainId.XRPL;
   }
   if (isCaipChainId(chainId)) {
     return Number(chainId.split(':').at(-1));
@@ -168,7 +181,7 @@ export const formatAddressToAssetId = (
   if (isNativeAddress(addressOrAssetId)) {
     return getNativeAssetForChainId(chainIdCaip).assetId;
   }
-  if (chainIdCaip === SolScope.Mainnet) {
+  if (chainIdCaip === SolScope.Mainnet || chainIdCaip === XrpScope.Mainnet) {
     return CaipAssetTypeStruct.create(
       `${chainIdCaip}/token:${addressOrAssetId}`,
     );

@@ -10,6 +10,7 @@ import {
   isEvmTxData,
   isBitcoinTrade,
   isStellarTrade,
+  isXrplTrade,
   isTronTrade,
 } from '../validators/trade.js';
 import { extractTradeData } from './trade-utils.js';
@@ -170,6 +171,27 @@ describe('Trade utils', () => {
     });
   });
 
+  describe('isXrplTrade', () => {
+    it('returns true for txHex', () => {
+      expect(isXrplTrade({ txHex: '1200002280' })).toBe(true);
+    });
+
+    it.each([
+      { txJson: '{"TransactionType":"Payment"}' },
+      { tx_json: '{"TransactionType":"Payment"}' },
+      { tx_blob: '1200002280' },
+      { txHex: '0x1200002280' },
+      { txHex: '120' },
+      { txHex: '' },
+    ])('rejects an unsupported XRPL trade %j', (trade) => {
+      expect(isXrplTrade(trade)).toBe(false);
+    });
+
+    it('returns false for Stellar trade', () => {
+      expect(isXrplTrade({ xdrBase64: 'AAAABg==' })).toBe(false);
+    });
+  });
+
   describe('extractTradeData', () => {
     it('returns string as-is for Solana trades', () => {
       const solanaTrade = 'base64EncodedSolanaTransaction';
@@ -199,6 +221,10 @@ describe('Trade utils', () => {
           xdr: 'stellarXdrAlt',
         } as unknown as Trade),
       ).toBe('stellarXdrAlt');
+    });
+
+    it('returns XRPL txHex unchanged for the Snap', () => {
+      expect(extractTradeData({ txHex: '120000abCD' })).toBe('120000abCD');
     });
 
     it('extracts data property from EVM TxData object', () => {

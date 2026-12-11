@@ -8,6 +8,7 @@ import {
   array,
   boolean,
   define,
+  pattern,
   union,
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
@@ -60,12 +61,20 @@ export const StellarTradeDataSchema = union([
   type({ xdr: string() }),
 ]);
 
+/**
+ * XRPL bridge quote: an unsigned transaction encoded as binary hex without a prefix.
+ */
+export const XrplTradeDataSchema = type({
+  txHex: pattern(string(), /^(?:[0-9a-f]{2})+$/iu),
+});
+
 export type Trade =
   | TxData
   | string
   | BitcoinTradeData
   | TronTradeData
-  | StellarTradeData;
+  | StellarTradeData
+  | XrplTradeData;
 /**
  * Type guard to check if a trade is an EVM TxData object
  *
@@ -133,8 +142,18 @@ export const isStellarTrade = (trade: Trade): trade is StellarTradeData => {
   return false;
 };
 
+/**
+ * Checks whether a trade has an XRPL transaction payload.
+ *
+ * @param trade - The trade to check
+ * @returns True if the trade contains an XRPL hex payload
+ */
+export const isXrplTrade = (trade: unknown): trade is XrplTradeData =>
+  XrplTradeDataSchema.is(trade);
+
 export type BitcoinTradeData = Infer<typeof BitcoinTradeDataSchema>;
 
 export type TronTradeData = Infer<typeof TronTradeDataSchema>;
 export type TxData = Infer<typeof TxDataSchema>;
 export type StellarTradeData = Infer<typeof StellarTradeDataSchema>;
+export type XrplTradeData = Infer<typeof XrplTradeDataSchema>;

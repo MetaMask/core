@@ -8,10 +8,12 @@ import {
   isNonEvmChainId,
   isStellarTrade,
   isTronTrade,
+  isXrplTrade,
   StellarTradeData,
   Trade,
   TronTradeData,
   TxData,
+  XrplTradeData,
 } from '@metamask/bridge-controller';
 
 import { Operation } from '../types.js';
@@ -28,6 +30,7 @@ const validateParams = <
   TxDataType extends
     | BitcoinTradeData
     | StellarTradeData
+    | XrplTradeData
     | TronTradeData
     | string
     | TxData,
@@ -50,6 +53,13 @@ const validateParams = <
       return txs.every(isBitcoinTrade);
     case ChainId.STELLAR:
       return txs.every((tx) => typeof tx === 'string' || isStellarTrade(tx));
+    case ChainId.XRPL:
+      return params.quoteResponses.every(
+        ({ trade, approval, resetApproval }) =>
+          isXrplTrade(trade) &&
+          approval === undefined &&
+          resetApproval === undefined,
+      );
     case ChainId.TRON:
       return txs.every(isTronTrade);
     default:

@@ -18,7 +18,6 @@ import type {
 } from '@metamask/bridge-controller';
 import {
   isNonEvmChainId,
-  isTronChainId,
   StatusTypes,
   getAccountHardwareType,
   UnifiedSwapBridgeEventName,
@@ -643,8 +642,8 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
    * the source transaction as confirmed or failed on chain.
    *
    * Same-chain Solana, Stellar and Bitcoin swaps are not status-polled, so this
-   * is the only client-side signal of their outcome. Bridges and Tron swaps are
-   * finalized by polling instead. The Snap transaction id is the source tx
+   * is the only client-side signal of their outcome. Bridges and Tron/XRPL
+   * swaps are finalized by polling instead. The Snap transaction id is the source tx
    * hash, which is also the history key and quote-status `txMetaId` of these
    * swaps.
    *
@@ -660,10 +659,8 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
     // transaction, so unrelated Snap transactions are ignored.
     if (
       historyItem?.reportedSubmittedTxHash !== transactionId ||
-      historyItem.quote.intent ||
       !isNonEvmChainId(historyItem.quote.srcChainId) ||
-      isTronChainId(historyItem.quote.srcChainId) ||
-      isCrossChain(historyItem.quote.srcChainId, historyItem.quote.destChainId)
+      shouldPollHistoryItem(historyItem)
     ) {
       return;
     }

@@ -1,5 +1,11 @@
 import { AddressZero } from '@ethersproject/constants';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import type { Hex } from '@metamask/utils';
 
 import type {
@@ -28,6 +34,7 @@ export const ALLOWED_BRIDGE_CHAIN_IDS = [
   BtcScope.Mainnet,
   TrxScope.Mainnet,
   XlmScope.Pubnet,
+  XrpScope.Mainnet,
 ] as const;
 
 export type AllowedBridgeChainIds = (typeof ALLOWED_BRIDGE_CHAIN_IDS)[number];
@@ -61,6 +68,7 @@ export const DEFAULT_CHAIN_RANKING = [
   { chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', name: 'Solana' },
   { chainId: 'tron:728126428', name: 'Tron' },
   // { chainId: 'stellar:pubnet', name: 'Stellar' }, // Disabled until further notice
+  // { chainId: 'xrpl:0', name: 'Ripple' }, // Disabled until further notice
   { chainId: 'eip155:8453', name: 'Base' },
   { chainId: 'eip155:42161', name: 'Arbitrum' },
   { chainId: 'eip155:59144', name: 'Linea' },

@@ -33,6 +33,8 @@ import {
   TronTradeDataSchema,
   TxData,
   TxDataSchema,
+  XrplTradeData,
+  XrplTradeDataSchema,
 } from './trade.js';
 
 const CommonQuoteResponseSchema = type({
@@ -113,6 +115,16 @@ const StellarQuoteResponseSchema = intersection([
   }),
 ]);
 
+const XrplQuoteResponseSchema = intersection([
+  CommonQuoteResponseSchema,
+  type({
+    namespace: literal(KnownCaipNamespace.Xrpl),
+    chainId: CaipChainIdStruct,
+    trade: XrplTradeDataSchema,
+    approval: optional(TxDataSchema),
+  }),
+]);
+
 export const QuoteResponseSchemaV2 = nullable(
   union([
     EvmQuoteResponseSchema,
@@ -120,6 +132,7 @@ export const QuoteResponseSchemaV2 = nullable(
     TronQuoteResponseSchema,
     BitcoinQuoteResponseSchema,
     StellarQuoteResponseSchema,
+    XrplQuoteResponseSchema,
   ]),
 );
 
@@ -171,6 +184,12 @@ export type QuoteResponse = Omit<
         trade: StellarTradeData;
         approval?: TxData;
       }
+    | {
+        namespace: KnownCaipNamespace.Xrpl;
+        chainId: CaipChainId;
+        trade: XrplTradeData;
+        approval?: TxData;
+      }
   );
 // This ensures the QuoteResponse type is in sync with the QuoteResponseSchemaV2
 const QuoteResponse: Describe<QuoteResponse | null> = QuoteResponseSchemaV2;
@@ -182,6 +201,7 @@ const NAMESPACE_TO_TRADE_SCHEMA: Record<QuoteResponse['namespace'], AnyStruct> =
     [KnownCaipNamespace.Solana]: SolanaQuoteResponseSchema,
     [KnownCaipNamespace.Bip122]: BitcoinQuoteResponseSchema,
     [KnownCaipNamespace.Stellar]: StellarQuoteResponseSchema,
+    [KnownCaipNamespace.Xrpl]: XrplQuoteResponseSchema,
   };
 
 export const validateQuoteResponse = (

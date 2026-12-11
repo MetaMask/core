@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add XRPL swap and bridge submission using the Bridge API's `trade.txHex` payload and both asset IDs required by the Snap. Poll the Bridge API for settlement, including for same-chain swaps. ([#12026](https://github.com/MetaMask/core/pull/12026))
+
 ### Changed
 
 - Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.0.2` ([#12069](https://github.com/MetaMask/core/pull/12069), [#12080](https://github.com/MetaMask/core/pull/12080))

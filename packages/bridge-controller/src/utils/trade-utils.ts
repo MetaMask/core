@@ -4,14 +4,15 @@ import {
   isTronTrade,
   isEvmTxData,
   isStellarTrade,
+  isXrplTrade,
   hasOwnProp,
 } from '../validators/trade.js';
 
 /**
  * Extracts the transaction data from different trade formats
  *
- * @param trade - The trade object which can be a TxData, string, Bitcoin trade, or Tron trade
- * @returns The extracted transaction data as a base64 string for SnapController
+ * @param trade - The trade to extract the transaction from
+ * @returns The transaction data in the format expected by its consumer
  */
 export const extractTradeData = (trade: Trade): string => {
   // Check more specific trade types first to prevent misidentification
@@ -33,6 +34,10 @@ export const extractTradeData = (trade: Trade): string => {
       return (trade as { xdrBase64: string }).xdrBase64;
     }
     return (trade as { xdr: string }).xdr;
+  }
+
+  if (isXrplTrade(trade)) {
+    return trade.txHex;
   }
 
   if (typeof trade === 'string') {

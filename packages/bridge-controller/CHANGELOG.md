@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add XRPL support for bridge token flows: `isXrplChainId`, `ChainId.XRPL`, native XRP metadata, CAIP/decimal formatting aligned with Bridge API (`xrpl:0`), XRPL in `isNonEvmChainId`, `ALLOWED_BRIDGE_CHAIN_IDS`, XRPL issued-token CAIP-19 formatting, and support for Bridge API `trade.txHex` payloads in quote validation and Snap fee estimation ([#12026](https://github.com/MetaMask/core/pull/12026))
+- Keep XRPL out of `DEFAULT_CHAIN_RANKING` until launch ([#12026](https://github.com/MetaMask/core/pull/12026))
 - Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
 
 ### Changed

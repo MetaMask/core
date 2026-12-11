@@ -125,6 +125,7 @@ export type {
   BitcoinTradeData,
   TronTradeData,
   StellarTradeData,
+  XrplTradeData,
   Trade,
 } from './validators/trade.js';
 export {
@@ -132,6 +133,7 @@ export {
   isTronTrade,
   isEvmTxData,
   isStellarTrade,
+  isXrplTrade,
 } from './validators/trade.js';
 export {
   validateQuoteResponse,
@@ -229,6 +231,7 @@ export {
   isBitcoinChainId,
   isTronChainId,
   isStellarChainId,
+  isXrplChainId,
   isNonEvmChainId,
   getNativeAssetForChainId,
   getDefaultBridgeControllerState,

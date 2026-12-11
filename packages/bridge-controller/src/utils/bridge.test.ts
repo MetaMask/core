@@ -1,4 +1,4 @@
-import { BtcScope, SolScope, XlmScope } from '@metamask/keyring-api';
+import { BtcScope, SolScope, XlmScope, XrpScope } from '@metamask/keyring-api';
 import type { Hex } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
@@ -17,6 +17,7 @@ import {
   isNonEvmChainId,
   isSolanaChainId,
   isStellarChainId,
+  isXrplChainId,
   isSwapsDefaultTokenAddress,
   isSwapsDefaultTokenSymbol,
   sumHexes,
@@ -201,6 +202,25 @@ describe('Bridge utils', () => {
     });
   });
 
+  describe('isXrplChainId', () => {
+    it('returns true for XRPL CAIP-2 chain id', () => {
+      expect(isXrplChainId(XrpScope.Mainnet)).toBe(true);
+    });
+
+    it('returns true for internal XRPL bridge chain id', () => {
+      expect(isXrplChainId(ChainId.XRPL)).toBe(true);
+      expect(isXrplChainId(String(ChainId.XRPL))).toBe(true);
+    });
+
+    it('returns false for other chainIds', () => {
+      expect(isXrplChainId(SolScope.Mainnet)).toBe(false);
+      expect(isXrplChainId(XlmScope.Pubnet)).toBe(false);
+      expect(isXrplChainId('0x1')).toBe(false);
+      expect(isXrplChainId(1)).toBe(false);
+      expect(isXrplChainId(0)).toBe(false);
+    });
+  });
+
   describe('isNonEvmChainId', () => {
     it('returns true for Solana chainIds', () => {
       expect(isNonEvmChainId(ChainId.SOLANA)).toBe(true);
@@ -218,6 +238,11 @@ describe('Bridge utils', () => {
       expect(isNonEvmChainId(XlmScope.Pubnet)).toBe(true);
       expect(isNonEvmChainId(XlmScope.Testnet)).toBe(true);
       expect(isNonEvmChainId(ChainId.STELLAR)).toBe(true);
+    });
+
+    it('returns true for XRPL chainIds', () => {
+      expect(isNonEvmChainId(XrpScope.Mainnet)).toBe(true);
+      expect(isNonEvmChainId(ChainId.XRPL)).toBe(true);
     });
 
     it('returns false for EVM chainIds', () => {
@@ -296,6 +321,24 @@ describe('Bridge utils', () => {
         ...SWAPS_CHAINID_DEFAULT_TOKEN_MAP[XlmScope.Pubnet],
         chainId: ChainId.STELLAR,
         assetId: 'stellar:pubnet/slip44:148',
+      });
+    });
+
+    it('should return native asset for XRPL chainId', () => {
+      const result = getNativeAssetForChainId(XrpScope.Mainnet);
+      expect(result).toStrictEqual({
+        ...SWAPS_CHAINID_DEFAULT_TOKEN_MAP[XrpScope.Mainnet],
+        chainId: ChainId.XRPL,
+        assetId: 'xrpl:0/slip44:144',
+      });
+    });
+
+    it('should return native asset for XRPL numeric chainId', () => {
+      const result = getNativeAssetForChainId(ChainId.XRPL);
+      expect(result).toStrictEqual({
+        ...SWAPS_CHAINID_DEFAULT_TOKEN_MAP[XrpScope.Mainnet],
+        chainId: ChainId.XRPL,
+        assetId: 'xrpl:0/slip44:144',
       });
     });
 

@@ -11,6 +11,7 @@ import {
   SolAccountType,
   TrxAccountType,
   XlmAccountType,
+  XrpAccountType,
 } from '@metamask/keyring-api';
 import type { Keyring } from '@metamask/keyring-api/v2';
 import { KeyringType } from '@metamask/keyring-api/v2';
@@ -67,6 +68,10 @@ import {
   XLM_ACCOUNT_PROVIDER_NAME,
   XlmAccountProvider,
 } from './providers/XlmAccountProvider.js';
+import {
+  XRP_ACCOUNT_PROVIDER_NAME,
+  XrpAccountProvider,
+} from './providers/XrpAccountProvider.js';
 import type { MultichainAccountServiceMessenger } from './types.js';
 import type { SentryError } from './utils.js';
 
@@ -107,6 +112,12 @@ vi.mock('./providers/XlmAccountProvider', async (importOriginal) => ({
   >()),
   XlmAccountProvider: vi.fn(),
 }));
+vi.mock('./providers/XrpAccountProvider', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('./providers/XrpAccountProvider.js')
+  >()),
+  XrpAccountProvider: vi.fn(),
+}));
 
 type Mocks = {
   // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -138,6 +149,8 @@ type Mocks = {
   TrxAccountProvider: MockAccountProvider;
   // eslint-disable-next-line @typescript-eslint/naming-convention
   XlmAccountProvider: MockAccountProvider;
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  XrpAccountProvider: MockAccountProvider;
 };
 
 function mockAccountProvider<Provider extends Bip44AccountProvider>(
@@ -183,6 +196,11 @@ function mockAccountProvider<Provider extends Bip44AccountProvider>(
     mocks.getName.mockReturnValue(XLM_ACCOUNT_PROVIDER_NAME);
     mocks.isAccountCompatible?.mockImplementation(
       (account: KeyringAccount) => account.type === XlmAccountType.Account,
+    );
+  } else if (providerClass === (XrpAccountProvider as unknown)) {
+    mocks.getName.mockReturnValue(XRP_ACCOUNT_PROVIDER_NAME);
+    mocks.isAccountCompatible?.mockImplementation(
+      (account: KeyringAccount) => account.type === XrpAccountType.Account,
     );
   }
 
@@ -244,6 +262,7 @@ async function setup({
     BtcAccountProvider: makeMockAccountProvider(),
     TrxAccountProvider: makeMockAccountProvider(),
     XlmAccountProvider: makeMockAccountProvider(),
+    XrpAccountProvider: makeMockAccountProvider(),
   };
 
   // Required for the `assert` on `MultichainAccountWallet.createMultichainAccountGroup`.
@@ -301,6 +320,7 @@ async function setup({
     BtcAccountProvider.NAME = BTC_ACCOUNT_PROVIDER_NAME;
     TrxAccountProvider.NAME = TRX_ACCOUNT_PROVIDER_NAME;
     XlmAccountProvider.NAME = XLM_ACCOUNT_PROVIDER_NAME;
+    XrpAccountProvider.NAME = XRP_ACCOUNT_PROVIDER_NAME;
 
     mockAccountProvider<EvmAccountProvider>(
       EvmAccountProvider,
@@ -336,6 +356,13 @@ async function setup({
       accounts,
       4,
       XlmAccountType.Account,
+    );
+    mockAccountProvider<XrpAccountProvider>(
+      XrpAccountProvider,
+      mocks.XrpAccountProvider,
+      accounts,
+      5,
+      XrpAccountType.Account,
     );
   }
 
@@ -394,6 +421,17 @@ describe('MultichainAccountService', () => {
               timeoutMs: 3000,
             },
           },
+          [XRP_ACCOUNT_PROVIDER_NAME]: {
+            maxConcurrency: 1,
+            discovery: {
+              timeoutMs: 2000,
+              maxAttempts: 3,
+              backOffMs: 1000,
+            },
+            createAccounts: {
+              timeoutMs: 3000,
+            },
+          },
         };
 
       const { mocks, messenger } = await setup({
@@ -414,6 +452,11 @@ describe('MultichainAccountService', () => {
       expect(mocks.XlmAccountProvider.constructor).toHaveBeenCalledWith(
         messenger,
         providerConfigs?.[XLM_ACCOUNT_PROVIDER_NAME],
+        expect.any(Function), // TraceCallback
+      );
+      expect(mocks.XrpAccountProvider.constructor).toHaveBeenCalledWith(
+        messenger,
+        providerConfigs?.[XRP_ACCOUNT_PROVIDER_NAME],
         expect.any(Function), // TraceCallback
       );
     });
@@ -1133,6 +1176,7 @@ describe('MultichainAccountService', () => {
       expect(mocks.BtcAccountProvider.deleteAccounts).not.toHaveBeenCalled();
       expect(mocks.TrxAccountProvider.deleteAccounts).not.toHaveBeenCalled();
       expect(mocks.XlmAccountProvider.deleteAccounts).not.toHaveBeenCalled();
+      expect(mocks.XrpAccountProvider.deleteAccounts).not.toHaveBeenCalled();
       expect(() =>
         service.getMultichainAccountWallet({
           entropySource: MOCK_HD_KEYRING_1.metadata.id,

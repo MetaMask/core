@@ -56,7 +56,7 @@ const ZERO_AMOUNT_BALANCE: FungibleAssetBalance = { amount: '0' };
 export function getZeroNativeAssetBalance(
   chainId: ChainId,
 ): FungibleAssetBalance {
-  if (isStellarChain(chainId)) {
+  if (isStellarChain(chainId) || isXrplChain(chainId)) {
     return {
       amount: '0',
       metadata: { ...STELLAR_NATIVE_ZERO_BALANCE_METADATA },

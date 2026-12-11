@@ -8,8 +8,8 @@ import type { ChainId } from '../types.js';
  * Per-network rollout stage for the Snaps → AssetsController assets migration.
  *
  * The stage is resolved per CAIP-2 chain id, so each migration network (Solana,
- * Stellar, Tron) advances and rolls back independently. A network with no flag
- * (or an unknown/malformed value) resolves to {@link Off}.
+ * Stellar, Tron, Ripple) advances and rolls back independently. A network with
+ * no flag (or an unknown/malformed value) resolves to {@link Off}.
  */
 export enum SnapsAssetsMigrationStage {
   /**
@@ -43,6 +43,7 @@ export const SNAPS_ASSETS_MIGRATION_NAMESPACES = [
   'solana',
   'stellar',
   'tron',
+  'xrpl',
 ] as const;
 
 export type SnapsAssetsMigrationNamespace =
@@ -60,11 +61,12 @@ export const SNAPS_ASSETS_MIGRATION_FLAG_KEYS: Record<
   solana: 'networkAssetsSnapsMigrationSolana',
   stellar: 'networkAssetsSnapsMigrationStellar',
   tron: 'networkAssetsSnapsMigrationTron',
+  xrpl: 'networkAssetsSnapsMigrationXrpl',
 };
 
 /**
  * Resolve the CAIP-2 namespace of a chain when it belongs to a migration
- * network (Solana, Stellar, Tron).
+ * network (Solana, Stellar, Tron, Ripple).
  *
  * @param chainId - The CAIP-2 chain id.
  * @returns The migration namespace, or `undefined` for any other chain.
