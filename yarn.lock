@@ -6284,16 +6284,24 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/eth-json-rpc-infura@npm:^11.0.0":
-  version: 11.0.0
-  resolution: "@metamask/eth-json-rpc-infura@npm:11.0.0"
+"@metamask/eth-json-rpc-infura@npm:^11.0.0, @metamask/eth-json-rpc-infura@workspace:packages/eth-json-rpc-infura":
+  version: 0.0.0-use.local
+  resolution: "@metamask/eth-json-rpc-infura@workspace:packages/eth-json-rpc-infura"
   dependencies:
+    "@lavamoat/allow-scripts": "npm:^5.1.1"
+    "@lavamoat/preinstall-always-fail": "npm:^3.0.2"
+    "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/json-rpc-engine": "npm:^11.1.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/utils": "npm:^12.1.0"
-  checksum: 10/566e9676e32a2321c481c56450cb39ec818dad24a9fd2781aafffc7ed946b9b4ce523042c52d5db5336662fad721aec9bf2322d1c1b6ef76f847eb3477d91ea2
-  languageName: node
-  linkType: hard
+    "@typescript/native": "npm:typescript@^7.0.2"
+    rimraf: "npm:^6.1.4"
+    typedoc: "npm:^0.28.20"
+    typescript: "npm:@typescript/typescript6@^6.0.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
+  languageName: unknown
+  linkType: soft
 
 "@metamask/eth-json-rpc-middleware@npm:^26.1.0, @metamask/eth-json-rpc-middleware@workspace:packages/eth-json-rpc-middleware":
   version: 0.0.0-use.local
