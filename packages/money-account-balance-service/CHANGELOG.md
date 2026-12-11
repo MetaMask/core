@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.3.0]
+## [3.2.4]
 
 ### Changed
 
@@ -240,8 +240,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Compute mUSD-equivalent value of vault share holdings (`getMusdEquivalentValue`)
   - Fetch vault APY from the Veda performance REST API (`getVaultApy`)
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.3.0...HEAD
-[3.3.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.3...@metamask/money-account-balance-service@3.3.0
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.4...HEAD
+[3.2.4]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.3...@metamask/money-account-balance-service@3.2.4
 [3.2.3]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.2...@metamask/money-account-balance-service@3.2.3
 [3.2.2]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.1...@metamask/money-account-balance-service@3.2.2
 [3.2.1]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.0...@metamask/money-account-balance-service@3.2.1
