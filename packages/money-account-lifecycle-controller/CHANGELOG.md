@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0]
+
 ### Changed
 
 - **BREAKING:** Rename `moneyAccounts` in `MoneyAccountLifecycleControllerState` to `moneyAccountLifecycles`, so it no longer collides with `MoneyAccountController`'s `moneyAccounts` in flattened client state ([#12079](https://github.com/MetaMask/core/pull/12079))
@@ -90,7 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/money-account-upgrade-controller` from `^6.0.1` to `^7.0.0` ([#11437](https://github.com/MetaMask/core/pull/11437))
 - Bump `@metamask/subscription-controller` from `^15.2.0` to `^15.2.1` ([#11437](https://github.com/MetaMask/core/pull/11437))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@2.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@3.0.0...HEAD
+[3.0.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@2.0.0...@metamask/money-account-lifecycle-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@1.1.1...@metamask/money-account-lifecycle-controller@2.0.0
 [1.1.1]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@1.1.0...@metamask/money-account-lifecycle-controller@1.1.1
 [1.1.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@1.0.0...@metamask/money-account-lifecycle-controller@1.1.0
