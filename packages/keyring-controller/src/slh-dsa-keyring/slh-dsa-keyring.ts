@@ -10,7 +10,7 @@ export const SLH_DSA_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Keyring';
 export const SLH_DSA_NAME = 'SLH-DSA-SHA2-128s';
 
 /** EIP-8130 Keystore authenticator of SLH-DSA-SHA2-128s keys. */
-const SLH_DSA_AUTHENTICATOR = '0x3e0829019E87dEE11C77d4622bCA9a9DccBaE49c';
+const SLH_DSA_AUTHENTICATOR = '0xc1B68904f30dfE493dc12BA660151eb08F7C833D';
 
 /**
  * SLH-DSA-SHA2-128s (NIST FIPS 205, security category 1, small signatures):

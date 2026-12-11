@@ -16,12 +16,13 @@ import {
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const KEYSTORE_MOCK = '0x813012Bd8D971928475235BBac6F0488c4A100AC';
-const LEAN_SPHINCS_AUTHENTICATOR = '0x918df38365496d7f930650869494eDC5594771b7';
+const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 const DIGEST_MOCK =
-  '0x500488282385fbbd2d40e253626ba62ff4ac70e72f120e71a6f3592975b2f8fb';
+  '0x46ed8342e7b890778edf6a1aaa1094195db8d5f1c23206e14fe6e893e1f6cb3f';
 const SIGNATURE_MOCK: Hex = `0x${'ab'.repeat(65)}`;
+const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(32)}`;
 
 describe('PQ EIP-7702 account utils', () => {
   it('validates with a VERIFY frame calling validateFrame on the sender', () => {
@@ -29,12 +30,12 @@ describe('PQ EIP-7702 account utils', () => {
       getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE).getValidationFrames({
         chainId: '0x539',
         isDeployed: true,
-        publicKey: '0x1234',
+        publicKey: PUBLIC_KEY_MOCK,
       }),
     ).toStrictEqual([
       {
-        data: '0x634b01e8',
-        gasLimit: 130_000,
+        data: `0x634b01e8${LEAN_SPHINCS_AUTHENTICATOR.slice(2).toLowerCase()}${'12'.repeat(32)}`,
+        gasLimit: 25_000,
         flags: FrameFlags.ApproveExecutionAndPayment,
         mode: FrameMode.Verify,
         stateGasLimit: 0,
@@ -43,17 +44,22 @@ describe('PQ EIP-7702 account utils', () => {
     ]);
   });
 
-  it('prefixes the signature entry with the authenticator', () => {
+  it('proves the key with the protocol verifier of its algorithm', () => {
     const account = getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE);
 
     expect(
-      account.getSignatures({ publicKey: '0x1234', signature: '0xabcd' })[0]
-        .signature,
-    ).toBe(`${LEAN_SPHINCS_AUTHENTICATOR}1234abcd`);
-    expect(
-      account.getSignatures({ publicKey: '0x1234', signature: '0x' })[0]
-        .signature,
-    ).toBe('0x');
+      account.getProofs({ publicKey: PUBLIC_KEY_MOCK, signature: '0xabcd' }),
+    ).toStrictEqual([
+      {
+        gasLimit: 13_300,
+        key: PUBLIC_KEY_MOCK,
+        proof: '0xabcd',
+        verifier: '0x00000000000000000000000000000000000081a3',
+      },
+    ]);
+    expect(account.getProofs({ publicKey: PUBLIC_KEY_MOCK })[0].proof).toBe(
+      7740,
+    );
   });
 
   it('encodes the Keystore changes registering a key', () => {
@@ -76,7 +82,7 @@ describe('PQ EIP-7702 account utils', () => {
     expect(isPQ7702DisableECDSAData(data)).toBe(false);
   });
 
-  it('encodes the Keystore changes registering a key and revoking ECDSA', () => {
+  it('wraps the Keystore changes revoking ECDSA in registerAndDisableECDSA', () => {
     const data = getPQ7702RegisterKeyData({
       account: FROM_MOCK,
       disableECDSA: true,
@@ -86,6 +92,8 @@ describe('PQ EIP-7702 account utils', () => {
       signature: SIGNATURE_MOCK,
     });
 
+    expect(data.startsWith('0x38e73522')).toBe(true);
+    expect(data).toContain('20c4a62c');
     expect(getPQ7702RegisterKeyKeyringType(data)).toBe(ML_DSA_44_KEYRING_TYPE);
     expect(isPQ7702RegisterKeyData(data)).toBe(true);
     expect(isPQ7702DisableECDSAData(data)).toBe(true);
@@ -97,6 +105,7 @@ describe('PQ EIP-7702 account utils', () => {
     expect(isPQ7702RegisterKeyData('0x12345678')).toBe(false);
     expect(isPQ7702RegisterKeyData(undefined)).toBe(false);
     expect(isPQ7702DisableECDSAData(undefined)).toBe(false);
+    expect(isPQ7702DisableECDSAData('0x38e735221234')).toBe(false);
   });
 
   it('gets the Keystore changes digest', () => {

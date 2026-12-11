@@ -10,7 +10,7 @@ export const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 export const ML_DSA_44_NAME = 'ML-DSA-44';
 
 /** EIP-8130 Keystore authenticator of ML-DSA-44 keys. */
-const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
+const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
 
 /** ML-DSA-44 (NIST FIPS 204, security category 2). */
 export const ML_DSA_44: PQSignatureAlgorithm = {

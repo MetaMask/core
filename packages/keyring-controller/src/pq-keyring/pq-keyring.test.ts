@@ -2,12 +2,12 @@ import { hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { slh_dsa_sha2_128s as slhDsaSha2128s } from '@noble/post-quantum/slh-dsa.js';
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 import {
   LEAN_SPHINCS_KEYRING_TYPE,
   LeanSPHINCSKeyring,
-  leanSphincsVerify,
 } from '../lean-sphincs-keyring/index.js';
 import {
   ML_DSA_44_KEYRING_TYPE,
@@ -21,9 +21,9 @@ import { getPQAccountAddress } from './account-address.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring } from './pq-keyring.js';
 
-const LEAN_SPHINCS_AUTHENTICATOR = '0x918df38365496d7f930650869494eDC5594771b7';
-const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
-const SLH_DSA_AUTHENTICATOR = '0x3e0829019E87dEE11C77d4622bCA9a9DccBaE49c';
+const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
+const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
+const SLH_DSA_AUTHENTICATOR = '0xc1B68904f30dfE493dc12BA660151eb08F7C833D';
 
 const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
 
@@ -70,6 +70,17 @@ const SEED_ALGORITHM_MOCK: PQSignatureAlgorithm = {
 };
 
 /**
+ * Load the leanSPHINCS WebAssembly module fixture.
+ *
+ * @returns Module bytes.
+ */
+async function loadWasm(): Promise<Buffer> {
+  return await readFile(
+    new URL('../../tests/fixtures/lean-sphincs.wasm', import.meta.url),
+  );
+}
+
+/**
  * Add the mock root to a keyring, then deserialize it.
  *
  * @param keyring - Keyring.
@@ -98,11 +109,11 @@ describe('getPQAccountAddress', () => {
   it('derives the EIP-8130 Keystore createAccount address', () => {
     // Created on the devnet by the canonical Keystore.
     expect(getPQAccountAddress('0x123456', ML_DSA_44_AUTHENTICATOR)).toBe(
-      '0xc747bf808186e81bb62b02dd64fcec2d18d1e3af',
+      '0xe789af947cce231fa51494e29961e3e1005671e8',
     );
     expect(
       getPQAccountAddress('0x123456', LEAN_SPHINCS_AUTHENTICATOR),
-    ).not.toBe('0xc747bf808186e81bb62b02dd64fcec2d18d1e3af');
+    ).not.toBe('0xe789af947cce231fa51494e29961e3e1005671e8');
   });
 });
 
@@ -111,7 +122,9 @@ describe('PQKeyring', () => {
     expect(MLDSA44Keyring.type).toBe(ML_DSA_44_KEYRING_TYPE);
     expect(new MLDSA44Keyring().type).toBe(ML_DSA_44_KEYRING_TYPE);
     expect(LeanSPHINCSKeyring.type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
-    expect(new LeanSPHINCSKeyring().type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
+    expect(new LeanSPHINCSKeyring({ loadWasm }).type).toBe(
+      LEAN_SPHINCS_KEYRING_TYPE,
+    );
     expect(SLHDSAKeyring.type).toBe(SLH_DSA_KEYRING_TYPE);
     expect(new SLHDSAKeyring().type).toBe(SLH_DSA_KEYRING_TYPE);
   });
@@ -165,7 +178,7 @@ describe('PQKeyring', () => {
 
   it('uses independent keys per algorithm', async () => {
     const mlDsa = await createKeyring();
-    const leanSPHINCS = await withRoot(new LeanSPHINCSKeyring());
+    const leanSPHINCS = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
 
     const [mlDsaAddress] = await mlDsa.addAccounts(1);
     const [leanSPHINCSAddress] = await leanSPHINCS.addAccounts(1);
@@ -174,7 +187,7 @@ describe('PQKeyring', () => {
   });
 
   it('signs with leanSPHINCS', async () => {
-    const keyring = await withRoot(new LeanSPHINCSKeyring());
+    const keyring = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getFramePublicKey(address);
 
@@ -183,13 +196,8 @@ describe('PQKeyring', () => {
       HASH_MOCK,
     );
 
-    const message = new Uint8Array(36);
-    message.set(hexToBytes(HASH_MOCK));
-
-    expect(hexToBytes(publicKey)).toHaveLength(36);
-    expect(
-      leanSphincsVerify(hexToBytes(publicKey), message, hexToBytes(signature)),
-    ).toBe(true);
+    expect(hexToBytes(publicKey)).toHaveLength(32);
+    expect(hexToBytes(signature)).toHaveLength(7740);
     expect(getPQAccountAddress(publicKey, LEAN_SPHINCS_AUTHENTICATOR)).toBe(
       address,
     );

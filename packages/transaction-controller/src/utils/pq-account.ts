@@ -6,10 +6,12 @@ import { keccak256 } from 'ethereum-cryptography/keccak';
 import { FrameFlags, FrameMode } from './frame.js';
 import type { FrameAccount } from './frame.js';
 import {
+  PQ_7702_ACCOUNT_CONFIG,
   getPQ7702Account,
   getPQ7702AuthenticatorAddress,
   getPQ7702KeystoreAddress,
 } from './pq-7702-account.js';
+import { getPQProofFrameGas } from './pq-algorithm.js';
 
 /**
  * Deployment config of the PQ account on the local devnet.
@@ -22,30 +24,24 @@ export const PQ_ACCOUNT_CONFIG = {
    * Account code, an ERC-1167 proxy to the PQ EIP-7702 DeleGator. Must match
    * the code the PQ keyrings derive account addresses from.
    */
-  code: '0x363d3d373d3d3d363d73f270a40e88cc774d18ecfce416621e37c4cbfb1d5af43d82803e903d91602b57fd5bf3' as Hex,
+  code: '0x363d3d373d3d3d363d739ca071a6329e67c7ba0477f47f887e920cd9d1875af43d82803e903d91602b57fd5bf3' as Hex,
 
   /**
-   * Execution gas limits of the VERIFY frame, keyed by keyring type. The
-   * deploy frame gets the rest of the mempool validation cap.
+   * State gas limit of the deploy frame, the mempool validation cap. The
+   * Keystore's `createAccount` uses about 448k.
    */
-  verifyFrameGas: {
-    'ML-DSA-44 Keyring': 32_000,
-    'leanSPHINCS Keyring': 120_000,
-    'SLH-DSA-SHA2-128s Keyring': 60_000,
-  } as Record<string, number>,
-
-  /** State gas limit of the deploy frame. */
   deployFrameStateGas: 500_000,
 
   /** `createAccount` user salt. */
   userSalt: `0x${'00'.repeat(32)}`,
 };
 
-/** Mempool cap of the validation prefix execution gas, with signatures. */
-const MAX_VERIFY_GAS = 200_000;
-
-/** Execution gas charged per ARBITRARY signature entry. */
-const SIGNATURE_GAS = 100;
+/**
+ * Devnet mempool cap of the validation prefix execution gas, PROOF frames
+ * included. The EIP-8141 cap of 100k does not fit deploying SLH-DSA accounts,
+ * as the Keystore's `createAccount` takes about 57k.
+ */
+const MAX_VERIFY_GAS = 150_000;
 
 /**
  * Keystore `createAccount(bytes32,bytes,(bytes32,address,uint16,bytes)[])`
@@ -69,10 +65,12 @@ const CREATE_ACCOUNT_SELECTOR = '0x28ecd68b';
  */
 export function getPQAccount(keyringType: string): FrameAccount {
   const account = getPQ7702Account(keyringType);
-  const verifyGas = PQ_ACCOUNT_CONFIG.verifyFrameGas[keyringType];
+  const verifyGas = PQ_7702_ACCOUNT_CONFIG.verifyFrameGas.execution;
+  const deployGas =
+    MAX_VERIFY_GAS - getPQProofFrameGas(keyringType) - verifyGas;
 
   return {
-    getSignatures: account.getSignatures,
+    getProofs: account.getProofs,
 
     getValidationFrames: ({ chainId, isDeployed, publicKey }) => {
       const [verifyFrame] = account.getValidationFrames({
@@ -93,7 +91,7 @@ export function getPQAccount(keyringType: string): FrameAccount {
           : [
               {
                 data: getCreateAccountData(publicKey, keyringType),
-                gasLimit: MAX_VERIFY_GAS - SIGNATURE_GAS - verifyGas,
+                gasLimit: deployGas,
                 flags: FrameFlags.None,
                 mode: FrameMode.Default,
                 stateGasLimit: PQ_ACCOUNT_CONFIG.deployFrameStateGas,
@@ -101,7 +99,7 @@ export function getPQAccount(keyringType: string): FrameAccount {
                 value: 0n,
               },
             ]),
-        { ...verifyFrame, gasLimit: verifyGas },
+        verifyFrame,
       ];
     },
   };

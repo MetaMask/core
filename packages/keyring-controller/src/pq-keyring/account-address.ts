@@ -14,7 +14,7 @@ export const PQ_ACCOUNT_KEYSTORE = {
   address: '0x813012Bd8D971928475235BBac6F0488c4A100AC' as Hex,
 
   /** Account code, an ERC-1167 proxy to the PQ EIP-7702 DeleGator. */
-  code: '0x363d3d373d3d3d363d73f270a40e88cc774d18ecfce416621e37c4cbfb1d5af43d82803e903d91602b57fd5bf3' as Hex,
+  code: '0x363d3d373d3d3d363d739ca071a6329e67c7ba0477f47f887e920cd9d1875af43d82803e903d91602b57fd5bf3' as Hex,
 
   /** `createAccount` user salt. */
   userSalt: `0x${'00'.repeat(32)}`,

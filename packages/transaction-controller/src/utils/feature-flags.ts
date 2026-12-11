@@ -6,7 +6,6 @@ import type { TransactionControllerMessenger } from '../TransactionController.js
 import {
   PQ_7702_ACCOUNT_CONFIG,
   getPQ7702DelegatorAddress,
-  getPQ7702MigratorAddress,
 } from './pq-7702-account.js';
 import { isValidSignature } from './signature.js';
 import { padHexToEvenLength } from './utils.js';
@@ -266,10 +265,9 @@ export function getEIP7702ContractAddresses(
   publicKey: Hex,
 ): Hex[] {
   return [
-    ...[
-      getPQ7702DelegatorAddress(chainId),
-      getPQ7702MigratorAddress(chainId),
-    ].filter((address): address is Hex => Boolean(address)),
+    ...[getPQ7702DelegatorAddress(chainId)].filter((address): address is Hex =>
+      Boolean(address),
+    ),
     ...getEIP7702Contracts(chainId, messenger)
       .filter((contract) => isContractAuthentic(contract, chainId, publicKey))
       .map((contract) => contract.address),

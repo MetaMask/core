@@ -5,7 +5,7 @@ import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import { FrameFlags, FrameMode } from './frame.js';
 import type { FrameAccount } from './frame.js';
-import { getPQSignatures } from './pq-algorithm.js';
+import { getPQClaimKey, getPQProof } from './pq-algorithm.js';
 
 /**
  * Deployment config of the PQ EIP-7702 account on the local devnet.
@@ -20,19 +20,19 @@ export const PQ_7702_ACCOUNT_CONFIG = {
    * equal on every chain.
    */
   authenticatorAddresses: {
-    'ML-DSA-44 Keyring': '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F',
-    'leanSPHINCS Keyring': '0x918df38365496d7f930650869494eDC5594771b7',
-    'SLH-DSA-SHA2-128s Keyring': '0x3e0829019E87dEE11C77d4622bCA9a9DccBaE49c',
+    'ML-DSA-44 Keyring': '0xf891819cEdF11cdedDAACB18651289E9a2e28739',
+    'leanSPHINCS Keyring': '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f',
+    'SLH-DSA-SHA2-128s Keyring': '0xc1B68904f30dfE493dc12BA660151eb08F7C833D',
   } as Record<string, Hex>,
 
   /**
    * PQEIP7702StatelessDeleGator deployments, the delegation framework's
    * EIP7702StatelessDeleGator extended with EIP-8130 Keystore validation of
-   * frame transactions, keyed by chain ID. Used for upgrades, and adopted
-   * with SETCODEFROM by accounts that disable ECDSA.
+   * frame transactions, keyed by chain ID. Used for upgrades, and as the
+   * EIP-7851 self-delegate of accounts that disable ECDSA.
    */
   delegatorAddresses: {
-    '0x539': '0xF270A40e88cc774D18eCFce416621E37c4cBfB1D',
+    '0x539': '0x9ca071A6329E67C7BA0477F47F887e920cD9D187',
   } as Record<Hex, Hex>,
 
   /** Canonical EIP-8130 Keystore deployments, keyed by chain ID. */
@@ -40,22 +40,13 @@ export const PQ_7702_ACCOUNT_CONFIG = {
     '0x539': '0x813012Bd8D971928475235BBac6F0488c4A100AC',
   } as Record<Hex, Hex>,
 
-  /**
-   * PQECDSAMigrator deployments, keyed by chain ID. Delegated to by upgrades
-   * that also disable ECDSA: it applies the Keystore changes and adopts the
-   * DeleGator's code with EIP-8298 SETCODEFROM.
-   */
-  migratorAddresses: {
-    '0x539': '0x86EB57b4AD5cD268A2ea9BBC98119c7c0f3e88Df',
-  } as Record<Hex, Hex>,
-
-  /** Gas limits of the VERIFY frame (mempool cap is 100k execution). */
-  verifyFrameGas: { execution: 130_000, state: 0 },
+  /** Gas limits of the VERIFY frame, about 14k when cold. */
+  verifyFrameGas: { execution: 25_000, state: 0 },
 };
 
 /**
  * `applySignedAccountChanges(address,(uint8,uint64,(uint8,bytes)[],bytes))`
- * selector of the Keystore, also implemented by the PQECDSAMigrator.
+ * selector of the Keystore.
  */
 const APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR = '0x20c4a62c';
 
@@ -102,6 +93,12 @@ const GET_ACTOR_CONFIG_SELECTOR = '0xd1a62df4';
 /** Keystore `getChangeSequences(address)` selector. */
 const GET_CHANGE_SEQUENCES_SELECTOR = '0x82e5f7c6';
 
+/**
+ * DeleGator `registerAndDisableECDSA(bytes)` selector, which applies the
+ * Keystore changes and disables ECDSA with EIP-7851 SETSELFDELEGATE.
+ */
+const REGISTER_AND_DISABLE_ECDSA_SELECTOR = '0x38e73522';
+
 /** `validateFrame()` selector, the VERIFY frame entry point. */
 const VALIDATE_FRAME_SELECTOR: Hex = '0x634b01e8';
 
@@ -116,13 +113,13 @@ export type PQ7702Call = (request: { data: Hex; to: Hex }) => Promise<Hex>;
 
 /**
  * Get the experimental EOA upgraded with EIP-7702 to the PQ EIP-7702
- * DeleGator, or that adopted its code with SETCODEFROM to disable ECDSA.
+ * DeleGator, with or without ECDSA disabled.
  *
  * The EOA keeps its address, and its post-quantum key is an actor in the
- * EIP-8130 Keystore, with the algorithm's authenticator. Its VERIFY frame
- * calls `validateFrame()` on itself, which authenticates a single ARBITRARY
- * signature entry holding `authenticator || publicKey || signature` with the
- * Keystore.
+ * EIP-8130 Keystore, with the algorithm's authenticator. A PROOF frame proves
+ * the key's claim over the signature hash with the algorithm's protocol
+ * verifier. Its VERIFY frame calls `validateFrame()` on itself with
+ * `authenticator || key`, which authenticates the claim with the Keystore.
  *
  * @param keyringType - Type of the keyring holding the key, which determines
  * the authenticator.
@@ -132,15 +129,17 @@ export function getPQ7702Account(keyringType: string): FrameAccount {
   const authenticator = getPQ7702AuthenticatorAddress(keyringType);
 
   return {
-    getSignatures: ({ publicKey, signature }) =>
-      getPQSignatures({
-        publicKey: add0x(remove0x(authenticator) + remove0x(publicKey)),
-        signature,
-      }),
+    getProofs: ({ publicKey, signature }) => [
+      getPQProof({ keyringType, publicKey, signature }),
+    ],
 
-    getValidationFrames: () => [
+    getValidationFrames: ({ publicKey }) => [
       {
-        data: VALIDATE_FRAME_SELECTOR,
+        data: add0x(
+          remove0x(VALIDATE_FRAME_SELECTOR) +
+            remove0x(authenticator).toLowerCase() +
+            remove0x(getPQClaimKey(keyringType, publicKey)),
+        ),
         gasLimit: PQ_7702_ACCOUNT_CONFIG.verifyFrameGas.execution,
         flags: FrameFlags.ApproveExecutionAndPayment,
         mode: FrameMode.Verify,
@@ -206,17 +205,6 @@ export function getPQ7702DelegatorAddress(chainId: Hex): Hex | undefined {
 }
 
 /**
- * Get the PQ ECDSA migrator address on a chain, the authorization address of
- * upgrades that also disable ECDSA.
- *
- * @param chainId - Chain ID.
- * @returns Migrator address, if supported on the chain.
- */
-export function getPQ7702MigratorAddress(chainId: Hex): Hex | undefined {
-  return PQ_7702_ACCOUNT_CONFIG.migratorAddresses[chainId.toLowerCase() as Hex];
-}
-
-/**
  * Whether an address is the PQ EIP-7702 DeleGator on a chain.
  *
  * @param chainId - Chain ID.
@@ -227,35 +215,6 @@ export function isPQ7702Delegator(chainId: Hex, address: Hex): boolean {
   return (
     getPQ7702DelegatorAddress(chainId)?.toLowerCase() === address.toLowerCase()
   );
-}
-
-/**
- * Whether account code is the PQ EIP-7702 DeleGator's code, adopted with
- * SETCODEFROM by an account that disabled ECDSA.
- *
- * @param request - Request.
- * @param request.chainId - Chain ID.
- * @param request.code - Account code.
- * @param request.getCode - Get the code of an address.
- * @returns True if the account adopted the DeleGator's code.
- */
-export async function isPQ7702AdoptedCode({
-  chainId,
-  code,
-  getCode,
-}: {
-  chainId: Hex;
-  code: Hex | undefined;
-  getCode: (address: Hex) => Promise<Hex>;
-}): Promise<boolean> {
-  const delegatorAddress = getPQ7702DelegatorAddress(chainId);
-
-  // Longer than an EIP-7702 delegation indicator.
-  if (!delegatorAddress || !code || code.length <= 48) {
-    return false;
-  }
-
-  return (await getCode(delegatorAddress)).toLowerCase() === code.toLowerCase();
 }
 
 /**
@@ -424,12 +383,13 @@ export function getPQ7702KeyRegistrationHash({
  * Get the EIP-8130 Keystore `applySignedAccountChanges` call data
  * registering a post-quantum key on an EOA, sent in the EIP-7702 upgrade
  * transaction to the address from {@link getPQ7702RegisterKeyRecipient}.
+ * When also disabling ECDSA, it is wrapped in a call of the DeleGator's
+ * `registerAndDisableECDSA`, which then runs EIP-7851 SETSELFDELEGATE.
  *
  * @param request - Request.
  * @param request.account - Account registering the key.
  * @param request.disableECDSA - Whether to also revoke the EOA's ECDSA actor,
- * in which case the upgrade must delegate to the migrator from
- * {@link getPQ7702MigratorAddress} to also disable its ECDSA authority.
+ * and disable its ECDSA authority.
  * @param request.keyringType - Type of the keyring holding the key, which
  * determines the authenticator.
  * @param request.publicKey - Public key.
@@ -470,15 +430,24 @@ export function getPQ7702RegisterKeyData({
     ],
   ]);
 
-  return add0x(
+  const data = add0x(
     remove0x(APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR) + remove0x(args),
+  );
+
+  if (!disableECDSA) {
+    return data;
+  }
+
+  return add0x(
+    remove0x(REGISTER_AND_DISABLE_ECDSA_SELECTOR) +
+      remove0x(defaultAbiCoder.encode(['bytes'], [data])),
   );
 }
 
 /**
  * Get the recipient of the EIP-7702 upgrade transaction registering a
  * post-quantum key: the Keystore, or the EOA itself when also disabling
- * ECDSA, so the migrator it delegates to runs SETCODEFROM.
+ * ECDSA, so the DeleGator runs `registerAndDisableECDSA`.
  *
  * @param request - Request.
  * @param request.chainId - Chain ID.
@@ -543,25 +512,17 @@ export function isPQ7702RegisterKeyData(data?: string): boolean {
 }
 
 /**
- * Whether call data also revokes the EOA's ECDSA actor in the Keystore.
+ * Whether call data registers a post-quantum key and disables ECDSA, with
+ * the DeleGator's `registerAndDisableECDSA`.
  *
  * @param data - Call data.
- * @returns True if the data registers a post-quantum key and revokes the
- * account's own ECDSA actor.
+ * @returns True if the data registers a post-quantum key and disables ECDSA.
  */
 export function isPQ7702DisableECDSAData(data?: string): boolean {
-  if (!isPQ7702RegisterKeyData(data)) {
-    return false;
-  }
-
-  const account = remove0x(data as string)
-    .slice(8 + 24, 8 + 64)
-    .toLowerCase();
-
-  return (decodeChanges(data) ?? []).some(
-    ({ changeType, payload }) =>
-      changeType === REVOKE_ACTOR &&
-      remove0x(payload).toLowerCase() === account.padStart(64, '0'),
+  return (
+    Boolean(
+      data?.toLowerCase().startsWith(REGISTER_AND_DISABLE_ECDSA_SELECTOR),
+    ) && isPQ7702RegisterKeyData(data)
   );
 }
 
@@ -619,14 +580,27 @@ function getRegisterKeyChanges({
  * @returns Changes, or undefined if the data is not such a call.
  */
 function decodeChanges(data?: string): AccountChange[] | undefined {
-  if (!data?.toLowerCase().startsWith(APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR)) {
-    return undefined;
-  }
-
   try {
+    const keystoreData = data
+      ?.toLowerCase()
+      .startsWith(REGISTER_AND_DISABLE_ECDSA_SELECTOR)
+      ? (defaultAbiCoder.decode(
+          ['bytes'],
+          add0x(remove0x(data).slice(8)),
+        )[0] as string)
+      : data;
+
+    if (
+      !keystoreData
+        ?.toLowerCase()
+        .startsWith(APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR)
+    ) {
+      return undefined;
+    }
+
     const [, batch] = defaultAbiCoder.decode(
       APPLY_SIGNED_ACCOUNT_CHANGES_TYPES,
-      add0x(remove0x(data).slice(8)),
+      add0x(remove0x(keystoreData).slice(8)),
     ) as [unknown, { changes: { changeType: number; payload: Hex }[] }];
 
     return batch.changes.map(({ changeType, payload }) => ({

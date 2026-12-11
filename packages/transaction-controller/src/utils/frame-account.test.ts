@@ -9,13 +9,13 @@ import { rpcRequest } from './provider.js';
 vi.mock('./provider.js');
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
-const DELEGATOR_MOCK = '0xF270A40e88cc774D18eCFce416621E37c4cBfB1D';
-const DELEGATOR_CODE_MOCK: Hex = `0x${'5f'.repeat(100)}`;
+const DELEGATOR_MOCK = '0x9ca071A6329E67C7BA0477F47F887e920cD9D187';
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
-const LEAN_SPHINCS_AUTHENTICATOR = '0x918df38365496d7f930650869494eDC5594771b7';
-const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
+const ECDSA_DISABLED_CODE_MOCK = `0xef0101${DELEGATOR_MOCK.slice(2)}` as Hex;
+const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
+const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
 const VALIDATE_FRAME_SELECTOR = '0x634b01e8';
-const VERIFY_FRAME_SIGNATURE_MOCK = '0xabcd';
+const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(32)}`;
 const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
@@ -74,15 +74,9 @@ describe('Frame account utils', () => {
   ): void {
     const key = encodeActorConfig(authenticator);
 
-    rpcRequestMock.mockImplementation(async ({ method, params }) => {
-      if (method !== 'eth_getCode') {
-        return key;
-      }
-
-      return (params as Hex[])[0].toLowerCase() === DELEGATOR_MOCK.toLowerCase()
-        ? DELEGATOR_CODE_MOCK
-        : code;
-    });
+    rpcRequestMock.mockImplementation(async ({ method }) =>
+      method === 'eth_getCode' ? code : key,
+    );
   }
 
   beforeEach(() => {
@@ -111,49 +105,39 @@ describe('Frame account utils', () => {
         const frames = account?.getValidationFrames({
           chainId: '0x539',
           isDeployed: true,
-          publicKey: '0x12',
+          publicKey: PUBLIC_KEY_MOCK,
         });
 
         expect(frames).toHaveLength(1);
-        expect(frames?.[0].data).toBe(VALIDATE_FRAME_SELECTOR);
+        expect(frames?.[0].data).toMatch(
+          new RegExp(`^${VALIDATE_FRAME_SELECTOR}`, 'u'),
+        );
         expect(rpcRequestMock).not.toHaveBeenCalled();
       },
     );
 
-    it('returns the PQ EIP-7702 account if delegated with a linked key', async () => {
-      mockAccount(DELEGATION_CODE_MOCK);
+    it.each([
+      ['delegated', DELEGATION_CODE_MOCK],
+      ['delegated with ECDSA disabled', ECDSA_DISABLED_CODE_MOCK],
+    ])(
+      'returns the PQ EIP-7702 account if %s with a linked key',
+      async (_title, code) => {
+        mockAccount(code);
 
-      const account = await getFrameAccount({
-        messenger,
-        transactionMeta: createTransaction(),
-      });
+        const account = await getFrameAccount({
+          messenger,
+          transactionMeta: createTransaction(),
+        });
 
-      expect(
-        account?.getValidationFrames({
-          chainId: '0x539',
-          isDeployed: true,
-          publicKey: '0x',
-        })[0].data,
-      ).toBe(VALIDATE_FRAME_SELECTOR);
-    });
-
-    it('returns the PQ EIP-7702 account if it adopted the DeleGator code', async () => {
-      keyrings[1].type = LEAN_SPHINCS_KEYRING_TYPE;
-      mockAccount(DELEGATOR_CODE_MOCK, LEAN_SPHINCS_AUTHENTICATOR);
-
-      const account = await getFrameAccount({
-        messenger,
-        transactionMeta: createTransaction(),
-      });
-
-      expect(
-        account?.getValidationFrames({
-          chainId: '0x539',
-          isDeployed: true,
-          publicKey: '0x',
-        })[0].data,
-      ).toBe(VALIDATE_FRAME_SELECTOR);
-    });
+        expect(
+          account?.getValidationFrames({
+            chainId: '0x539',
+            isDeployed: true,
+            publicKey: PUBLIC_KEY_MOCK,
+          })[0].data,
+        ).toMatch(new RegExp(`^${VALIDATE_FRAME_SELECTOR}`, 'u'));
+      },
+    );
 
     it('signs with the authenticator of the linked keyring', async () => {
       keyrings[1].type = LEAN_SPHINCS_KEYRING_TYPE;
@@ -165,11 +149,14 @@ describe('Frame account utils', () => {
       });
 
       expect(
-        account?.getSignatures({
-          publicKey: '0x1234',
-          signature: VERIFY_FRAME_SIGNATURE_MOCK,
-        })[0].signature,
-      ).toBe(`${LEAN_SPHINCS_AUTHENTICATOR}1234abcd`);
+        account?.getValidationFrames({
+          chainId: '0x539',
+          isDeployed: true,
+          publicKey: PUBLIC_KEY_MOCK,
+        })[0].data,
+      ).toBe(
+        `${VALIDATE_FRAME_SELECTOR}${LEAN_SPHINCS_AUTHENTICATOR.slice(2).toLowerCase()}${PUBLIC_KEY_MOCK.slice(2)}`,
+      );
       expect(messenger.call).toHaveBeenCalledWith(
         'KeyringController:getFramePublicKey',
         { from: FROM_MOCK, keyringType: LEAN_SPHINCS_KEYRING_TYPE },

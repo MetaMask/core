@@ -10,7 +10,6 @@ import {
   getPQ7702AuthenticatorKeyringType,
   getPQ7702DelegatorAddress,
   getPQ7702KeyAuthenticator,
-  isPQ7702AdoptedCode,
   isPQ7702Delegator,
 } from './pq-7702-account.js';
 import { getPQAccount } from './pq-account.js';
@@ -22,8 +21,7 @@ import { rpcRequest } from './provider.js';
  * transaction must be sent as a frame transaction.
  *
  * Accounts of post-quantum keyrings always are. EOAs are when delegated to
- * the PQ EIP-7702 DeleGator, or when they adopted its code to disable ECDSA,
- * and the key of the keyring they are linked to is their actor in the
+ * the PQ EIP-7702 DeleGator, with or without ECDSA disabled, and the key of the keyring they are linked to is their actor in the
  * EIP-8130 Keystore, except for transactions with an authorization list,
  * which frame transactions cannot carry, or that force ECDSA signing.
  *
@@ -69,14 +67,9 @@ export async function getFrameAccount({
       params: [address, 'latest'],
     })) as Hex;
 
-  const code = await getCode(from);
-  const delegationAddress = parseDelegationAddress(code);
+  const delegationAddress = parseDelegationAddress(await getCode(from));
 
-  const hasDelegatorCode = delegationAddress
-    ? isPQ7702Delegator(chainId, delegationAddress)
-    : await isPQ7702AdoptedCode({ chainId, code, getCode });
-
-  if (!hasDelegatorCode) {
+  if (!delegationAddress || !isPQ7702Delegator(chainId, delegationAddress)) {
     return undefined;
   }
 

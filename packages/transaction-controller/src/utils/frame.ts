@@ -3,14 +3,10 @@ import type { Common } from '@ethereumjs/common-v10';
 import {
   FrameFlags,
   FrameMode,
-  FrameSignatureScheme as SignatureScheme,
   createFrame8141Tx,
+  createProofFrame,
 } from '@ethereumjs/tx-v10';
-import type {
-  Frame8141Tx,
-  FrameData,
-  FrameSignatureData,
-} from '@ethereumjs/tx-v10';
+import type { Frame8141Tx, FrameData } from '@ethereumjs/tx-v10';
 import { bytesToHex } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
@@ -18,7 +14,7 @@ import type { TransactionControllerMessenger } from '../TransactionController.js
 import type { TransactionMeta } from '../types.js';
 import { rpcRequest } from './provider.js';
 
-export { FrameFlags, FrameMode, SignatureScheme };
+export { FrameFlags, FrameMode };
 
 /** Default gas limits for SENDER frames. */
 export const SENDER_FRAME_DEFAULT_GAS = {
@@ -36,30 +32,45 @@ export type FrameCall = {
 };
 
 /**
+ * Claim proven by a PROOF frame: the protocol verifier checks the proof of
+ * the key over the signature hash.
+ */
+export type FrameProof = {
+  /** Execution gas limit of the PROOF frame. */
+  gasLimit: number;
+
+  /** 32-byte claim key. */
+  key: Hex;
+
+  /** Proof, or its length for a zero-filled placeholder before signing. */
+  proof: Hex | number;
+
+  /** Protocol verifier address. */
+  verifier: Hex;
+};
+
+/**
  * Account implementation that frame transactions are built for.
  *
  * Owns everything specific to the account contract, such as how it is
- * deployed, how it validates transactions, and where its signature goes.
+ * deployed, how it validates transactions, and which claims it proves.
  * Building, signing, and encoding the transaction itself stays generic.
  */
 export type FrameAccount = {
   /**
-   * Get the signature list of the transaction.
+   * Get the proofs of the PROOF frames, placed first.
    *
    * @param request - Request.
    * @param request.publicKey - Public key of the account.
-   * @param request.signature - Signature of the canonical signature hash, or
-   * `0x` before signing.
-   * @returns Signature list.
+   * @param request.signature - Signature of the signature hash, or undefined
+   * before signing for placeholders of the same length.
+   * @returns Proofs.
    */
-  getSignatures: (request: {
-    publicKey: Hex;
-    signature: Hex;
-  }) => FrameSignatureData[];
+  getProofs: (request: { publicKey: Hex; signature?: Hex }) => FrameProof[];
 
   /**
-   * Get the frames that deploy and validate the account, placed before the
-   * SENDER frames.
+   * Get the frames that deploy and validate the account, placed after the
+   * PROOF frames and before the SENDER frames.
    *
    * @param request - Request.
    * @param request.chainId - Chain ID of the transaction.
@@ -87,8 +98,9 @@ export type BuildFrameTransactionRequest = {
 };
 
 /**
- * Build an unsigned frame transaction.
- * Frames: [account validation frames..., SENDER(call)...].
+ * Build an unsigned frame transaction, with placeholder proofs.
+ * Frames: [PROOF..., account validation frames..., SENDER(call)...].
+ * Its max fee is `maxFeePerGas` times its max gas.
  *
  * @param request - Build request.
  * @returns Unsigned frame transaction.
@@ -109,27 +121,38 @@ export function buildFrameTransaction(
     value: call.value ?? 0n,
   }));
 
-  return createFrame8141Tx(
-    {
-      frames: [
-        ...account.getValidationFrames({ chainId, isDeployed, publicKey }),
-        ...senderFrames,
-      ],
-      maxFeePerBlobGas: 0n,
-      maxFeePerGas: request.maxFeePerGas,
-      maxPriorityFeePerGas: request.maxPriorityFeePerGas,
-      nonce,
-      nonceKeys: [0n],
-      sender: from,
-      signatures: account.getSignatures({ publicKey, signature: '0x' }),
-    },
-    { common: getFrameCommon(chainId) },
-  );
+  const proofFrames = account
+    .getProofs({ publicKey })
+    .map(({ gasLimit, key, proof, verifier }) =>
+      createProofFrame({ gasLimit, key, proof, verifier }),
+    );
+
+  const frames = [
+    ...proofFrames,
+    ...account.getValidationFrames({ chainId, isDeployed, publicKey }),
+    ...senderFrames,
+  ];
+
+  const create = (maxFee: bigint): Frame8141Tx =>
+    createFrame8141Tx(
+      {
+        frames,
+        maxFee,
+        maxPriorityFeePerGas: request.maxPriorityFeePerGas,
+        nonce,
+        nonceKeys: [],
+        sender: from,
+      },
+      { common: getFrameCommon(chainId) },
+    );
+
+  return create(request.maxFeePerGas * create(0n).getMaxGas());
 }
 
 /**
  * Build, sign and serialize an EIP-8141 frame transaction.
- * Keys never leave the keyring, which only signs the canonical signature hash.
+ * Keys never leave the keyring, which only signs the signature hash, over
+ * placeholder proofs of the final length.
  *
  * @param request - Request.
  * @param request.account - Frame account implementation of the sender.
@@ -183,11 +206,13 @@ export async function signFrameTransaction({
 
   const signature = await messenger.call(
     'KeyringController:signFrameTransactionHash',
-    { from, hash: bytesToHex(unsigned.getHashedMessageToSign()) },
+    { from, hash: bytesToHex(unsigned.sigHash()) },
   );
 
-  const signed = unsigned.addSignatures(
-    account.getSignatures({ publicKey, signature }),
+  const signed = unsigned.withProofs(
+    account
+      .getProofs({ publicKey, signature })
+      .map(({ proof }) => proof as Hex),
   );
 
   return {
