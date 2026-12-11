@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Rename `moneyAccounts` in `MoneyAccountLifecycleControllerState` to `moneyAccountLifecycles`, so it no longer collides with `MoneyAccountController`'s `moneyAccounts` in flattened client state ([#12079](https://github.com/MetaMask/core/pull/12079))
   - Clients that persist this controller's state must migrate `moneyAccounts` to `moneyAccountLifecycles` and remove the old key.
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
 ## [2.0.0]
 
