@@ -12472,6 +12472,205 @@ describe('RampsController', () => {
       }
     });
 
+    it('refreshes once for a stored route whose destination is unknown, then reports ready from the refreshed route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          },
+        ]);
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not report ready when the refreshed route funds another token', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('accepts a route that stays unknown after the one refresh', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        const params = {
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('keeps a stored matching destination ready without a list GET', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          lastSeenStatus: AutorampStatus.Approved,
+          updatedAt: 1,
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not report ready when the stored route is known to fund another token', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          lastSeenStatus: AutorampStatus.Approved,
+          updatedAt: 1,
+          sourceCurrency: 'EUR',
+          destination: { token: 'mUSD', blockchain: 'Monad' },
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not refresh for a caller that names no route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
     it('refreshes the autoramp cursor when refreshAutoramps is set and no usable route is stored', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-10-08T12:00:00.000Z'));

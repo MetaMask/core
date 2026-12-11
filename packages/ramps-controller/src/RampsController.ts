@@ -1678,6 +1678,13 @@ export class RampsController extends BaseController<
   #vbaOnboardingHydrationPromise: Promise<VbaOnboardingSnapshot> | null = null;
 
   /**
+   * Whether this session already listed autoramps to learn the fiat and
+   * destination of a stored route, so an unknown route does not cost a GET on
+   * every hydration. Reset when the VBA state is cleared for another profile.
+   */
+  #autorampRouteRefreshAttempted = false;
+
+  /**
    * In-flight `refreshAutorampTransactions` calls, keyed by autoramp id.
    * Concurrent refreshes for one autoramp share one request.
    */
@@ -4479,6 +4486,16 @@ export class RampsController extends BaseController<
    * `needs_source_currency` only when
    * `GET /neobank/customers/{external_id}/external` reports
    * `status: 'Active'`. Any other customer status returns `not_ready`.
+   *
+   * A route the caller names with `sourceCurrency` and `destination` makes
+   * "usable" mean a route for that `(fiat, destination)`: a stored route for
+   * another fiat or token is not usable, while a stored route whose fiat or
+   * destination is unknown is. When the caller names a route the cursor cannot
+   * confirm yet, this lists autoramps once even without `refreshAutoramps`, so
+   * rows persisted before the cursor carried the route can learn it. A route
+   * the remote still omits is accepted, and the list is not fetched again for
+   * it in this session.
+   *
    * It does not sign, post a self-hosted address, create an autoramp, or start
    * KYC polling.
    *
@@ -4492,16 +4509,24 @@ export class RampsController extends BaseController<
    * @param params.refreshAutoramps - When true, replace the autoramp cursor
    * from `GET /neobank/autoramps` unless a usable route is already stored.
    * Defaults to false.
+   * @param params.sourceCurrency - Fiat code the usable route must serve. When
+   * absent, any stored fiat matches.
+   * @param params.destination - Token and chain the usable route must fund.
+   * When absent, any stored destination matches.
    * @returns Independent KYC and autoramp facts for the current customer.
    */
   async hydrateVbaOnboarding({
     walletAddress,
     refreshKyc = false,
     refreshAutoramps = false,
+    sourceCurrency,
+    destination,
   }: {
     walletAddress: string;
     refreshKyc?: boolean;
     refreshAutoramps?: boolean;
+    sourceCurrency?: string;
+    destination?: AutorampDestination;
   }): Promise<VbaOnboardingSnapshot> {
     this.#assertNetworkAccessAllowed();
     if (this.#vbaOnboardingHydrationPromise) {
@@ -4512,6 +4537,8 @@ export class RampsController extends BaseController<
       walletAddress,
       refreshKyc,
       refreshAutoramps,
+      sourceCurrency,
+      destination,
     });
     this.#vbaOnboardingHydrationPromise = hydrationPromise;
 
@@ -4528,10 +4555,14 @@ export class RampsController extends BaseController<
     walletAddress,
     refreshKyc,
     refreshAutoramps,
+    sourceCurrency,
+    destination,
   }: {
     walletAddress: string;
     refreshKyc: boolean;
     refreshAutoramps: boolean;
+    sourceCurrency: string | undefined;
+    destination: AutorampDestination | undefined;
   }): Promise<VbaOnboardingSnapshot> {
     let session = this.messenger.call('KycController:readSessionStatus');
 
@@ -4541,6 +4572,7 @@ export class RampsController extends BaseController<
     // is keyed by profile.
     if (session && !(await this.#isVbaSessionOwnedByCurrentProfile(session))) {
       this.messenger.call('KycController:clearState');
+      this.#autorampRouteRefreshAttempted = false;
       this.update((state) => {
         state.moneyAccountWalletRegistrations = [];
         state.autoramps = [];
@@ -4601,7 +4633,34 @@ export class RampsController extends BaseController<
       throw new Error('walletAddress is required after KYC acceptance.');
     }
 
-    if (this.#hasUsableAutorampForWallet(walletAddress)) {
+    // A row persisted before the cursor carried its fiat and destination cannot
+    // confirm a route the caller named. Fetch the list once to learn it, even
+    // when the caller did not ask for a refresh, and accept a route the remote
+    // still omits. One attempt per session keeps a remote that never names the
+    // route from costing a GET on every hydration.
+    if (
+      !refreshAutoramps &&
+      !this.#autorampRouteRefreshAttempted &&
+      this.#hasUsableAutorampWithUnknownRoute(
+        walletAddress,
+        sourceCurrency,
+        destination,
+      )
+    ) {
+      try {
+        await this.#replaceAutorampCursorFromList();
+      } catch {
+        return { ...snapshot, autorampStatus: 'retryable_failure' };
+      }
+    }
+
+    if (
+      this.#findUsableAutorampForRoute(
+        walletAddress,
+        sourceCurrency,
+        destination,
+      )
+    ) {
       return { ...snapshot, autorampStatus: 'ready' };
     }
 
@@ -4611,7 +4670,13 @@ export class RampsController extends BaseController<
       } catch {
         return { ...snapshot, autorampStatus: 'retryable_failure' };
       }
-      if (this.#hasUsableAutorampForWallet(walletAddress)) {
+      if (
+        this.#findUsableAutorampForRoute(
+          walletAddress,
+          sourceCurrency,
+          destination,
+        )
+      ) {
         return { ...snapshot, autorampStatus: 'ready' };
       }
     }
@@ -4700,18 +4765,63 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Whether this wallet has an autoramp that is not Rejected or Cancelled.
+   * Whether a usable autoramp for the wallet has a fiat or destination the
+   * caller named but the cursor does not know. Such a route may or may not
+   * serve the request, so it is worth one list fetch to find out.
    *
    * @param walletAddress - Destination wallet address.
-   * @returns Whether a usable route is already on the cursor.
+   * @param sourceCurrency - Requested source fiat, when the caller named one.
+   * @param destination - Requested destination token and chain, when named.
+   * @returns Whether a refresh could settle a requested field.
    */
-  #hasUsableAutorampForWallet(walletAddress: string): boolean {
+  #hasUsableAutorampWithUnknownRoute(
+    walletAddress: string,
+    sourceCurrency: string | undefined,
+    destination: AutorampDestination | undefined,
+  ): boolean {
+    if (!sourceCurrency && !destination) {
+      return false;
+    }
     const normalized = walletAddress.trim().toLowerCase();
-    return this.state.autoramps.some(
-      (autoramp) =>
-        autoramp.walletAddress.toLowerCase() === normalized &&
-        autoramp.status !== AutorampStatus.Rejected &&
-        autoramp.status !== AutorampStatus.Cancelled,
+    return this.state.autoramps.some((autoramp) => {
+      if (
+        autoramp.walletAddress.toLowerCase() !== normalized ||
+        isTerminalAutorampStatus(autoramp.status)
+      ) {
+        return false;
+      }
+      const unknownFiat =
+        Boolean(sourceCurrency) &&
+        !(autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency);
+      const unknownDestination =
+        Boolean(destination) && !autoramp.destination;
+      return unknownFiat || unknownDestination;
+    });
+  }
+
+  /**
+   * Finds a usable (non-terminal) autoramp that serves a route: the same
+   * wallet, and a stored fiat and destination that are unknown or match the
+   * request.
+   *
+   * @param walletAddress - Destination wallet address.
+   * @param sourceCurrency - Requested source fiat, when the caller named one.
+   * @param destination - Requested destination token and chain, when named.
+   * @returns The usable match, or null when there is none.
+   */
+  #findUsableAutorampForRoute(
+    walletAddress: string,
+    sourceCurrency?: string,
+    destination?: AutorampDestination,
+  ): AutorampAccount | null {
+    const normalized = walletAddress.trim().toLowerCase();
+    return (
+      this.state.autoramps.find(
+        (autoramp) =>
+          autoramp.walletAddress.toLowerCase() === normalized &&
+          !isTerminalAutorampStatus(autoramp.status) &&
+          autorampRouteMatches(autoramp, { sourceCurrency, destination }),
+      ) ?? null
     );
   }
 
@@ -4785,6 +4895,7 @@ export class RampsController extends BaseController<
       }
       state.vbaAutorampListFetchedAt = Date.now();
     });
+    this.#autorampRouteRefreshAttempted = true;
   }
 
   /**
