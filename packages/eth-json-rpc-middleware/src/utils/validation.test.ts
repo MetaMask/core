@@ -13,6 +13,7 @@ import {
   validateAndNormalizeKeyholder,
   validateParams,
   validateTransactionParams,
+  isValidVerifyingContract,
   validateTypedMessageKeys,
   validateVerifyingContract,
 } from './validation.js';
@@ -219,6 +220,28 @@ describe('Validation Utils', () => {
           test1 > test2 - test message
           test3 - test message 2]
         `);
+    });
+  });
+
+  describe('isValidVerifyingContract', () => {
+    it.each([
+      ['0xae7ab96520de3a18e5e111b5eaab095312d7fe84', true],
+      ['0Xae7ab96520de3a18e5e111b5eaab095312d7fe84', true],
+      ['cosmos', true],
+      ['', true],
+      [undefined, true],
+      ['0x1234', false],
+      ['917551056842671309452305380979543736893630245704', false],
+    ])('returns the validity of %j', (verifyingContract, expected) => {
+      expect(
+        isValidVerifyingContract(
+          JSON.stringify({ domain: { verifyingContract } }),
+        ),
+      ).toBe(expected);
+    });
+
+    it('returns true for typed data that cannot be parsed', () => {
+      expect(isValidVerifyingContract('invalid')).toBe(true);
     });
   });
 

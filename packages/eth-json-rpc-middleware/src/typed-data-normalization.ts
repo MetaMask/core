@@ -3,7 +3,7 @@ import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import { normalizeTypedMessage } from './utils/normalize.js';
-import { validateVerifyingContract } from './utils/validation.js';
+import { isValidVerifyingContract } from './utils/validation.js';
 
 /**
  * The methods with typed data that is normalized, and the version of the
@@ -32,12 +32,13 @@ const TYPED_DATA_VERSIONS = {
  * that cannot be parsed, are not changed. Typed data that is an object is
  * always replaced with a JSON string.
  *
- * Before the typed data is normalized, this middleware applies only the
- * validation that normalization depends on, as `createWalletMiddleware` does:
- * requests with an invalid `domain.verifyingContract` are rejected with an
- * invalid input error. The other typed data
- * checks of `createWalletMiddleware` are not applied here, on purpose, so that
- * those requests are still rejected by `createWalletMiddleware`.
+ * Requests with an invalid `domain.verifyingContract` are not changed, so that
+ * they are handled as they were before this middleware was added: they are
+ * still rejected by `createWalletMiddleware`, which validates the
+ * `verifyingContract` before it normalizes the typed data.
+ *
+ * `domain.chainId` is not changed, so that it is compared to the active chain
+ * in the same way as before.
  *
  * @returns The middleware.
  */
@@ -57,7 +58,11 @@ export function createTypedDataNormalizationMiddleware(): JsonRpcMiddleware<
     const version =
       TYPED_DATA_VERSIONS[request.method as keyof typeof TYPED_DATA_VERSIONS];
     const [address, typedData, ...rest] = request.params;
-    validateVerifyingContract(typedData);
+
+    if (!isValidVerifyingContract(typedData)) {
+      return await next();
+    }
+
     const normalizedTypedData = normalizeTypedMessage(typedData, version);
 
     if (normalizedTypedData === typedData) {

@@ -8,6 +8,7 @@ import type { Hex, Json } from '@metamask/utils';
 
 type EIP712Domain = {
   verifyingContract: Hex;
+  chainId?: unknown;
 };
 
 type SignTypedMessageDataV3V4 = {
@@ -25,9 +26,13 @@ type SignTypedMessageDataV3V4 = {
  * normalization is still rejected.
  *
  * The `0X` prefix of `domain.verifyingContract` is replaced with `0x`. The
- * values of the typed data are then replaced with the values that are
+ * other values of the typed data are then replaced with the values that are
  * signed for them, as returned by `TypedDataUtils.normalizeTypedData`, so that
  * the values that are displayed and validated are the values that are signed.
+ * `domain.chainId` is the exception: it is kept as it was sent, because the
+ * chain ID checks of the clients and of `SignatureController` parse it
+ * themselves, and normalizing it would change which chain IDs they accept.
+ * Its encoding is the same in both formats, so the signature does not change.
  *
  * Typed data that is an object is always returned as a JSON string, as
  * `normalizeTypedMessageParams` of `SignatureController` does, so that the
@@ -76,9 +81,12 @@ export function normalizeTypedMessage<MessageData extends Json>(
     }
   }
 
-  const normalizedData: unknown = TypedDataUtils.normalizeTypedData(
-    dataWithLowercaseHexPrefix as unknown as TypedMessage<MessageTypes>,
-    version,
+  const normalizedData: unknown = keepChainId(
+    data,
+    TypedDataUtils.normalizeTypedData(
+      dataWithLowercaseHexPrefix as unknown as TypedMessage<MessageTypes>,
+      version,
+    ),
   );
 
   if (typeof messageData !== 'string') {
@@ -112,6 +120,43 @@ export function parseTypedMessage(data: string): SignTypedMessageDataV3V4 {
   }
 
   return JSON.parse(data);
+}
+
+/**
+ * Restores the `domain.chainId` of the original typed data in the normalized
+ * typed data, as described in {@link normalizeTypedMessage}.
+ *
+ * @param data - The original typed data.
+ * @param normalizedData - The normalized typed data.
+ * @returns The normalized typed data with the original `domain.chainId`, or the
+ * original typed data if no other value is normalized.
+ */
+function keepChainId(
+  data: SignTypedMessageDataV3V4,
+  normalizedData: TypedMessage<MessageTypes>,
+): unknown {
+  const { domain } = data;
+  const normalizedDomain: Record<string, unknown> | undefined =
+    normalizedData.domain;
+
+  if (
+    !normalizedDomain ||
+    normalizedDomain === domain ||
+    normalizedDomain.chainId === domain.chainId
+  ) {
+    return normalizedData;
+  }
+
+  const restoredDomain = { ...normalizedDomain, chainId: domain.chainId };
+  const isDomainRestored = Object.entries(restoredDomain).every(
+    ([key, value]) => value === (domain as Record<string, unknown>)[key],
+  );
+
+  if (isDomainRestored && normalizedData.message === data.message) {
+    return data;
+  }
+
+  return { ...normalizedData, domain: restoredDomain };
 }
 
 /**

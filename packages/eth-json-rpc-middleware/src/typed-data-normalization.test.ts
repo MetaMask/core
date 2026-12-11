@@ -249,20 +249,81 @@ describe('createTypedDataNormalizationMiddleware', () => {
         expect(requests[0].params).toStrictEqual([ACCOUNT, 'invalid']);
       });
 
-      it('rejects typed data with an invalid verifying contract', async () => {
-        const { engine, requests } = createEngine();
-        const typedData = buildPermit();
-        typedData.domain.verifyingContract = '1234';
+      it.each(['1234', '0x1234', 'not-an-address'])(
+        'does not change typed data with the invalid verifying contract %j',
+        async (verifyingContract) => {
+          const { engine, requests } = createEngine();
+          const typedData = JSON.stringify({
+            ...buildPermit({ spender: '0x0' }),
+            domain: { ...buildPermit().domain, verifyingContract },
+          });
 
-        await expect(
-          engine.handle(
+          await engine.handle(
+            ...createHandleParams({ method, params: [ACCOUNT, typedData] }),
+          );
+
+          expect(requests[0].params).toStrictEqual([ACCOUNT, typedData]);
+        },
+      );
+
+      it('does not change typed data that is an object with an invalid verifying contract', async () => {
+        const { engine, requests } = createEngine();
+        const typedData = {
+          ...buildPermit({ spender: '0x0' }),
+          domain: { ...buildPermit().domain, verifyingContract: '1234' },
+        };
+
+        await engine.handle(
+          ...createHandleParams({
+            method,
+            params: [ACCOUNT, typedData as unknown as Json],
+          }),
+        );
+
+        expect(requests[0].params).toStrictEqual([ACCOUNT, typedData]);
+      });
+
+      it.each(['0x1', '0X1', ' 1', '0b1', '+1', '01', 1])(
+        'keeps the chain ID %j while normalizing other values',
+        async (chainId) => {
+          const { engine, requests } = createEngine();
+          const typedData = {
+            ...buildPermit({ spender: '0x0' }),
+            domain: { ...buildPermit().domain, chainId },
+          };
+
+          await engine.handle(
             ...createHandleParams({
               method,
               params: [ACCOUNT, JSON.stringify(typedData)],
             }),
-          ),
-        ).rejects.toThrow('Invalid input.');
-        expect(requests).toHaveLength(0);
+          );
+
+          const normalizedTypedData = (requests[0].params as string[])[1];
+          expect(parse(normalizedTypedData).domain.chainId).toStrictEqual(
+            chainId,
+          );
+          expect(parse(normalizedTypedData).message.spender).toBe(
+            '0x0000000000000000000000000000000000000000',
+          );
+          expect(hash(normalizedTypedData)).toBe(
+            hash(JSON.stringify(typedData)),
+          );
+        },
+      );
+
+      it('does not change typed data in which only the chain ID would be normalized', async () => {
+        const { engine, requests } = createEngine();
+        const typedData = JSON.stringify({
+          ...buildPermit(),
+          domain: { ...buildPermit().domain, chainId: '0X1' },
+        });
+
+        await engine.handle(
+          ...createHandleParams({ method, params: [ACCOUNT, typedData] }),
+        );
+
+        expect(requests[0].params).toStrictEqual([ACCOUNT, typedData]);
       });
 
       it('normalizes typed data with a number that is not finite in an undeclared key, keeping the number and the hash', async () => {

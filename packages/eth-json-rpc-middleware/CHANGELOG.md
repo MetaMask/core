@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add it before any middleware that reads the typed data, so that the typed data that is displayed and validated is the typed data that is signed.
   - The values are normalized with `TypedDataUtils.normalizeTypedData` from `@metamask/eth-sig-util`. For example, an `address` value that is a decimal string is replaced with the hex address that is signed.
   - Typed data that is a JSON string and is already normalized, or that cannot be parsed, is not changed. Typed data that is an object is always replaced with a JSON string, as `SignatureController` does.
-  - Requests with an invalid `domain.verifyingContract` are rejected with an invalid input error, as they are by `createWalletMiddleware`.
+  - Requests with an invalid `domain.verifyingContract` are not changed, so `createWalletMiddleware` still rejects them, and clients that do not validate it still handle them as before.
+  - `domain.chainId` is not changed, so chain ID checks accept the same values as before.
 
 ### Changed
 
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The signature of the normalized typed data is the same as the signature of the original typed data.
   - Hooks that display, compare or forward the values that they receive must expect the normalized values.
   - `domain.verifyingContract` is validated before it is normalized, so the values that were accepted before are still accepted.
+  - `domain.chainId` is passed as it was sent.
   - V3 and V4 typed data that is an object is always passed as a JSON string, as `SignatureController` does.
 
 ## [26.1.0]

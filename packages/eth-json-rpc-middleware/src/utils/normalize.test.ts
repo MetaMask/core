@@ -267,6 +267,39 @@ describe('normalizeTypedMessage', () => {
     });
   });
 
+  it('should keep the chain ID as it was sent', () => {
+    const normalizedData = parseNormalizerResult({
+      ...MESSAGE_DATA_MOCK,
+      domain: { ...MESSAGE_DATA_MOCK.domain, chainId: ' 0x1' },
+      message: { ...MESSAGE_DATA_MOCK.message, nonce: ' 0' },
+    });
+
+    expect(normalizedData.domain.chainId).toBe(' 0x1');
+    expect(normalizedData.message.nonce).toBe('0');
+  });
+
+  it('should return the same string if only the chain ID would be normalized', () => {
+    const messageData = JSON.stringify({
+      ...MESSAGE_DATA_MOCK,
+      domain: { ...MESSAGE_DATA_MOCK.domain, chainId: '0X1' },
+    });
+
+    expect(normalizeTypedMessage(messageData, SignTypedDataVersion.V4)).toBe(
+      messageData,
+    );
+  });
+
+  it('should return an object with only a chain ID to normalize as a JSON string', () => {
+    const messageData = {
+      ...MESSAGE_DATA_MOCK,
+      domain: { ...MESSAGE_DATA_MOCK.domain, chainId: '0X1' },
+    };
+
+    expect(normalizeTypedMessage(messageData, SignTypedDataVersion.V4)).toBe(
+      JSON.stringify(messageData),
+    );
+  });
+
   it('should return data as is if not parsable', () => {
     expect(
       normalizeTypedMessage('Not parsable data', SignTypedDataVersion.V4),
