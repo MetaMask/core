@@ -2801,6 +2801,68 @@ describe('LighterProvider', () => {
       expect(baseAmount).toBe('20');
     });
 
+    it('rounds a USD-sized opening order up a step when nearest rounding would fall below the minimum', async () => {
+      // 10 / 45000 = 0.000222… snaps to 0.00022 ($9.90), under the
+      // ceil(10 / 45000) = 0.00023 maker minimum.
+      const { provider, calls } = buildProvider();
+      const params = {
+        symbol: 'BTC',
+        isBuy: true,
+        usdAmount: '10',
+        size: '',
+        orderType: 'limit' as const,
+        price: '45000',
+      };
+
+      const validation = await provider.validateOrder(params);
+      const result = await provider.placeOrder(params);
+
+      expect(validation).toStrictEqual({ isValid: true });
+      expect(result.success).toBe(true);
+      expect(
+        calls
+          .filter((call) => call.function === '_signCreateOrder')
+          .map((call) => call.params[3]),
+      ).toStrictEqual(['23']);
+    });
+
+    it('keeps nearest rounding for a USD-sized reduce-only order', async () => {
+      const { provider } = buildProvider();
+
+      const validation = await provider.validateOrder({
+        symbol: 'BTC',
+        isBuy: false,
+        usdAmount: '10',
+        size: '',
+        orderType: 'limit',
+        price: '45000',
+        reduceOnly: true,
+      });
+
+      expect(validation.isValid).toBe(false);
+      expect(validation.error).toContain('Order size 0.00022');
+    });
+
+    it('does not bump a USD amount that already lands on the size grid', async () => {
+      const { provider, calls } = buildProvider();
+
+      const result = await provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        usdAmount: '18',
+        size: '',
+        orderType: 'limit',
+        price: '90000',
+      });
+
+      expect(result.success).toBe(true);
+      expect(
+        calls
+          .filter((call) => call.function === '_signCreateOrder')
+          .map((call) => call.params[3]),
+      ).toStrictEqual(['20']);
+    });
+
     it('rejects non-positive sizes and partial attached TP/SL', async () => {
       const { provider } = buildProvider();
       const negative = await provider.placeOrder({
