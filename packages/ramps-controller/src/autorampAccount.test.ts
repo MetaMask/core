@@ -8,8 +8,10 @@ import type {
   AutorampRemoteSnapshot,
 } from './autorampAccount.js';
 import {
+  AutorampDestinationConflictError,
   AutorampStatus,
   applyAutorampRemoteStatus,
+  autorampRouteMatches,
   buildAutorampRequest,
   buildBrazilAutorampRequest,
   buildBrazilMusdAutorampRequest,
@@ -23,6 +25,8 @@ import {
   isTokenUnavailableInJurisdictionError,
   markAutorampNotified,
   normalizeAutorampStatus,
+  readAutorampDestination,
+  readAutorampSourceCurrency,
 } from './autorampAccount.js';
 import type {
   NeoBankAbilityStatus,
@@ -475,6 +479,161 @@ describe('autorampAccount', () => {
     });
   });
 
+  describe('readAutorampSourceCurrency', () => {
+    it('reads the first Fiat entry, trimmed and uppercased', () => {
+      expect(
+        readAutorampSourceCurrency([
+          { type: 'Crypto', code: 'USDC' },
+          null,
+          'BRL',
+          { type: 'Fiat', code: ' eur ' },
+          { type: 'Fiat', code: 'USD' },
+        ]),
+      ).toBe('EUR');
+    });
+
+    it.each([
+      ['the value is missing', undefined],
+      ['the value is not an array', { type: 'Fiat', code: 'EUR' }],
+      ['there is no Fiat entry', [{ type: 'Crypto', code: 'USDC' }]],
+      ['the Fiat code is blank', [{ type: 'Fiat', code: '  ' }]],
+      ['the Fiat code is not a string', [{ type: 'Fiat', code: 7 }]],
+    ])('is undefined when %s', (_case, sourceCurrencies) => {
+      expect(readAutorampSourceCurrency(sourceCurrencies)).toBeUndefined();
+    });
+  });
+
+  describe('readAutorampDestination', () => {
+    it('reads the token and chain, trimmed and case preserved', () => {
+      expect(
+        readAutorampDestination({
+          type: 'Crypto',
+          token: ' USDC ',
+          blockchain: ' Monad ',
+        }),
+      ).toStrictEqual({ token: 'USDC', blockchain: 'Monad' });
+      expect(
+        readAutorampDestination({ token: 'mUSD', blockchain: 'monad' }),
+      ).toStrictEqual({ token: 'mUSD', blockchain: 'monad' });
+    });
+
+    it.each([
+      ['the value is missing', undefined],
+      ['the value is not an object', 'USDC'],
+      ['the token is missing', { blockchain: 'Monad' }],
+      ['the token is blank', { token: ' ', blockchain: 'Monad' }],
+      ['the blockchain is missing', { token: 'USDC' }],
+      ['the blockchain is not a string', { token: 'USDC', blockchain: 1 }],
+    ])('is undefined when %s', (_case, destinationCurrency) => {
+      expect(readAutorampDestination(destinationCurrency)).toBeUndefined();
+    });
+  });
+
+  describe('autorampRouteMatches', () => {
+    const route = (
+      sourceCurrency?: string,
+      destination?: AutorampDestination,
+    ) => ({ sourceCurrency, destination });
+    const usdc = { token: 'USDC', blockchain: 'Monad' };
+    const musd = { token: 'mUSD', blockchain: 'Monad' };
+
+    it.each([
+      ['both fixtures are known and equal', 'EUR', usdc, 'EUR', usdc, true],
+      ['the fiats differ', 'EUR', usdc, 'BRL', usdc, false],
+      ['the tokens differ', 'EUR', usdc, 'EUR', musd, false],
+      [
+        'the chains differ',
+        'EUR',
+        usdc,
+        'EUR',
+        { token: 'USDC', blockchain: 'Ethereum' },
+        false,
+      ],
+      ['only the stored fixture is known', 'EUR', usdc, undefined, undefined, true],
+      ['only the requested fixture is known', undefined, undefined, 'EUR', usdc, true],
+    ] as const)(
+      'is %s: %j',
+      (_case, storedFiat, storedDestination, requestedFiat, requestedDestination, expected) => {
+        expect(
+          autorampRouteMatches(
+            route(storedFiat, storedDestination),
+            route(requestedFiat, requestedDestination),
+          ),
+        ).toBe(expected);
+      },
+    );
+
+    it('ignores case and surrounding whitespace', () => {
+      expect(
+        autorampRouteMatches(
+          route(' eur ', { token: ' usdc ', blockchain: ' monad ' }),
+          route('EUR', { token: 'USDC', blockchain: 'MONAD' }),
+        ),
+      ).toBe(true);
+    });
+
+    it('takes the stored fiat from depositRailsSummary when sourceCurrency is absent', () => {
+      const stored = {
+        depositRailsSummary: { currency: 'EUR', ready: true },
+      };
+      expect(autorampRouteMatches(stored, route('eur'))).toBe(true);
+      expect(autorampRouteMatches(stored, route('USD'))).toBe(false);
+    });
+
+    it('prefers stored sourceCurrency over depositRailsSummary', () => {
+      const stored = {
+        sourceCurrency: 'USD',
+        depositRailsSummary: { currency: 'EUR', ready: true },
+      };
+      expect(autorampRouteMatches(stored, route('USD'))).toBe(true);
+      expect(autorampRouteMatches(stored, route('EUR'))).toBe(false);
+    });
+  });
+
+  describe('AutorampDestinationConflictError', () => {
+    const error = new AutorampDestinationConflictError({
+      existingAutorampId: 'ar-existing',
+      existing: {
+        sourceCurrency: 'EUR',
+        destination: { token: 'mUSD', blockchain: 'Monad' },
+      },
+      requested: {
+        sourceCurrency: 'EUR',
+        destination: { token: 'USDC', blockchain: 'Monad' },
+      },
+    });
+
+    it('names the fiat, both destinations and the stored id', () => {
+      expect(error.name).toBe('AutorampDestinationConflictError');
+      expect(error.message).toContain('ar-existing');
+      expect(error.message).toContain('EUR');
+      expect(error.message).toContain('mUSD on Monad');
+      expect(error.message).toContain('USDC on Monad');
+    });
+
+    it('carries the stored id and both routes', () => {
+      expect(error.existingAutorampId).toBe('ar-existing');
+      expect(error.existing).toStrictEqual({
+        sourceCurrency: 'EUR',
+        destination: { token: 'mUSD', blockchain: 'Monad' },
+      });
+      expect(error.requested).toStrictEqual({
+        sourceCurrency: 'EUR',
+        destination: { token: 'USDC', blockchain: 'Monad' },
+      });
+    });
+
+    it('describes an unknown side without naming a destination', () => {
+      const unknown = new AutorampDestinationConflictError({
+        existingAutorampId: 'ar-existing',
+        existing: {},
+        requested: { sourceCurrency: 'EUR' },
+      });
+      expect(unknown.message).toContain('an unknown destination');
+      expect(unknown.message).toContain('ar-existing');
+    });
+  });
+
   describe('normalizeAutorampStatus', () => {
     it('returns known statuses as-is', () => {
       expect(normalizeAutorampStatus(AutorampStatus.Approved)).toBe(
@@ -517,6 +676,41 @@ describe('autorampAccount', () => {
         updatedAt: 1000,
         depositRailsSummary: undefined,
       });
+    });
+
+    it('stores the route when given, and leaves it off the account otherwise', () => {
+      const account = createAutorampAccount({
+        id: 'ar-1',
+        customerId: 'cust-1',
+        walletAddress: '0xabc',
+        sourceCurrency: ' EUR ',
+        destination: { token: ' USDC ', blockchain: ' Monad ' },
+      });
+
+      expect(account.sourceCurrency).toBe('EUR');
+      expect(account.destination).toStrictEqual({
+        token: 'USDC',
+        blockchain: 'Monad',
+      });
+      expect(
+        createAutorampAccount({ id: 'ar-2', customerId: 'c', walletAddress: 'w' }),
+      ).not.toHaveProperty('sourceCurrency');
+      expect(
+        createAutorampAccount({ id: 'ar-3', customerId: 'c', walletAddress: 'w' }),
+      ).not.toHaveProperty('destination');
+    });
+
+    it('drops a blank route rather than storing an empty one', () => {
+      const account = createAutorampAccount({
+        id: 'ar-1',
+        customerId: 'cust-1',
+        walletAddress: '0xabc',
+        sourceCurrency: '  ',
+        destination: { token: ' ', blockchain: '' },
+      });
+
+      expect(account).not.toHaveProperty('sourceCurrency');
+      expect(account).not.toHaveProperty('destination');
     });
   });
 
@@ -651,6 +845,75 @@ describe('autorampAccount', () => {
       });
       expect(blank.account.customerId).toBe('cust-1');
       expect(blank.account.walletAddress).toBe('0xabc');
+    });
+
+    it('takes the route from the first remote snapshot', () => {
+      const result = applyAutorampRemoteStatus(null, {
+        id: 'ar-1',
+        status: AutorampStatus.Approved,
+        sourceCurrency: 'EUR',
+        destination: { token: 'USDC', blockchain: 'Monad' },
+      });
+
+      expect(result.account.sourceCurrency).toBe('EUR');
+      expect(result.account.destination).toStrictEqual({
+        token: 'USDC',
+        blockchain: 'Monad',
+      });
+    });
+
+    it('keeps a stored route when a later snapshot omits or blanks it', () => {
+      const local = {
+        ...baseLocal,
+        sourceCurrency: 'EUR',
+        destination: { token: 'USDC', blockchain: 'Monad' },
+      };
+
+      const omitted = applyAutorampRemoteStatus(local, {
+        id: 'ar-1',
+        customerId: 'cust-1',
+        status: AutorampStatus.Approved,
+      });
+      expect(omitted.account.sourceCurrency).toBe('EUR');
+      expect(omitted.account.destination).toStrictEqual({
+        token: 'USDC',
+        blockchain: 'Monad',
+      });
+
+      const blank = applyAutorampRemoteStatus(local, {
+        id: 'ar-1',
+        customerId: 'cust-1',
+        status: AutorampStatus.Approved,
+        sourceCurrency: '',
+        destination: { token: '', blockchain: '' },
+      });
+      expect(blank.account.sourceCurrency).toBe('EUR');
+      expect(blank.account.destination).toStrictEqual({
+        token: 'USDC',
+        blockchain: 'Monad',
+      });
+    });
+
+    it('replaces a stored route when the remote supplies one', () => {
+      const local = {
+        ...baseLocal,
+        sourceCurrency: 'EUR',
+        destination: { token: 'USDC', blockchain: 'Monad' },
+      };
+
+      const result = applyAutorampRemoteStatus(local, {
+        id: 'ar-1',
+        customerId: 'cust-1',
+        status: AutorampStatus.Approved,
+        sourceCurrency: 'USD',
+        destination: { token: 'mUSD', blockchain: 'Monad' },
+      });
+
+      expect(result.account.sourceCurrency).toBe('USD');
+      expect(result.account.destination).toStrictEqual({
+        token: 'mUSD',
+        blockchain: 'Monad',
+      });
     });
 
     it('notifies for Rejected', () => {

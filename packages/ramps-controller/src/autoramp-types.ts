@@ -10,6 +10,20 @@ export type AutorampDepositRailsSummary = {
 };
 
 /**
+ * Crypto token and chain an autoramp delivers to.
+ *
+ * `RampsController` owns the per-fiat default
+ * (`getDefaultAutorampDestination`); neobank-proxy enforces the same policy
+ * and rejects a mismatch, so the two change together.
+ */
+export type AutorampDestination = {
+  /** Crypto token code sent as `destination_currency.token`. */
+  token: string;
+  /** Chain name sent as `destination_currency.blockchain`. */
+  blockchain: string;
+};
+
+/**
  * Minimal remote snapshot from `GET /neobank/autoramps/{id}` (or a push payload).
  * Identity fields may be omitted on partial proxy responses.
  */
@@ -19,6 +33,10 @@ export type AutorampRemoteSnapshot = {
   walletAddress?: string;
   status: string;
   depositRailsSummary?: AutorampDepositRailsSummary;
+  /** Source fiat of the route, from the autoramp `source_currencies` entry. */
+  sourceCurrency?: string;
+  /** Token and chain the autoramp delivers to, when the response names them. */
+  destination?: AutorampDestination;
 };
 
 /**
