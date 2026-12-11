@@ -7,7 +7,13 @@ import vitest from '@metamask/oxlint-config-vitest';
 export default createConfig({
   extends: [base],
 
-  ignorePatterns: ['.yarn/**', 'dist/**', 'lavamoat/**'],
+  ignorePatterns: [
+    '.yarn/**',
+    '**/api-docs/**',
+    '**/coverage/**',
+    '**/dist/**',
+    'lavamoat/**',
+  ],
 
   options: {
     reportUnusedDisableDirectives: 'error',
