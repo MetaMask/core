@@ -1,3 +1,4 @@
+import { Contract } from '@ethersproject/contracts';
 import { Web3Provider } from '@ethersproject/providers';
 import HttpProvider from '@metamask/ethjs-provider-http';
 import nock from 'nock';
@@ -329,6 +330,54 @@ describe('ERC1155Standard', () => {
       await expect(promise).rejects.toThrow(
         'contract.transferSingle is not a function',
       );
+    });
+
+    it('should resolve when contract.transferSingle invokes callback without error', async () => {
+      const operator = ERC1155_ADDRESS;
+      const from = '0x1234567890123456789012345678901234567890';
+      const to = '0x0987654321098765432109876543210987654321';
+      const id = SAMPLE_TOKEN_ID;
+      const value = '1';
+
+      const transferSingleMock = vi.fn(
+        (
+          _operator: string,
+          _from: string,
+          _to: string,
+          _id: string,
+          _value: string,
+          callback: (error: Error | null, result?: void) => void,
+        ) => {
+          callback(null, undefined);
+        },
+      );
+
+      Object.defineProperty(Contract.prototype, 'transferSingle', {
+        value: transferSingleMock,
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        const result = await erc1155Standard.transferSingle(
+          operator,
+          from,
+          to,
+          id,
+          value,
+        );
+        expect(result).toBeUndefined();
+        expect(transferSingleMock).toHaveBeenCalledWith(
+          operator,
+          from,
+          to,
+          id,
+          value,
+          expect.any(Function),
+        );
+      } finally {
+        Reflect.deleteProperty(Contract.prototype, 'transferSingle');
+      }
     });
   });
 

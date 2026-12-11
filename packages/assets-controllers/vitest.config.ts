@@ -16,10 +16,10 @@ export default mergeConfig(
         exclude: ['**/__fixtures__/**'],
 
         thresholds: {
-          branches: 91.05,
-          functions: 98.23,
-          lines: 98.02,
-          statements: 98.02,
+          branches: 92.13,
+          functions: 99.8,
+          lines: 98.18,
+          statements: 98.2,
         },
       },
     },

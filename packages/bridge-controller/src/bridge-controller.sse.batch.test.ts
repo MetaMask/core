@@ -43,9 +43,6 @@ type RootMessenger = Messenger<
 const BRIDGE_CONTROLLER_ALLOWED_EXTERNAL_ACTIONS = [
   'AccountsController:getAccountByAddress',
   'AuthenticationController:getBearerToken',
-  'CurrencyRateController:getState',
-  'TokenRatesController:getState',
-  'MultichainAssetsRatesController:getState',
   'SnapController:handleRequest',
   'NetworkController:findNetworkClientIdByChainId',
   'NetworkController:getNetworkClientById',

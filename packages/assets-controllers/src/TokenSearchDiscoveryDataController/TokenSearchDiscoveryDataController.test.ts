@@ -11,12 +11,12 @@ import assert from 'assert';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import type { Token } from '../legacy-state-types.js';
 import type {
   AbstractTokenPricesService,
   EvmAssetWithMarketData,
 } from '../token-prices-service/abstract-token-prices-service.js';
 import { fetchTokenMetadata } from '../token-service.js';
-import type { Token } from '../TokenRatesController.js';
 import {
   getDefaultTokenSearchDiscoveryDataControllerState,
   TokenSearchDiscoveryDataController,

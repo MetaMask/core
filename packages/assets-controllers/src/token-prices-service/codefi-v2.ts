@@ -15,7 +15,7 @@ import {
   toCaipChainId,
 } from '@metamask/utils';
 
-import type { MarketDataDetails } from '../TokenRatesController.js';
+import type { MarketDataDetails } from '../legacy-state-types.js';
 import type {
   AbstractTokenPricesService,
   EvmAssetAddressWithChain,

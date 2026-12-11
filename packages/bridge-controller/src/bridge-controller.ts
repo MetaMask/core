@@ -316,14 +316,6 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     customBridgeApiBaseUrl?: string;
   };
 
-  /**
-   * Returns whether to use AssetsController for exchange rates.
-   * Set via constructor option getUseAssetsControllerForRates; defaults to false.
-   *
-   * @returns True when exchange rates should be read from AssetsController:getExchangeRatesForBridge.
-   */
-  readonly #getUseAssetsControllerForRates: () => boolean;
-
   readonly #getShouldYieldAfterFirstQuote?: () => boolean;
   readonly #getShouldFetchFirstQuoteImmediately?: () => boolean;
 
@@ -339,7 +331,6 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     config,
     trackMetaMetricsFn,
     traceFn,
-    getUseAssetsControllerForRates,
     getShouldYieldAfterFirstQuote,
     getShouldFetchFirstQuoteImmediately,
   }: {
@@ -357,12 +348,6 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
       properties: CrossChainSwapsEventProperties<EventName>,
     ) => void;
     traceFn: SwapTraceFunction<TraceName>;
-    /**
-     * When provided, called to determine whether to use AssetsController for exchange rates.
-     * When true, rates are read from AssetsController:getExchangeRatesForBridge instead of
-     * MultichainAssetsRatesController, TokenRatesController, and CurrencyRateController.
-     */
-    getUseAssetsControllerForRates?: () => boolean;
     /**
      * When it returns true, the quote stream yields one macrotask after the first quote is written to state.
      */
@@ -390,8 +375,6 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     this.#trackMetaMetricsFn = trackMetaMetricsFn;
     this.#config = config ?? {};
     this.#trace = traceFn;
-    this.#getUseAssetsControllerForRates =
-      getUseAssetsControllerForRates ?? (() => false);
     this.#getShouldYieldAfterFirstQuote = getShouldYieldAfterFirstQuote;
     this.#getShouldFetchFirstQuoteImmediately =
       getShouldFetchFirstQuoteImmediately;
@@ -641,10 +624,9 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
       ),
     );
 
-    const currency = this.#getUseAssetsControllerForRates()
-      ? this.messenger.call('AssetsController:getExchangeRatesForBridge')
-          .currentCurrency
-      : this.messenger.call('CurrencyRateController:getState').currentCurrency;
+    const { currentCurrency: currency } = this.messenger.call(
+      'AssetsController:getExchangeRatesForBridge',
+    );
 
     if (assetIds.size === 0) {
       return;
