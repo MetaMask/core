@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/delegation-controller` from `^4.0.0` to `^4.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/money-account-balance-service` from `^3.2.3` to `^3.2.4` ([#12111](https://github.com/MetaMask/core/pull/12111))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@tanstack/query-core` from `^5.108.4` to `^5.108.7` ([#12123](https://github.com/MetaMask/core/pull/12123))
 
 ## [19.0.0]
 
