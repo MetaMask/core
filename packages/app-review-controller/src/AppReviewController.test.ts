@@ -7,6 +7,7 @@ import {
   getDefaultAppReviewControllerState,
 } from './AppReviewController.js';
 import {
+  APP_REVIEW_BLOCKER_REGISTRY,
   APP_REVIEW_DEFAULTS,
   AppReviewBlocker,
   AppReviewPromptOutcome,
@@ -22,6 +23,7 @@ import type {
 } from './types.js';
 
 const SECOND = 1_000;
+const HOUR = 60 * 60 * SECOND;
 const DAY = 24 * 60 * 60 * SECOND;
 const BASE_TIME = 1_700_000_000_000;
 const ELIGIBLE_ONBOARDING_DATE = BASE_TIME - 5 * DAY;
@@ -185,6 +187,29 @@ describe('AppReviewController', () => {
       expect(controller.state.successCount).toBe(2);
       expect(controller.state.pendingTrigger).toBeNull();
     });
+
+    it('ignores unknown blockers', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+
+      controller.recordBlocker('not_a_blocker' as AppReviewBlocker);
+
+      expect(controller.state.pendingTrigger).not.toBeNull();
+      expect(controller.state.blockerExpiries).toStrictEqual({});
+    });
+
+    it('does not shorten an existing blocker expiry', () => {
+      const { controller } = createController();
+      controller.recordBlocker(AppReviewBlocker.SecurityAlert);
+      const firstExpiry =
+        controller.state.blockerExpiries[AppReviewBlocker.SecurityAlert];
+
+      controller.recordBlocker(AppReviewBlocker.SecurityAlert);
+
+      expect(
+        controller.state.blockerExpiries[AppReviewBlocker.SecurityAlert],
+      ).toBe(firstExpiry);
+    });
   });
 
   describe('claimEligiblePrompt', () => {
@@ -269,7 +294,22 @@ describe('AppReviewController', () => {
       expect(controller.state.pendingTrigger).toBeNull();
     });
 
-    it('enforces 90-day cooldown and permanent caps', () => {
+    it('returns null when successCount is below the minimum', () => {
+      const { controller } = createController();
+
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SendConfirmed,
+        dedupeKey: 'tx-1',
+      });
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+      expect(controller.state.pendingTrigger).not.toBeNull();
+      expect(controller.state.shownCount).toBe(0);
+    });
+
+    it('returns null during the cooldown window with a fresh pending trigger', () => {
       const { controller } = createController();
 
       recordTwoTriggers(controller);
@@ -282,29 +322,114 @@ describe('AppReviewController', () => {
         trigger: AppReviewTrigger.SwapConfirmed,
         dedupeKey: 'tx-3',
       });
-      advanceTime(10 * DAY);
+      advanceTime(HOUR);
+
       expect(
         controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).toBeNull();
+      expect(controller.state.pendingTrigger).not.toBeNull();
+    });
 
-      advanceTime(81 * DAY);
+    it('allows a prompt after the cooldown expires', () => {
+      const { controller } = createController();
+
+      recordTwoTriggers(controller);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
+
+      advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SwapConfirmed,
-        dedupeKey: 'tx-4',
+        dedupeKey: 'tx-3',
+      });
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+    });
+
+    it('returns null once maxDismissals is reached', () => {
+      const { controller } = createController();
+
+      recordTwoTriggers(controller);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
+
+      advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SwapConfirmed,
+        dedupeKey: 'tx-3',
       });
       expect(
         controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
-      advanceTime(95 * DAY);
+      advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SwapConfirmed,
-        dedupeKey: 'tx-5',
+        dedupeKey: 'tx-4',
       });
+
       expect(
         controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).toBeNull();
+    });
+
+    it('returns null once maxShowings is reached', () => {
+      const { controller } = createController({
+        successCount: APP_REVIEW_DEFAULTS.minSuccessCount,
+        shownCount: APP_REVIEW_DEFAULTS.maxShowings,
+        dismissedCount: 0,
+        pendingTrigger: {
+          trigger: AppReviewTrigger.SendConfirmed,
+          createdAt: BASE_TIME,
+        },
+      });
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+      expect(controller.state.pendingTrigger).not.toBeNull();
+    });
+
+    it('returns null while a persisted blocker is active', () => {
+      const { controller } = createController();
+
+      recordTwoTriggers(controller);
+      controller.recordBlocker(AppReviewBlocker.SecurityAlert);
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SendConfirmed,
+        dedupeKey: 'tx-3',
+      });
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+      expect(controller.state.pendingTrigger).not.toBeNull();
+    });
+
+    it('allows a prompt after a persisted blocker expires', () => {
+      const { controller } = createController();
+
+      recordTwoTriggers(controller);
+      controller.recordBlocker(AppReviewBlocker.SecurityAlert);
+
+      advanceTime(
+        APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.SecurityAlert].suppressMs,
+      );
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SendConfirmed,
+        dedupeKey: 'tx-3',
+      });
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
     });
 
     it('permanently stops after user clicks Rate', () => {
@@ -323,6 +448,19 @@ describe('AppReviewController', () => {
       expect(
         controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).toBeNull();
+    });
+
+    it('ignores unknown prompt outcomes', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+
+      controller.recordPromptOutcome('unknown' as AppReviewPromptOutcome);
+
+      expect(controller.state.hasRated).toBe(false);
+      expect(controller.state.dismissedCount).toBe(0);
     });
 
     it('returns null when there is no pending trigger', () => {
@@ -349,7 +487,7 @@ describe('AppReviewController', () => {
       expect(controller.canShowSurveyToast()).toBe(true);
     });
 
-    it('blocks rating prompt in same session when SurveyToast is shown and for 7 days after response', () => {
+    it('blocks rating prompt in the same session when SurveyToast is shown', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
@@ -357,9 +495,14 @@ describe('AppReviewController', () => {
       expect(
         controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).toBeNull();
+      expect(controller.state.pendingTrigger).not.toBeNull();
+    });
+
+    it('blocks rating prompt while SurveyToastResponded blocker is active', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
 
       controller.recordBlocker(AppReviewBlocker.SurveyToastResponded);
-      advanceTime(6 * DAY);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SendConfirmed,
         dedupeKey: 'tx-3',
@@ -367,6 +510,18 @@ describe('AppReviewController', () => {
       expect(
         controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).toBeNull();
+
+      advanceTime(
+        APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.SurveyToastResponded]
+          .suppressMs,
+      );
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SendConfirmed,
+        dedupeKey: 'tx-4',
+      });
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
     });
   });
 });
