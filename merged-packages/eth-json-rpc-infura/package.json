@@ -2,15 +2,20 @@
   "name": "@metamask/eth-json-rpc-infura",
   "version": "10.3.0",
   "description": "json-rpc-engine middleware for Infura's endpoints",
+  "homepage": "https://github.com/MetaMask/eth-json-rpc-infura#readme",
+  "bugs": {
+    "url": "https://github.com/MetaMask/eth-json-rpc-infura/issues"
+  },
   "license": "ISC",
   "repository": {
     "type": "git",
     "url": "https://github.com/MetaMask/eth-json-rpc-infura.git"
   },
   "files": [
-    "dist/"
+    "dist"
   ],
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -25,14 +30,19 @@
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
     "build:clean": "rimraf dist && yarn build",
-    "lint": "yarn lint:oxlint && yarn lint:misc --check",
+    "lint": "yarn lint:oxlint && yarn lint:constraints && yarn lint:misc --check && yarn lint:dependencies --check && yarn lint:changelog",
     "lint:changelog": "auto-changelog validate --formatter oxfmt",
-    "lint:fix": "yarn lint:oxlint --fix && yarn lint:misc --write && yarn lint:changelog --fix",
+    "lint:fix": "yarn lint:oxlint --fix && yarn lint:constraints --fix && yarn lint:misc --write && yarn lint:dependencies:fix && yarn lint:changelog --fix",
     "lint:misc": "oxfmt --ignore-path .gitignore",
     "prepublishOnly": "yarn build:clean && yarn lint && yarn test",
     "test": "vitest",
     "test:watch": "vitest --watch",
-    "lint:oxlint": "oxlint ."
+    "lint:oxlint": "oxlint .",
+    "lint:constraints": "yarn constraints",
+    "lint:dependencies": "knip --dependencies && yarn lint:dependencies:dedupe --check",
+    "lint:dependencies:dedupe": "yarn dedupe",
+    "lint:dependencies:fix": "knip --dependencies && yarn lint:dependencies:dedupe",
+    "build:docs": "typedoc"
   },
   "dependencies": {
     "@metamask/json-rpc-engine": "^11.0.0",
@@ -51,11 +61,14 @@
     "@types/node": "^22.13.14",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.1.2",
+    "@yarnpkg/types": "^4.0.1",
     "eslint-plugin-n": "^18.6.0",
+    "knip": "^6.51.1",
     "oxfmt": "^0.72.0",
     "oxlint": "^1.85.0",
     "oxlint-tsgolint": "^7.0.2002",
     "rimraf": "^3.0.2",
+    "typedoc": "^0.26.11",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
