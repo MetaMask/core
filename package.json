@@ -122,13 +122,14 @@
     "yargs": "^18.2.0"
   },
   "resolutions": {
-    "@metamask/eth-hd-keyring@npm:^16.0.0": "npm:@metamask-previews/eth-hd-keyring@16.0.1-preview-f79e552",
-    "@metamask/eth-simple-keyring@npm:^13.0.3": "npm:@metamask-previews/eth-simple-keyring@13.0.4-preview-f79e552",
-    "@metamask/eth-snap-keyring@npm:^24.1.2": "npm:@metamask-previews/eth-snap-keyring@24.2.0-preview-f79e552",
-    "@metamask/keyring-sdk@npm:^4.0.0": "npm:@metamask-previews/keyring-sdk@4.3.1-preview-f79e552",
-    "@metamask/keyring-sdk@npm:^4.2.1": "npm:@metamask-previews/keyring-sdk@4.3.1-preview-f79e552",
-    "@metamask/keyring-sdk@npm:^4.3.0": "npm:@metamask-previews/keyring-sdk@4.3.1-preview-f79e552",
-    "@metamask/keyring-utils@npm:^5.0.0": "npm:@metamask-previews/keyring-utils@5.0.0-preview-f79e552",
+    "@metamask/eth-hd-keyring@npm:^16.0.0": "npm:@metamask-previews/eth-hd-keyring@16.0.1-preview-ec8e0d7",
+    "@metamask/eth-simple-keyring@npm:^13.0.3": "npm:@metamask-previews/eth-simple-keyring@13.0.4-preview-ec8e0d7",
+    "@metamask/eth-snap-keyring@npm:^24.2.0": "npm:@metamask-previews/eth-snap-keyring@24.2.0-preview-ec8e0d7",
+    "@metamask/keyring-sdk@npm:^4.0.0": "npm:@metamask-previews/keyring-sdk@4.3.1-preview-ec8e0d7",
+    "@metamask/keyring-sdk@npm:^4.2.1": "npm:@metamask-previews/keyring-sdk@4.3.1-preview-ec8e0d7",
+    "@metamask/keyring-sdk@npm:^4.3.0": "npm:@metamask-previews/keyring-sdk@4.3.1-preview-ec8e0d7",
+    "@metamask/keyring-sdk@npm:^4.3.1": "npm:@metamask-previews/keyring-sdk@4.3.1-preview-ec8e0d7",
+    "@metamask/keyring-utils@npm:^5.0.0": "npm:@metamask-previews/keyring-utils@5.0.0-preview-ec8e0d7",
     "@typescript/old": "patch:typescript@npm%3A6.0.3#~/.yarn/patches/typescript-npm-6.0.3-585eecd158.patch",
     "@yarnpkg/core": "4.9.3"
   },
