@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.0.2` ([#12069](https://github.com/MetaMask/core/pull/12069), [#12080](https://github.com/MetaMask/core/pull/12080))
 - Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
 - Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `bignumber.js` from `^9.1.2` to `^11.1.5` ([#11587](https://github.com/MetaMask/core/pull/11587))
 
 ### Fixed
 
