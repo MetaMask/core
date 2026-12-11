@@ -20,9 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Add `@metamask/assets-controllers` `^113.3.6` as a dependency ([#11315](https://github.com/MetaMask/core/pull/11315))
+
+### Fixed
+
+- `NftDetectionController` no longer ignores a persisted `useNftDetection: false`. Unless `instanceOptions.nftDetectionController.disabled` is set, `init` sets `disabled` to `!PreferencesController:getState().useNftDetection`, and `detectNfts` reads that preference again if `init` could not ([#11315](https://github.com/MetaMask/core/pull/11315))
+- `NftController` and `AssetsContractController` apply persisted IPFS gateway and NFT media preferences during `init`, instead of waiting for `PreferencesController:stateChange` ([#11315](https://github.com/MetaMask/core/pull/11315))
+
+## [25.0.0]
+
+### Changed
+
 - **BREAKING:** Wallet instance options now require `claimsService`, `shieldApiService`, and `subscriptionService` to specify a `baseUrl` instead of using `env` or a production default. ([#11703](https://github.com/MetaMask/core/pull/11703))
   - Set each service's `baseUrl` to its trusted API endpoint without a trailing slash. For production, use `https://claims.api.cx.metamask.io`, `https://ruleset-engine.api.cx.metamask.io`, and `https://subscription.api.cx.metamask.io`, respectively.
-- Add `@metamask/assets-controllers` `^113.3.6` as a dependency ([#11315](https://github.com/MetaMask/core/pull/11315))
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/chain-agnostic-permission` from `^3.0.1` to `^3.1.0` ([#12050](https://github.com/MetaMask/core/pull/12050))
@@ -30,11 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/signature-controller` from `^40.1.2` to `^40.1.3` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/seedless-onboarding-controller` from `^13.0.0` to `^13.0.1` ([#12043](https://github.com/MetaMask/core/pull/12043))
-
-### Fixed
-
-- `NftDetectionController` no longer ignores a persisted `useNftDetection: false`. Unless `instanceOptions.nftDetectionController.disabled` is set, `init` sets `disabled` to `!PreferencesController:getState().useNftDetection`, and `detectNfts` reads that preference again if `init` could not ([#11315](https://github.com/MetaMask/core/pull/11315))
-- `NftController` and `AssetsContractController` apply persisted IPFS gateway and NFT media preferences during `init`, instead of waiting for `PreferencesController:stateChange` ([#11315](https://github.com/MetaMask/core/pull/11315))
+- Bump `@metamask/subscription-controller` from `^18.0.0` to `^19.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/claims-controller` from `^1.1.0` to `^2.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/shield-controller` from `^7.1.2` to `^8.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
 
 ## [24.2.1]
 
@@ -602,7 +610,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#8838](https://github.com/MetaMask/core/pull/8838))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@25.0.0...HEAD
+[25.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.1...@metamask/wallet@25.0.0
 [24.2.1]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...@metamask/wallet@24.2.1
 [24.2.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.1.0...@metamask/wallet@24.2.0
 [24.1.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.0.0...@metamask/wallet@24.1.0

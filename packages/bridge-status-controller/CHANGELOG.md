@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.0.2` ([#12069](https://github.com/MetaMask/core/pull/12069), [#12080](https://github.com/MetaMask/core/pull/12080))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+
+### Fixed
+
+- Remove `paymentOverride` from deposit MM Pay transaction config so it's treated as a direct route ([#12082](https://github.com/MetaMask/core/pull/12082))
+  - TransactionPayController started throwing "MetaMask Pay: Missing quote" whenever a tx had `paymentOverride` and only a no-op quote
+  - BridgeStatusController was tagging post-swap Money deposits with `paymentOverride = MoneyAccount` even when gas is sponsored on Monad, and Pay only needs a no-op, which caused transaction publishing to fail
+
+## [80.1.1]
+
+### Changed
+
+- Bump `@metamask/transaction-pay-controller` from `^34.1.0` to `^35.0.0` ([#12060](https://github.com/MetaMask/core/pull/12060))
+
 ## [80.1.0]
 
 ### Added
@@ -1865,7 +1882,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.1...HEAD
+[80.1.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.0...@metamask/bridge-status-controller@80.1.1
 [80.1.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.1...@metamask/bridge-status-controller@80.1.0
 [80.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.0...@metamask/bridge-status-controller@80.0.1
 [80.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.3...@metamask/bridge-status-controller@80.0.0

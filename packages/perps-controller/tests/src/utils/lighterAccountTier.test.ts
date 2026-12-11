@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LIGHTER_ACCOUNT_KIND,
   getLighterAccountTier,
+  getLighterChangeAccountTierValue,
   isLighterTradingAccountKind,
 } from '../../../src/utils/lighterAccountTier.js';
 
@@ -25,11 +26,18 @@ describe('getLighterAccountTier', () => {
     expect(getLighterAccountTier('std')).toBe('standard');
   });
 
+  it('maps the MetaMask Base tier value the venue uses', () => {
+    // The venue's tier value for MetaMask Base is exactly `metamask` — the
+    // same value `changeAccountTier` accepts as `new_tier`.
+    expect(getLighterAccountTier('metamask')).toBe('metamask_base');
+  });
+
   it('classifies the private MetaMask tiers as unknown until their names are confirmed', () => {
     // TODO: pinned placeholder behavior — once the venue's tier
     // identifiers for the private tiers are captured, the mapping gains
     // the entries and these names classify as their tiers instead of
-    // 'unknown'.
+    // 'unknown'. The Base tier's value is confirmed (`metamask`); the VIP
+    // identifier is still pending.
     expect(getLighterAccountTier('metamask_base')).toBe('unknown');
     expect(getLighterAccountTier('metamask_vip')).toBe('unknown');
   });
@@ -50,6 +58,21 @@ describe('getLighterAccountTier', () => {
     'treats a missing or malformed tier field %p as an unknown tier without throwing',
     (name) => {
       expect(getLighterAccountTier(name as string | undefined)).toBe('unknown');
+    },
+  );
+});
+
+describe('getLighterChangeAccountTierValue', () => {
+  it('maps the MetaMask Base tier to the venue new_tier value', () => {
+    expect(getLighterChangeAccountTierValue('metamask_base')).toBe('metamask');
+  });
+
+  it.each(['standard', 'plus', 'premium', 'metamask_vip', 'unknown'] as const)(
+    'refuses to request the %p tier without a confirmed new_tier value',
+    (tier) => {
+      // The endpoint also moves accounts down, so only tiers with a
+      // venue-confirmed value may ever be sent.
+      expect(getLighterChangeAccountTierValue(tier)).toBeUndefined();
     },
   );
 });
