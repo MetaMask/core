@@ -15,7 +15,7 @@ import {
 import type { TraceCallback, TraceRequest } from '@metamask/controller-utils';
 import { AccountCreationType } from '@metamask/keyring-api';
 import type { EntropySourceId, KeyringAccount } from '@metamask/keyring-api';
-import { assert, createDeferredPromise } from '@metamask/utils';
+import { assert } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 
 import {
@@ -157,6 +157,7 @@ export class MultichainAccountWallet<
       group.init(groupState);
 
       this.#accountGroups.set(groupIndex, group);
+      group.syncStatus();
     }
     if (!this.#initialized) {
       this.#initialized = true;
@@ -509,6 +510,7 @@ export class MultichainAccountWallet<
       group.init(groupState);
 
       this.#accountGroups.set(groupIndex, group);
+      group.syncStatus();
 
       this.#log(`Group created: [${group.id}]`);
 
@@ -598,21 +600,24 @@ export class MultichainAccountWallet<
    * @param provider - The provider to compute missing sub-ranges for.
    * @param from - Starting group index (inclusive).
    * @param to - Ending group index (inclusive).
+   * @param includesIndex - Optional filter for group indices to align.
    * @returns The contiguous sub-ranges where the provider needs accounts.
    */
   #getUnalignedSubRangesForProvider(
     provider: Bip44AccountProvider<Account>,
     from: number,
     to: number,
+    includesIndex?: (groupIndex: number) => boolean,
   ): Required<GroupIndexRange>[] {
     const subRanges: Required<GroupIndexRange>[] = [];
 
     let runStart: number | undefined;
     for (let groupIndex = from; groupIndex <= to; groupIndex++) {
       const group = this.getMultichainAccountGroup(groupIndex);
-      const aligned = group ? group.isProviderAligned(provider) : false;
-
-      if (!aligned) {
+      if (
+        (includesIndex?.(groupIndex) ?? true) &&
+        !group?.isProviderAligned(provider)
+      ) {
         runStart ??= groupIndex;
       } else if (runStart !== undefined) {
         subRanges.push({ from: runStart, to: groupIndex - 1 });
@@ -735,53 +740,6 @@ export class MultichainAccountWallet<
   }
 
   /**
-   * Runs an async operation while holding all given groups in the specified
-   * in-progress status, finalizing each group's status afterward (including on
-   * failure).
-   *
-   * @param groups - The groups to wrap.
-   * @param status - The in-progress status to set on each group.
-   * @param operation - The async operation to run.
-   * @returns The operation's result.
-   */
-  async #withGroupsState<Return>(
-    groups: MultichainAccountGroup<Account>[],
-    status: 'in-progress:create-accounts' | 'in-progress:alignment',
-    operation: () => Promise<Return>,
-  ): Promise<Return> {
-    // Enter each group scope before starting work. Release them all together
-    // when the operation finishes, even if it throws.
-    const { promise: finished, resolve: release } = createDeferredPromise();
-    const groupStatesSettled = Promise.allSettled(
-      groups.map((group) => group.withState(status, () => finished)),
-    );
-    let result: Return;
-    let groupStateResults: PromiseSettledResult<void>[];
-    try {
-      result = await operation();
-    } finally {
-      release();
-      groupStateResults = await groupStatesSettled;
-    }
-    const failures: unknown[] = [];
-    for (const groupStateResult of groupStateResults) {
-      if (groupStateResult.status === 'rejected') {
-        failures.push(groupStateResult.reason);
-      }
-    }
-    if (failures.length === 1) {
-      throw failures[0];
-    }
-    if (failures.length > 1) {
-      throw new AggregateError(
-        failures,
-        'Failed to settle account group statuses',
-      );
-    }
-    return result;
-  }
-
-  /**
    * Align accounts for a range of group indices (non-locking).
    *
    * Calls all providers in parallel via the batch API. Provider failures are
@@ -794,17 +752,17 @@ export class MultichainAccountWallet<
    * @param options - Options.
    * @param options.trace - Trace options.
    * @param options.trace.data - Optional trace data.
-   * @param options.groupStatus - Optional status to set on groups during alignment or post-creation alignment (defaults to 'in-progress:alignment').
+   * @param options.includesIndex - Optional filter for group indices to align.
    */
   async #alignAccountsForRange(
     { from, to }: Required<GroupIndexRange>,
     providers: Bip44AccountProvider<Account>[],
     options: {
       trace?: { data?: TraceRequest['data'] };
-      groupStatus?: 'in-progress:create-accounts' | 'in-progress:alignment';
+      includesIndex?: (groupIndex: number) => boolean;
     } = {},
   ): Promise<void> {
-    const groupStatus = options.groupStatus ?? 'in-progress:alignment';
+    const { includesIndex } = options;
 
     await this.#trace(
       {
@@ -817,42 +775,31 @@ export class MultichainAccountWallet<
         },
       },
       async () => {
-        const groupsToAlign: MultichainAccountGroup<Account>[] = [];
-        for (let groupIndex = from; groupIndex <= to; groupIndex++) {
-          const group = this.#accountGroups.get(groupIndex);
-          if (
-            group &&
-            providers.some((provider) => !group.isProviderAligned(provider))
-          ) {
-            groupsToAlign.push(group);
-          }
+        const { groupStateByGroupIndex, failures } =
+          await this.#buildGroupState(providers, (provider) =>
+            this.#getUnalignedSubRangesForProvider(
+              provider,
+              from,
+              to,
+              includesIndex,
+            ),
+          );
+
+        if (failures.length) {
+          const error = failures.reduce(
+            (message, failure) => `${message}\n- ${failure}`,
+            'Unable to align some accounts. Providers threw the following errors:',
+          );
+          console.warn(error);
+          this.#log(`${WARNING_PREFIX} ${error}`);
         }
 
-        await this.#withGroupsState(groupsToAlign, groupStatus, async () => {
-          const { groupStateByGroupIndex, failures } =
-            await this.#buildGroupState(providers, (provider) =>
-              this.#getUnalignedSubRangesForProvider(provider, from, to),
-            );
-
-          if (failures.length) {
-            const error = failures.reduce(
-              (message, failure) => `${message}\n- ${failure}`,
-              'Unable to align some accounts. Providers threw the following errors:',
-            );
-            console.warn(error);
-            this.#log(`${WARNING_PREFIX} ${error}`);
+        for (let groupIndex = from; groupIndex <= to; groupIndex++) {
+          const groupState = groupStateByGroupIndex.get(groupIndex);
+          if (groupState && (includesIndex?.(groupIndex) ?? true)) {
+            this.#createOrUpdateMultichainAccountGroup(groupIndex, groupState);
           }
-
-          for (let groupIndex = from; groupIndex <= to; groupIndex++) {
-            const groupState = groupStateByGroupIndex.get(groupIndex);
-            if (groupState) {
-              this.#createOrUpdateMultichainAccountGroup(
-                groupIndex,
-                groupState,
-              );
-            }
-          }
-        });
+        }
       },
     );
   }
@@ -1067,6 +1014,9 @@ export class MultichainAccountWallet<
     // We need to run a post-alignment since non-EVM accounts have not
     // been created yet.
     if (!waitForAllProvidersToFinishCreatingAccounts && otherProviders.length) {
+      const originalGroups = new Map(
+        groups.map((group) => [group.groupIndex, group]),
+      );
       const alignOtherAccounts = async (): Promise<void> => {
         // Ensure the Snap platform is ready for each non-EVM provider BEFORE
         // acquiring the wallet lock. Without this guard the lock would be held
@@ -1099,23 +1049,18 @@ export class MultichainAccountWallet<
                 post: true, // Tag to identify post-alignment traces in analytics.
               },
             },
-            groupStatus: 'in-progress:create-accounts',
+            // A replacement can reuse the same index while readiness is pending.
+            includesIndex: (index) =>
+              originalGroups.has(index) &&
+              originalGroups.get(index) === this.#accountGroups.get(index),
           });
         });
 
         this.#log('Aligned accounts! (post)');
       };
 
-      const groupsToAlign = groups.filter((group) =>
-        otherProviders.some((provider) => !group.isProviderAligned(provider)),
-      );
-
       // eslint-disable-next-line no-void
-      void this.#withGroupsState(
-        groupsToAlign,
-        'in-progress:create-accounts',
-        alignOtherAccounts,
-      ).catch((error) => {
+      void alignOtherAccounts().catch((error) => {
         const errorMessage = `Unable to align non-EVM accounts from group index ${from} to ${to}`;
         this.#log(
           `${ERROR_PREFIX} ${errorMessage}: ${toErrorMessage(error)} (post)`,
@@ -1333,6 +1278,7 @@ export class MultichainAccountWallet<
         });
         group.init(groupState);
         this.#accountGroups.set(groupIndex, group);
+        group.syncStatus();
       }
 
       // Align missing accounts from group. This is required to create missing account from non-discovered

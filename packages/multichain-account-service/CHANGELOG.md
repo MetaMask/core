@@ -10,10 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `MultichainAccountGroupStatus` type and `MultichainAccountServiceGroupStatusChangeEvent` event ([#9104](https://github.com/MetaMask/core/pull/9104))
-  - `MultichainAccountGroup` now tracks a `status` field (`'uninitialized' | 'in-progress:create-accounts' | 'in-progress:alignment' | 'aligned' | 'misaligned'`).
+  - `MultichainAccountGroup` exposes a `status` field (`'uninitialized' | 'aligned' | 'misaligned'`).
   - The service messenger emits `MultichainAccountService:groupStatusChange` whenever a group's status changes.
   - Publish each group's settled status during initialization so consumers that initialize first do not retain an `uninitialized` group status.
-  - Report deferred group creation as in progress while waiting for providers to become ready.
+  - A group remains `misaligned` while it is missing accounts from enabled providers, including during deferred creation.
 - Register `XlmAccountProvider` in `MultichainAccountService` built-in providers and accept `providerConfigs[XLM_ACCOUNT_PROVIDER_NAME]` ([#10867](https://github.com/MetaMask/core/pull/10867))
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
 

@@ -2736,11 +2736,11 @@ describe('AccountTreeController', () => {
       messenger.publish(
         'MultichainAccountService:groupStatusChange',
         groupId,
-        'in-progress:alignment',
+        'misaligned',
       );
       expect(
         controller.state.accountTree.wallets[walletId]?.groups[groupId],
-      ).toMatchObject({ status: 'in-progress:alignment' });
+      ).toMatchObject({ status: 'misaligned' });
 
       messenger.publish(
         'MultichainAccountService:groupStatusChange',

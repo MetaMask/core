@@ -62,12 +62,10 @@ export type MultichainAccountServiceWalletStatusChangeEvent = {
 };
 
 /**
- * Status of a multichain account group, mirroring the wallet-level status pattern.
+ * Whether a multichain account group has initialized and is aligned.
  */
 export type MultichainAccountGroupStatus =
   | 'uninitialized'
-  | 'in-progress:create-accounts'
-  | 'in-progress:alignment'
   | 'aligned'
   | 'misaligned';
 

@@ -735,7 +735,7 @@ export class MultichainAccountService {
       await this.alignWallets();
     } else {
       // Disabling Snap wrappers makes EVM-only groups report `isAligned() === true`,
-      // but `alignWallets()` does not run here. Sync each group's cached status so
+      // but `alignWallets()` does not run here. Publish the derived group status so
       // previously misaligned groups transition to `'aligned'` and emit `groupStatusChange`.
       for (const wallet of this.getMultichainAccountWallets()) {
         for (const group of wallet.getMultichainAccountGroups()) {

@@ -7,7 +7,6 @@ import {
 } from '@metamask/account-api';
 import { EthScope, SolScope } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import { createDeferredPromise } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { RootMessenger, MockAccountProvider } from '../tests/index.js';
@@ -85,6 +84,7 @@ function setup({
 
   if (initialize) {
     group.init(groupState);
+    group.syncStatus();
   }
 
   return { wallet, group, providers, messenger: serviceMessenger };
@@ -194,7 +194,7 @@ describe('MultichainAccountGroup', () => {
 
   describe('status', () => {
     it.each(['aligned', 'misaligned'] as const)(
-      'publishes the initial %s status',
+      'publishes the initial %s status when synchronized after init',
       (status) => {
         const { group, providers, messenger } = setup({ initialize: false });
         providers.forEach((provider) => {
@@ -203,6 +203,8 @@ describe('MultichainAccountGroup', () => {
         const publishSpy = vi.spyOn(messenger, 'publish');
 
         group.init({});
+        expect(publishSpy).not.toHaveBeenCalled();
+        group.syncStatus();
 
         expect(group.status).toBe(status);
         expect(publishSpy).toHaveBeenCalledWith(
@@ -251,122 +253,6 @@ describe('MultichainAccountGroup', () => {
       });
 
       expect(group.status).toBe('misaligned');
-    });
-
-    it('publishes groupStatusChange event when withState transitions to in-progress then settles', async () => {
-      const { group, messenger: serviceMessenger } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
-      });
-      const publishSpy = vi.spyOn(serviceMessenger, 'publish');
-
-      await group.withState('in-progress:alignment', async () => {
-        expect(group.status).toBe('in-progress:alignment');
-      });
-
-      expect(group.status).toBe('misaligned');
-      expect(publishSpy).toHaveBeenCalledWith(
-        'MultichainAccountService:groupStatusChange',
-        group.id,
-        'in-progress:alignment',
-      );
-      expect(publishSpy).toHaveBeenCalledWith(
-        'MultichainAccountService:groupStatusChange',
-        group.id,
-        'misaligned',
-      );
-    });
-
-    it('preserves the outer status after a nested operation succeeds', async () => {
-      const { group, providers, messenger } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
-      });
-      const publishSpy = vi.spyOn(messenger, 'publish');
-      const result = await group.withState(
-        'in-progress:create-accounts',
-        async () => {
-          const innerOperation = group.withState(
-            'in-progress:alignment',
-            async () => {
-              expect(group.status).toBe('in-progress:create-accounts');
-              return 'result';
-            },
-          );
-
-          expect(await innerOperation).toBe('result');
-
-          expect(group.status).toBe('in-progress:create-accounts');
-          providers[1].isAligned.mockReturnValue(true);
-          group.update({ 'Provider 1': [MOCK_WALLET_1_EVM_ACCOUNT.id] });
-          expect(group.status).toBe('in-progress:create-accounts');
-
-          return 'result';
-        },
-      );
-
-      expect(result).toBe('result');
-      expect(group.status).toBe('aligned');
-      expect(
-        publishSpy.mock.calls.filter(
-          ([event]) => event === 'MultichainAccountService:groupStatusChange',
-        ),
-      ).toStrictEqual([
-        [
-          'MultichainAccountService:groupStatusChange',
-          group.id,
-          'in-progress:create-accounts',
-        ],
-        ['MultichainAccountService:groupStatusChange', group.id, 'aligned'],
-      ]);
-    });
-
-    it('does not settle until the last overlapping operation finishes', async () => {
-      const { group } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
-      });
-      const first = createDeferredPromise<void>();
-      const second = createDeferredPromise<void>();
-      const firstOperation = group.withState(
-        'in-progress:create-accounts',
-        () => first.promise,
-      );
-      const secondOperation = group.withState(
-        'in-progress:alignment',
-        () => second.promise,
-      );
-
-      expect(group.status).toBe('in-progress:create-accounts');
-      first.resolve();
-      await firstOperation;
-      expect(group.status).toBe('in-progress:alignment');
-
-      second.resolve();
-      await secondOperation;
-      expect(group.status).toBe('misaligned');
-    });
-
-    it('preserves the outer status after a nested rejection and finalizes when the outer operation rejects', async () => {
-      const { group, providers } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
-      });
-      const error = new Error('Operation failed');
-
-      await expect(
-        group.withState('in-progress:create-accounts', async () => {
-          await expect(
-            group.withState('in-progress:alignment', async () => {
-              throw error;
-            }),
-          ).rejects.toBe(error);
-
-          expect(group.status).toBe('in-progress:create-accounts');
-          providers[1].isAligned.mockReturnValue(true);
-          group.update({ 'Provider 1': [MOCK_WALLET_1_EVM_ACCOUNT.id] });
-          expect(group.status).toBe('in-progress:create-accounts');
-          throw error;
-        }),
-      ).rejects.toBe(error);
-
-      expect(group.status).toBe('aligned');
     });
 
     it('updates accounts before initialization without changing status or publishing events', () => {
@@ -419,22 +305,6 @@ describe('MultichainAccountGroup', () => {
       expect(group.status).toBe('aligned');
     });
 
-    it('does not override in-progress status on update()', async () => {
-      const { group, providers } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
-      });
-
-      await group.withState('in-progress:alignment', async () => {
-        // update() called inside withState should NOT change the status
-        providers[1].isAligned.mockReturnValue(true);
-        group.update({ 'Provider 1': [MOCK_WALLET_1_EVM_ACCOUNT.id] });
-        expect(group.status).toBe('in-progress:alignment');
-      });
-
-      // After withState finalizes, status should reflect isAligned()
-      expect(group.status).toBe('aligned');
-    });
-
     it('recomputes status on syncStatus() and avoids duplicate events when unchanged', () => {
       const { group, providers, messenger } = setup({
         accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
@@ -458,7 +328,7 @@ describe('MultichainAccountGroup', () => {
       expect(publishSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('ignores syncStatus() before initialization and during in-progress operations', async () => {
+    it('ignores syncStatus() before initialization', () => {
       const {
         group: uninitializedGroup,
         providers: uninitializedProviders,
@@ -477,18 +347,6 @@ describe('MultichainAccountGroup', () => {
 
       expect(uninitializedGroup.status).toBe('uninitialized');
       expect(uninitializedPublishSpy).not.toHaveBeenCalled();
-
-      const { group, providers } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
-      });
-
-      await group.withState('in-progress:alignment', async () => {
-        providers[1].isAligned.mockReturnValue(true);
-        group.syncStatus();
-        expect(group.status).toBe('in-progress:alignment');
-      });
-
-      expect(group.status).toBe('aligned');
     });
   });
 

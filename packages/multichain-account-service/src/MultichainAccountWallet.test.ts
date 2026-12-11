@@ -920,7 +920,7 @@ describe('MultichainAccountWallet', () => {
       });
     });
 
-    it('updates an existing group when created accounts overlap with it (gap scenario)', async () => {
+    it('includes existing groups beyond a gap in deferred alignment', async () => {
       const account0 = MockAccountBuilder.from(MOCK_HD_ACCOUNT_1)
         .withEntropySource(MOCK_HD_KEYRING_1.metadata.id)
         .withGroupIndex(0)
@@ -933,10 +933,13 @@ describe('MultichainAccountWallet', () => {
 
       // Wallet with groups 0 and 2, gap at 1.
       const { wallet, providers } = setup({
-        accounts: [[account0, account2]],
+        accounts: [[account0, account2], []],
       });
 
-      const [evmProvider] = providers;
+      const [evmProvider, solProvider] = providers;
+      const readiness = createDeferredPromise<void>();
+      solProvider.ensureReady.mockReturnValueOnce(readiness.promise);
+      const existingGroup = wallet.getMultichainAccountGroup(2);
 
       const account1 = MockAccountBuilder.from(MOCK_HD_ACCOUNT_1)
         .withEntropySource(MOCK_HD_KEYRING_1.metadata.id)
@@ -956,17 +959,26 @@ describe('MultichainAccountWallet', () => {
 
       // Request range [0..2]: pre-loop pushes group 0, then creates [1..2].
       // Group 1 is new (created), group 2 already exists (updated — hits update branch).
-      const groups = await wallet.createMultichainAccountGroups(
-        { from: 0, to: 2 },
-        { waitForAllProvidersToFinishCreatingAccounts: true },
-      );
+      const groups = await wallet.createMultichainAccountGroups({
+        from: 0,
+        to: 2,
+      });
+
+      readiness.resolve();
+      await vi.waitFor(() => {
+        expect(solProvider.createAccounts).toHaveBeenCalledExactlyOnceWith({
+          type: AccountCreationType.Bip44DeriveIndexRange,
+          entropySource: wallet.entropySource,
+          range: { from: 0, to: 2 },
+        });
+      });
 
       expect(groups).toHaveLength(3); // group 0 (pre-loop) + group 1 (created) + group 2 (updated).
       expect(groups[0].groupIndex).toBe(0);
       expect(groups[1].groupIndex).toBe(1);
       expect(groups[2].groupIndex).toBe(2);
       // Group 2 was updated (not re-created), still exists.
-      expect(wallet.getMultichainAccountGroup(2)).toBeDefined();
+      expect(groups[2]).toBe(existingGroup);
     });
 
     it('does not throw if a group cannot be created if it has no accounts', async () => {
@@ -1023,6 +1035,7 @@ describe('MultichainAccountWallet', () => {
           readiness: ReturnType<typeof createDeferredPromise<void>>,
         ): void => readiness.resolve(),
         createCalls: 1,
+        statuses: ['misaligned', 'aligned'],
       },
       {
         finalStatus: 'misaligned',
@@ -1030,33 +1043,120 @@ describe('MultichainAccountWallet', () => {
           readiness: ReturnType<typeof createDeferredPromise<void>>,
         ): void => readiness.reject(new Error('Snap platform not ready')),
         createCalls: 0,
+        statuses: ['misaligned'],
       },
     ])(
-      'tracks deferred creation while waiting for provider readiness and settles as $finalStatus',
-      async ({ finalStatus, finishReadiness, createCalls }) => {
-        const { wallet, providers } = setup({
-          accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      'reports misaligned during deferred creation and $finalStatus after readiness',
+      async ({ finalStatus, finishReadiness, createCalls, statuses }) => {
+        const { wallet, providers, messenger } = setup({
+          accounts: [[], []],
         });
-        const [, solProvider] = providers;
+        const [evmProvider, solProvider] = providers;
         const readiness = createDeferredPromise<void>();
         solProvider.ensureReady.mockReturnValueOnce(readiness.promise);
+        mockCreateAccountsOnce(evmProvider, [MOCK_WALLET_1_EVM_ACCOUNT]);
         mockCreateAccountsOnce(solProvider, [MOCK_WALLET_1_SOL_ACCOUNT]);
+        const statusChanged = vi.fn((groupId: string) =>
+          wallet.getMultichainAccountGroups().find(({ id }) => id === groupId),
+        );
+        messenger.subscribe(
+          'MultichainAccountService:groupStatusChange',
+          statusChanged,
+        );
 
         const [group] = await wallet.createMultichainAccountGroups({
           from: 0,
           to: 0,
         });
 
-        expect(group.status).toBe('in-progress:create-accounts');
+        expect(group.status).toBe('misaligned');
+        expect(statusChanged).toHaveNthReturnedWith(1, group);
         expect(wallet.status).toBe('ready');
         expect(solProvider.createAccounts).not.toHaveBeenCalled();
 
         finishReadiness(readiness);
 
-        await vi.waitFor(() => expect(group.status).toBe(finalStatus));
+        await waitForOtherProvidersToHaveBeenCalled([solProvider]);
+        expect(group.status).toBe(finalStatus);
+        expect(statusChanged.mock.calls).toStrictEqual(
+          statuses.map((status) => [group.id, status]),
+        );
         expect(solProvider.createAccounts).toHaveBeenCalledTimes(createCalls);
       },
     );
+
+    it('leaves existing groups misaligned if extending the range fails', async () => {
+      const { wallet, providers } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const [evmProvider, solProvider] = providers;
+      const group = wallet.getMultichainAccountGroup(0);
+      evmProvider.createAccounts.mockRejectedValueOnce(
+        new Error('EVM creation failed'),
+      );
+
+      await expect(
+        wallet.createMultichainAccountGroups({ from: 0, to: 1 }),
+      ).rejects.toThrow('EVM creation failed');
+
+      expect(group?.status).toBe('misaligned');
+      expect(solProvider.ensureReady).not.toHaveBeenCalled();
+    });
+
+    it('does not align or publish status for a group replaced during deferred readiness', async () => {
+      const oldEvm = MockAccountBuilder.from(MOCK_WALLET_1_EVM_ACCOUNT)
+        .withGroupIndex(1)
+        .withUuid()
+        .get();
+      const newEvm = MockAccountBuilder.from(oldEvm).withUuid().get();
+      const { wallet, providers, messenger } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT, oldEvm], []],
+      });
+      const [evmProvider, solProvider] = providers;
+      const readiness = createDeferredPromise<void>();
+      solProvider.ensureReady.mockReturnValueOnce(readiness.promise);
+      const [oldGroup] = await wallet.createMultichainAccountGroups({
+        from: 1,
+        to: 1,
+      });
+      expect(oldGroup.status).toBe('misaligned');
+
+      vi.spyOn(messenger, 'captureException').mockImplementation(
+        () => undefined,
+      );
+      evmProvider.deleteAccounts.mockResolvedValueOnce({
+        ok: false,
+        failures: [
+          {
+            id: MOCK_WALLET_1_EVM_ACCOUNT.id,
+            error: new Error('Cannot delete group 0'),
+          },
+        ],
+      });
+      await expect(wallet.deleteAllMultichainAccountGroups()).rejects.toThrow(
+        'Failed to delete EVM accounts during wallet removal',
+      );
+
+      mockCreateAccountsOnce(evmProvider, [newEvm]);
+      const replacement = await wallet.createMultichainAccountGroup(1, {
+        waitForAllProvidersToFinishCreatingAccounts: true,
+      });
+      expect(replacement).not.toBe(oldGroup);
+      expect(replacement.id).toBe(oldGroup.id);
+      expect(replacement.status).toBe('misaligned');
+      solProvider.createAccounts.mockClear();
+      const statusChanged = vi.fn();
+      messenger.subscribe(
+        'MultichainAccountService:groupStatusChange',
+        statusChanged,
+      );
+
+      readiness.resolve();
+      await waitForOtherProvidersToHaveBeenCalled([solProvider]);
+
+      expect(solProvider.createAccounts).not.toHaveBeenCalled();
+      expect(statusChanged).not.toHaveBeenCalled();
+    });
 
     it('skips a provider that fails ensureReady but still aligns the others', async () => {
       // EVM + two non-EVM providers; SOL fails ensureReady, BTC succeeds.
@@ -1093,32 +1193,16 @@ describe('MultichainAccountWallet', () => {
     });
 
     it('logs an error to console when post-alignment fails unexpectedly', async () => {
-      // Group 0 exists for EVM; SOL has no accounts yet (will be aligned).
-      const { wallet, providers, messenger } = setup({
+      const { wallet, providers } = setup({
         accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
       });
 
       const [, solProvider] = providers;
-
-      // The Solana provider creates an account during alignment, which causes
-      // group.update() to run and publish `:multichainAccountGroupUpdated`.
-      solProvider.createAccounts.mockResolvedValueOnce([
-        MOCK_WALLET_1_SOL_ACCOUNT,
-      ]);
-
+      mockCreateAccountsOnce(solProvider, [MOCK_WALLET_1_SOL_ACCOUNT]);
+      const [group] = wallet.getMultichainAccountGroups();
       const alignmentError = new Error('Unexpected alignment failure');
-
-      // `:multichainAccountGroupUpdated` is published inside `group.update()`,
-      // which is called from `#createOrUpdateMultichainAccountGroup` in
-      // `#alignAccountsForRange` — outside `Promise.allSettled`. A throw here
-      // escapes `#alignAccountsForRange` and `#withLock`, triggering the .catch()
-      // on the fire-and-forget `alignOtherAccounts()` call.
-      vi.spyOn(messenger, 'publish').mockImplementation((event, ..._args) => {
-        if (
-          event === 'MultichainAccountService:multichainAccountGroupUpdated'
-        ) {
-          throw alignmentError;
-        }
+      vi.spyOn(group, 'update').mockImplementationOnce(() => {
+        throw alignmentError;
       });
 
       const consoleErrorSpy = vi
@@ -1343,59 +1427,13 @@ describe('MultichainAccountWallet', () => {
       await wallet.alignAccounts();
 
       expect(groups).toHaveLength(groupCount);
-      expect(statusesDuringAlignment).toStrictEqual(
-        new Set(['in-progress:alignment']),
-      );
+      expect(statusesDuringAlignment).toStrictEqual(new Set(['misaligned']));
       expect(new Set(groups.map((group) => group.status))).toStrictEqual(
         new Set(['misaligned']),
       );
     });
 
-    it('rethrows a single group status failure unchanged after alignment work finishes', async () => {
-      const { wallet, providers } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
-      });
-      const [, solProvider] = providers;
-      const failure = new Error('Could not settle the group');
-      solProvider.createAccounts.mockImplementationOnce(async () => {
-        solProvider.isAligned.mockImplementationOnce(() => {
-          throw failure;
-        });
-        return [];
-      });
-
-      await expect(wallet.alignAccounts()).rejects.toBe(failure);
-    });
-
-    it('reports every group status failure after alignment work finishes', async () => {
-      const evmAccount1 = MockAccountBuilder.from(MOCK_WALLET_1_EVM_ACCOUNT)
-        .withGroupIndex(1)
-        .withUuid()
-        .get();
-      const { wallet, providers } = setup({
-        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT, evmAccount1], []],
-      });
-      const [, solProvider] = providers;
-      const firstFailure = new Error('Could not settle the first group');
-      const secondFailure = new Error('Could not settle the second group');
-      solProvider.createAccounts.mockImplementationOnce(async () => {
-        solProvider.isAligned
-          .mockImplementationOnce(() => {
-            throw firstFailure;
-          })
-          .mockImplementationOnce(() => {
-            throw secondFailure;
-          });
-        return [];
-      });
-
-      await expect(wallet.alignAccounts()).rejects.toMatchObject({
-        name: 'AggregateError',
-        errors: [firstFailure, secondFailure],
-      });
-    });
-
-    it('tracks in-progress:alignment on unaligned groups while providers run and settles afterward', async () => {
+    it('publishes aligned only after missing accounts are added to the group', async () => {
       const evmAccount0 = MockAccountBuilder.from(MOCK_HD_ACCOUNT_1)
         .withEntropySource(MOCK_HD_KEYRING_1.metadata.id)
         .withGroupIndex(0)
@@ -1444,16 +1482,13 @@ describe('MultichainAccountWallet', () => {
       await wallet.alignAccounts();
 
       expect(observedGroup0Status).toBe('aligned');
-      expect(observedGroup1Status).toBe('in-progress:alignment');
+      expect(observedGroup1Status).toBe('misaligned');
       expect(group0?.status).toBe('aligned');
       expect(group1?.status).toBe('aligned');
-      expect(statusEvents).toStrictEqual([
-        [group1?.id, 'in-progress:alignment'],
-        [group1?.id, 'aligned'],
-      ]);
+      expect(statusEvents).toStrictEqual([[group1?.id, 'aligned']]);
     });
 
-    it('tracks in-progress:alignment and settles to misaligned when provider alignment fails', async () => {
+    it('keeps the group misaligned without publishing an event when alignment fails', async () => {
       const mockEvmAccount = MockAccountBuilder.from(MOCK_HD_ACCOUNT_1)
         .withEntropySource(MOCK_HD_KEYRING_1.metadata.id)
         .withGroupIndex(0)
@@ -1485,12 +1520,9 @@ describe('MultichainAccountWallet', () => {
 
       await wallet.alignAccounts();
 
-      expect(observedStatus).toBe('in-progress:alignment');
+      expect(observedStatus).toBe('misaligned');
       expect(group?.status).toBe('misaligned');
-      expect(statusEvents).toStrictEqual([
-        [group?.id, 'in-progress:alignment'],
-        [group?.id, 'misaligned'],
-      ]);
+      expect(statusEvents).toStrictEqual([]);
 
       consoleWarnSpy.mockRestore();
     });

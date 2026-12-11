@@ -4135,9 +4135,6 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 4
-    },
-    "vitest/no-conditional-in-test": {
-      "count": 1
     }
   },
   "packages/multichain-account-service/src/MultichainAccountWallet.ts": {
