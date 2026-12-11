@@ -31,6 +31,7 @@ export type {
   AccountTreeControllerGetAccountFromSelectedAccountGroupAction,
   AccountTreeControllerGetAccountGroupObjectAction,
   AccountTreeControllerGetAccountContextAction,
+  AccountTreeControllerGetAccountContextByAddressAction,
   AccountTreeControllerGetSelectedAccountGroupAction,
   AccountTreeControllerSetSelectedAccountGroupAction,
   AccountTreeControllerSetSelectedAccountGroupByAccountIdAction,

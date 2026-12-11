@@ -8,7 +8,6 @@ import type { CreateServicePolicyOptions } from '@metamask/controller-utils';
 import { HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
-import { is } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
 
 import { serviceName, SocialServiceErrorMessage } from './social-constants.js';
@@ -21,8 +20,10 @@ import type {
   CopyTradeIntentResponse,
   CreateCopyTradeIntentOptions,
   CreateSwapCommentOptions,
+  FeedItem,
   FeedResponse,
   FetchBlockedListOptions,
+  FetchFeedItemByCommentIdOptions,
   FetchFeedOptions,
   FetchFollowersOptions,
   FetchTraderFollowingOptions,
@@ -43,9 +44,9 @@ import type {
   Position,
   PositionsResponse,
   QuoteTokensResponse,
-  SupportedNetworksResponse,
   ReactToCommentOptions,
   RemoveCommentReactionOptions,
+  SupportedNetworksResponse,
   SwapCommentResponse,
   TranslateCommentOptions,
   TraderProfileResponse,
@@ -54,27 +55,6 @@ import type {
   UnfollowResponse,
 } from './social-types.js';
 import type { SocialServiceMethodActions } from './SocialService-method-action-types.js';
-import {
-  BlockedContentResponseStruct,
-  BlockedProfilesResponseStruct,
-  CommentEngagementStruct,
-  CommentTranslationStruct,
-  CopyTradeIntentResponseStruct,
-  FollowResponseStruct,
-  FollowersResponseStruct,
-  FollowingResponseStruct,
-  GifPageResponseStruct,
-  LeaderboardResponseStruct,
-  ModerationStatusResponseStruct,
-  PositionStruct,
-  PositionsResponseStruct,
-  QuoteTokensResponseStruct,
-  SupportedNetworksResponseStruct,
-  SwapCommentResponseStruct,
-  TraderProfileResponseStruct,
-  UnfollowResponseStruct,
-  parseFeedResponse,
-} from './structs.js';
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
@@ -93,6 +73,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'fetchMyFollowers',
   'fetchPositionById',
   'fetchFeed',
+  'fetchFeedItemByCommentId',
   'fetchTraderFeed',
   'fetchTokenFeed',
   'reactToComment',
@@ -236,13 +217,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_LEADERBOARD_FAILED,
         );
-        const leaderboardData = (await response.json()) as unknown;
-        if (!is(leaderboardData, LeaderboardResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_LEADERBOARD_INVALID_RESPONSE,
-          );
-        }
-        return leaderboardData;
+        return (await response.json()) as LeaderboardResponse;
       },
     });
 
@@ -276,13 +251,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TRADER_PROFILE_FAILED,
         );
-        const traderProfileData = (await response.json()) as unknown;
-        if (!is(traderProfileData, TraderProfileResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_TRADER_PROFILE_INVALID_RESPONSE,
-          );
-        }
-        return traderProfileData;
+        return (await response.json()) as TraderProfileResponse;
       },
     });
 
@@ -363,13 +332,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_FOLLOWERS_FAILED,
         );
-        const followersData = (await response.json()) as unknown;
-        if (!is(followersData, FollowersResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_FOLLOWERS_INVALID_RESPONSE,
-          );
-        }
-        return followersData;
+        return (await response.json()) as FollowersResponse;
       },
     });
 
@@ -403,13 +366,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TRADER_FOLLOWING_FAILED,
         );
-        const followingData = (await response.json()) as unknown;
-        if (!is(followingData, FollowingResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_TRADER_FOLLOWING_INVALID_RESPONSE,
-          );
-        }
-        return followingData;
+        return (await response.json()) as FollowingResponse;
       },
     });
 
@@ -440,13 +397,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_POSITION_BY_ID_FAILED,
         );
-        const positionData = (await response.json()) as unknown;
-        if (!is(positionData, PositionStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_POSITION_BY_ID_INVALID_RESPONSE,
-          );
-        }
-        return positionData;
+        return (await response.json()) as Position;
       },
     });
 
@@ -530,15 +481,41 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_FEED_FAILED,
         );
-        const feedData = (await response.json()) as unknown;
-        return parseFeedResponse(
-          feedData,
-          SocialServiceErrorMessage.FETCH_FEED_INVALID_RESPONSE,
-        );
+        return (await response.json()) as FeedResponse;
       },
     });
 
     return feedResponse;
+  }
+
+  /**
+   * Fetches one feed item by its author comment UUID using the viewer's bearer
+   * token. Throws an HTTP 404 error when the post is unavailable to the viewer.
+   *
+   * @param options - Options bag.
+   * @param options.commentId - The post's `authorComment.uid`.
+   * @returns The feed item, including the viewer's reaction when present.
+   */
+  async fetchFeedItemByCommentId(
+    options: FetchFeedItemByCommentIdOptions,
+  ): Promise<FeedItem> {
+    const { commentId } = options;
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchFeedItemByCommentId`, { commentId }],
+      staleTime: 0,
+      queryFn: async () => {
+        const url = `${this.#v1Url}/feed/items/by-comment/${encodeURIComponent(commentId)}`;
+        const authHeaders = await this.#getAuthHeaders();
+        const response = await fetch(url, {
+          headers: authHeaders,
+        });
+        SocialService.#throwIfNotOk(
+          response,
+          SocialServiceErrorMessage.FETCH_FEED_ITEM_BY_COMMENT_ID_FAILED,
+        );
+        return (await response.json()) as FeedItem;
+      },
+    });
   }
 
   /**
@@ -598,11 +575,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TRADER_FEED_FAILED,
         );
-        const feedData = (await response.json()) as unknown;
-        return parseFeedResponse(
-          feedData,
-          SocialServiceErrorMessage.FETCH_TRADER_FEED_INVALID_RESPONSE,
-        );
+        return (await response.json()) as FeedResponse;
       },
     });
 
@@ -617,9 +590,7 @@ export class SocialService extends BaseDataService<
    * `scope` or `chains`. Omit `status` to include both open and recently
    * closed positions.
    *
-   * The route is public, but the Authorization header is still sent so the
-   * social-api can hydrate `authorComment.engagement.userReaction` for the
-   * signed-in viewer.
+   * The route is public and does not hydrate viewer-specific reactions.
    *
    * Cursor pagination supports infinite scroll: pass `pagination.olderCursor`
    * from a prior response back as `olderThan` to load older items, and
@@ -665,11 +636,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_TOKEN_FEED_FAILED,
         );
-        const feedData = (await response.json()) as unknown;
-        return parseFeedResponse(
-          feedData,
-          SocialServiceErrorMessage.FETCH_TOKEN_FEED_INVALID_RESPONSE,
-        );
+        return (await response.json()) as FeedResponse;
       },
     });
 
@@ -707,13 +674,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.REACT_TO_COMMENT_FAILED,
         );
-        const metrics = (await response.json()) as unknown;
-        if (!is(metrics, CommentEngagementStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.REACT_TO_COMMENT_INVALID_RESPONSE,
-          );
-        }
-        return metrics;
+        return (await response.json()) as CommentEngagement;
       },
     });
   }
@@ -747,13 +708,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.REMOVE_COMMENT_REACTION_FAILED,
         );
-        const metrics = (await response.json()) as unknown;
-        if (!is(metrics, CommentEngagementStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.REMOVE_COMMENT_REACTION_INVALID_RESPONSE,
-          );
-        }
-        return metrics;
+        return (await response.json()) as CommentEngagement;
       },
     });
   }
@@ -807,13 +762,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.CREATE_SWAP_COMMENT_FAILED,
         );
-        const comment = (await response.json()) as unknown;
-        if (!is(comment, SwapCommentResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.CREATE_SWAP_COMMENT_INVALID_RESPONSE,
-          );
-        }
-        return comment;
+        return (await response.json()) as SwapCommentResponse;
       },
     });
   }
@@ -852,13 +801,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.TRANSLATE_COMMENT_FAILED,
         );
-        const translation = (await response.json()) as unknown;
-        if (!is(translation, CommentTranslationStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.TRANSLATE_COMMENT_INVALID_RESPONSE,
-          );
-        }
-        return translation;
+        return (await response.json()) as CommentTranslation;
       },
     });
   }
@@ -902,13 +845,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_FAILED,
         );
-        const intent = (await response.json()) as unknown;
-        if (!is(intent, CopyTradeIntentResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_INVALID_RESPONSE,
-          );
-        }
-        return intent;
+        return (await response.json()) as CopyTradeIntentResponse;
       },
     });
   }
@@ -937,13 +874,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_FOLLOWING_FAILED,
         );
-        const followingData = (await response.json()) as unknown;
-        if (!is(followingData, FollowingResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_FOLLOWING_INVALID_RESPONSE,
-          );
-        }
-        return followingData;
+        return (await response.json()) as FollowingResponse;
       },
     });
 
@@ -982,13 +913,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_MY_FOLLOWERS_FAILED,
         );
-        const followersData = (await response.json()) as unknown;
-        if (!is(followersData, FollowersResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_MY_FOLLOWERS_INVALID_RESPONSE,
-          );
-        }
-        return followersData;
+        return (await response.json()) as FollowersResponse;
       },
     });
 
@@ -1023,11 +948,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FOLLOW_FAILED,
         );
-        const followData = (await response.json()) as unknown;
-        if (!is(followData, FollowResponseStruct)) {
-          throw new Error(SocialServiceErrorMessage.FOLLOW_INVALID_RESPONSE);
-        }
-        return followData;
+        return (await response.json()) as FollowResponse;
       },
     });
 
@@ -1066,11 +987,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.UNFOLLOW_FAILED,
         );
-        const unfollowData = (await response.json()) as unknown;
-        if (!is(unfollowData, UnfollowResponseStruct)) {
-          throw new Error(SocialServiceErrorMessage.UNFOLLOW_INVALID_RESPONSE);
-        }
-        return unfollowData;
+        return (await response.json()) as UnfollowResponse;
       },
     });
 
@@ -1212,13 +1129,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_BLOCKED_PROFILES_FAILED,
         );
-        const blockedProfiles = (await response.json()) as unknown;
-        if (!is(blockedProfiles, BlockedProfilesResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_BLOCKED_PROFILES_INVALID_RESPONSE,
-          );
-        }
-        return blockedProfiles;
+        return (await response.json()) as BlockedProfilesResponse;
       },
     });
   }
@@ -1256,13 +1167,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_BLOCKED_CONTENT_FAILED,
         );
-        const blockedContent = (await response.json()) as unknown;
-        if (!is(blockedContent, BlockedContentResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_BLOCKED_CONTENT_INVALID_RESPONSE,
-          );
-        }
-        return blockedContent;
+        return (await response.json()) as BlockedContentResponse;
       },
     });
   }
@@ -1288,13 +1193,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_MODERATION_STATUS_FAILED,
         );
-        const status = (await response.json()) as unknown;
-        if (!is(status, ModerationStatusResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_MODERATION_STATUS_INVALID_RESPONSE,
-          );
-        }
-        return status;
+        return (await response.json()) as ModerationStatusResponse;
       },
     });
   }
@@ -1319,13 +1218,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_QUOTE_TOKENS_FAILED,
         );
-        const quoteTokens = (await response.json()) as unknown;
-        if (!is(quoteTokens, QuoteTokensResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_QUOTE_TOKENS_INVALID_RESPONSE,
-          );
-        }
-        return quoteTokens;
+        return (await response.json()) as QuoteTokensResponse;
       },
     });
   }
@@ -1349,13 +1242,7 @@ export class SocialService extends BaseDataService<
           response,
           SocialServiceErrorMessage.FETCH_SUPPORTED_NETWORKS_FAILED,
         );
-        const supportedNetworks = (await response.json()) as unknown;
-        if (!is(supportedNetworks, SupportedNetworksResponseStruct)) {
-          throw new Error(
-            SocialServiceErrorMessage.FETCH_SUPPORTED_NETWORKS_INVALID_RESPONSE,
-          );
-        }
-        return supportedNetworks;
+        return (await response.json()) as SupportedNetworksResponse;
       },
     });
   }
@@ -1403,10 +1290,6 @@ export class SocialService extends BaseDataService<
       resource === 'trending'
         ? SocialServiceErrorMessage.FETCH_TRENDING_GIFS_FAILED
         : SocialServiceErrorMessage.FETCH_SEARCH_GIFS_FAILED;
-    const invalidMessage =
-      resource === 'trending'
-        ? SocialServiceErrorMessage.FETCH_TRENDING_GIFS_INVALID_RESPONSE
-        : SocialServiceErrorMessage.FETCH_SEARCH_GIFS_INVALID_RESPONSE;
 
     return await this.fetchQuery({
       queryKey: [`${this.name}:${method}`, gifQueryCacheKey(params)],
@@ -1419,11 +1302,7 @@ export class SocialService extends BaseDataService<
           headers: authHeaders,
         });
         SocialService.#throwIfNotOk(response, failedMessage);
-        const body = (await response.json()) as unknown;
-        if (!is(body, GifPageResponseStruct)) {
-          throw new Error(invalidMessage);
-        }
-        return body;
+        return (await response.json()) as GifPageResponse;
       },
     });
   }
@@ -1445,10 +1324,6 @@ export class SocialService extends BaseDataService<
       status === 'open'
         ? SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_FAILED
         : SocialServiceErrorMessage.FETCH_CLOSED_POSITIONS_FAILED;
-    const invalidMessage =
-      status === 'open'
-        ? SocialServiceErrorMessage.FETCH_OPEN_POSITIONS_INVALID_RESPONSE
-        : SocialServiceErrorMessage.FETCH_CLOSED_POSITIONS_INVALID_RESPONSE;
 
     const positionsResponse = await this.fetchQuery({
       queryKey: [
@@ -1485,11 +1360,7 @@ export class SocialService extends BaseDataService<
           headers: authHeaders,
         });
         SocialService.#throwIfNotOk(response, failedMessage);
-        const positionsData = (await response.json()) as unknown;
-        if (!is(positionsData, PositionsResponseStruct)) {
-          throw new Error(invalidMessage);
-        }
-        return positionsData;
+        return (await response.json()) as PositionsResponse;
       },
     });
 

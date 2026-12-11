@@ -1642,6 +1642,105 @@ describe('AccountTreeController', () => {
     });
   });
 
+  describe('getAccountContextByAddress', () => {
+    it('resolves a checksummed EVM address against a lowercase account address', () => {
+      const address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+      const account = { ...MOCK_HD_ACCOUNT_1, address: address.toLowerCase() };
+      const { controller } = setup({
+        accounts: [account],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      controller.init();
+
+      const context = controller.getAccountContext(account.id);
+      expect(context).toBeDefined();
+      expect(controller.getAccountContextByAddress(address)).toBe(context);
+    });
+
+    it('looks up an address through the messenger without querying AccountsController', () => {
+      const { controller, messenger, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      controller.init();
+      mocks.AccountsController.listMultichainAccounts.mockClear();
+      mocks.AccountsController.getAccounts.mockClear();
+      mocks.AccountsController.getAccount.mockClear();
+
+      expect(
+        messenger.call(
+          'AccountTreeController:getAccountContextByAddress',
+          MOCK_HD_ACCOUNT_1.address,
+        ),
+      ).toBe(controller.getAccountContext(MOCK_HD_ACCOUNT_1.id));
+      expect(
+        mocks.AccountsController.listMultichainAccounts,
+      ).not.toHaveBeenCalled();
+      expect(mocks.AccountsController.getAccounts).not.toHaveBeenCalled();
+      expect(mocks.AccountsController.getAccount).not.toHaveBeenCalled();
+    });
+
+    it('indexes only accounts in the persisted tree before init and rebuilds the index on reinit', () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
+        keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
+        state: MOCK_PREPOPULATED_STATE,
+      });
+
+      expect(controller.getAccountContextByAddress('0x123')).toBe(
+        controller.getAccountContext(MOCK_HD_ACCOUNT_1.id),
+      );
+      expect(controller.getAccountContextByAddress('0x456')).toBeUndefined();
+
+      mocks.AccountsController.accounts = [MOCK_HD_ACCOUNT_2];
+      controller.reinit();
+
+      expect(controller.getAccountContextByAddress('0x123')).toBeUndefined();
+      expect(controller.getAccountContextByAddress('0x456')).toBe(
+        controller.getAccountContext(MOCK_HD_ACCOUNT_2.id),
+      );
+
+      controller.clearState();
+      expect(controller.getAccountContextByAddress('0x456')).toBeUndefined();
+    });
+
+    it('matches non-EVM addresses exactly', () => {
+      const { controller } = setup({
+        accounts: [MOCK_TRX_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      controller.init();
+
+      expect(
+        controller.getAccountContextByAddress(MOCK_TRX_ACCOUNT_1.address),
+      ).toBe(controller.getAccountContext(MOCK_TRX_ACCOUNT_1.id));
+      expect(controller.getAccountContextByAddress('tron11')).toBeUndefined();
+    });
+
+    it('updates the index when accounts are added and removed', () => {
+      const account = MOCK_HD_ACCOUNT_2;
+      const { controller, messenger, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
+      });
+      controller.init();
+
+      mocks.AccountsController.accounts.push(account);
+      messenger.publish('AccountsController:accountsAdded', [account]);
+      const context = controller.getAccountContext(account.id);
+      expect(context).toBeDefined();
+      expect(controller.getAccountContextByAddress(account.address)).toBe(
+        context,
+      );
+
+      mocks.AccountsController.accounts = [MOCK_HD_ACCOUNT_1];
+      messenger.publish('AccountsController:accountsRemoved', [account.id]);
+      expect(
+        controller.getAccountContextByAddress(account.address),
+      ).toBeUndefined();
+    });
+  });
+
   describe('getAccountsFromSelectAccountGroup', () => {
     it('selects account without a selector', () => {
       const { controller } = setup({

@@ -122,6 +122,23 @@ export const PERPS_ERROR_CODES = {
   // server-side on the first USDC credit). Actionable: the user must fund the
   // account before any order can be placed.
   EXCHANGE_ACCOUNT_NOT_FOUND: 'EXCHANGE_ACCOUNT_NOT_FOUND',
+  // The venue refused the action because the account's tier has hit its
+  // trading cap (Lighter 52002): closes and reductions still work.
+  ACCOUNT_TIER_CAP_REACHED: 'ACCOUNT_TIER_CAP_REACHED',
+  // The venue refused an order's MetaMask integrator fee because the
+  // account has not approved this collector yet, or the approval expired
+  // (Lighter 21149). Retryable after the approval lands; the same order
+  // can be signed without the fee.
+  INTEGRATOR_APPROVAL_REQUIRED: 'INTEGRATOR_APPROVAL_REQUIRED',
+  // The account already approved the venue's maximum number of integrators
+  // (Lighter 21145): the user must revoke one before MetaMask's collector
+  // can be approved.
+  INTEGRATOR_APPROVAL_SLOTS_FULL: 'INTEGRATOR_APPROVAL_SLOTS_FULL',
+  // The venue refused the MetaMask integrator fee itself (Lighter 21150 /
+  // 21152 / 21520 — above the approved or platform maximum, or the account
+  // is on a fee-free tier). The tier snapshot is stale or wrong; refresh
+  // it before the next fee-bearing order.
+  INTEGRATOR_FEE_REJECTED: 'INTEGRATOR_FEE_REJECTED',
   // HyperLiquid exchange rejects agent-signed writes for multi-sig accounts
   // without a multi-sig wrapper, or when the action nonce is stale/reused.
   EXCHANGE_MULTI_SIG_REQUIRED: 'EXCHANGE_MULTI_SIG_REQUIRED',

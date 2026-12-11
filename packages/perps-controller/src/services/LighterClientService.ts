@@ -10,9 +10,12 @@
  * - GET  /api/v1/orderBookDetails     market stats
  * - GET  /api/v1/account              account (+positions) by index
  * - GET  /api/v1/accountsByL1Address  account discovery
+ * - GET  /api/v1/accountLimits        account tier + fee rates (auth token header)
+ * - GET  /api/v1/systemConfig         venue-wide config (integrator fee caps)
  * - GET  /api/v1/apikeys              registered venue keys
  * - GET  /api/v1/nextNonce            per-key nonce
  * - GET  /api/v1/accountActiveOrders  open orders (auth token header)
+ * - POST /api/v1/changeAccountTier    account tier move (auth token header)
  * - POST /api/v1/sendTx               submit signed L2 transaction
  */
 
@@ -46,9 +49,11 @@ import {
   LIGHTER_HTTP_TIMEOUT_MS,
   LIGHTER_HISTORY_DEFAULT_LIMIT,
   LIGHTER_RECENT_TRADES_MAX_LIMIT,
+  isLighterVenueOrderId,
 } from '../constants/lighterConfig.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
 import type {
+  LighterAccountLimitsResponse,
   LighterAccountResponse,
   LighterAccountsByL1AddressResponse,
   LighterActiveOrdersResponse,
@@ -56,6 +61,7 @@ import type {
   LighterApiKeysResponse,
   LighterNetwork,
   LighterNextNonceResponse,
+  LighterSystemConfig,
   LighterTxLookupResponse,
   LighterOrderBookMeta,
   LighterOrderBookOrdersResponse,
@@ -74,6 +80,8 @@ import type {
   LighterTransferHistoryResponse,
   LighterWithdrawHistoryResponse,
 } from '../types/lighter-types.js';
+import { getLighterChangeAccountTierValue } from '../utils/lighterAccountTier.js';
+import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
 import { parseLighterLosslessJson } from '../utils/lighterLosslessJson.js';
 
 /**
@@ -165,6 +173,15 @@ const PositionStruct = type({
   liquidationPrice: NonNegativeDecimalStringStruct,
   marginMode: optional(SafeIntegerStruct),
 });
+const ApprovedIntegratorStruct = type({
+  accountIndex: NonNegativeIntegerStruct,
+  name: optional(string()),
+  maxPerpsTakerFee: optional(NonNegativeIntegerStruct),
+  maxPerpsMakerFee: optional(NonNegativeIntegerStruct),
+  maxSpotTakerFee: optional(NonNegativeIntegerStruct),
+  maxSpotMakerFee: optional(NonNegativeIntegerStruct),
+  approvalExpiry: optional(NonNegativeIntegerStruct),
+});
 const AccountStruct = type({
   code: SafeIntegerStruct,
   accountType: SafeIntegerStruct,
@@ -177,6 +194,9 @@ const AccountStruct = type({
   collateral: NonNegativeDecimalStringStruct,
   availableBalance: NonNegativeDecimalStringStruct,
   positions: optional(array(PositionStruct)),
+  // Integrators the account approved. The venue omits the field until one
+  // is approved; fee attribution consumers treat absence as none.
+  approvedIntegrators: optional(array(ApprovedIntegratorStruct)),
 });
 // The address-discovery endpoint is an identity lookup, not a financial read:
 // live responses can carry sparse balance fields (for example an empty
@@ -305,32 +325,49 @@ const OrderStruct = refine(
     );
   },
 );
-const TradeStruct = type({
-  tradeIdStr: optional(string()),
-  bidIdStr: optional(string()),
-  askIdStr: optional(string()),
-  tradeId: NonNegativeIntegerStruct,
-  txHash: string(),
-  type: string(),
-  marketId: NonNegativeIntegerStruct,
-  size: PositiveDecimalStringStruct,
-  price: PositiveDecimalStringStruct,
-  usdAmount: PositiveDecimalStringStruct,
-  askId: NonNegativeIntegerStruct,
-  bidId: NonNegativeIntegerStruct,
-  askAccountId: NonNegativeIntegerStruct,
-  bidAccountId: NonNegativeIntegerStruct,
-  isMakerAsk: boolean(),
-  timestamp: NonNegativeIntegerStruct,
-  askAccountPnl: optional(SignedDecimalStringStruct),
-  bidAccountPnl: optional(SignedDecimalStringStruct),
-  takerFee: optional(NonNegativeFinancialNumberStruct),
-  makerFee: optional(NonNegativeFinancialNumberStruct),
-  takerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  makerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  takerPositionSignChanged: optional(boolean()),
-  makerPositionSignChanged: optional(boolean()),
-});
+// Venue order ids (the ask/bid ids of a trade row) are unsigned integers
+// that captured mainnet rows carry beyond the safe-integer range, where
+// the JSON number is rounded; the paired decimal-string form is then the
+// only exact identity. The numeric fields stay non-negative finite; the
+// refine below enforces the exactness contract.
+const NonNegativeFiniteStruct = define<number>(
+  'non-negative finite number',
+  (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
+);
+const TradeStruct = refine(
+  type({
+    tradeIdStr: optional(string()),
+    bidIdStr: optional(string()),
+    askIdStr: optional(string()),
+    tradeId: NonNegativeIntegerStruct,
+    txHash: string(),
+    type: string(),
+    marketId: NonNegativeIntegerStruct,
+    size: PositiveDecimalStringStruct,
+    price: PositiveDecimalStringStruct,
+    usdAmount: PositiveDecimalStringStruct,
+    askId: NonNegativeFiniteStruct,
+    bidId: NonNegativeFiniteStruct,
+    askAccountId: NonNegativeIntegerStruct,
+    bidAccountId: NonNegativeIntegerStruct,
+    isMakerAsk: boolean(),
+    timestamp: NonNegativeIntegerStruct,
+    askAccountPnl: optional(SignedDecimalStringStruct),
+    bidAccountPnl: optional(SignedDecimalStringStruct),
+    takerFee: optional(NonNegativeFinancialNumberStruct),
+    makerFee: optional(NonNegativeFinancialNumberStruct),
+    // Signed: the venue reports the side's position size before the trade
+    // with its sign (negative for shorts), captured on live mainnet rows.
+    takerPositionSizeBefore: SignedDecimalStringStruct,
+    makerPositionSizeBefore: SignedDecimalStringStruct,
+    takerPositionSignChanged: optional(boolean()),
+    makerPositionSignChanged: optional(boolean()),
+  }),
+  'exact venue order identities in a trade row',
+  (row) =>
+    isLighterVenueOrderId(row.askId, row.askIdStr) &&
+    isLighterVenueOrderId(row.bidId, row.bidIdStr),
+);
 
 // Public trade tape: only the fields the feed reads, so a change to the
 // venue's account-specific fields cannot break it.
@@ -404,6 +441,31 @@ const ResponseStructs = {
     ...BaseResponseStruct.schema,
     l1Address: string(),
     subAccounts: array(AccountSummaryStruct),
+  }),
+  // Identity-shaped read: only the fields the tier and fee consumers use.
+  // The venue documents `user_tier`/`user_tier_name` and the fee ticks as
+  // required but also says "handle optional properties when decoding
+  // responses", so absence is unavailable, never zero.
+  accountLimits: type({
+    ...BaseResponseStruct.schema,
+    userTier: optional(string()),
+    userTierName: optional(string()),
+    currentMakerFeeTick: optional(NonNegativeIntegerStruct),
+    currentTakerFeeTick: optional(NonNegativeIntegerStruct),
+  }),
+  // The tier change's success payload is not documented beyond the base
+  // envelope; the request contract is `code` (200 = accepted), which
+  // `#request` enforces for every response. Extra fields are ignored.
+  changeAccountTier: BaseResponseStruct,
+  // Platform configuration the integrator fee reads its caps from. The
+  // caps are required venue behavior ("handle optional properties when
+  // decoding responses"), so absence is unavailable, never zero.
+  systemConfig: type({
+    ...BaseResponseStruct.schema,
+    maxIntegratorPerpsTakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorPerpsMakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorSpotTakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorSpotMakerFee: optional(NonNegativeIntegerStruct),
   }),
   apiKeys: type({
     ...BaseResponseStruct.schema,
@@ -604,10 +666,14 @@ export function convertKeysToCamelCase(
 export class LighterApiError extends Error {
   readonly code: number | undefined;
 
-  constructor(message: string, code?: number) {
+  /** The HTTP status of the response that carried the error, when any. */
+  readonly httpStatus: number | undefined;
+
+  constructor(message: string, code?: number, httpStatus?: number) {
     super(message);
     this.name = 'LighterApiError';
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -837,6 +903,93 @@ export class LighterClientService {
     return await this.#get<LighterAccountsByL1AddressResponse>(
       `/api/v1/accountsByL1Address?l1_address=${l1Address}`,
       ResponseStructs.accountsByAddress,
+    );
+  }
+
+  /**
+   * Read an account's tier and current fee rates
+   * (`GET /api/v1/accountLimits`). The only endpoint reporting the account's
+   * fee tier; it refuses unauthenticated reads (venue code 20001), so the
+   * account's own auth token is required.
+   *
+   * @param accountIndex - The Lighter account index.
+   * @param authToken - Auth token minted by the signer (`_createAuthToken`).
+   * @returns Account limits payload.
+   */
+  async getAccountLimits(
+    accountIndex: number,
+    authToken: string,
+  ): Promise<LighterAccountLimitsResponse> {
+    return await this.#get<LighterAccountLimitsResponse>(
+      `/api/v1/accountLimits?account_index=${accountIndex}`,
+      ResponseStructs.accountLimits,
+      { authorization: authToken },
+    );
+  }
+
+  /**
+   * Move an account to another tier (`POST /api/v1/changeAccountTier`),
+   * form-encoded and authenticated with the account's own auth token.
+   *
+   * The endpoint also moves accounts DOWN, so the requested tier must carry
+   * a venue-confirmed `new_tier` value (see
+   * `getLighterChangeAccountTierValue`): a tier without one — Standard,
+   * Plus, Premium, an unknown classification — is refused locally and never
+   * dispatched. The auth token travels only in the request header; it is
+   * never logged.
+   *
+   * @param accountIndex - The Lighter account index.
+   * @param authToken - Auth token minted by the signer (`_createAuthToken`).
+   * @param newTier - The internal tier to request.
+   * @returns Resolves when the venue accepted the change.
+   */
+  async changeAccountTier(
+    accountIndex: number,
+    authToken: string,
+    newTier: PerpsAccountTier,
+  ): Promise<void> {
+    if (!Number.isSafeInteger(accountIndex) || accountIndex < 0) {
+      throw new Error('Invalid Lighter account index');
+    }
+    if (authToken.trim() === '') {
+      throw new Error('Missing Lighter account auth token');
+    }
+    const apiTier = getLighterChangeAccountTierValue(newTier);
+    if (apiTier === undefined) {
+      throw new Error(
+        `No confirmed Lighter new_tier value for ${newTier}; refusing to change the account tier`,
+      );
+    }
+    const body = new URLSearchParams({
+      account_index: String(accountIndex),
+      new_tier: apiTier,
+    });
+    await this.#request(
+      '/api/v1/changeAccountTier',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          authorization: authToken,
+        },
+        body: body.toString(),
+      },
+      ResponseStructs.changeAccountTier,
+    );
+  }
+
+  /**
+   * Read venue-wide configuration (`GET /api/v1/systemConfig`, public).
+   * The integrator fee caps live here; they bound what an
+   * `ApproveIntegrator` approval may request and what any order may
+   * charge.
+   *
+   * @returns System config payload.
+   */
+  async getSystemConfig(): Promise<LighterSystemConfig> {
+    return await this.#get<LighterSystemConfig>(
+      '/api/v1/systemConfig',
+      ResponseStructs.systemConfig,
     );
   }
 
@@ -1447,6 +1600,7 @@ export class LighterClientService {
           throw new LighterApiError(
             `Lighter API error (HTTP ${response.status})`,
             response.status,
+            response.status,
           );
         }
         throw parseError;
@@ -1455,11 +1609,14 @@ export class LighterClientService {
       assert(payload, BaseResponseStruct);
 
       // Lighter returns HTTP 200 with an application-level error code, and
-      // 4xx/5xx with `{code, message}` bodies — treat both uniformly.
+      // 4xx/5xx with `{code, message}` bodies — treat both uniformly. The
+      // HTTP status is carried separately: an application code says nothing
+      // about the transport class the status does.
       if (!response.ok || payload.code !== 200) {
         throw new LighterApiError(
           payload.message ?? `Lighter API error (HTTP ${response.status})`,
           payload.code ?? response.status,
+          response.status,
         );
       }
       try {

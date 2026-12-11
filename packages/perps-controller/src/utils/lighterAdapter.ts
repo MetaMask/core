@@ -12,11 +12,14 @@
  * - USDC collateral, single margin mode per account in the POC (cross).
  */
 
+import { BigNumber } from 'bignumber.js';
+
 import {
   LIGHTER_DATA_INTEGRITY_PREFIX,
+  LIGHTER_FEE_TICK_SCALE,
   LIGHTER_MARGIN_MODE_ISOLATED,
   LIGHTER_MAX_LEVERAGE,
-  LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX,
+  isLighterVenueOrderId,
   parseLighterStrictDecimal,
 } from '../constants/lighterConfig.js';
 import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
@@ -325,73 +328,65 @@ export function adaptAccountStateFromLighterUserStats(
  * position-before context, in the vocabulary client transforms consume
  * (`Open Long`, `Close Short`, `Long > Short`, ...).
  *
- * The venue reports the side's ABSOLUTE position size before the trade and
- * whether its sign changed. Combined with the trade side that is enough:
- * buying reduces shorts and opens longs; selling reduces longs and opens
- * shorts. A partial fill with no sign change is disambiguated by realized
- * pnl (closing realizes pnl, opening does not). Without position context
- * the side-only `Buy`/`Sell` vocabulary is used.
+ * The venue reports the side's SIGNED position size before the trade —
+ * positive long, negative short — captured on live mainnet rows (a
+ * 50-tick taker reducing a short reports `taker_position_size_before:
+ * '-0.012425'`), and whether its sign changed. The signed size makes the
+ * lifecycle definitive on its own: buying a long or selling a short adds
+ * to it, the opposite side reduces, and a reduce larger than the
+ * position's magnitude crossed zero. Realized pnl disambiguates nothing
+ * here anymore; it stays a validated, independently surfaced field.
  *
  * @param context - Trade side, size, and position-before data.
  * @param context.isBuy - Whether our side bought.
  * @param context.size - Trade size (base units, absolute).
- * @param context.positionBefore - Our side's absolute position size before.
- * @param context.signChanged - Whether our side's position sign changed.
- * @param context.pnl - Realized pnl for our side, or undefined when omitted.
+ * @param context.positionBefore - Our side's signed position size before.
  * @returns Client-facing direction string.
  */
 export function deriveLighterFillDirection(context: {
   isBuy: boolean;
   size: number;
   positionBefore: number;
-  signChanged: boolean | undefined;
-  pnl: number | undefined;
 }): string {
-  const { isBuy, size, positionBefore, signChanged, pnl } = context;
+  const { isBuy, size, positionBefore } = context;
   if (!Number.isFinite(positionBefore)) {
     return isBuy ? 'Buy' : 'Sell';
   }
   if (positionBefore === 0) {
     return isBuy ? 'Open Long' : 'Open Short';
   }
-  // A flat baseline proves an open. On an existing position, nonzero
-  // realized PnL proves reduction; otherwise an omitted flag is ambiguous.
-  if (signChanged === undefined && (pnl === undefined || pnl === 0)) {
+  // Adding to an existing position keeps the side-only vocabulary.
+  const reduces = positionBefore > 0 ? !isBuy : isBuy;
+  if (!reduces) {
     return isBuy ? 'Buy' : 'Sell';
   }
-  if (
-    signChanged ||
-    (signChanged === undefined && pnl !== undefined && pnl !== 0)
-  ) {
-    // Crossed past zero → flipped; landed exactly on zero → full close.
-    if (size > positionBefore * 1.000001) {
-      return isBuy ? 'Short > Long' : 'Long > Short';
-    }
-    return isBuy ? 'Close Short' : 'Close Long';
+  // Reducing is definitive under the signed convention: a size larger
+  // than the position's magnitude crossed zero (a flip); anything else
+  // closed it, fully when the sizes match and partially when they do not.
+  if (size > Math.abs(positionBefore) * 1.000001) {
+    return isBuy ? 'Short > Long' : 'Long > Short';
   }
-  // Partial fill on an existing position: realized pnl proves it reduced.
-  if (pnl !== undefined && pnl !== 0) {
-    return isBuy ? 'Close Short' : 'Close Long';
-  }
-  // Zero or unknown pnl with no sign change is ambiguous from this
-  // payload (a break-even partial close and an add both fit): fall back to
-  // the side-only vocabulary instead of asserting Open without evidence.
-  return isBuy ? 'Buy' : 'Sell';
+  return isBuy ? 'Close Short' : 'Close Long';
 }
 
 /**
- * Parse one optional venue fee without treating malformed supplied values as
- * an omitted zero.
+ * Parse one venue fee rate (in fee ticks) without treating malformed
+ * supplied values as an omitted zero.
+ *
+ * The venue omits the field when the rate is zero, so `undefined` maps to
+ * zero; any present value must be a finite nonnegative fee-tick rate — the
+ * unit is verified against the venue's own formula and live payloads
+ * (`fee = trade_quote_value × fee_value / 1e6`, so 100 ticks are 1 bp).
  *
  * @param value - Raw maker or taker fee.
  * @param tradeId - Trade identity for error context.
  * @param role - Fee role for error context.
- * @returns The finite nonnegative fee, with undefined mapped to venue-zero.
+ * @returns The fee-tick rate, with undefined mapped to venue-zero.
  */
-function parseLighterTradeFee(
+function parseLighterTradeFeeTicks(
   value: unknown,
   tradeId: number,
-  role: 'maker' | 'taker',
+  role: 'maker' | 'taker' | 'integrator maker' | 'integrator taker',
 ): number {
   let parsed: number | null;
   if (value === undefined) {
@@ -409,6 +404,54 @@ function parseLighterTradeFee(
     );
   }
   return parsed;
+}
+
+/**
+ * The trade's quote value in USDC, the base the venue's fee formula applies
+ * to. REST trade rows carry `usd_amount` (the venue's own quote value); a
+ * row without one falls back to `size × price`, which is exactly what the
+ * venue writes there for perpetual trades.
+ *
+ * @param trade - Trade row under adaptation.
+ * @param size - Parsed trade size.
+ * @param price - Parsed trade price.
+ * @param tradeId - Trade identity for error context.
+ * @returns The quote value in USDC.
+ */
+function parseLighterTradeQuoteValue(
+  trade: LighterRestTrade | LighterWsTrade,
+  size: number,
+  price: number,
+  tradeId: number,
+): number {
+  if (trade.usdAmount === undefined) {
+    return size * price;
+  }
+  const parsed = parseLighterStrictDecimal(trade.usdAmount);
+  if (parsed === null || !Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(
+      `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${tradeId} has invalid usd amount`,
+    );
+  }
+  return parsed;
+}
+
+/**
+ * The USDC fee one side paid on a trade, from the venue's own rate: the
+ * documented formula `trade_quote_value × fee_value / 1e6`, floored to the
+ * USDC ledger's six decimals the way a balance deduction is. Flooring never
+ * overstates what the side paid.
+ *
+ * @param quoteValue - The trade's quote value in USDC.
+ * @param feeTicks - The side's effective fee rate in fee ticks.
+ * @returns The fee as a USDC decimal string; `'0'` when nothing was charged.
+ */
+function formatLighterFillFee(quoteValue: number, feeTicks: number): string {
+  const fee = new BigNumber(quoteValue)
+    .times(feeTicks)
+    .dividedBy(LIGHTER_FEE_TICK_SCALE)
+    .decimalPlaces(6, BigNumber.ROUND_DOWN);
+  return fee.isZero() ? '0' : fee.toFixed();
 }
 
 /**
@@ -468,11 +511,13 @@ export function adaptFillFromLighterTrade(
   symbol: string,
   accountIndex: number,
 ): OrderFill {
+  // The trade id and the account indexes are safe integers today. The ask
+  // and bid ORDER ids are not: captured mainnet rows carry them beyond the
+  // safe-integer range, where the JSON number is rounded, so their paired
+  // decimal-string form is the exact identity (see isLighterVenueOrderId).
   const identifiers = [
     ['trade id', trade.tradeId],
     ['market id', trade.marketId],
-    ['ask id', trade.askId],
-    ['bid id', trade.bidId],
     ['ask account id', trade.askAccountId],
     ['bid account id', trade.bidAccountId],
   ] as const;
@@ -483,6 +528,20 @@ export function adaptFillFromLighterTrade(
       );
     }
   }
+  for (const [field, value, idStr] of [
+    ['ask id', trade.askId, trade.askIdStr],
+    ['bid id', trade.bidId, trade.bidIdStr],
+  ] as const) {
+    if (!isLighterVenueOrderId(value, idStr)) {
+      throw new Error(
+        `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${String(trade.tradeId)} has invalid ${field}`,
+      );
+    }
+  }
+  // The string form is byte-exact; the numeric form rounds above the
+  // safe-integer range, so it is only a fallback for rows without one.
+  const exactIdentity = (value: number, idStr: string | undefined): string =>
+    idStr ?? String(value);
   const accountIsAsk = trade.askAccountId === accountIndex;
   const accountIsBid = trade.bidAccountId === accountIndex;
   if (accountIsAsk === accountIsBid) {
@@ -512,28 +571,59 @@ export function adaptFillFromLighterTrade(
       `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${trade.tradeId} is missing maker-role context`,
     );
   }
-  // Our side's role decides which fee applies; the venue includes the fee
-  // fields only when nonzero (zero is the current standard-account truth).
+  // Our side's role decides which fee applies. The venue includes the fee
+  // fields only when nonzero, and their wire unit is verified: an effective
+  // rate in fee ticks (1e6 = 100%), with the USDC fee paid computed as
+  // `trade_quote_value × fee_value / 1e6`. A valid nonzero counterparty
+  // fee is allowed, but malformed supplied counterparty data still
+  // invalidates the venue row.
   const accountIsMaker = accountIsAsk === trade.isMakerAsk;
-  // Standard accounts (the only supported type — the provider gates
-  // Premium at account resolution) pay zero fees, so zero is venue truth.
-  // A PRESENT nonzero fee ON OUR SIDE contradicts that gate and its wire
-  // unit is unverified: refusing loudly beats silently coercing a real fee
-  // to $0. A valid nonzero counterparty fee is allowed, but malformed
-  // supplied counterparty data still invalidates the venue row.
-  const makerFee = parseLighterTradeFee(trade.makerFee, trade.tradeId, 'maker');
-  const takerFee = parseLighterTradeFee(trade.takerFee, trade.tradeId, 'taker');
-  const ourFeeNumeric = accountIsMaker ? makerFee : takerFee;
-  if (ourFeeNumeric !== 0) {
-    throw new Error(
-      `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} nonzero fee in trade ${trade.tradeId}: fee unit is unverified`,
-    );
-  }
-  const fee = '0';
+  const makerFeeTicks = parseLighterTradeFeeTicks(
+    trade.makerFee,
+    trade.tradeId,
+    'maker',
+  );
+  const takerFeeTicks = parseLighterTradeFeeTicks(
+    trade.takerFee,
+    trade.tradeId,
+    'taker',
+  );
+  // The integrator fee is a separate charge on top of the venue's own
+  // rate, credited to the partner account the order attributed to. The
+  // side's role selects which pair applies; the same fail-closed parse
+  // applies to it, because a malformed row is malformed either way.
+  const integratorMakerFeeTicks = parseLighterTradeFeeTicks(
+    trade.integratorMakerFee,
+    trade.tradeId,
+    'integrator maker',
+  );
+  const integratorTakerFeeTicks = parseLighterTradeFeeTicks(
+    trade.integratorTakerFee,
+    trade.tradeId,
+    'integrator taker',
+  );
+  const ourFeeTicks = accountIsMaker ? makerFeeTicks : takerFeeTicks;
+  const ourIntegratorFeeTicks = accountIsMaker
+    ? integratorMakerFeeTicks
+    : integratorTakerFeeTicks;
+  const hasFee = ourFeeTicks > 0 || ourIntegratorFeeTicks > 0;
+  // A zero-fee row never reads the quote value: the venue's omitted amount
+  // cannot break an otherwise valid fill.
+  const quoteValue = hasFee
+    ? parseLighterTradeQuoteValue(trade, size, price, trade.tradeId)
+    : 0;
+  const fee = hasFee
+    ? formatLighterFillFee(quoteValue, ourFeeTicks + ourIntegratorFeeTicks)
+    : '0';
+  const metamaskFee =
+    ourIntegratorFeeTicks === 0
+      ? undefined
+      : formatLighterFillFee(quoteValue, ourIntegratorFeeTicks);
   const isBuy = !accountIsAsk;
   // The account's maker/taker role selects the matching pre-trade position
-  // context. Omitted sign-change flags retain an unknown direction for
-  // existing positions; malformed supplied context still fails closed.
+  // context: a SIGNED size (positive long, negative short — captured on
+  // live mainnet rows). Omitted sign-change flags carry no direction
+  // information anymore; malformed supplied context still fails closed.
   const positionBeforeRaw = accountIsMaker
     ? trade.makerPositionSizeBefore
     : trade.takerPositionSizeBefore;
@@ -544,7 +634,6 @@ export function adaptFillFromLighterTrade(
   if (
     positionBefore === null ||
     !Number.isFinite(positionBefore) ||
-    positionBefore < 0 ||
     (signChanged !== undefined && typeof signChanged !== 'boolean')
   ) {
     throw new Error(
@@ -569,25 +658,21 @@ export function adaptFillFromLighterTrade(
     isBuy,
     size,
     positionBefore,
-    signChanged,
-    pnl: parsedPnl,
   });
-  // Signed pre-trade position, derivable whenever the direction proved the
-  // orientation: closing/flipping a long means it was +before, a short
-  // -before; opens start from zero. Clients size flip displays from this.
-  let startPosition: string | undefined;
-  if (direction.startsWith('Open')) {
-    startPosition = '0';
-  } else if (direction === 'Close Long' || direction === 'Long > Short') {
-    startPosition = String(positionBefore);
-  } else if (direction === 'Close Short' || direction === 'Short > Long') {
-    startPosition = String(-positionBefore);
-  }
+  // The signed pre-trade position IS the start position: opens act from
+  // zero, reductions from the signed size the fill acted on. Clients size
+  // flip displays from this.
+  const startPosition = String(positionBefore);
   return {
-    orderId: String(accountIsAsk ? trade.askId : trade.bidId),
-    // Lighter's unique execution id, validated as a safe non-negative
-    // integer above. Order id alone cannot separate two fills of one order.
-    fillId: String(trade.tradeId),
+    // The venue's exact decimal-string identity when it supplies one; the
+    // numeric form rounds above the safe-integer range.
+    orderId: exactIdentity(
+      accountIsAsk ? trade.askId : trade.bidId,
+      accountIsAsk ? trade.askIdStr : trade.bidIdStr,
+    ),
+    // Lighter's unique execution id. Order id alone cannot separate two
+    // fills of one order.
+    fillId: trade.tradeIdStr ?? String(trade.tradeId),
     symbol,
     side: accountIsAsk ? 'sell' : 'buy',
     size: trade.size,
@@ -595,13 +680,14 @@ export function adaptFillFromLighterTrade(
     // The venue reports realized pnl per side of the trade.
     ...(pnl === undefined ? {} : { pnl }),
     direction,
-    ...(startPosition === undefined ? {} : { startPosition }),
+    startPosition,
     fee,
     feeToken: 'USDC',
     timestamp: trade.timestamp,
     // Lets clients apply venue-specific presentation rules (e.g. the
     // ambiguous side-only vocabulary) without guessing the source.
     providerId: 'lighter',
+    ...(metamaskFee === undefined ? {} : { metamaskFee }),
   };
 }
 

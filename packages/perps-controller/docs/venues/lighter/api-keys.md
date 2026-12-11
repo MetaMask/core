@@ -13,10 +13,10 @@ Key derivation, key storage and Mobile's env variables are in [metamask-mobile/d
 | Account index override | `providerCredentials.lighter.accountIndexTestnet`, `accountIndexMainnet` | Discovered from the address         |
 
 - Without an override, `#ensureAccountIndex` reads `getAccountsByL1Address` and takes the sub-account with the lowest index.
-- An override or discovered account must be a Standard account owned by the selected address. Anything else is refused.
+- An override or discovered account must be a regular trading account (account kind 0) owned by the selected address; pool kinds and unverifiable rows are refused. Any fee tier of a regular account is served.
 - With no `signerBridge`, the provider is read-only.
 
-Code: `src/constants/lighterConfig.ts` `LIGHTER_DEFAULT_API_KEY_INDEX`, `LIGHTER_MIN_TRADING_API_KEY_INDEX`, `LIGHTER_MAX_TRADING_API_KEY_INDEX`; `src/types/index.ts` `LighterCredentials`; `src/providers/LighterProvider.ts` `#ensureAccountIndex`, `#assertStandardAccount`, `#assertAccountOwnership`.
+Code: `src/constants/lighterConfig.ts` `LIGHTER_DEFAULT_API_KEY_INDEX`, `LIGHTER_MIN_TRADING_API_KEY_INDEX`, `LIGHTER_MAX_TRADING_API_KEY_INDEX`; `src/types/index.ts` `LighterCredentials`; `src/providers/LighterProvider.ts` `#ensureAccountIndex`, `#assertTradingAccount`, `#assertAccountOwnership`.
 
 ## Checking registration after a first deposit
 

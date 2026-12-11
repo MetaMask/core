@@ -920,6 +920,7 @@ export type PerpsControllerGetAvailableDexsAction = {
  * @param options.interval - The candle interval period.
  * @param options.limit - Maximum number of items to fetch.
  * @param options.endTime - End timestamp in milliseconds.
+ * @param options.providerId - Venue to read from in multi-provider mode.
  * @returns The historical candle data for the requested symbol and interval.
  */
 export type PerpsControllerFetchHistoricalCandlesAction = {

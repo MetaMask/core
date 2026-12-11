@@ -1291,6 +1291,94 @@ describe('server-quotes', () => {
     expect(result).toStrictEqual([]);
   });
 
+  it('throws an amount too high quote error when a provider rejects the amount as above its maximum', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: {
+            alternativeSourceAssets: [
+              'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+            ],
+            code: 'AMOUNT_TOO_HIGH',
+            maxAmountUsd: 500000,
+            message:
+              'relay amount 600000 USD exceeds the maximum of 500000 USD',
+          },
+          provider: 'relay',
+        },
+      ],
+    });
+
+    await expect(
+      getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [QUOTE_REQUEST_MOCK],
+        transaction: TRANSACTION_META_MOCK,
+      }),
+    ).rejects.toMatchObject({
+      info: {
+        alternativeSourceAssets: [
+          'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+        ],
+        maxAmountUsd: 500000,
+        message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+        reason: 'amount-too-high',
+      },
+    });
+  });
+
+  it('omits missing and empty amount too high details from the quote error', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: {
+            alternativeSourceAssets: [],
+            code: 'AMOUNT_TOO_HIGH',
+            message: 'too large',
+          },
+          provider: 'relay',
+        },
+      ],
+    });
+
+    await expect(
+      getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [QUOTE_REQUEST_MOCK],
+        transaction: TRANSACTION_META_MOCK,
+      }),
+    ).rejects.toHaveProperty('info', {
+      message: 'too large',
+      reason: 'amount-too-high',
+    });
+  });
+
+  it('returns the quote when another provider quotes an amount one provider rejects as too high', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: { code: 'AMOUNT_TOO_HIGH', message: 'too large' },
+          provider: 'relay',
+        },
+        FULFILLED_RESULT_MOCK,
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(result).toHaveLength(1);
+  });
+
   describe('non-gasless source network cost', () => {
     const GAS_ESTIMATE_MOCK = {
       fiat: '0',

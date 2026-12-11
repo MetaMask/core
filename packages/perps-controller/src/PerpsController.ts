@@ -3844,6 +3844,9 @@ export class PerpsController extends BaseController<
           ? lighter.accountIndexTestnet
           : lighter.accountIndexMainnet,
         apiKeyIndex: lighter.apiKeyIndex,
+        integratorAccountIndex: lighterIsTestnet
+          ? lighter.integratorAccountIndexTestnet
+          : lighter.integratorAccountIndexMainnet,
       },
     });
     const hasFence = typeof lighterProvider.setAccess === 'function';
@@ -8326,6 +8329,7 @@ export class PerpsController extends BaseController<
    * @param options.interval - The candle interval period.
    * @param options.limit - Maximum number of items to fetch.
    * @param options.endTime - End timestamp in milliseconds.
+   * @param options.providerId - Venue to read from in multi-provider mode.
    * @returns The historical candle data for the requested symbol and interval.
    */
   async fetchHistoricalCandles(options: {
@@ -8333,8 +8337,9 @@ export class PerpsController extends BaseController<
     interval: CandlePeriod;
     limit?: number;
     endTime?: number;
+    providerId?: PerpsProviderType;
   }): Promise<CandleData> {
-    const { symbol, interval, limit = 100, endTime } = options;
+    const { symbol, interval, limit = 100, endTime, providerId } = options;
     const provider = this.getActiveProvider();
     return this.#marketDataService.fetchHistoricalCandles({
       provider,
@@ -8342,6 +8347,7 @@ export class PerpsController extends BaseController<
       interval,
       limit,
       endTime,
+      providerId,
       context: this.#createServiceContext('fetchHistoricalCandles'),
     });
   }

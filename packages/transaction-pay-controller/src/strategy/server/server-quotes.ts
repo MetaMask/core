@@ -8,7 +8,11 @@ import type { CaipAssetType, Hex } from '@metamask/utils';
 import { createModuleLogger, isStrictHexString } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
-import { CHAIN_ID_HYPERCORE, TransactionPayStrategy } from '../../constants.js';
+import {
+  AMOUNT_TOO_HIGH_ERROR_CODE,
+  CHAIN_ID_HYPERCORE,
+  TransactionPayStrategy,
+} from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
   FiatRates,
@@ -264,6 +268,7 @@ async function fetchQuotes(
   );
 
   throwIfAmountTooLow(response, fulfilledResults);
+  throwIfAmountTooHigh(response, fulfilledResults);
 
   const executionAccount = transaction.txParams.from as Hex;
   const normalized = await Promise.all(
@@ -1106,6 +1111,40 @@ function throwIfAmountTooLow(
       reason: 'amount-too-low',
     });
   }
+}
+
+/**
+ * Throws a quote error when no provider returned a quote because the amount is
+ * above a provider maximum, so clients can show the limit and suggest source
+ * assets that support higher amounts.
+ *
+ * @param response - Response from the server quote API.
+ * @param fulfilledResults - Provider results that returned a usable quote.
+ */
+function throwIfAmountTooHigh(
+  response: ServerQuoteResponse,
+  fulfilledResults: FulfilledServerQuoteResult[],
+): void {
+  if (fulfilledResults.length) {
+    return;
+  }
+
+  const amountTooHighError = response.results.find(
+    (result) => result.error?.code === AMOUNT_TOO_HIGH_ERROR_CODE,
+  )?.error;
+
+  if (!amountTooHighError) {
+    return;
+  }
+
+  const { alternativeSourceAssets, maxAmountUsd, message } = amountTooHighError;
+
+  throw new QuoteError({
+    ...(alternativeSourceAssets?.length ? { alternativeSourceAssets } : {}),
+    ...(maxAmountUsd === undefined ? {} : { maxAmountUsd }),
+    message,
+    reason: 'amount-too-high',
+  });
 }
 
 function isFulfilledResult(
