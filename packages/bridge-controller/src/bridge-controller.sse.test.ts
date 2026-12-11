@@ -82,6 +82,7 @@ const BRIDGE_CONTROLLER_ALLOWED_EXTERNAL_ACTIONS = [
   'NetworkController:findNetworkClientIdByChainId',
   'NetworkController:getNetworkClientById',
   'RemoteFeatureFlagController:getState',
+  'AssetsController:getExchangeRatesForBridge',
   'AssetsController:getState',
 ] as const;
 

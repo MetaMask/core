@@ -320,12 +320,13 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
    * Returns whether to use AssetsController for exchange rates.
    * Set via constructor option getUseAssetsControllerForRates; defaults to false.
    *
-   * @returns True when exchange rates should be read from AssetsController.
+   * @returns True when exchange rates should be read from AssetsController:getExchangeRatesForBridge.
    */
   readonly #getUseAssetsControllerForRates: () => boolean;
 
   readonly #getShouldYieldAfterFirstQuote?: () => boolean;
   readonly #getShouldFetchFirstQuoteImmediately?: () => boolean;
+  readonly #getShouldReadSelectedCurrencyDirectly?: () => boolean;
 
   #initialFetch?: Promise<void>;
 
@@ -342,6 +343,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     getUseAssetsControllerForRates,
     getShouldYieldAfterFirstQuote,
     getShouldFetchFirstQuoteImmediately,
+    getShouldReadSelectedCurrencyDirectly,
   }: {
     messenger: BridgeControllerMessenger;
     state?: Partial<BridgeControllerState>;
@@ -359,7 +361,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     traceFn: SwapTraceFunction<TraceName>;
     /**
      * When provided, called to determine whether to use AssetsController for exchange rates.
-     * When true, rates are read from AssetsController instead of
+     * When true, rates are read from AssetsController:getExchangeRatesForBridge instead of
      * MultichainAssetsRatesController, TokenRatesController, and CurrencyRateController.
      */
     getUseAssetsControllerForRates?: () => boolean;
@@ -369,6 +371,11 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     getShouldYieldAfterFirstQuote?: () => boolean;
     /** When it returns true, the first quote fetch starts without waiting for the first poll. */
     getShouldFetchFirstQuoteImmediately?: () => boolean;
+    /**
+     * When it returns true and AssetsController is used for rates, the selected currency is read
+     * from AssetsController state instead of AssetsController:getExchangeRatesForBridge.
+     */
+    getShouldReadSelectedCurrencyDirectly?: () => boolean;
   }) {
     super({
       name: BRIDGE_CONTROLLER_NAME,
@@ -395,6 +402,8 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     this.#getShouldYieldAfterFirstQuote = getShouldYieldAfterFirstQuote;
     this.#getShouldFetchFirstQuoteImmediately =
       getShouldFetchFirstQuoteImmediately;
+    this.#getShouldReadSelectedCurrencyDirectly =
+      getShouldReadSelectedCurrencyDirectly;
 
     this.messenger.registerMethodActionHandlers(
       this,
@@ -641,9 +650,20 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
       ),
     );
 
-    const currency = this.#getUseAssetsControllerForRates()
-      ? this.messenger.call('AssetsController:getState').selectedCurrency
-      : this.messenger.call('CurrencyRateController:getState').currentCurrency;
+    let currency: string;
+    if (!this.#getUseAssetsControllerForRates()) {
+      currency = this.messenger.call(
+        'CurrencyRateController:getState',
+      ).currentCurrency;
+    } else if (this.#getShouldReadSelectedCurrencyDirectly?.()) {
+      currency = this.messenger.call(
+        'AssetsController:getState',
+      ).selectedCurrency;
+    } else {
+      currency = this.messenger.call(
+        'AssetsController:getExchangeRatesForBridge',
+      ).currentCurrency;
+    }
 
     if (assetIds.size === 0) {
       return;

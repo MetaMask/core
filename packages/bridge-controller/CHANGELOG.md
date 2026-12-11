@@ -10,11 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
+- Add optional constructor option `getShouldReadSelectedCurrencyDirectly` ([#12102](https://github.com/MetaMask/core/pull/12102))
+  - When it and `getUseAssetsControllerForRates` both return true, the quote fetch reads `selectedCurrency` from `AssetsController` state instead of computing all bridge exchange rates via `AssetsController:getExchangeRatesForBridge` only to read `currentCurrency`.
 
 ### Changed
 
-- **BREAKING:** The messenger must now allow `AssetsController:getState` instead of `AssetsController:getExchangeRatesForBridge` ([#12102](https://github.com/MetaMask/core/pull/12102))
-  - When `getUseAssetsControllerForRates` returns true, the quote fetch reads `selectedCurrency` from `AssetsController` state instead of computing all bridge exchange rates only to read `currentCurrency`.
+- **BREAKING:** The messenger must now also allow `AssetsController:getState` ([#12102](https://github.com/MetaMask/core/pull/12102))
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.9.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/assets-controller` from `^22.0.0` to `^22.0.2` ([#11797](https://github.com/MetaMask/core/pull/11797), [#11912](https://github.com/MetaMask/core/pull/11912))

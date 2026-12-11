@@ -135,6 +135,7 @@ const BRIDGE_CONTROLLER_ALLOWED_EXTERNAL_ACTIONS = [
   'NetworkController:findNetworkClientIdByChainId',
   'NetworkController:getNetworkClientById',
   'RemoteFeatureFlagController:getState',
+  'AssetsController:getExchangeRatesForBridge',
   'AssetsController:getState',
 ] as const;
 
@@ -544,16 +545,35 @@ describe('BridgeController', function () {
   });
 
   it.each([
-    { useAssetsControllerForRates: true, expectedCurrency: 'eur' },
-    { useAssetsControllerForRates: false, expectedCurrency: 'gbp' },
+    {
+      useAssetsControllerForRates: true,
+      readSelectedCurrencyDirectly: true,
+      expectedCurrency: 'eur',
+    },
+    {
+      useAssetsControllerForRates: true,
+      readSelectedCurrencyDirectly: false,
+      expectedCurrency: 'jpy',
+    },
+    {
+      useAssetsControllerForRates: false,
+      readSelectedCurrencyDirectly: true,
+      expectedCurrency: 'gbp',
+    },
   ])(
-    'fetches asset exchange rates in the selected currency when useAssetsControllerForRates is $useAssetsControllerForRates',
-    async function ({ useAssetsControllerForRates, expectedCurrency }) {
+    'fetches asset exchange rates in $expectedCurrency when useAssetsControllerForRates is $useAssetsControllerForRates and readSelectedCurrencyDirectly is $readSelectedCurrencyDirectly',
+    async function ({
+      useAssetsControllerForRates,
+      readSelectedCurrencyDirectly,
+      expectedCurrency,
+    }) {
       vi.useFakeTimers();
       await withController(
         {
           options: {
             getUseAssetsControllerForRates: () => useAssetsControllerForRates,
+            getShouldReadSelectedCurrencyDirectly: () =>
+              readSelectedCurrencyDirectly,
           },
         },
         async ({ rootMessenger }) => {
@@ -564,13 +584,19 @@ describe('BridgeController', function () {
             quotes: [],
             validationFailures: [],
           });
-          messengerCallMock.mockReturnValue({
+          const currencyByAction: Record<string, object> = {
+            'AssetsController:getState': { selectedCurrency: 'eur' },
+            'AssetsController:getExchangeRatesForBridge': {
+              currentCurrency: 'jpy',
+            },
+            'CurrencyRateController:getState': { currentCurrency: 'gbp' },
+          };
+          messengerCallMock.mockImplementation((action: string) => ({
             address: '0x123',
             provider: vi.fn(),
             remoteFeatureFlags: { bridgeConfig },
-            selectedCurrency: 'eur',
-            currentCurrency: 'gbp',
-          });
+            ...currencyByAction[action],
+          }));
 
           await rootMessenger.call(
             'BridgeController:updateBridgeQuoteRequestParams',

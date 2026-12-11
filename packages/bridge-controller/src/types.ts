@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import type { AccountsControllerGetAccountByAddressAction } from '@metamask/accounts-controller';
-import type { AssetsControllerGetStateAction } from '@metamask/assets-controller';
+import type {
+  AssetsControllerGetExchangeRatesForBridgeAction,
+  AssetsControllerGetStateAction,
+} from '@metamask/assets-controller';
 import type { CurrencyRateControllerGetStateAction } from '@metamask/assets-controllers';
 import type {
   ControllerGetStateAction,
@@ -401,6 +404,7 @@ export type BridgeControllerEvents = BridgeControllerStateChangeEvent;
 
 export type AllowedActions =
   | AccountsControllerGetAccountByAddressAction
+  | AssetsControllerGetExchangeRatesForBridgeAction
   | AssetsControllerGetStateAction
   | AuthenticationControllerGetBearerTokenAction
   | CurrencyRateControllerGetStateAction
