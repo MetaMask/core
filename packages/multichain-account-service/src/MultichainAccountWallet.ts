@@ -1047,7 +1047,7 @@ export class MultichainAccountWallet<
 
     // We need to run a post-alignment since non-EVM accounts have not
     // been created yet.
-    if (!waitForAllProvidersToFinishCreatingAccounts) {
+    if (!waitForAllProvidersToFinishCreatingAccounts && otherProviders.length) {
       const alignOtherAccounts = async (): Promise<void> => {
         // Ensure the Snap platform is ready for each non-EVM provider BEFORE
         // acquiring the wallet lock. Without this guard the lock would be held
@@ -1087,8 +1087,16 @@ export class MultichainAccountWallet<
         this.#log('Aligned accounts! (post)');
       };
 
+      const groupsToAlign = groups.filter((group) =>
+        otherProviders.some((provider) => !group.isProviderAligned(provider)),
+      );
+
       // eslint-disable-next-line no-void
-      void alignOtherAccounts().catch((error) => {
+      void this.#withGroupsState(
+        groupsToAlign,
+        'in-progress:create-accounts',
+        alignOtherAccounts,
+      ).catch((error) => {
         const errorMessage = `Unable to align non-EVM accounts from group index ${from} to ${to}`;
         this.#log(
           `${ERROR_PREFIX} ${errorMessage}: ${toErrorMessage(error)} (post)`,

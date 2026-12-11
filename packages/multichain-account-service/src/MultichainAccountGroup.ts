@@ -53,6 +53,10 @@ export class MultichainAccountGroup<
 
   #status: MultichainAccountGroupStatus = 'uninitialized';
 
+  readonly #pendingOperations = new Set<{
+    status: 'in-progress:create-accounts' | 'in-progress:alignment';
+  }>();
+
   constructor({
     groupIndex,
     wallet,
@@ -174,11 +178,11 @@ export class MultichainAccountGroup<
   }
 
   /**
-   * Runs an async operation under a specific in-progress status, then auto-finalizes
-   * the group status to `'aligned'` or `'misaligned'` in the `finally` block.
+   * Runs an async operation and reports the status of the oldest pending operation.
+   * When all operations finish, the group status settles to `'aligned'` or `'misaligned'`.
    *
-   * Mirrors the wallet's `#withLock` pattern — without acquiring a lock (the wallet's
-   * mutex already serializes all mutable group operations).
+   * This does not acquire the wallet lock. Operations that wait for provider readiness
+   * can overlap with other operations on the group.
    *
    * @param status - The in-progress status to set before the operation.
    * @param operation - The operation to run.
@@ -188,20 +192,19 @@ export class MultichainAccountGroup<
     status: 'in-progress:create-accounts' | 'in-progress:alignment',
     operation: () => Promise<Return>,
   ): Promise<Return> {
-    // Do not override an in-progress status that was set by an outer caller
-    // (e.g. 'in-progress:create-accounts' must survive through the inner
-    // #alignAccountsForRange 'in-progress:alignment' withState call).
-    const inProgressStatus = this.#status.startsWith('in-progress:');
-    if (!inProgressStatus) {
-      this.#setStatus(status);
-    }
+    const pending = { status };
+    this.#pendingOperations.add(pending);
     try {
+      if (this.#pendingOperations.size === 1) {
+        this.#setStatus(status);
+      }
       return await operation();
     } finally {
-      // Only the call that entered the in-progress state may finalize it.
-      if (!inProgressStatus) {
-        this.#setStatus(this.isAligned() ? 'aligned' : 'misaligned');
-      }
+      this.#pendingOperations.delete(pending);
+      const nextStatus = this.#pendingOperations.values().next().value?.status;
+      this.#setStatus(
+        nextStatus ?? (this.isAligned() ? 'aligned' : 'misaligned'),
+      );
     }
   }
 

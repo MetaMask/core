@@ -7,6 +7,7 @@ import {
 } from '@metamask/account-api';
 import { EthScope, SolScope } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
+import { createDeferredPromise } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { RootMessenger, MockAccountProvider } from '../tests/index.js';
@@ -316,6 +317,31 @@ describe('MultichainAccountGroup', () => {
         ],
         ['MultichainAccountService:groupStatusChange', group.id, 'aligned'],
       ]);
+    });
+
+    it('does not settle until the last overlapping operation finishes', async () => {
+      const { group } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const first = createDeferredPromise<void>();
+      const second = createDeferredPromise<void>();
+      const firstOperation = group.withState(
+        'in-progress:create-accounts',
+        () => first.promise,
+      );
+      const secondOperation = group.withState(
+        'in-progress:alignment',
+        () => second.promise,
+      );
+
+      expect(group.status).toBe('in-progress:create-accounts');
+      first.resolve();
+      await firstOperation;
+      expect(group.status).toBe('in-progress:alignment');
+
+      second.resolve();
+      await secondOperation;
+      expect(group.status).toBe('misaligned');
     });
 
     it('preserves the outer status after a nested rejection and finalizes when the outer operation rejects', async () => {

@@ -1016,6 +1016,48 @@ describe('MultichainAccountWallet', () => {
       expect(statusAtEnsureReady[0]).toBe('ready');
     });
 
+    it.each([
+      {
+        finalStatus: 'aligned',
+        finishReadiness: (
+          readiness: ReturnType<typeof createDeferredPromise<void>>,
+        ): void => readiness.resolve(),
+        createCalls: 1,
+      },
+      {
+        finalStatus: 'misaligned',
+        finishReadiness: (
+          readiness: ReturnType<typeof createDeferredPromise<void>>,
+        ): void => readiness.reject(new Error('Snap platform not ready')),
+        createCalls: 0,
+      },
+    ])(
+      'tracks deferred creation while waiting for provider readiness and settles as $finalStatus',
+      async ({ finalStatus, finishReadiness, createCalls }) => {
+        const { wallet, providers } = setup({
+          accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+        });
+        const [, solProvider] = providers;
+        const readiness = createDeferredPromise<void>();
+        solProvider.ensureReady.mockReturnValueOnce(readiness.promise);
+        mockCreateAccountsOnce(solProvider, [MOCK_WALLET_1_SOL_ACCOUNT]);
+
+        const [group] = await wallet.createMultichainAccountGroups({
+          from: 0,
+          to: 0,
+        });
+
+        expect(group.status).toBe('in-progress:create-accounts');
+        expect(wallet.status).toBe('ready');
+        expect(solProvider.createAccounts).not.toHaveBeenCalled();
+
+        finishReadiness(readiness);
+
+        await vi.waitFor(() => expect(group.status).toBe(finalStatus));
+        expect(solProvider.createAccounts).toHaveBeenCalledTimes(createCalls);
+      },
+    );
+
     it('skips a provider that fails ensureReady but still aligns the others', async () => {
       // EVM + two non-EVM providers; SOL fails ensureReady, BTC succeeds.
       const { wallet, providers } = setup({
