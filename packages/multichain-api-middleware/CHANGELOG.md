@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/snaps-controllers` from `^19.0.1` to `^24.0.2` ([#12074](https://github.com/MetaMask/core/pull/12074))
 
 ## [5.2.0]
 
