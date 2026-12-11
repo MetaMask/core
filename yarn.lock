@@ -5001,14 +5001,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/account-api@npm:^2.2.0":
-  version: 2.2.0
-  resolution: "@metamask/account-api@npm:2.2.0"
+"@metamask/account-api@npm:^2.2.0, @metamask/account-api@npm:^2.2.1":
+  version: 2.2.1
+  resolution: "@metamask/account-api@npm:2.2.1"
   dependencies:
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-utils": "npm:^5.0.0"
     uuid: "npm:^9.0.1"
-  checksum: 10/3fbc4fd55c6b9aadb53bb7a8cdd9f2f9850b3f7a9e4024bb5e00c706dad20529fedf5a98f7e8365d431f5e1664203d0db1d148fa405b3b24523d02bfc84f981a
+  checksum: 10/361f4da201a7bcffbdccc677a0bbee5a5e6a88b1300265e841df62f03ae0bf87ba990686cb1c011e963f1c68e55cf53f5e824a5fca75cb77fd8b289471ce1cef
   languageName: node
   linkType: hard
 
@@ -5016,12 +5016,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/account-tree-controller@workspace:packages/account-tree-controller"
   dependencies:
-    "@metamask/account-api": "npm:^2.2.0"
+    "@metamask/account-api": "npm:^2.2.1"
     "@metamask/accounts-controller": "npm:^40.2.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/multichain-account-service": "npm:^14.1.0"
@@ -5056,11 +5056,11 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/eth-snap-keyring": "npm:^24.1.2"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/eth-snap-keyring": "npm:^24.2.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
-    "@metamask/keyring-sdk": "npm:^4.3.0"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
+    "@metamask/keyring-sdk": "npm:^4.3.1"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
@@ -5286,9 +5286,9 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/keyring-snap-client": "npm:^10.0.1"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/multichain-transactions-controller": "npm:^9.0.0"
@@ -5330,7 +5330,7 @@ __metadata:
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
     "@metamask/abi-utils": "npm:^3.0.0"
-    "@metamask/account-api": "npm:^2.2.0"
+    "@metamask/account-api": "npm:^2.2.1"
     "@metamask/account-tree-controller": "npm:^11.2.0"
     "@metamask/accounts-controller": "npm:^40.2.2"
     "@metamask/approval-controller": "npm:^10.0.0"
@@ -5343,9 +5343,9 @@ __metadata:
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
     "@metamask/eth-query": "npm:^4.0.0"
     "@metamask/ethjs-provider-http": "npm:^0.3.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/keyring-snap-client": "npm:^10.0.1"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/metamask-eth-abis": "npm:^3.1.1"
@@ -5549,7 +5549,7 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/metamask-eth-abis": "npm:^3.1.1"
     "@metamask/multichain-network-controller": "npm:^4.1.1"
@@ -5591,7 +5591,7 @@ __metadata:
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-controller": "npm:^3.0.1"
     "@metamask/money-account-utils": "npm:^2.3.0"
@@ -5668,7 +5668,7 @@ __metadata:
     "@metamask/api-specs": "npm:^0.15.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/utils": "npm:^12.1.0"
@@ -5755,7 +5755,7 @@ __metadata:
     "@metamask/contract-metadata": "npm:^2.5.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/slip44": "npm:^4.5.0"
     "@metamask/transaction-controller": "npm:^74.9.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -6130,7 +6130,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/stake-sdk": "npm:^3.4.0"
@@ -6458,15 +6458,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/eth-snap-keyring@npm:^24.1.2":
-  version: 24.1.2
-  resolution: "@metamask/eth-snap-keyring@npm:24.1.2"
+"@metamask/eth-snap-keyring@npm:^24.2.0":
+  version: 24.2.0
+  resolution: "@metamask/eth-snap-keyring@npm:24.2.0"
   dependencies:
     "@ethereumjs/tx": "npm:^5.4.0"
-    "@metamask/eth-sig-util": "npm:^10.0.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
-    "@metamask/keyring-internal-snap-client": "npm:^11.1.1"
-    "@metamask/keyring-sdk": "npm:^4.2.1"
+    "@metamask/eth-sig-util": "npm:^11.0.0"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
+    "@metamask/keyring-internal-snap-client": "npm:^11.1.2"
+    "@metamask/keyring-sdk": "npm:^4.3.1"
     "@metamask/keyring-snap-sdk": "npm:^10.0.1"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/messenger": "npm:^2.0.0"
@@ -6480,7 +6480,7 @@ __metadata:
     uuid: "npm:^9.0.1"
   peerDependencies:
     "@metamask/keyring-api": ^24.0.0
-  checksum: 10/9bb7be89c1169ca65f2331ce89ee7936bd5a0be4f433f6c3ae707745f3627a42babe9dae173b8c9d140e42ed23f1658a1dfd1dc9bd7110da19596dba0b802afa
+  checksum: 10/86f5ff4fd41a14f1ca662cf3d9e83db49e4d2fa8fc7eb20a86c62ad8e9a70553da646548f57276d89d7332eedfcf0383ec6755201b569c61747d2b2bed763810
   languageName: node
   linkType: hard
 
@@ -6820,15 +6820,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/keyring-api@npm:^24.2.0, @metamask/keyring-api@npm:^24.3.0":
-  version: 24.3.0
-  resolution: "@metamask/keyring-api@npm:24.3.0"
+"@metamask/keyring-api@npm:^24.2.0, @metamask/keyring-api@npm:^24.3.0, @metamask/keyring-api@npm:^24.4.0":
+  version: 24.4.0
+  resolution: "@metamask/keyring-api@npm:24.4.0"
   dependencies:
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^11.11.0"
     bitcoin-address-validation: "npm:^2.2.3"
-  checksum: 10/b293edb976bd714cdfedd908cf305b083a8674b15bda8fe51dd28235aa5affb65ef1d18ff006a256706580a72a43d5820a8e1dcbe2ed5f3f40c2621e69c0bae6
+  checksum: 10/59e43cac1744fa8633357a72e34ca23491b4569a3755c7d7f6ae6656afcd71d4884ca07715ac033df85cbd19ff4ac0fb90cc267abb6a3347d893c4579ed9e6a9
   languageName: node
   linkType: hard
 
@@ -6848,9 +6848,9 @@ __metadata:
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
     "@metamask/eth-sig-util": "npm:^11.0.0"
     "@metamask/eth-simple-keyring": "npm:^13.0.3"
-    "@metamask/keyring-api": "npm:^24.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
-    "@metamask/keyring-sdk": "npm:^4.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
+    "@metamask/keyring-sdk": "npm:^4.3.1"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/scure-bip39": "npm:^2.1.1"
@@ -6871,38 +6871,38 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/keyring-internal-api@npm:^12.1.1, @metamask/keyring-internal-api@npm:^12.1.2":
-  version: 12.1.2
-  resolution: "@metamask/keyring-internal-api@npm:12.1.2"
+"@metamask/keyring-internal-api@npm:^12.2.0":
+  version: 12.2.0
+  resolution: "@metamask/keyring-internal-api@npm:12.2.0"
   dependencies:
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
-  checksum: 10/ab68aa303552c6e2de633c8f1b8957634e5262cf283347ada07108989cd45947e7575eae8422961890b56e101511033bb9cc0038e50a7f527b672de80165298c
+  checksum: 10/6d369278a1497f28808a2b9e1dc6377006f6942218e474cbf03894d581ea6c4944c975dc8c3232947ff9753d384ff8ee7449ee162e81423c954919457b10362a
   languageName: node
   linkType: hard
 
-"@metamask/keyring-internal-snap-client@npm:^11.1.1":
-  version: 11.1.1
-  resolution: "@metamask/keyring-internal-snap-client@npm:11.1.1"
+"@metamask/keyring-internal-snap-client@npm:^11.1.1, @metamask/keyring-internal-snap-client@npm:^11.1.2":
+  version: 11.1.2
+  resolution: "@metamask/keyring-internal-snap-client@npm:11.1.2"
   dependencies:
-    "@metamask/keyring-api": "npm:^24.2.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.1"
-    "@metamask/keyring-snap-client": "npm:^10.0.1"
+    "@metamask/keyring-api": "npm:^24.4.0"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
+    "@metamask/keyring-snap-client": "npm:^10.0.2"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/messenger": "npm:^2.0.0"
-  checksum: 10/97e841cf83396fe71949f39209b4b1c6aea5909b90327e6c6a352a4e4ae22ff6e8c77b9c72d02bd36a81662d33f03ea6f448f9845fd0339e29b48d46a6f147cd
+  checksum: 10/a51a5debd48259fcda3d378642b0c64aa4eabfc74856a6d731ec4a3ba1d00de8d3c1c62797fd6554460f09088c219ffc1400a96b77b32c3c1dc39f327cb4cece
   languageName: node
   linkType: hard
 
-"@metamask/keyring-sdk@npm:^4.0.0, @metamask/keyring-sdk@npm:^4.2.1, @metamask/keyring-sdk@npm:^4.3.0":
-  version: 4.3.0
-  resolution: "@metamask/keyring-sdk@npm:4.3.0"
+"@metamask/keyring-sdk@npm:^4.0.0, @metamask/keyring-sdk@npm:^4.2.1, @metamask/keyring-sdk@npm:^4.3.1":
+  version: 4.3.1
+  resolution: "@metamask/keyring-sdk@npm:4.3.1"
   dependencies:
     "@ethereumjs/tx": "npm:^5.4.0"
-    "@metamask/eth-sig-util": "npm:^10.0.0"
+    "@metamask/eth-sig-util": "npm:^11.0.0"
     "@metamask/key-derivation-purposes": "npm:^0.1.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/scure-bip39": "npm:^2.1.1"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -6911,15 +6911,15 @@ __metadata:
     async-mutex: "npm:^0.5.0"
     ethereum-cryptography: "npm:^2.2.1"
     uuid: "npm:^9.0.1"
-  checksum: 10/f72ae0f7758b52558f4e264c30ff11630ac4a8998f10454c4c9dc7afcb0bb51b7b30b5e69f557d7ac848b63bfeb5ff541e3676679e67cc420a16c62944da7242
+  checksum: 10/dee97f631e93cf80fdab0c44e51ed2cabb41da1ceff7c1c7622c5a58166af30516ae7825b78ef56182e8783cb106649889380f24f4517764efcbf48916d41400
   languageName: node
   linkType: hard
 
-"@metamask/keyring-snap-client@npm:^10.0.1":
-  version: 10.0.1
-  resolution: "@metamask/keyring-snap-client@npm:10.0.1"
+"@metamask/keyring-snap-client@npm:^10.0.1, @metamask/keyring-snap-client@npm:^10.0.2":
+  version: 10.0.2
+  resolution: "@metamask/keyring-snap-client@npm:10.0.2"
   dependencies:
-    "@metamask/keyring-api": "npm:^24.2.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@types/uuid": "npm:^9.0.8"
@@ -6927,7 +6927,7 @@ __metadata:
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
     "@metamask/providers": ^19.0.0
-  checksum: 10/5e8791200d284c22207300d28299c560dc6f3d4f9fc71c13ef447c9128d9cef03db61546067068248b6d4b726cf94c5e986c26a37a2a7ebfbe610ea3ecb387f0
+  checksum: 10/3f2e226c9d7ddfcea9a71aa8073d46ac459e4943cf51eeeb7edc697399bd2ab30066014a32dc9e90c11408220be8a1a4134efe7239baa29df510c6a87b636d96
   languageName: node
   linkType: hard
 
@@ -7274,7 +7274,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/eth-money-keyring": "npm:^5.0.0"
     "@metamask/eth-money-mpc-keyring": "npm:^0.3.1"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/messenger": "npm:^3.0.0"
@@ -7415,17 +7415,17 @@ __metadata:
   resolution: "@metamask/multichain-account-service@workspace:packages/multichain-account-service"
   dependencies:
     "@ethereumjs/util": "npm:^10.1.3"
-    "@metamask/account-api": "npm:^2.2.0"
+    "@metamask/account-api": "npm:^2.2.1"
     "@metamask/accounts-controller": "npm:^40.2.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
-    "@metamask/eth-snap-keyring": "npm:^24.1.2"
+    "@metamask/eth-snap-keyring": "npm:^24.2.0"
     "@metamask/key-tree": "npm:^11.0.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/keyring-snap-client": "npm:^10.0.1"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/messenger": "npm:^3.0.0"
@@ -7494,9 +7494,9 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -7523,9 +7523,9 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/keyring-snap-client": "npm:^10.0.1"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/polling-controller": "npm:^17.1.0"
@@ -7646,7 +7646,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/config-registry-controller": "npm:^6.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/multichain-network-controller": "npm:^4.1.1"
     "@metamask/network-controller": "npm:^38.0.2"
@@ -7940,9 +7940,9 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/profile-sync-controller": "npm:^36.3.1"
@@ -8106,7 +8106,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/profile-sync-controller": "npm:^36.3.1"
@@ -8142,9 +8142,9 @@ __metadata:
     "@metamask/cryptography": "npm:^1.1.2"
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
     "@metamask/key-tree": "npm:^11.0.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
-    "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-internal-api": "npm:^12.2.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/rpc-errors": "npm:^7.0.3"
@@ -8539,11 +8539,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/snap-account-service@workspace:packages/snap-account-service"
   dependencies:
-    "@metamask/account-api": "npm:^2.2.0"
+    "@metamask/account-api": "npm:^2.2.1"
     "@metamask/accounts-controller": "npm:^40.2.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/eth-snap-keyring": "npm:^24.1.2"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/eth-snap-keyring": "npm:^24.2.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
     "@metamask/keyring-internal-snap-client": "npm:^11.1.1"
     "@metamask/keyring-snap-sdk": "npm:^10.0.1"
@@ -9132,7 +9132,7 @@ __metadata:
   resolution: "@metamask/watch-only-account-service@workspace:packages/watch-only-account-service"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/keyring-api": "npm:^24.3.0"
+    "@metamask/keyring-api": "npm:^24.4.0"
     "@metamask/keyring-controller": "npm:^28.3.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@typescript/native": "npm:typescript@^7.0.2"
