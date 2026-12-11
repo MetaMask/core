@@ -58,7 +58,7 @@
     "@metamask/connectivity-controller": "^1.0.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/eth-block-tracker": "^16.1.0",
-    "@metamask/eth-json-rpc-infura": "^10.3.0",
+    "@metamask/eth-json-rpc-infura": "^11.0.0",
     "@metamask/eth-json-rpc-middleware": "^26.1.0",
     "@metamask/eth-json-rpc-provider": "^7.1.0",
     "@metamask/eth-query": "^4.0.0",
