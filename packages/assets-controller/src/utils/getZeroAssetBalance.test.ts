@@ -17,6 +17,13 @@ const STELLAR_NATIVE_ZERO = {
     spendableBalance: '0',
   },
 };
+const XRPL_NATIVE_ZERO = {
+  amount: '0',
+  metadata: {
+    minimumReserveBalance: '0',
+    spendableBalance: '0',
+  },
+};
 const STELLAR_TOKEN_ZERO = {
   amount: '0',
   metadata: {
@@ -44,7 +51,7 @@ describe('getZeroNativeAssetBalance', () => {
 
   it('seeds XRPL natives with zero spendable and reserve metadata', () => {
     expect(getZeroNativeAssetBalance(XRPL_MAINNET)).toStrictEqual(
-      STELLAR_NATIVE_ZERO,
+      XRPL_NATIVE_ZERO,
     );
   });
 
@@ -93,7 +100,7 @@ describe('getZeroAssetBalance', () => {
 
   it('routes XRPL natives from NATIVE_ASSETS to the native zero', () => {
     expect(getZeroAssetBalance('xrpl:0/slip44:144')).toStrictEqual(
-      STELLAR_NATIVE_ZERO,
+      XRPL_NATIVE_ZERO,
     );
   });
 
@@ -134,7 +141,7 @@ describe('getDefaultNativeAssetBalance', () => {
 
   it('seeds XRPL natives with zero spendable and reserve metadata', () => {
     expect(getDefaultNativeAssetBalance('xrpl:0/slip44:144')).toStrictEqual(
-      STELLAR_NATIVE_ZERO,
+      XRPL_NATIVE_ZERO,
     );
   });
 

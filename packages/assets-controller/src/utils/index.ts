@@ -30,6 +30,8 @@ export {
   getZeroTokenAssetBalance,
   STELLAR_NATIVE_ZERO_BALANCE_METADATA,
   STELLAR_TOKEN_ZERO_BALANCE_METADATA,
+  XRPL_NATIVE_ZERO_BALANCE_METADATA,
+  XRPL_TOKEN_ZERO_BALANCE_METADATA,
 } from './getZeroAssetBalance.js';
 export {
   buildNativeAssetsFromConstant,

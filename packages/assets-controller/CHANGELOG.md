@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add Ripple mainnet (`xrpl:0`) native asset to `NATIVE_ASSETS`, XRPL zero-balance metadata for natives/IOUs, and `xrpl` to the Snaps → AssetsController migration namespaces (`networkAssetsSnapsMigrationXrpl`) ([#12025](https://github.com/MetaMask/core/pull/12025))
+- Add Ripple mainnet (`xrpl:0`) native asset to `NATIVE_ASSETS` and XRPL zero-balance metadata for natives/IOUs ([#12025](https://github.com/MetaMask/core/pull/12025))
 
 ### Changed
 
