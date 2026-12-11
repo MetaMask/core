@@ -14,7 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import {
+  AutorampDestinationConflictError,
   AutorampStatus,
+  buildAutorampRequest,
   buildBrazilMusdAutorampRequest,
 } from './autorampAccount.js';
 import { MONEY_HEADLESS_ALL_PROVIDERS_FLAG_KEY } from './featureFlags.js';
@@ -10790,6 +10792,147 @@ describe('RampsController', () => {
       });
     });
 
+    it('uses a destination-specific idempotency key for EUR creates', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        await controller.createAutoramp(buildAutorampRequest('0xAbC', 'EUR'));
+
+        expect(createAutoramp).toHaveBeenCalledWith(expect.anything(), {
+          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc',
+        });
+      });
+    });
+
+    it('keys EUR to USDC and EUR to mUSD separately for one wallet', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        await controller.createAutoramp(buildAutorampRequest('0xAbC', 'EUR'));
+        await controller.createAutoramp(
+          buildAutorampRequest('0xAbC', 'EUR', {
+            token: 'mUSD',
+            blockchain: 'Monad',
+          }),
+        );
+
+        expect(createAutoramp).toHaveBeenNthCalledWith(1, expect.anything(), {
+          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc',
+        });
+        expect(createAutoramp).toHaveBeenNthCalledWith(2, expect.anything(), {
+          idempotencyKey: 'eur-musd-monad:cust-99:0xabc',
+        });
+      });
+    });
+
+    it('falls back to the fiat default destination when the body has none', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        await controller.createAutoramp({
+          source_currencies: [{ type: 'Fiat', code: 'EUR' }],
+          recipient_account: { address: '0xAbC' },
+        });
+
+        expect(createAutoramp).toHaveBeenCalledWith(expect.anything(), {
+          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc',
+        });
+      });
+    });
+
+    it('leaves terminal route ids out of the key when the stored route differs', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const terminal = (
+          id: string,
+          route: {
+            sourceCurrency?: string;
+            destination?: { token: string; blockchain: string };
+          },
+        ) => ({
+          id,
+          customerId: 'cust-99',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Cancelled,
+          lastSeenStatus: AutorampStatus.Cancelled,
+          updatedAt: 1,
+          ...route,
+        });
+        controller.addAutoramp(
+          terminal('ar-eur-musd', {
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          }),
+        );
+        controller.addAutoramp(
+          terminal('ar-eur-usdc', {
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        );
+        controller.addAutoramp(terminal('ar-legacy', {}));
+
+        await controller.createAutoramp(buildAutorampRequest('0xAbC', 'EUR'));
+
+        expect(createAutoramp).toHaveBeenCalledWith(expect.anything(), {
+          idempotencyKey:
+            'eur-usdc-monad:cust-99:0xabc:ar-eur-usdc:ar-legacy',
+        });
+      });
+    });
+
     it('resolves the caller customer via NeoBankService:getCustomer without reading session profile', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         const getCustomer = vi.fn().mockResolvedValue({ id: 'cust-canonical' });
@@ -10939,6 +11082,127 @@ describe('RampsController', () => {
         ).rejects.toThrow(
           /Autoramp creation returned HTTP 409 \(already exists\), but no matching autoramp was found for wallet 0xabc/u,
         );
+      });
+    });
+
+    it('returns a route with an unknown destination on 409 instead of throwing', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        // A row persisted before the cursor carried the destination.
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-legacy',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const created = await controller.createAutoramp(
+          buildAutorampRequest('0xabc', 'EUR'),
+        );
+
+        expect(created.id).toBe('ar-legacy');
+      });
+    });
+
+    it('throws a destination conflict when the stored route funds another token', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-eur-musd',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const error = await controller
+          .createAutoramp(buildAutorampRequest('0xabc', 'EUR'))
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(AutorampDestinationConflictError);
+        expect(error).toMatchObject({
+          existingAutorampId: 'ar-eur-musd',
+          existing: {
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+          requested: {
+            sourceCurrency: 'eur',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          },
+        });
+        expect((error as Error).message).not.toContain('0xabc');
+      });
+    });
+
+    it('throws a destination conflict when the stored route is for another fiat', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'BRL',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        await expect(
+          controller.createAutoramp(buildAutorampRequest('0xabc', 'EUR')),
+        ).rejects.toMatchObject({
+          name: 'AutorampDestinationConflictError',
+          existingAutorampId: 'ar-brl',
+          existing: { sourceCurrency: 'BRL' },
+        });
       });
     });
 
