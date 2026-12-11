@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `OnboardingVendorState.stepReadFailed`, which is set to `true` when a step read fails and cleared on the next successful read. It is not persisted ([#12124](https://github.com/MetaMask/core/pull/12124))
+- Add an optional `silent` parameter to `VendorOnboardingController.refreshStep`. When `true`, a failed read does not set `stepReadFailed` ([#12124](https://github.com/MetaMask/core/pull/12124))
+
 ## [6.0.1]
 
 ### Fixed

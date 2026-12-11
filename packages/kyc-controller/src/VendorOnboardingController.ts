@@ -106,6 +106,11 @@ export type OnboardingVendorState = {
    * pages. They wait here until a session exists to receive them.
    */
   pendingConsents: PendingSessionConsents | null;
+  /**
+   * Whether the last non-silent step read failed. Not persisted: cleared on
+   * the next successful step read or restart.
+   */
+  stepReadFailed?: boolean;
 };
 
 /**
@@ -177,10 +182,12 @@ function withoutStepMetadata(
   vendors: VendorOnboardingControllerState['vendors'],
 ): Json {
   return Object.fromEntries(
-    Object.entries(vendors).map(([vendor, entry]) => [
-      vendor,
-      entry.step ? { ...entry, step: { id: entry.step.id } } : entry,
-    ]),
+    Object.entries(vendors).map(
+      ([vendor, { stepReadFailed: _stepReadFailed, ...entry }]) => [
+        vendor,
+        entry.step ? { ...entry, step: { id: entry.step.id } } : entry,
+      ],
+    ),
   );
 }
 
@@ -406,14 +413,18 @@ export class VendorOnboardingController extends BaseController<
    *
    * @param params - The parameters.
    * @param params.vendor - The vendor.
+   * @param params.silent - When `true`, a failed read does not set
+   * `stepReadFailed` on state. Use for background polls.
    * @returns The step.
    */
   async refreshStep({
     vendor,
+    silent = false,
   }: {
     vendor: OnboardingVendor;
+    silent?: boolean;
   }): Promise<KycStepObject> {
-    const { step } = await this.#readStepInfo(vendor);
+    const { step } = await this.#readStepInfo(vendor, { silent });
     return step;
   }
 
@@ -1218,11 +1229,16 @@ export class VendorOnboardingController extends BaseController<
    * @param options - The options.
    * @param options.supersede - Whether to start a new read instead of joining
    * one already in flight. Defaults to `false`.
+   * @param options.silent - When `true`, a failed read does not set
+   * `stepReadFailed` on state. Defaults to `false`.
    * @returns What kyc-api answered with.
    */
   async #readStepInfo(
     vendor: OnboardingVendor,
-    { supersede = false }: { supersede?: boolean } = {},
+    {
+      supersede = false,
+      silent = false,
+    }: { supersede?: boolean; silent?: boolean } = {},
   ): Promise<KycStepInfo> {
     const inflight = this.#readStepPromises[vendor];
     if (!supersede && inflight) {
@@ -1245,9 +1261,15 @@ export class VendorOnboardingController extends BaseController<
             step: answer.step,
             status: answer.status,
             reasons: answer.reasons,
+            stepReadFailed: false,
           });
         }
         return answer;
+      } catch (error) {
+        if (!silent && this.#readStepPromises[vendor] === read) {
+          this.#write(vendor, { stepReadFailed: true });
+        }
+        throw error;
       } finally {
         if (this.#readStepPromises[vendor] === read) {
           delete this.#readStepPromises[vendor];
@@ -1297,11 +1319,15 @@ export class VendorOnboardingController extends BaseController<
   ): void {
     this.update((state) => {
       // Fills in fields an entry saved before they existed.
-      state.vendors[vendor] = {
+      const next: OnboardingVendorState = {
         ...getDefaultVendorState(),
         ...state.vendors[vendor],
         ...patch,
       };
+      if (!next.stepReadFailed) {
+        delete next.stepReadFailed;
+      }
+      state.vendors[vendor] = next;
     });
     this.#syncDecisionPoll(vendor);
   }
@@ -1373,7 +1399,7 @@ export class VendorOnboardingController extends BaseController<
     poll: DecisionPoll,
     schedule: () => void,
   ): void {
-    this.#readStepInfo(vendor)
+    this.#readStepInfo(vendor, { silent: true })
       .then(() => {
         this.#continueDecisionPoll(poll, schedule);
       })

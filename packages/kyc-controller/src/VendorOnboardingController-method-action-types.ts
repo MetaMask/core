@@ -12,6 +12,8 @@ import type { VendorOnboardingController } from './VendorOnboardingController.js
  *
  * @param params - The parameters.
  * @param params.vendor - The vendor.
+ * @param params.silent - When `true`, a failed read does not set
+ * `stepReadFailed` on state. Use for background polls.
  * @returns The step.
  */
 export type VendorOnboardingControllerRefreshStepAction = {
