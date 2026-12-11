@@ -4221,7 +4221,10 @@ export class RampsController extends BaseController<
         if (conflicting) {
           throw new AutorampDestinationConflictError({
             existingAutorampId: conflicting.id,
-            existing: conflicting,
+            existing: {
+              sourceCurrency: conflicting.sourceCurrency,
+              destination: conflicting.destination,
+            },
             requested: requestedRoute,
           });
         }
