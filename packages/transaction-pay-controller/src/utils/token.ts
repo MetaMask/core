@@ -201,6 +201,23 @@ export function isPerpsBalanceAsset(assetId: string | undefined): boolean {
 }
 
 /**
+ * Check if an asset is a non-EVM asset in `AssetsController`, such as a Solana
+ * token, rather than an EVM asset or a perps balance.
+ *
+ * @param assetId - CAIP-19 asset type, if any.
+ * @returns Whether the asset is a non-EVM asset.
+ */
+export function isNonEvmAsset(
+  assetId: CaipAssetType | undefined,
+): assetId is CaipAssetType {
+  if (!assetId || getEvmAsset(assetId)) {
+    return false;
+  }
+
+  return !isPerpsBalanceAsset(assetId);
+}
+
+/**
  * CAIP-19 asset type of Arbitrum USDC, which stands in for the Hyperliquid
  * perps balance where the quote request needs an EVM asset.
  */
