@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/transaction-controller` from `^74.8.0` to `^74.9.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
+- Bump `@metamask/snaps-sdk` from `^11.2.0` to `^13.1.0` ([#12037](https://github.com/MetaMask/core/pull/12037))
 
 ## [7.0.0]
 
