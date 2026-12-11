@@ -172,7 +172,7 @@ export type NeoBankAutorampResponse = {
    * create, so it is the authoritative destination of a stored route.
    */
   // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
-  destination_currency?: { token?: string; blockchain?: string };
+  destination_currency?: { type?: string; token?: string; blockchain?: string };
   /**
    * Reference senders must include on transfers when the autoramp uses
    * pay-by-reference. Absent or null otherwise.
