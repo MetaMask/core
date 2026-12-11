@@ -451,17 +451,20 @@ export type RampsControllerAddAutorampAction = {
  * {@link RampsController.resolveAutorampCustomerId} and injected into the
  * request (any caller-supplied `customer_id` is overwritten). The caller
  * supplies the fiat body. When that body names a source fiat and a
- * recipient wallet, the idempotency key is derived from that fiat
- * (`brl-musd-monad` or `usd-musd-monad`), the customer, the wallet, and
- * rejected or cancelled autoramp ids. A caller-supplied key is used only
- * when the body has no source fiat or recipient address.
+ * recipient wallet, the idempotency key is derived from the `(fiat,
+ * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
+ * the wallet, and rejected or cancelled autoramp ids for that same route. A
+ * caller-supplied key is used only when the body has no source fiat or
+ * recipient address. The destination comes from the body, or from
+ * {@link getDefaultAutorampDestination} when the body has none.
  *
  * When the create returns HTTP 409 (conflict), the method refetches the
- * autoramp list and returns a matching existing autoramp if one is found
- * for the same customer and recipient address. Source currency mismatches
- * do not prevent the match, so an existing BRL autoramp matches a USD create
- * request for the same wallet. When no matching autoramp is found after a
- * 409, an error is thrown with a descriptive message.
+ * autoramp list and returns the route stored for the same customer, wallet
+ * and `(fiat, destination)` route, or a route whose stored fiat or
+ * destination is unknown. A candidate whose stored fiat or destination is
+ * known and differs throws {@link AutorampDestinationConflictError}. When no
+ * candidate is found for the wallet after a 409, an error is thrown with a
+ * descriptive message.
  *
  * @param request - CreateAutoramp payload, including the source fiat.
  * @param options - Optional idempotency key forwarded when the body does
@@ -500,6 +503,16 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * `needs_source_currency` only when
  * `GET /neobank/customers/{external_id}/external` reports
  * `status: 'Active'`. Any other customer status returns `not_ready`.
+ *
+ * A route the caller names with `sourceCurrency` and `destination` makes
+ * "usable" mean a route for that `(fiat, destination)`: a stored route for
+ * another fiat or token is not usable, while a stored route whose fiat or
+ * destination is unknown is. When the caller names a route the cursor cannot
+ * confirm yet, this lists autoramps once even without `refreshAutoramps`, so
+ * rows persisted before the cursor carried the route can learn it. A route
+ * the remote still omits is accepted, and the list is not fetched again for
+ * it in this session.
+ *
  * It does not sign, post a self-hosted address, create an autoramp, or start
  * KYC polling.
  *
@@ -513,6 +526,10 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * @param params.refreshAutoramps - When true, replace the autoramp cursor
  * from `GET /neobank/autoramps` unless a usable route is already stored.
  * Defaults to false.
+ * @param params.sourceCurrency - Fiat code the usable route must serve. When
+ * absent, any stored fiat matches.
+ * @param params.destination - Token and chain the usable route must fund.
+ * When absent, any stored destination matches.
  * @returns Independent KYC and autoramp facts for the current customer.
  */
 export type RampsControllerHydrateVbaOnboardingAction = {
