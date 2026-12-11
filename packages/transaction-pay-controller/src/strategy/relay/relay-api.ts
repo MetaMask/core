@@ -1,10 +1,14 @@
 import { createModuleLogger } from '@metamask/utils';
 
-import { CLIENT_ID_HEADER } from '../../constants.js';
+import {
+  AMOUNT_TOO_HIGH_ERROR_CODE,
+  CLIENT_ID_HEADER,
+} from '../../constants.js';
 import type { TransactionPayClientId } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type { TransactionPayControllerMessenger } from '../../types.js';
 import { getFeatureFlags } from '../../utils/feature-flags.js';
+import { QuoteError } from '../../utils/validation.js';
 import { RELAY_STATUS_URL } from './constants.js';
 import type {
   RelayExecuteRequest,
@@ -15,6 +19,14 @@ import type {
 } from './types.js';
 
 const log = createModuleLogger(projectLogger, 'relay-api');
+
+/** Error body returned by the Relay proxy on non-OK responses. */
+type RelayErrorBody = {
+  error?: string;
+  errorCode?: string;
+  maxAmountUsd?: unknown;
+  message?: string;
+};
 
 /**
  * Fetch a quote from the Relay API.
@@ -31,12 +43,17 @@ export async function fetchRelayQuote(
 ): Promise<RelayQuote> {
   const { relayQuoteUrl } = getFeatureFlags(messenger);
 
-  const response = await relayFetch(messenger, relayQuoteUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
+  const response = await relayFetch(
+    messenger,
+    relayQuoteUrl,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    },
+    getQuoteError,
+  );
 
   const quote = (await response.json()) as RelayQuote;
   quote.request = body;
@@ -93,12 +110,16 @@ export async function getRelayStatus(
  * @param messenger - Controller messenger.
  * @param url - The Relay endpoint to fetch.
  * @param init - Fetch init options.
+ * @param getError - Optional mapper returning a specific error for a non-OK
+ * response body, falling back to the default error when it returns
+ * `undefined`.
  * @returns The successful response.
  */
 async function relayFetch(
   messenger: TransactionPayControllerMessenger,
   url: string,
   init?: RequestInit,
+  getError?: (body: RelayErrorBody | undefined) => Error | undefined,
 ): Promise<Response> {
   const clientId = getClientId(messenger);
 
@@ -109,18 +130,20 @@ async function relayFetch(
   const response = await fetch(url, { ...init, ...(headers && { headers }) });
 
   if (!response.ok) {
-    let detail: string | undefined;
+    let body: RelayErrorBody | undefined;
     try {
-      const body = (await response.json()) as {
-        message?: string;
-        error?: string;
-      };
-      detail = body.message ?? body.error;
+      body = (await response.json()) as RelayErrorBody | undefined;
     } catch {
       // Body wasn't JSON; fall through to status-only error.
     }
-    throw new Error(
-      detail ? `${response.status} - ${detail}` : String(response.status),
+
+    const detail = body?.message ?? body?.error;
+
+    throw (
+      getError?.(body) ??
+      new Error(
+        detail ? `${response.status} - ${detail}` : String(response.status),
+      )
     );
   }
 
@@ -145,4 +168,27 @@ function getClientId(
     log('Failed to retrieve client ID', error);
     return undefined;
   }
+}
+
+/**
+ * Map a Relay proxy quote error body to a quote error, so an amount above the
+ * maximum reaches clients with the limit.
+ *
+ * @param body - Error response body, if it was JSON.
+ * @returns The quote error, or `undefined` for other errors.
+ */
+function getQuoteError(body: RelayErrorBody | undefined): Error | undefined {
+  if (body?.errorCode !== AMOUNT_TOO_HIGH_ERROR_CODE) {
+    return undefined;
+  }
+
+  const { maxAmountUsd, message } = body;
+
+  return new QuoteError({
+    ...(typeof maxAmountUsd === 'number' && Number.isFinite(maxAmountUsd)
+      ? { maxAmountUsd }
+      : {}),
+    message: message ?? 'Amount too high',
+    reason: 'amount-too-high',
+  });
 }

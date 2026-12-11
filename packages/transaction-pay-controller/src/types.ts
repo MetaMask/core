@@ -562,6 +562,7 @@ export type TransactionPaySourceAmount = {
  * and `detail` on {@link QuoteErrorInfo}.
  */
 export type QuoteErrorReason =
+  | 'amount-too-high'
   /**
    * @deprecated No longer emitted. An unreadable live balance is treated as
    * unknown rather than insufficient, so it no longer blocks the quote. Kept
@@ -581,6 +582,15 @@ export type QuoteErrorReason =
  * is a machine-readable discriminator for analytics and tests.
  */
 export type QuoteErrorInfo = {
+  /**
+   * CAIP-19 source assets that support a higher amount into the same target,
+   * for clients to suggest. Only set for `amount-too-high`.
+   */
+  alternativeSourceAssets?: CaipAssetType[];
+
+  /** Maximum USD value of a single quote. Only set for `amount-too-high`. */
+  maxAmountUsd?: number;
+
   /** Short, display-ready summary of the failure. */
   message: string;
 

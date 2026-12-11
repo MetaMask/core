@@ -251,10 +251,14 @@ export function prepareLighterNativeEdit(
 
 /** Validate the actual signed response while preserving original transport bytes.
  * @param result - Untrusted bridge result.
- * @param tuple - Exact seven-position request.
+ * @param tuple - Exact seven-position request (plus optional trailing
+ * integrator attribution args).
  * @param apiKeyIndex - Captured initialized signer slot.
  * @param startedAt - Host time before signing.
  * @param completedAt - Host time after signing.
+ * @param integratorFee - The integrator attribution the edit signed, when
+ * one was attached; the signed transaction must then carry exactly those
+ * attributes, and a fee-free edit must carry none.
  * @returns Exact original payload plus validated dispatch identity.
  */
 export function decodeLighterModifyOrder(
@@ -263,13 +267,18 @@ export function decodeLighterModifyOrder(
   apiKeyIndex: number,
   startedAt: number,
   completedAt: number,
+  integratorFee?: {
+    integratorAccountIndex: number;
+    takerFeeTicks: number;
+    makerFeeTicks: number;
+  } | null,
 ): { txInfo: string; txHash: string; expiresAt: number } {
   const fail = (): never => {
     throw new Error('Lighter native edit signer response is invalid');
   };
   if (
     !Array.isArray(tuple) ||
-    tuple.length !== 7 ||
+    (tuple.length !== 7 && tuple.length !== 10) ||
     !Number.isSafeInteger(tuple[0]) ||
     tuple[0] < 0 ||
     tuple[0] > Number(LIGHTER_MAX_BASE_AMOUNT) ||
@@ -325,12 +334,51 @@ export function decodeLighterModifyOrder(
   };
   if (
     Object.keys(tx).sort().join(',') !==
-      [...Object.keys(expected), 'ExpiredAt', 'Sig', 'L2TxAttributes']
-        .sort()
-        .join(',') ||
-    tx.L2TxAttributes !== null
+    [...Object.keys(expected), 'ExpiredAt', 'Sig', 'L2TxAttributes']
+      .sort()
+      .join(',')
   ) {
     return fail();
+  }
+  // The integrator attribution is transaction-level (`L2TxAttributes`,
+  // keyed by the venue's attribute type): a fee-free edit carries none,
+  // and an edit that attached one must carry exactly the ticks it signed.
+  if (integratorFee === undefined || integratorFee === null) {
+    if (tx.L2TxAttributes !== null) {
+      return fail();
+    }
+  } else {
+    const attributes = tx.L2TxAttributes;
+    if (
+      typeof attributes !== 'object' ||
+      attributes === null ||
+      Array.isArray(attributes)
+    ) {
+      return fail();
+    }
+    const attr = attributes as Record<string, unknown>;
+    const wantedAttributes = {
+      1: integratorFee.integratorAccountIndex,
+      2: integratorFee.takerFeeTicks,
+      3: integratorFee.makerFeeTicks,
+    } as Record<string, number>;
+    if (
+      Object.keys(attr).sort().join(',') !==
+      Object.keys(wantedAttributes).sort().join(',')
+    ) {
+      return fail();
+    }
+    for (const [key, wanted] of Object.entries(wantedAttributes)) {
+      const actual = attr[key];
+      if (
+        typeof actual !== 'number' ||
+        !Number.isSafeInteger(actual) ||
+        actual < 0 ||
+        BigInt(actual) !== BigInt(wanted)
+      ) {
+        return fail();
+      }
+    }
   }
   for (const [key, wanted] of Object.entries(expected)) {
     const actual = tx[key];

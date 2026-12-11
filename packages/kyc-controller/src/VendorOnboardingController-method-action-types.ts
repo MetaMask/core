@@ -235,6 +235,43 @@ export type VendorOnboardingControllerSendEmailOtpAction = {
 };
 
 /**
+ * Asks Kalshi to send the existing account's MFA code, on
+ * `kalshi_mfa_challenge`. Kalshi picks where it goes. Call it again to
+ * resend: each call signs a new `users/link/challenge`. Nothing here limits
+ * how often it is called; the relay answers a send within 30 seconds of
+ * the last one with `429 vendor_rate_limited`.
+ *
+ * @param params - The parameters.
+ * @param params.vendor - The vendor. Only `kalshi` has this step.
+ * @returns The step once the code is sent. On `kalshi_mfa_challenge` its
+ * `metadata` says where the code went, when kyc-api reports it. This
+ * resolves whenever the send itself succeeded. If the step read after the
+ * send fails, the error goes to the messenger's `captureException` and this
+ * returns the last known `kalshi_mfa_challenge` step, which has no
+ * `metadata` when no earlier read brought it. Call {@link refreshStep} to
+ * retry the read.
+ */
+export type VendorOnboardingControllerSendVendorMfaOtpAction = {
+  type: `VendorOnboardingController:sendVendorMfaOtp`;
+  handler: VendorOnboardingController['sendVendorMfaOtp'];
+};
+
+/**
+ * Verifies the existing Kalshi account's MFA code, on
+ * `kalshi_mfa_challenge`. A wrong or expired code fails with
+ * `otp_incorrect` and the step stays where it is.
+ *
+ * @param params - The parameters.
+ * @param params.vendor - The vendor. Only `kalshi` has this step.
+ * @param params.code - The code from the user.
+ * @returns The next step.
+ */
+export type VendorOnboardingControllerVerifyVendorMfaOtpAction = {
+  type: `VendorOnboardingController:verifyVendorMfaOtp`;
+  handler: VendorOnboardingController['verifyVendorMfaOtp'];
+};
+
+/**
  * Forgets what the phone saved, for one vendor or all of them. kyc-api
  * keeps the session and what it holds, so the next refresh brings that
  * step back. What only the phone knew is gone: MFA done before a session,
@@ -265,4 +302,6 @@ export type VendorOnboardingControllerMethodActions =
   | VendorOnboardingControllerVerifyPhoneOtpAction
   | VendorOnboardingControllerVerifyEmailOtpAction
   | VendorOnboardingControllerSendEmailOtpAction
+  | VendorOnboardingControllerSendVendorMfaOtpAction
+  | VendorOnboardingControllerVerifyVendorMfaOtpAction
   | VendorOnboardingControllerResetAction;

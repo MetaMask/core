@@ -404,6 +404,24 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.exchangeAccountNotFound',
     defaultMessage: 'Add funds to your account before placing an order',
   },
+  [PERPS_ERROR_CODES.ACCOUNT_TIER_CAP_REACHED]: {
+    key: 'perps.errors.accountTierCapReached',
+    defaultMessage:
+      "This account has reached its tier's trading limit. Existing positions can still be closed or reduced.",
+  },
+  [PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED]: {
+    key: 'perps.errors.integratorApprovalRequired',
+    defaultMessage: 'Trading fee approval is still pending. Try again shortly.',
+  },
+  [PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_SLOTS_FULL]: {
+    key: 'perps.errors.integratorApprovalSlotsFull',
+    defaultMessage:
+      'Your account has approved the maximum number of partners. Revoke one to continue.',
+  },
+  [PERPS_ERROR_CODES.INTEGRATOR_FEE_REJECTED]: {
+    key: 'perps.errors.integratorFeeRejected',
+    defaultMessage: 'The trading fee was not accepted. Try again.',
+  },
   [PERPS_ERROR_CODES.EXCHANGE_MULTI_SIG_REQUIRED]: {
     key: 'perps.errors.exchangeMultiSigRequired',
     defaultMessage: 'This account needs its multi-signature signers to trade',

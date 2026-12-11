@@ -2522,7 +2522,7 @@ describe('LighterProvider', () => {
           message =
             failure === 'wrong-wallet'
               ? 'not owned'
-              : 'type could not be verified';
+              : 'not a verifiable account kind';
           built.clientInstance.getAccountsByL1Address.mockResolvedValue({
             code: 200,
             subAccounts: [

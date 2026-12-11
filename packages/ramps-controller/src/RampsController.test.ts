@@ -10689,19 +10689,10 @@ describe('RampsController', () => {
       });
     });
 
-    it('injects the Profile Sync customer id and applies the created autoramp', async () => {
+    it('strips any caller-supplied customer_id and applies the created autoramp', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: 'profile-1',
-            canonicalProfileId: 'canonical-1',
-            metaMetricsId: 'mm-1',
-          }),
-        );
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
+          'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
         const createAutoramp = vi.fn().mockResolvedValue({
@@ -10721,7 +10712,7 @@ describe('RampsController', () => {
         );
 
         expect(createAutoramp).toHaveBeenCalledWith(
-          { foo: 'bar', customer_id: 'cust-99' },
+          { foo: 'bar' },
           { idempotencyKey: 'idem-1' },
         );
         expect(created.id).toBe('ar-new');
@@ -10743,7 +10734,7 @@ describe('RampsController', () => {
           }),
         );
         rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
+          'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
         const createAutoramp = vi.fn().mockResolvedValue({
@@ -10781,7 +10772,6 @@ describe('RampsController', () => {
         expect(createAutoramp).toHaveBeenNthCalledWith(
           1,
           expect.objectContaining({
-            customer_id: 'cust-99',
             source_currencies: [{ type: 'Fiat', code: 'BRL' }],
           }),
           {
@@ -10791,7 +10781,6 @@ describe('RampsController', () => {
         expect(createAutoramp).toHaveBeenNthCalledWith(
           2,
           expect.objectContaining({
-            customer_id: 'cust-99',
             source_currencies: [{ type: 'Fiat', code: ' USD ' }],
           }),
           {
@@ -10801,23 +10790,12 @@ describe('RampsController', () => {
       });
     });
 
-    it('prefers canonicalProfileId when resolving the external customer id', async () => {
+    it('resolves the caller customer via NeoBankService:getCustomer without reading session profile', async () => {
       await withController(async ({ controller, rootMessenger }) => {
+        const getCustomer = vi.fn().mockResolvedValue({ id: 'cust-canonical' });
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: 'profile-1',
-            canonicalProfileId: 'canonical-1',
-            metaMetricsId: 'mm-1',
-          }),
-        );
-        const getCustomerByExternalId = vi
-          .fn()
-          .mockResolvedValue({ id: 'cust-canonical' });
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
-          getCustomerByExternalId,
+          'NeoBankService:getCustomer',
+          getCustomer,
         );
         const createAutoramp = vi.fn().mockResolvedValue({
           id: 'ar-new',
@@ -10832,23 +10810,14 @@ describe('RampsController', () => {
 
         await controller.createAutoramp({});
 
-        expect(getCustomerByExternalId).toHaveBeenCalledWith('canonical-1');
+        expect(getCustomer).toHaveBeenCalledWith();
       });
     });
 
-    it('throws when no mapped external customer is available', async () => {
+    it('throws when no MoonPay customer exists for the caller', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () =>
-            ({
-              identifierId: 'id-1',
-              profileId: 'profile-1',
-              metaMetricsId: 'mm-1',
-            }) as never,
-        );
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
+          'NeoBankService:getCustomer',
           async () => null,
         );
         const createAutoramp = vi.fn();
@@ -10858,73 +10827,160 @@ describe('RampsController', () => {
         );
 
         await expect(controller.createAutoramp({})).rejects.toThrow(
-          /no MoonPay customer is mapped to external id "profile-1"/u,
+          /no MoonPay customer exists for the signed-in caller/u,
         );
         expect(createAutoramp).not.toHaveBeenCalled();
       });
     });
 
-    it('throws when the wallet is not signed in to Profile Sync', async () => {
+    it('handles 409 conflict by refetching and returning the matching autoramp', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: '',
-            canonicalProfileId: '',
-            metaMetricsId: 'mm-1',
-          }),
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
         );
-        const getCustomerByExternalId = vi.fn();
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
-          getCustomerByExternalId,
-        );
-        const createAutoramp = vi.fn();
+
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
           createAutoramp,
         );
 
-        await expect(controller.createAutoramp({})).rejects.toThrow(
-          /wallet is not signed in to Profile Sync/u,
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-existing',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
         );
-        expect(getCustomerByExternalId).not.toHaveBeenCalled();
-        expect(createAutoramp).not.toHaveBeenCalled();
+
+        const created = await controller.createAutoramp(
+          buildBrazilMusdAutorampRequest('0xabc'),
+        );
+
+        expect(createAutoramp).toHaveBeenCalled();
+        expect(getAutoramps).toHaveBeenCalledWith();
+        expect(created.id).toBe('ar-existing');
+        expect(created.status).toBe(AutorampStatus.Approved);
       });
     });
 
-    it('falls back to profileId when canonicalProfileId is empty', async () => {
+    it('handles 409 conflict and matches autoramp despite different source currency', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: 'profile-1',
-            canonicalProfileId: '',
-            metaMetricsId: 'mm-1',
-          }),
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
         );
-        const getCustomerByExternalId = vi
+
+        const createAutoramp = vi
           .fn()
-          .mockResolvedValue({ id: 'cust-profile' });
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
-          getCustomerByExternalId,
-        );
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
-          async () => ({
-            id: 'ar-new',
-            customerId: 'cust-profile',
-            walletAddress: '0xabc',
-            status: AutorampStatus.Created,
-          }),
+          createAutoramp,
         );
 
-        await controller.createAutoramp({});
+        // Existing autoramp is BRL, but we're trying to create USD
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
 
-        expect(getCustomerByExternalId).toHaveBeenCalledWith('profile-1');
+        const usdRequest = {
+          ...buildBrazilMusdAutorampRequest('0xabc'),
+          source_currencies: [{ type: 'Fiat', code: 'USD' }],
+        };
+        const created = await controller.createAutoramp(usdRequest);
+
+        expect(created.id).toBe('ar-brl');
+        expect(created.status).toBe(AutorampStatus.Approved);
+      });
+    });
+
+    it('throws descriptive error when 409 occurs but no matching autoramp is found', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        // List returns no autoramps
+        const getAutoramps = vi.fn().mockResolvedValue([]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        await expect(
+          controller.createAutoramp(buildBrazilMusdAutorampRequest('0xabc')),
+        ).rejects.toThrow(
+          /Autoramp creation returned HTTP 409 \(already exists\), but no matching autoramp was found for wallet 0xabc/u,
+        );
+      });
+    });
+
+    it('prefers usable autoramp over terminal one on 409', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-cancelled',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Cancelled,
+          },
+          {
+            id: 'ar-approved',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const created = await controller.createAutoramp(
+          buildBrazilMusdAutorampRequest('0xabc'),
+        );
+
+        expect(created.id).toBe('ar-approved');
       });
     });
 
@@ -11541,7 +11597,7 @@ describe('RampsController', () => {
         handlers.clearState as never,
       );
       rootMessenger.registerActionHandler(
-        'NeoBankService:getCustomerByExternalId' as never,
+        'NeoBankService:getCustomer' as never,
         handlers.getCustomerByExternalId as never,
       );
       rootMessenger.registerActionHandler(
@@ -11976,9 +12032,7 @@ describe('RampsController', () => {
         expect(registerWallet).not.toHaveBeenCalled();
         expect(createAutoramp).not.toHaveBeenCalled();
         expect(controller.state.vbaAutorampListFetchedAt).toBeNull();
-        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith(
-          CANONICAL_PROFILE_ID,
-        );
+        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith();
       });
     });
 
@@ -12107,9 +12161,7 @@ describe('RampsController', () => {
 
             expect(handlers.signPersonalMessage).not.toHaveBeenCalled();
             expect(createAutoramp).not.toHaveBeenCalled();
-            expect(handlers.getAutoramps).toHaveBeenCalledWith({
-              customerId: 'customer-1',
-            });
+            expect(handlers.getAutoramps).toHaveBeenCalledWith();
           },
         );
       },
@@ -12398,7 +12450,7 @@ describe('RampsController', () => {
         handlers.getSessionProfile,
       );
       rootMessenger.registerActionHandler(
-        'NeoBankService:getCustomerByExternalId',
+        'NeoBankService:getCustomer',
         handlers.getCustomerByExternalId,
       );
       rootMessenger.registerActionHandler(
@@ -12431,7 +12483,6 @@ describe('RampsController', () => {
           registration,
         });
         expect(handlers.getWalletRegistrationStatus).toHaveBeenCalledWith({
-          customerId: 'iron-customer-1',
           address: '0xabc',
         });
         expect(handlers.signPersonalMessage).not.toHaveBeenCalled();
@@ -12468,7 +12519,6 @@ describe('RampsController', () => {
         expect(handlers.registerSelfHostedWallet).toHaveBeenCalledWith(
           expect.objectContaining({
             address: '0xabc',
-            customerId: 'iron-customer-1',
             signature: '0xsig',
             idempotencyKey: expect.any(String),
           }),
@@ -12518,9 +12568,7 @@ describe('RampsController', () => {
 
         await controller.registerMoneyAccountWallet({ address: '0xabc' });
 
-        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith(
-          'canonical-1',
-        );
+        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith();
       });
     });
 

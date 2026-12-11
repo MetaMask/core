@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.0.0]
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
@@ -52,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Correct padding calculation so that every ciphertext is a multiple of 2048 bytes ([#11386](https://github.com/MetaMask/core/pull/11386))
 - Reject non-integer and unsafe-integer `chainId` and `nonce` values in `signEIP7702Authorization`, `recoverEIP7702Authorization`, and `hashEIP7702Authorization` ([#11392](https://github.com/MetaMask/core/pull/11392))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eth-sig-util@10.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eth-sig-util@11.0.0...HEAD
+[11.0.0]: https://github.com/MetaMask/core/compare/@metamask/eth-sig-util@10.0.1...@metamask/eth-sig-util@11.0.0
 [10.0.1]: https://github.com/MetaMask/core/compare/@metamask/eth-sig-util@10.0.0...@metamask/eth-sig-util@10.0.1
 [10.0.0]: https://github.com/MetaMask/core/releases/tag/@metamask/eth-sig-util@10.0.0
