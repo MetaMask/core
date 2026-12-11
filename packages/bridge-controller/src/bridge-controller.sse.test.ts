@@ -51,7 +51,10 @@ import {
 } from './utils/caip-formatters.js';
 import * as featureFlagUtils from './utils/feature-flags.js';
 import * as fetchUtils from './utils/fetch.js';
-import { AbortReason } from './utils/metrics/constants.js';
+import {
+  AbortReason,
+  UnifiedSwapBridgeEventName,
+} from './utils/metrics/constants.js';
 import { FeatureId } from './validators/feature-flags.js';
 import { validateQuoteResponseV1 } from './validators/quote-response-v1.js';
 import { QuoteStreamCompleteReason } from './validators/quote-stream-complete.js';
@@ -2053,6 +2056,120 @@ describe('BridgeController SSE', function () {
       );
     },
   );
+
+  it.each([
+    {
+      getShouldSendRequestFirst: undefined,
+      expectedOrder: [
+        UnifiedSwapBridgeEventName.InputChanged,
+        'fetchAssetPrices',
+        UnifiedSwapBridgeEventName.QuotesRequested,
+        'request',
+      ],
+    },
+    {
+      getShouldSendRequestFirst: (): boolean => true,
+      expectedOrder: [
+        'request',
+        UnifiedSwapBridgeEventName.InputChanged,
+        'fetchAssetPrices',
+        UnifiedSwapBridgeEventName.QuotesRequested,
+      ],
+    },
+  ])(
+    'sends the quote request before analytics and exchange rates only when getShouldSendRequestFirst returns true',
+    async ({ getShouldSendRequestFirst, expectedOrder }) => {
+      await withController(
+        { options: { getShouldSendRequestFirst } },
+        async ({ controller, fetchAssetPricesSpy }) => {
+          const order: string[] = [];
+          let quotesLastFetchedAtRequest: number | null | undefined;
+          trackMetaMetricsFn.mockImplementation((eventName: string) =>
+            order.push(eventName),
+          );
+          fetchAssetPricesSpy.mockImplementation(async () => {
+            order.push('fetchAssetPrices');
+            return {};
+          });
+          mockFetchFn.mockImplementation(async () => {
+            order.push('request');
+            quotesLastFetchedAtRequest = controller.state.quotesLastFetched;
+            return mockSseEventSource(mockBridgeQuotesNativeErc20V1);
+          });
+
+          await controller.updateBridgeQuoteRequestParams(
+            quoteRequest,
+            metricsContext,
+          );
+          vi.advanceTimersByTime(0);
+          await flushPromises();
+
+          expect([...new Set(order)]).toStrictEqual(expectedOrder);
+          expect(quotesLastFetchedAtRequest === null).toBe(
+            Boolean(getShouldSendRequestFirst),
+          );
+          expect(controller.state.quotesLastFetched).not.toBeNull();
+        },
+      );
+    },
+  );
+
+  it('tracks the same events with and without getShouldSendRequestFirst', async function () {
+    const trackEvents = async (
+      getShouldSendRequestFirst?: () => boolean,
+    ): Promise<unknown[]> =>
+      await withController(
+        { options: { getShouldSendRequestFirst } },
+        async ({ controller }) => {
+          trackMetaMetricsFn.mockClear();
+          mockFetchFn.mockImplementation(async () =>
+            mockSseEventSource(mockBridgeQuotesNativeErc20V1),
+          );
+          await controller.updateBridgeQuoteRequestParams(
+            quoteRequest,
+            metricsContext,
+          );
+          vi.advanceTimersByTime(0);
+          await flushPromises();
+          await controller.updateBridgeQuoteRequestParams(
+            { ...quoteRequest, srcTokenAmount: '2000000000000000000' },
+            metricsContext,
+          );
+          vi.advanceTimersByTime(0);
+          await flushPromises();
+          return trackMetaMetricsFn.mock.calls.filter(([eventName]) =>
+            [
+              UnifiedSwapBridgeEventName.InputChanged,
+              UnifiedSwapBridgeEventName.QuotesRequested,
+            ].includes(eventName as UnifiedSwapBridgeEventName),
+          );
+        },
+      );
+
+    const eventsWhenDisabled = await trackEvents();
+    const eventsWhenEnabled = await trackEvents((): boolean => true);
+
+    expect(eventsWhenDisabled.length).toBeGreaterThan(2);
+    expect(eventsWhenEnabled).toStrictEqual(eventsWhenDisabled);
+  });
+
+  it('tracks InputChanged events without a request when getShouldSendRequestFirst returns true and the request is invalid', async function () {
+    await withController(
+      { options: { getShouldSendRequestFirst: (): boolean => true } },
+      async ({ controller }) => {
+        await controller.updateBridgeQuoteRequestParams(
+          { ...quoteRequest, srcTokenAmount: undefined },
+          metricsContext,
+        );
+
+        expect(mockFetchFn).not.toHaveBeenCalled();
+        expect(trackMetaMetricsFn).toHaveBeenCalledWith(
+          UnifiedSwapBridgeEventName.InputChanged,
+          expect.anything(),
+        );
+      },
+    );
+  });
 
   it('does not reuse a pending first fetch after resetState', async function () {
     const getShouldFetchFirstQuoteImmediately = vi

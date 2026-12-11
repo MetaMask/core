@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
+- Add optional `getShouldSendRequestFirst` constructor option to `BridgeController` ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+  - When it returns true, the quote stream request is sent before the `InputChanged` and `QuotesRequested` events are tracked, exchange rates are fetched and the loading state is updated. Event properties are unchanged.
 
 ### Changed
 

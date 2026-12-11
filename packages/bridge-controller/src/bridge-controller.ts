@@ -327,7 +327,11 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
   readonly #getShouldYieldAfterFirstQuote?: () => boolean;
   readonly #getShouldFetchFirstQuoteImmediately?: () => boolean;
 
+  readonly #getShouldSendRequestFirst?: () => boolean;
+
   #initialFetch?: Promise<void>;
+
+  #pendingInputChangedEvents?: () => void;
 
   constructor({
     messenger,
@@ -342,6 +346,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     getUseAssetsControllerForRates,
     getShouldYieldAfterFirstQuote,
     getShouldFetchFirstQuoteImmediately,
+    getShouldSendRequestFirst,
   }: {
     messenger: BridgeControllerMessenger;
     state?: Partial<BridgeControllerState>;
@@ -369,6 +374,11 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     getShouldYieldAfterFirstQuote?: () => boolean;
     /** When it returns true, the first quote fetch starts without waiting for the first poll. */
     getShouldFetchFirstQuoteImmediately?: () => boolean;
+    /**
+     * When it returns true, the quote stream request is sent before the InputChanged and QuotesRequested
+     * events, the exchange rate fetch and the loading state update.
+     */
+    getShouldSendRequestFirst?: () => boolean;
   }) {
     super({
       name: BRIDGE_CONTROLLER_NAME,
@@ -395,6 +405,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     this.#getShouldYieldAfterFirstQuote = getShouldYieldAfterFirstQuote;
     this.#getShouldFetchFirstQuoteImmediately =
       getShouldFetchFirstQuoteImmediately;
+    this.#getShouldSendRequestFirst = getShouldSendRequestFirst;
 
     this.messenger.registerMethodActionHandlers(
       this,
@@ -429,12 +440,25 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     if (quoteRequestIndex >= quoteRequestCount) {
       return;
     }
-    this.#trackInputChangedEvents(
-      paramsToUpdate,
-      context.feature_id,
-      quoteRequestIndex,
-    );
+    const shouldSendRequestFirst = this.#getShouldSendRequestFirst?.();
+    const previousQuoteRequest = this.state.quoteRequest[quoteRequestIndex];
+    if (!shouldSendRequestFirst) {
+      this.#trackInputChangedEvents(
+        paramsToUpdate,
+        context.feature_id,
+        quoteRequestIndex,
+      );
+    }
     this.resetState(AbortReason.QuoteRequestUpdated, quoteRequestIndex);
+    if (shouldSendRequestFirst) {
+      this.#pendingInputChangedEvents = () =>
+        this.#trackInputChangedEvents(
+          paramsToUpdate,
+          context.feature_id,
+          quoteRequestIndex,
+          previousQuoteRequest,
+        );
+    }
     this.update((state) => {
       // Update only the specified quote request and keep the rest of the quote requests unchanged
       state.quoteRequest = state.quoteRequest
@@ -473,6 +497,8 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
           console.error,
         );
       }
+    } else {
+      this.#flushPendingInputChangedEvents();
     }
   };
 
@@ -771,6 +797,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
   ) => {
     this.stopAllPolling();
     this.#initialFetch = undefined;
+    this.#flushPendingInputChangedEvents();
     // If polling is stopped before quotes finish loading, track QuotesReceived
     if (this.state.quotesLoadingStatus === RequestStatus.LOADING && context) {
       this.trackUnifiedSwapBridgeEvent(
@@ -880,36 +907,48 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     const quoteTraceRequestId = uuid();
     const quoteAbortSignal = this.#abortController.signal;
 
-    this.#fetchAssetExchangeRates(quoteRequests).catch((error) =>
-      console.warn('Failed to fetch asset exchange rates', error),
-    );
+    const runPreRequestWork = () => {
+      this.#flushPendingInputChangedEvents();
 
-    this.trackUnifiedSwapBridgeEvent(
-      isAdvancedOrderFeatureId(context.feature_id)
-        ? AdvancedOrderMetricsEventName.QuotesRequested
-        : UnifiedSwapBridgeEventName.QuotesRequested,
-      context,
-    );
+      this.#fetchAssetExchangeRates(quoteRequests).catch((error) =>
+        console.warn('Failed to fetch asset exchange rates', error),
+      );
+
+      this.trackUnifiedSwapBridgeEvent(
+        isAdvancedOrderFeatureId(context.feature_id)
+          ? AdvancedOrderMetricsEventName.QuotesRequested
+          : UnifiedSwapBridgeEventName.QuotesRequested,
+        context,
+      );
+
+      this.update((state) => {
+        state.quoteFetchError = DEFAULT_BRIDGE_CONTROLLER_STATE.quoteFetchError;
+        state.tokenWarnings = DEFAULT_BRIDGE_CONTROLLER_STATE.tokenWarnings;
+        state.quoteStreamComplete =
+          DEFAULT_BRIDGE_CONTROLLER_STATE.quoteStreamComplete;
+        state.quotesLastFetched = Date.now();
+        state.quotesLoadingStatus = RequestStatus.LOADING;
+        // Prevent clients from displaying stale batch sell fees
+        if (quoteRequests.length > 1) {
+          state.batchSellTradesLoadingStatus = RequestStatus.LOADING;
+          state.batchSellTrades =
+            DEFAULT_BRIDGE_CONTROLLER_STATE.batchSellTrades;
+        }
+      });
+    };
 
     const { sse, maxRefreshCount } = getBridgeFeatureFlags(this.messenger);
     const shouldStream =
       sse?.enabled &&
       hasMinimumRequiredVersion(this.#clientVersion, sse.minimumVersion);
     const isBatchSellRequest = quoteRequests.length > 1;
+    const shouldSendRequestFirst =
+      Boolean(this.#getShouldSendRequestFirst?.()) &&
+      (Boolean(shouldStream) || isBatchSellRequest);
 
-    this.update((state) => {
-      state.quoteFetchError = DEFAULT_BRIDGE_CONTROLLER_STATE.quoteFetchError;
-      state.tokenWarnings = DEFAULT_BRIDGE_CONTROLLER_STATE.tokenWarnings;
-      state.quoteStreamComplete =
-        DEFAULT_BRIDGE_CONTROLLER_STATE.quoteStreamComplete;
-      state.quotesLastFetched = Date.now();
-      state.quotesLoadingStatus = RequestStatus.LOADING;
-      // Prevent clients from displaying stale batch sell fees
-      if (quoteRequests.length > 1) {
-        state.batchSellTradesLoadingStatus = RequestStatus.LOADING;
-        state.batchSellTrades = DEFAULT_BRIDGE_CONTROLLER_STATE.batchSellTrades;
-      }
-    });
+    if (!shouldSendRequestFirst) {
+      runPreRequestWork();
+    }
 
     const jwt = await this.#getJwt();
 
@@ -981,7 +1020,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
       );
       // Use SSE if enabled and return early
       if (shouldStream || isBatchSellRequest) {
-        const quoteCount = await this.#handleQuoteStreaming({
+        const quoteCountPromise = this.#handleQuoteStreaming({
           quoteRequests,
           featureId: context.feature_id,
           jwt,
@@ -989,6 +1028,10 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
           signal: quoteAbortSignal,
           traceProviderFirstResult,
         });
+        if (shouldSendRequestFirst) {
+          runPreRequestWork();
+        }
+        const quoteCount = await quoteCountPromise;
         if (quoteAbortSignal.aborted) {
           traceResult = 'cancelled';
           return;
@@ -1495,10 +1538,17 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
     }
   };
 
+  readonly #flushPendingInputChangedEvents = () => {
+    const trackInputChangedEvents = this.#pendingInputChangedEvents;
+    this.#pendingInputChangedEvents = undefined;
+    trackInputChangedEvents?.();
+  };
+
   readonly #trackInputChangedEvents = (
     paramsToUpdate: Partial<GenericQuoteRequest>,
     featureId: FeatureId,
     quoteRequestIndex: number = 0,
+    previousQuoteRequest = this.state.quoteRequest[quoteRequestIndex],
   ) => {
     Object.entries(paramsToUpdate).forEach(([key, value]) => {
       const inputKey = toInputChangedPropertyKey[key as keyof QuoteRequest];
@@ -1509,11 +1559,8 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
       if (
         inputKey &&
         inputValue !== undefined &&
-        this.state.quoteRequest[quoteRequestIndex] &&
-        value !==
-          this.state.quoteRequest[quoteRequestIndex][
-            key as keyof GenericQuoteRequest
-          ]
+        previousQuoteRequest &&
+        value !== previousQuoteRequest[key as keyof GenericQuoteRequest]
       ) {
         this.trackUnifiedSwapBridgeEvent(
           UnifiedSwapBridgeEventName.InputChanged,
