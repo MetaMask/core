@@ -6284,18 +6284,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/eth-json-rpc-infura@npm:^11.0.0":
-  version: 11.0.0
-  resolution: "@metamask/eth-json-rpc-infura@npm:11.0.0"
-  dependencies:
-    "@metamask/json-rpc-engine": "npm:^11.1.0"
-    "@metamask/rpc-errors": "npm:^7.0.3"
-    "@metamask/utils": "npm:^12.1.0"
-  checksum: 10/566e9676e32a2321c481c56450cb39ec818dad24a9fd2781aafffc7ed946b9b4ce523042c52d5db5336662fad721aec9bf2322d1c1b6ef76f847eb3477d91ea2
-  languageName: node
-  linkType: hard
-
-"@metamask/eth-json-rpc-infura@workspace:packages/eth-json-rpc-infura":
+"@metamask/eth-json-rpc-infura@npm:^11.0.0, @metamask/eth-json-rpc-infura@workspace:packages/eth-json-rpc-infura":
   version: 0.0.0-use.local
   resolution: "@metamask/eth-json-rpc-infura@workspace:packages/eth-json-rpc-infura"
   dependencies:
