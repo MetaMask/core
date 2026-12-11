@@ -35,7 +35,7 @@ const config = {
       teams: ['@MetaMask/mobile-platform'],
     },
     'app-review-controller': {
-      teams: ['@MetaMask/mobile-platform'],
+      teams: ['@MetaMask/extension-platform'],
     },
     'approval-controller': {
       teams: ['@MetaMask/confirmations'],
