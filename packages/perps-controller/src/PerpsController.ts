@@ -2384,17 +2384,23 @@ export class PerpsController extends BaseController<
    *
    * Device-side network failures (DNS resolution, offline devices, connection
    * resets/closes, request timeouts) and expected aborts are downgraded to
-   * the debug logger instead: they reflect the user's environment rather than
-   * a defect, and reporting them pollutes the Sentry connection-error budget.
+   * the debug logger instead of Sentry, but only for connection-error
+   * reporting (`component: PerpsConnectionManager`): they reflect the user's
+   * environment rather than a defect, and reporting them pollutes the
+   * connection-error budget. Order, position and other reporting keeps every
+   * failure, so an ambiguous submission outcome stays visible.
    *
    * @param error - The error that occurred.
    * @param options - The configuration options.
    */
   #logError(error: Error, options?: PerpsLoggerOptions): void {
-    if (isDeviceNetworkError(error) || isAbortError(error)) {
+    if (
+      options?.tags?.component === PERPS_ERROR_COMPONENT.ConnectionManager &&
+      (isDeviceNetworkError(error) || isAbortError(error))
+    ) {
       const method = options?.context?.data?.method;
       this.#debugLog(
-        '[Perps device network error]',
+        '[Perps suppressed connection error]',
         typeof method === 'string' ? method : 'unknown',
         error.message,
       );

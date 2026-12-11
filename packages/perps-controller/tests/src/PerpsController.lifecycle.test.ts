@@ -767,7 +767,9 @@ describe('PerpsController', () => {
       );
     });
 
-    it('downgrades device network errors from error reporting to debug logging', () => {
+    it('still reports device network errors outside connection-error reporting', () => {
+      // The constructor's remote-feature-flag read carries no connection
+      // tags, so the PerpsConnectionManager downgrade must not apply to it.
       const testInfrastructure = createMockInfrastructure();
       const networkError = new Error('Network request failed');
       const testMockCall = vi.fn().mockImplementation((action: string) => {
@@ -789,13 +791,13 @@ describe('PerpsController', () => {
       expect(testController).toBeDefined();
       const blockedRegionList = testController.testGetBlockedRegionList();
       expect(blockedRegionList.source).toBe('fallback');
-      expect(testInfrastructure.debugLogger.log).toHaveBeenCalledWith(
-        '[Perps device network error]',
-        expect.any(String),
-        'Network request failed',
-      );
-      expect(testInfrastructure.logger.error).not.toHaveBeenCalledWith(
+      expect(testInfrastructure.logger.error).toHaveBeenCalledWith(
         networkError,
+        expect.anything(),
+      );
+      expect(testInfrastructure.debugLogger.log).not.toHaveBeenCalledWith(
+        '[Perps suppressed connection error]',
+        expect.anything(),
         expect.anything(),
       );
     });

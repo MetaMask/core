@@ -164,9 +164,41 @@ const IOS_CONNECTIVITY_ERROR_PATTERN = new RegExp(
 /**
  * Android TLS/certificate net::ERR_* codes. These are kept out of the
  * connectivity class: a rejected certificate points at a misconfigured
- * endpoint or traffic interception and stays reportable.
+ * endpoint or traffic interception and stays reportable. The exclusion also
+ * covers transport messages that merely quote a certificate failure, such as
+ * a "connection reset" wrapper around a certificate cause.
  */
 const DEVICE_TLS_ERROR_PATTERN = /net::ERR_(?:CERT|SSL)_/iu;
+
+/**
+ * Chromium/Cronet net::ERR_* codes that identify device-side connectivity
+ * failures. An explicit allowlist keeps everything else reportable: codes
+ * like ERR_TOO_MANY_REDIRECTS, ERR_BLOCKED_BY_CLIENT or the TLS-class
+ * ERR_PROXY_CERTIFICATE_INVALID / ERR_INSECURE_RESPONSE /
+ * ERR_BAD_SSL_CLIENT_AUTH_CERT point at the endpoint, a proxy or
+ * interception rather than the device's connection.
+ */
+const CRONET_CONNECTIVITY_CODES = [
+  'NAME_NOT_RESOLVED',
+  'NAME_RESOLUTION_FAILED',
+  'DNS_TIMED_OUT',
+  'INTERNET_DISCONNECTED',
+  'NETWORK_CHANGED',
+  'ADDRESS_UNREACHABLE',
+  'CONNECTION_REFUSED',
+  'CONNECTION_RESET',
+  'CONNECTION_ABORTED',
+  'CONNECTION_CLOSED',
+  'CONNECTION_TIMED_OUT',
+  'TIMED_OUT',
+  'PROXY_CONNECTION_FAILED',
+  'TUNNEL_CONNECTION_FAILED',
+] as const;
+
+const CRONET_CONNECTIVITY_PATTERN = new RegExp(
+  String.raw`net::ERR_(?:${CRONET_CONNECTIVITY_CODES.join('|')})\b`,
+  'iu',
+);
 
 /**
  * Patterns that identify transient device-side connectivity failures rather
@@ -175,10 +207,9 @@ const DEVICE_TLS_ERROR_PATTERN = /net::ERR_(?:CERT|SSL)_/iu;
  * match the substrings each of them emits.
  */
 const DEVICE_NETWORK_ERROR_PATTERNS: readonly RegExp[] = [
-  // Chromium/Cronet (Android nitro-fetch) net::ERR_* codes. TLS codes are
+  // Chromium/Cronet (Android nitro-fetch) connectivity codes. TLS codes are
   // excluded separately, before this list is consulted.
-  /net::ERR_/iu,
-  /Cronet failed/iu,
+  CRONET_CONNECTIVITY_PATTERN,
   // React Native default fetch (OkHttp / iOS). Note: "Failed to fetch" is
   // browser-only phrasing and is deliberately not matched, because providers
   // throw app-level errors like "Failed to fetch related tags" for non-OK
@@ -187,7 +218,7 @@ const DEVICE_NETWORK_ERROR_PATTERNS: readonly RegExp[] = [
   // Common cross-platform connectivity phrases.
   /connection (was |)(timed out|refused|reset|closed)/iu,
   // Request timeouts only. A bare "timeout" also matches response bodies.
-  /request tim(ed |e)?out/iu,
+  /request tim(?:ed |e ?)out/iu,
   /network is unreachable/iu,
   /(the )?internet connection appears to be offline/iu,
   /name (not resolved|resolution failed)/iu,

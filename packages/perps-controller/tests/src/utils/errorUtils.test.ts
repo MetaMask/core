@@ -180,6 +180,23 @@ describe('errorUtils', () => {
       expect(
         isDeviceNetworkError(new Error('Request timed out after 10000 ms')),
       ).toBe(true);
+      expect(isDeviceNetworkError(new Error('Request time out'))).toBe(true);
+    });
+
+    it.each([
+      'net::ERR_TOO_MANY_REDIRECTS',
+      'net::ERR_BLOCKED_BY_CLIENT',
+      'net::ERR_PROXY_CERTIFICATE_INVALID',
+      'net::ERR_INSECURE_RESPONSE',
+      'net::ERR_BAD_SSL_CLIENT_AUTH_CERT',
+    ])('returns false for the non-connectivity Cronet code %s', (code) => {
+      expect(
+        isDeviceNetworkError(
+          httpTransportFailure(
+            new Error(`Cronet failed: Exception in CronetUrlRequest: ${code}`),
+          ),
+        ),
+      ).toBe(false);
     });
 
     it('returns false for a TLS certificate failure so it stays reportable', () => {

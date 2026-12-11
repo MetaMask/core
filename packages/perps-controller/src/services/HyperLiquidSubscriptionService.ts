@@ -965,7 +965,7 @@ export class HyperLiquidSubscriptionService {
       // network returns, and forwarding them to Sentry pollutes the
       // connection-error budget. Keep them visible locally via debugLogger.
       this.#deps.debugLogger.log(
-        `[Perps device network error] ${(context?.context?.data?.method as string) ?? 'unknown'}: ${error.message}`,
+        `[Perps suppressed connection error] ${(context?.context?.data?.method as string) ?? 'unknown'}: ${error.message}`,
       );
       return;
     }

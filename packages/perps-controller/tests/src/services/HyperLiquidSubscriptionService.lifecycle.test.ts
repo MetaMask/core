@@ -739,7 +739,7 @@ describe('HyperLiquidSubscriptionService', () => {
       unsubscribe();
 
       expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
-        expect.stringContaining('[Perps device network error]'),
+        expect.stringContaining('[Perps suppressed connection error]'),
       );
       expect(mockDeps.logger.error).not.toHaveBeenCalledWith(
         transportError,

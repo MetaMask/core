@@ -5266,7 +5266,7 @@ describe('HyperLiquidSubscriptionService', () => {
           await vi.runAllTimersAsync();
 
           expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
-            expect.stringContaining('[Perps device network error]'),
+            expect.stringContaining('[Perps suppressed connection error]'),
           );
           expect(mockDeps.logger.error).not.toHaveBeenCalledWith(
             transportError,
@@ -5288,7 +5288,7 @@ describe('HyperLiquidSubscriptionService', () => {
         await vi.runAllTimersAsync();
 
         expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
-          expect.stringContaining('[Perps device network error]'),
+          expect.stringContaining('[Perps suppressed connection error]'),
         );
         expect(mockDeps.logger.error).not.toHaveBeenCalledWith(
           abortError,
@@ -5316,7 +5316,7 @@ describe('HyperLiquidSubscriptionService', () => {
           expect.anything(),
         );
         expect(mockDeps.debugLogger.log).not.toHaveBeenCalledWith(
-          expect.stringContaining('[Perps device network error]'),
+          expect.stringContaining('[Perps suppressed connection error]'),
         );
       });
 
@@ -5336,7 +5336,7 @@ describe('HyperLiquidSubscriptionService', () => {
           expect.anything(),
         );
         expect(mockDeps.debugLogger.log).not.toHaveBeenCalledWith(
-          expect.stringContaining('[Perps device network error]'),
+          expect.stringContaining('[Perps suppressed connection error]'),
         );
       });
     });
