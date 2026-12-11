@@ -53,8 +53,8 @@ export type InfuraJsonRpcSupportedNetwork =
  * `@metamask/network-controller` because relying on this package would create a
  * circular dependency.
  *
- * This type should be accurate as of `@metamask/network-controller` 37.x and
- * `@metamask/utils` 11.x.
+ * This type should be accurate as of `@metamask/network-controller` 38.x and
+ * `@metamask/utils` 12.x.
  */
 export type AbstractRpcServiceLike = {
   request: <Params extends JsonRpcParams, Result extends Json>(

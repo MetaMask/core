@@ -45,15 +45,15 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/json-rpc-engine": "^11.0.0",
+    "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/rpc-errors": "^7.0.3",
-    "@metamask/utils": "^11.12.0"
+    "@metamask/utils": "^12.1.0"
   },
   "devDependencies": {
     "@lavamoat/allow-scripts": "^5.1.1",
     "@lavamoat/preinstall-always-fail": "^3.0.2",
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/network-controller": "37.0.0",
+    "@metamask/network-controller": "^38.0.2",
     "@metamask/oxlint-config": "^0.2.0",
     "@metamask/oxlint-config-commonjs": "^0.2.0",
     "@metamask/oxlint-config-nodejs": "^0.2.0",
