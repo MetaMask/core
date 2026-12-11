@@ -125,6 +125,9 @@
       "path": "./packages/eth-block-tracker/tsconfig.build.json"
     },
     {
+      "path": "./packages/eth-json-rpc-infura/tsconfig.build.json"
+    },
+    {
       "path": "./packages/eth-json-rpc-middleware/tsconfig.build.json"
     },
     {
