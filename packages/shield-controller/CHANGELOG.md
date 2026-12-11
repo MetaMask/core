@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `cockatiel` from `^3.2.1` to `^4.0.0` ([#11586](https://github.com/MetaMask/core/pull/11586))
+
 ## [8.0.0]
 
 ### Changed
