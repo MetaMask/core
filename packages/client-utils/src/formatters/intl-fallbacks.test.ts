@@ -1026,6 +1026,117 @@ describe('formatNumberWithHermesFallbacks', () => {
       );
     });
   });
+
+  describe('with userCurrency', () => {
+    const runtimes = [
+      { name: 'Android Hermes', runtime: AndroidHermesNumberFormat },
+      { name: 'iOS Hermes', runtime: IosHermesNumberFormat },
+    ];
+
+    it.each(runtimes)(
+      'names another currency on $name',
+      async ({ runtime }) => {
+        const { createFormatters, NumberFormatPresets } =
+          await loadWithRuntime(runtime);
+        const {
+          formatCurrency,
+          formatCurrencyCompact,
+          formatCurrencyWithMinThreshold,
+          formatCurrencyTokenPrice,
+        } = createFormatters({
+          locale: 'en',
+          currencyDisplay: 'narrowSymbol',
+          userCurrency: 'CAD',
+        });
+
+        expect(formatCurrency(100, 'USD')).toBe('US$100.00');
+        expect(formatCurrency(-1234.5, 'usd')).toBe('-US$1,234.50');
+        expect(formatCurrency(5, 'USD', { signDisplay: 'always' })).toBe(
+          '+US$5.00',
+        );
+        expect(formatCurrency(100, 'EUR')).toBe('€100.00');
+        expect(formatCurrency(100, 'JPY')).toBe('JP¥100');
+        expect(formatCurrencyCompact(1_500_000, 'USD')).toBe('US$1.50M');
+        expect(
+          formatCurrency(1_500_000, 'USD', NumberFormatPresets.compact),
+        ).toBe('US$1.5M');
+        expect(formatCurrencyWithMinThreshold(0.001, 'USD')).toBe('<US$0.01');
+        expect(formatCurrencyWithMinThreshold(-0.001, 'USD')).toBe('-<US$0.01');
+        expect(formatCurrencyTokenPrice(0.1234, 'USD')).toBe('US$0.123');
+        expect(
+          formatCurrency(28, 'USD', { trailingZeroDisplay: 'stripIfInteger' }),
+        ).toBe('US$28');
+      },
+    );
+
+    it.each(runtimes)(
+      "keeps the narrow symbol for the user's currency on $name",
+      async ({ runtime }) => {
+        const { createFormatters } = await loadWithRuntime(runtime);
+        const { formatCurrency } = createFormatters({
+          locale: 'en',
+          currencyDisplay: 'narrowSymbol',
+          userCurrency: 'CAD',
+        });
+
+        expect(formatCurrency(100, 'CAD')).toBe('$100.00');
+        expect(formatCurrency(-1234.5, 'cad')).toBe('-$1,234.50');
+      },
+    );
+
+    it.each(runtimes)(
+      'puts the symbol where the locale does on $name',
+      async ({ runtime }) => {
+        const { createFormatters } = await loadWithRuntime(runtime);
+        const format = (locale: string): string =>
+          createFormatters({
+            locale,
+            currencyDisplay: 'narrowSymbol',
+            userCurrency: 'EUR',
+          }).formatCurrency(100, 'USD');
+
+        expect(format('de')).toBe('100,00\u00a0US$');
+        expect(format('es')).toBe('100,00\u00a0US$');
+        expect(format('fr')).toBe('100,00\u00a0$US');
+        expect(format('ja')).toBe('US$100.00');
+        expect(format('en-CA')).toBe('US$100.00');
+      },
+    );
+
+    it.each(runtimes)(
+      'only changes currencies whose sign is shared on $name',
+      async ({ runtime }) => {
+        const { createFormatters } = await loadWithRuntime(runtime);
+        const { formatCurrency } = createFormatters({
+          locale: 'en',
+          currencyDisplay: 'narrowSymbol',
+          userCurrency: 'USD',
+        });
+
+        expect(formatCurrency(100, 'TRY')).toBe('₺100.00');
+        expect(formatCurrency(100, 'GBP')).toBe('£100.00');
+        expect(formatCurrency(100, 'ARS')).toBe('ARS\u00a0100.00');
+        expect(formatCurrency(100, 'SGD')).toBe('SGD\u00a0100.00');
+      },
+    );
+
+    it('does not need formatToParts, which Hermes on iOS lacks', async () => {
+      const NoPartsNumberFormat = class extends IosHermesNumberFormat {
+        formatToParts(): never {
+          throw new Error('Hermes on iOS has no formatToParts');
+        }
+      };
+      const { createFormatters } = await loadWithRuntime(NoPartsNumberFormat);
+      const { formatCurrency } = createFormatters({
+        locale: 'en',
+        currencyDisplay: 'narrowSymbol',
+        userCurrency: 'CAD',
+      });
+
+      expect(formatCurrency(100, 'USD')).toBe('US$100.00');
+      expect(formatCurrency(100, 'ARS')).toBe('ARS\u00a0100.00');
+    });
+  });
 });
 
 describe('getNarrowCurrencySymbol', () => {
