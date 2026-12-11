@@ -1028,7 +1028,7 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
           signal: quoteAbortSignal,
           traceProviderFirstResult,
         });
-        if (shouldSendRequestFirst) {
+        if (shouldSendRequestFirst && !quoteAbortSignal.aborted) {
           runPreRequestWork();
         }
         const quoteCount = await quoteCountPromise;

@@ -2153,6 +2153,35 @@ describe('BridgeController SSE', function () {
     expect(eventsWhenEnabled).toStrictEqual(eventsWhenDisabled);
   });
 
+  it('skips deferred work for a fetch aborted before its request is sent when getShouldSendRequestFirst returns true', async function () {
+    await withController(
+      { options: { getShouldSendRequestFirst: (): boolean => true } },
+      async ({ controller, fetchAssetPricesSpy }) => {
+        mockFetchFn.mockImplementation(async () =>
+          mockSseEventSource(mockBridgeQuotesNativeErc20V1),
+        );
+        await controller.updateBridgeQuoteRequestParams(
+          quoteRequest,
+          metricsContext,
+        );
+        vi.advanceTimersByTime(0);
+        controller.resetState();
+        await flushPromises();
+
+        expect(controller.state.quotesLoadingStatus).toBeNull();
+        expect(fetchAssetPricesSpy).not.toHaveBeenCalled();
+        expect(trackMetaMetricsFn).not.toHaveBeenCalledWith(
+          UnifiedSwapBridgeEventName.QuotesRequested,
+          expect.anything(),
+        );
+        expect(trackMetaMetricsFn).toHaveBeenCalledWith(
+          UnifiedSwapBridgeEventName.InputChanged,
+          expect.anything(),
+        );
+      },
+    );
+  });
+
   it('tracks InputChanged events without a request when getShouldSendRequestFirst returns true and the request is invalid', async function () {
     await withController(
       { options: { getShouldSendRequestFirst: (): boolean => true } },
