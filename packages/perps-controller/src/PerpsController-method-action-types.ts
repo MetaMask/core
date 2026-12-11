@@ -87,14 +87,15 @@ export type PerpsControllerGetAccountSupportAction = {
 };
 
 /**
- * Check the selected wallet’s venue registration once, without signing.
+ * Check a wallet’s venue registration once, without signing.
  *
+ * Defaults to the active session account when `params.address` is omitted.
  * The named ID resolves against the provider registry, so a caller can ask
  * about a venue that is registered but not active. Unknown IDs and known
  * but unregistered venues reject with `PROVIDER_NOT_FOUND`; provider
  * errors propagate rather than reporting the wallet as unregistered.
  *
- * @param params - Explicit provider route.
+ * @param params - Explicit provider route and optional account address.
  * @returns Registration status and the account index when the venue has one.
  */
 export type PerpsControllerGetExchangeAccountStatusAction = {

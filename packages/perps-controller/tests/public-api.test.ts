@@ -89,6 +89,7 @@ import type {
   PerpsControllerSetAgentSignerAction,
   PerpsFeeResolverScope,
   PerpsPlatformDependencies,
+  PerpsProviderType,
   PerpsTradingFeeGrant,
   PerpsTypedDataPayload,
 } from '../src/index.js';
@@ -200,6 +201,10 @@ describe('@metamask/perps-controller public API', () => {
       PerpsController.prototype.getExchangeAccountStatus;
     expect(typeof handler).toBe('function');
     expect(action).toBe('PerpsController:getExchangeAccountStatus');
+    expectTypeOf<GetExchangeAccountStatusParams>().toEqualTypeOf<{
+      address?: string;
+      providerId: PerpsProviderType;
+    }>();
   });
 
   it('exports the routed account-state read and keeps provider options venue-local', () => {

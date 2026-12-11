@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional `address` parameter to `GetExchangeAccountStatusParams` so `getExchangeAccountStatus` and `LighterProvider` can check registration for a specific account, reusing the session cache and configured account index when the address matches the bound session account and querying directly when it differs. ([#12071](https://github.com/MetaMask/core/pull/12071))
 - Add the MetaMask integrator fee on Lighter orders: a Standard account the provider moves to the MetaMask tier now pays MetaMask's 10 bps retail fee on Lighter perps trades, charged through Lighter's Partner Attribution (`integratorAccountIndex` / `integratorTakerFee` / `integratorMakerFee` tx attributes) and credited to the client's configured fee collector. ([#12077](https://github.com/MetaMask/core/pull/12077))
   - Clients pass their collector per network through `providerCredentials.lighter.integratorAccountIndexMainnet` / `integratorAccountIndexTestnet`; with no index configured the provider charges nothing.
   - The fee is resolved through the unified fee resolver scoped to `lighter`, so rewards, grants and the subscription waiver discount it exactly as they discount the HyperLiquid builder fee; the resolved rate is quantized on the same tenths-of-a-basis-point grid and raised to the tier's floor (the tier's venue fee plus the MetaMask fee must reach Lighter's public Premium fee) and clamped to the approved and platform maxima.

@@ -904,8 +904,56 @@ describe('PerpsController default provider', () => {
         controller.getExchangeAccountStatus({ providerId: 'hyperliquid' }),
       ).resolves.toStrictEqual({ registered: true });
       await expect(
+        controller.getExchangeAccountStatus({
+          address: '0x1234567890abcdef1234567890abcdef12345678',
+          providerId: 'hyperliquid',
+        }),
+      ).resolves.toStrictEqual({ registered: true });
+      await expect(
         controller.getExchangeAccountStatus({ providerId: 'lighter' }),
       ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    });
+
+    it('forwards an explicit address to the named venue', async () => {
+      const address = '0x1234567890abcdef1234567890abcdef12345678';
+      const status = { registered: true, accountIndex: 42 };
+      lighterProvider.getExchangeAccountStatus = vi
+        .fn()
+        .mockResolvedValue(status);
+      setupAggregatedMode('hyperliquid');
+
+      await expect(
+        controller.getExchangeAccountStatus({
+          address,
+          providerId: 'lighter',
+        }),
+      ).resolves.toStrictEqual(status);
+      expect(
+        lighterProvider.getExchangeAccountStatus,
+      ).toHaveBeenCalledExactlyOnceWith({
+        address,
+        providerId: 'lighter',
+      });
+    });
+
+    it('rejects an empty explicit address before querying any venue', async () => {
+      const statusSpy = vi.fn();
+      lighterProvider.getExchangeAccountStatus = statusSpy;
+      setupAggregatedMode('hyperliquid');
+
+      await expect(
+        controller.getExchangeAccountStatus({
+          address: '   ',
+          providerId: 'lighter',
+        }),
+      ).rejects.toThrow('non-empty address');
+      await expect(
+        controller.getExchangeAccountStatus({
+          address: '',
+          providerId: 'hyperliquid',
+        }),
+      ).rejects.toThrow('non-empty address');
+      expect(statusSpy).not.toHaveBeenCalled();
     });
   });
 

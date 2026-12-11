@@ -885,9 +885,28 @@ describe('AggregatedPerpsProvider', () => {
     });
   });
 
-  it('defaults to registered for a venue without a registration hook, but rejects unknown venues', async () => {
+  it('defaults to registered for a venue without a registration hook, forwards explicit address, and rejects unknown venues', async () => {
+    const address = '0x1234567890abcdef1234567890abcdef12345678';
+    mockLighterProvider.getExchangeAccountStatus = vi
+      .fn()
+      .mockResolvedValue({ registered: true, accountIndex: 42 });
+
     await expect(
       aggregatedProvider.getExchangeAccountStatus({
+        address,
+        providerId: 'lighter',
+      }),
+    ).resolves.toStrictEqual({ registered: true, accountIndex: 42 });
+    expect(
+      mockLighterProvider.getExchangeAccountStatus,
+    ).toHaveBeenCalledExactlyOnceWith({
+      address,
+      providerId: 'lighter',
+    });
+
+    await expect(
+      aggregatedProvider.getExchangeAccountStatus({
+        address,
         providerId: 'hyperliquid',
       }),
     ).resolves.toStrictEqual({ registered: true });
