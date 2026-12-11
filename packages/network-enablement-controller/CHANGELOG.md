@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add Ripple network enablement: default `enabledNetworkMap` entries for XRPL namespace (mainnet on), enable Ripple mainnet during popular-network init when it exists in `MultichainNetworkController`, and include Ripple mainnet in `listPopularMultichainNetworks` ([#12023](https://github.com/MetaMask/core/pull/12023))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))

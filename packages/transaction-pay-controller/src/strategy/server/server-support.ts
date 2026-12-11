@@ -5,7 +5,7 @@ import {
 } from '@metamask/transaction-controller';
 
 import type { QuoteRequest } from '../../types.js';
-import { isPerpsBalanceAsset } from '../../utils/token.js';
+import { isNonEvmAsset, isPerpsBalanceAsset } from '../../utils/token.js';
 import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
 
 /**
@@ -71,7 +71,25 @@ export function getServerUnsupportedReason({
     return undefined;
   }
 
+  // Only the server strategy can quote a non-EVM target, such as a Solana
+  // token, so it is supported without the allowlist.
+  if (hasNonEvmTarget(requests)) {
+    return undefined;
+  }
+
   return ServerUnsupportedReason.DisabledTransactionType;
+}
+
+/**
+ * Check if any quote request targets a non-EVM asset, such as a Solana token.
+ *
+ * @param requests - Quote requests of the transaction.
+ * @returns Whether any request targets a non-EVM asset.
+ */
+function hasNonEvmTarget(requests: QuoteRequest[]): boolean {
+  return requests.some((request) =>
+    isNonEvmAsset(request.targetAssetIdOverride),
+  );
 }
 
 /**
