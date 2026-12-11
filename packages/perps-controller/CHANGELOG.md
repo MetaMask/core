@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Round a USD-sized Lighter opening order up one size step when the nearest step would spend less than the requested amount, as Hyperliquid does. A minimum-sized USD limit order no longer fails validation below the Lighter minimum. Reduce-only orders keep nearest rounding. ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Round a USD-sized Lighter opening order up one size step when the nearest step would spend less than the requested amount, as Hyperliquid does. A minimum-sized USD limit order no longer fails validation below the Lighter minimum. Reduce-only orders keep nearest rounding. ([#12101](https://github.com/MetaMask/core/pull/12101))
 - Notify only the ticking symbol's price subscribers on a Hyperliquid best bid and offer tick, and only when it changes the published quote. Each tick used to redeliver every subscribed price. ([#12061](https://github.com/MetaMask/core/pull/12061))
 - Apply Lighter order book deltas in place and select the best levels without sorting the whole book, building one book per requested depth. Busy Lighter markets no longer saturate the JS thread. ([#12061](https://github.com/MetaMask/core/pull/12061))
 
