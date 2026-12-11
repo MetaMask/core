@@ -351,6 +351,7 @@ import {
   adaptPriceUpdateFromLighter,
   adaptPriceUpdateFromLighterWsStat,
   attachLighterPositionTriggers,
+  dropFilledParentLinks,
 } from '../utils/lighterAdapter.js';
 import {
   LIGHTER_ATTACHED_MAX_GROUPS,
@@ -920,37 +921,6 @@ const snapToLighterSizeGrid = (
   } catch {
     return size;
   }
-};
-
-/**
- * Convert a USD amount to a grid-snapped base size. Opening orders round up
- * one size step when the nearest step would spend less than requested, so a
- * minimum-sized USD amount never lands below the venue minimum. Reduce-only
- * orders keep nearest rounding so a close never exceeds the position.
- *
- * @param usdAmount - Requested notional in USD.
- * @param referencePrice - Price the notional converts at.
- * @param supportedSizeDecimals - Market size decimals.
- * @param reduceOnly - Whether the order can only reduce a position.
- * @returns The grid-snapped size.
- */
-const lighterSizeFromUsd = (
-  usdAmount: number,
-  referencePrice: number,
-  supportedSizeDecimals: number,
-  reduceOnly: boolean,
-): number => {
-  const rawSize = usdAmount / referencePrice;
-  const snapped = snapToLighterSizeGrid(rawSize, supportedSizeDecimals);
-  // Relative tolerance: an amount already on the grid must not be bumped by
-  // float error.
-  if (reduceOnly || snapped >= rawSize * (1 - 1e-9)) {
-    return snapped;
-  }
-  return snapToLighterSizeGrid(
-    snapped + 10 ** -supportedSizeDecimals,
-    supportedSizeDecimals,
-  );
 };
 
 /**
@@ -12419,12 +12389,15 @@ export class LighterProvider implements PerpsProvider {
       // TP/SL is best effort: an orders read never fails the positions read,
       // and without a ready trading key it must not start key setup.
       const orders =
-        this.#knownStreamOrders() ??
-        (positions.length === 0 ||
-        params?.includeProtection === false ||
-        this.#readyApiKeyIndex === null
+        params?.includeProtection === false
           ? undefined
-          : await this.#readOpenOrdersStrict(true).catch(() => undefined));
+          : (this.#knownStreamOrders() ??
+            (positions.length === 0 || this.#readyApiKeyIndex === null
+              ? undefined
+              : await this.#readOpenOrdersStrict(true).catch(() => undefined)));
+      // A wallet switch during the orders read must not return the old
+      // wallet's positions.
+      this.#assertSession(generation);
       return attachLighterPositionTriggers(positions, orders);
     } catch (caughtError) {
       if (
@@ -12910,11 +12883,13 @@ export class LighterProvider implements PerpsProvider {
       await this.#ensureMarkets(true);
       this.#assertSession(generation);
     }
-    return this.#adaptScaleOrders(
-      response.orders,
-      accountIndex,
-      generation,
-      requireComplete,
+    return dropFilledParentLinks(
+      await this.#adaptScaleOrders(
+        response.orders,
+        accountIndex,
+        generation,
+        requireComplete,
+      ),
     );
   };
 
@@ -14097,11 +14072,9 @@ export class LighterProvider implements PerpsProvider {
         // reference price), so it is snapped onto the venue size grid the
         // way wire integerization will round it — an explicit size string
         // is exact user intent and is never adjusted here.
-        requestedSize = lighterSizeFromUsd(
-          usdAmount,
-          referencePrice,
+        requestedSize = snapToLighterSizeGrid(
+          usdAmount / referencePrice,
           market.supportedSizeDecimals,
-          Boolean(params.reduceOnly),
         );
       }
       if (!(requestedSize > 0)) {
@@ -20763,11 +20736,9 @@ export class LighterProvider implements PerpsProvider {
       const requestedSize =
         usdAmount === undefined
           ? parseFloat(params.size)
-          : lighterSizeFromUsd(
-              usdAmount,
-              referencePrice,
+          : snapToLighterSizeGrid(
+              usdAmount / referencePrice,
               market.supportedSizeDecimals,
-              Boolean(params.reduceOnly),
             );
       if (usdAmount === undefined) {
         try {
@@ -22770,7 +22741,7 @@ export class LighterProvider implements PerpsProvider {
     ) {
       return undefined;
     }
-    return [...this.#wsOrders.values()];
+    return dropFilledParentLinks([...this.#wsOrders.values()]);
   }
 
   #streamPositions(): Position[] {

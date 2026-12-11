@@ -30,6 +30,7 @@ import {
   adaptPriceUpdateFromLighter,
   adaptPriceUpdateFromLighterWsStat,
   attachLighterPositionTriggers,
+  dropFilledParentLinks,
 } from '../../../src/utils/lighterAdapter.js';
 import { CAPTURED_MAINNET_50_TICK_TRADE_WIRE } from '../../fixtures/lighterMainnetSamples.js';
 
@@ -1724,10 +1725,52 @@ describe('lighterAdapter', () => {
     it('counts the child once its entry order is no longer open', () => {
       const child = trigger({ size: '0.0000', parentOrderId: 'entry' });
 
-      const [position] = attachLighterPositionTriggers([longPosition], [child]);
+      const [position] = attachLighterPositionTriggers(
+        [longPosition],
+        dropFilledParentLinks([child]),
+      );
 
       expect(position.takeProfitCount).toBe(1);
       expect(position.takeProfitPrice).toBe('2400');
+    });
+  });
+
+  describe('dropFilledParentLinks', () => {
+    const entry = {
+      orderId: 'entry',
+      symbol: 'ETH',
+      side: 'buy',
+      orderType: 'limit',
+      size: '0.5',
+      originalSize: '0.5',
+      price: '2000',
+      filledSize: '0',
+      remainingSize: '0.5',
+      status: 'open',
+      timestamp: 1,
+      providerId: 'lighter',
+    } as Order;
+    const child = {
+      ...entry,
+      orderId: 'child',
+      side: 'sell',
+      reduceOnly: true,
+      parentOrderId: 'entry',
+    } as Order;
+
+    it('keeps the link while the parent is open', () => {
+      expect(dropFilledParentLinks([entry, child])).toStrictEqual([
+        entry,
+        child,
+      ]);
+    });
+
+    it('removes the link once the parent is no longer open, without mutating the input', () => {
+      const [normalized] = dropFilledParentLinks([child]);
+
+      expect(normalized).not.toHaveProperty('parentOrderId');
+      expect(normalized.orderId).toBe('child');
+      expect(child.parentOrderId).toBe('entry');
     });
   });
 });

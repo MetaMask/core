@@ -817,11 +817,31 @@ export function adaptPositionFromLighter(
 }
 
 /**
+ * Keep `parentOrderId` only while the parent order is still open. Once an
+ * entry fills, its TP/SL are ordinary position protection and must no longer
+ * read as children of a resting order (matches Hyperliquid).
+ *
+ * @param orders - Open orders adapted from Lighter.
+ * @returns The orders, without links to parents that are no longer open.
+ */
+export function dropFilledParentLinks(orders: Order[]): Order[] {
+  const openIds = new Set(orders.map((order) => order.orderId));
+  return orders.map((order) => {
+    if (!order.parentOrderId || openIds.has(order.parentOrderId)) {
+      return order;
+    }
+    const { parentOrderId: _filledParent, ...rest } = order;
+    return rest;
+  });
+}
+
+/**
  * Attach open reduce-only trigger orders to the positions they close.
  *
  * Lighter account payloads carry no TP/SL, so the protection is read from the
- * open orders. Children of a still-open parent order (the TP/SL of a resting
- * entry) are excluded until that entry fills.
+ * open orders. Orders that still carry a `parentOrderId` (the TP/SL of a
+ * resting entry) are excluded, so callers pass orders already normalized by
+ * `dropFilledParentLinks`.
  *
  * @param positions - Adapted positions without TP/SL.
  * @param orders - Open orders, or undefined while they are unknown.
@@ -834,7 +854,6 @@ export function attachLighterPositionTriggers(
   if (!orders) {
     return positions;
   }
-  const openOrderIds = new Set(orders.map((order) => order.orderId));
   return positions.map((position) => {
     const closeSide = parseFloat(position.size) > 0 ? 'sell' : 'buy';
     const triggers = orders
@@ -843,7 +862,7 @@ export function attachLighterPositionTriggers(
           order.symbol === position.symbol &&
           order.reduceOnly &&
           order.side === closeSide &&
-          !(order.parentOrderId && openOrderIds.has(order.parentOrderId)),
+          !order.parentOrderId,
       )
       .map((order) =>
         buildPositionTriggerOrderFromOrder({

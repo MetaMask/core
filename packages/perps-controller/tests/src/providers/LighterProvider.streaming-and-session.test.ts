@@ -883,6 +883,85 @@ describe('LighterProvider', () => {
         await provider.disconnect();
       });
 
+      it('skips protection from a warm stream when it is not requested', async () => {
+        const { provider, socket, stop } = await openStreams();
+        await provider.initialize();
+        socket.receive({
+          type: 'subscribed/account_all_orders',
+          orders: { '1': [takeProfitRow] },
+        });
+
+        const withProtection = await provider.getPositions();
+        expect(withProtection[0]).toMatchObject({ takeProfitCount: 1 });
+
+        const positions = await provider.getPositions({
+          includeProtection: false,
+        });
+
+        expect(positions[0].takeProfitPrice).toBeUndefined();
+        expect(positions[0].takeProfitOrders).toBeUndefined();
+        stop();
+        await provider.disconnect();
+      });
+
+      it('shows the stop of a resting entry only after the entry fills', async () => {
+        const { provider, socket, positions, orders, stop } =
+          await openStreams();
+        await provider.initialize();
+        const entryRow = {
+          ...takeProfitRow,
+          order_index: 888,
+          initial_base_amount: '0.5',
+          remaining_base_amount: '0.5',
+          price: '59000',
+          trigger_price: '0',
+          is_ask: false,
+          type: 'limit',
+          time_in_force: 'good-till-time',
+          reduce_only: 0,
+        };
+        const stopRow = {
+          ...takeProfitRow,
+          order_index: 889,
+          type: 'stop-loss',
+          trigger_price: '55000',
+          price: '54450',
+          parent_order_index: 888,
+        };
+        socket.receive({
+          type: 'subscribed/account_all_positions',
+          positions: { '1': btcPosition },
+        });
+
+        socket.receive({
+          type: 'subscribed/account_all_orders',
+          orders: { '1': [entryRow, stopRow] },
+        });
+
+        expect(orders).toHaveBeenLastCalledWith(
+          expect.arrayContaining([
+            expect.objectContaining({ orderId: '889', parentOrderId: '888' }),
+          ]),
+        );
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({ stopLossCount: 0 }),
+        ]);
+
+        socket.receive({
+          type: 'update/account_all_orders',
+          orders: { '1': [{ ...entryRow, status: 'filled' }] },
+        });
+
+        expect(orders).toHaveBeenLastCalledWith([
+          expect.not.objectContaining({ parentOrderId: expect.anything() }),
+        ]);
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({ stopLossPrice: '55000', stopLossCount: 1 }),
+        ]);
+        stop();
+        await provider.disconnect();
+      });
+
       it('remaps index-only order symbols once markets load', async () => {
         const { provider, socket, positions, orders, stop } =
           await openStreams();
