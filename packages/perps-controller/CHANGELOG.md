@@ -20,10 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `LighterClientService.getSystemConfig`: the venue's integrator fee caps, which size approvals and bound the signed fees.
 - Add the `scopeToChangedQuote` option to `processBboData`: publish only a quote that differs from the one in the price cache, and notify only that symbol's subscribers. Without it, every frame publishes and notifies all subscribers as before. ([#12061](https://github.com/MetaMask/core/pull/12061))
 
+### Changed
+
+- Match abort errors anywhere in an error's `cause` chain: `isAbortError` now also returns true when the original abort rides as the `cause` of an SDK transport error (for example an `HttpRequestError` wrapping "Request aborted"), not only when the abort is the caught error itself. ([#TODO](https://github.com/MetaMask/core/pull/TODO))
+
 ### Fixed
 
 - Notify only the ticking symbol's price subscribers on a Hyperliquid best bid and offer tick, and only when it changes the published quote. Each tick used to redeliver every subscribed price. ([#12061](https://github.com/MetaMask/core/pull/12061))
 - Apply Lighter order book deltas in place and select the best levels without sorting the whole book, building one book per requested depth. Busy Lighter markets no longer saturate the JS thread. ([#12061](https://github.com/MetaMask/core/pull/12061))
+- Stop reporting device-side network failures to Sentry from Perps connection-error paths: DNS resolution failures, offline devices, connection resets/closes and request timeouts — including iOS `NSURLErrorDomain` codes, Android Cronet `net::ERR_*` codes, and the Hyperliquid SDK's `HttpRequestError` wrappers around them — are downgraded to debug logging by the HyperLiquid subscription service and the Perps controller. TLS/certificate failures and genuine Hyperliquid API errors remain reportable. ([#TODO](https://github.com/MetaMask/core/pull/TODO))
 
 ## [29.0.0]
 

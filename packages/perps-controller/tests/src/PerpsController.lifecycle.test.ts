@@ -766,6 +766,39 @@ describe('PerpsController', () => {
         }),
       );
     });
+
+    it('downgrades device network errors from error reporting to debug logging', () => {
+      const testInfrastructure = createMockInfrastructure();
+      const networkError = new Error('Network request failed');
+      const testMockCall = vi.fn().mockImplementation((action: string) => {
+        if (action === 'RemoteFeatureFlagController:getState') {
+          throw networkError;
+        }
+        return undefined;
+      });
+
+      const testController = new TestablePerpsController({
+        messenger: createMockMessenger({ call: testMockCall }),
+        state: getDefaultPerpsControllerState(),
+        infrastructure: testInfrastructure,
+        clientConfig: {
+          fallbackBlockedRegions: ['FALLBACK-US'],
+        },
+      });
+
+      expect(testController).toBeDefined();
+      const blockedRegionList = testController.testGetBlockedRegionList();
+      expect(blockedRegionList.source).toBe('fallback');
+      expect(testInfrastructure.debugLogger.log).toHaveBeenCalledWith(
+        '[Perps device network error]',
+        expect.any(String),
+        'Network request failed',
+      );
+      expect(testInfrastructure.logger.error).not.toHaveBeenCalledWith(
+        networkError,
+        expect.anything(),
+      );
+    });
   });
 
   describe('deferEligibilityCheck', () => {

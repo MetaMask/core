@@ -82,7 +82,11 @@ import {
   createPerpsErrorContext,
 } from '../utils/errorContext.js';
 import type { PerpsLoggerOptions } from '../utils/errorContext.js';
-import { ensureError } from '../utils/errorUtils.js';
+import {
+  ensureError,
+  isAbortError,
+  isDeviceNetworkError,
+} from '../utils/errorUtils.js';
 import {
   adaptPositionFromSDK,
   adaptOrderFromSDK,
@@ -938,6 +942,12 @@ export class HyperLiquidSubscriptionService {
    * When `clearAll()` is called, pending subscription promises reject with
    * `WebSocketRequestError` — these are expected and must not pollute Sentry.
    *
+   * Device-side network failures (DNS resolution, offline devices, connection
+   * resets/closes, request timeouts) and expected aborts are also suppressed:
+   * they reflect the user's environment rather than a bug, and the streams
+   * recover on their own once connectivity returns. TLS/certificate failures
+   * and venue API errors still reach Sentry.
+   *
    * @param error - The error to log
    * @param context - Sentry context from #getErrorContext()
    */
@@ -946,6 +956,17 @@ export class HyperLiquidSubscriptionService {
     context: Parameters<PerpsLogger['error']>[1],
   ): void {
     if (this.#isClearing) {
+      return;
+    }
+    if (isDeviceNetworkError(error) || isAbortError(error)) {
+      // Device-side connectivity failures (DNS, offline, connection
+      // resets/closes, request timeouts) and expected aborts are environment
+      // noise, not actionable: the device retries them the moment the
+      // network returns, and forwarding them to Sentry pollutes the
+      // connection-error budget. Keep them visible locally via debugLogger.
+      this.#deps.debugLogger.log(
+        `[Perps device network error] ${(context?.context?.data?.method as string) ?? 'unknown'}: ${error.message}`,
+      );
       return;
     }
     if (this.#isTransientSdkError(error)) {
