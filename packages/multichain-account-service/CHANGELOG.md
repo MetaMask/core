@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stop publishing the `tests` directory, which was never reachable through the package's `exports` field ([#10916](https://github.com/MetaMask/core/pull/10916))
 - Bump `lodash-es` from `^4.17.21` to `^4.18.1` ([#10447](https://github.com/MetaMask/core/pull/10447))
 - Bump `@metamask/keyring-internal-api` from `^12.0.0` to `^12.2.0` ([#10733](https://github.com/MetaMask/core/pull/10733), [#10792](https://github.com/MetaMask/core/pull/10792), [#10844](https://github.com/MetaMask/core/pull/10844), [#12058](https://github.com/MetaMask/core/pull/12058))
-- Bump `@metamask/snaps-controllers` from `^19.0.0` to `^19.0.1` ([#10719](https://github.com/MetaMask/core/pull/10719))
+- Bump `@metamask/snaps-controllers` from `^19.0.0` to `^24.0.2` ([#10719](https://github.com/MetaMask/core/pull/10719), [#12074](https://github.com/MetaMask/core/pull/12074))
 - Bump `@metamask/eth-snap-keyring` from `^24.0.0` to `^24.2.0` ([#10732](https://github.com/MetaMask/core/pull/10732), [#10792](https://github.com/MetaMask/core/pull/10792), [#11494](https://github.com/MetaMask/core/pull/11494), [#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-api` from `^24.0.0` to `^24.4.0` ([#10717](https://github.com/MetaMask/core/pull/10717), [#10792](https://github.com/MetaMask/core/pull/10792), [#10844](https://github.com/MetaMask/core/pull/10844), [#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-snap-client` from `^10.0.0` to `^10.0.1` ([#10792](https://github.com/MetaMask/core/pull/10792))
