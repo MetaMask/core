@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop `SocialService` from keeping every fetched feed page cached for 5 minutes after its fetch resolves: `fetchFeed`, `fetchTraderFeed`, and `fetchTokenFeed` now set `gcTime: 0`, so infinite-scroll pages are released once the consumer has them
+
 ## [5.0.0]
 
 ### Changed
