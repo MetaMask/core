@@ -9513,9 +9513,11 @@ describe('SeedlessOnboardingController', () => {
             );
             expect(controller.state.authConnection).toBe(initialAuthConnection);
             // The refused session is no longer usable, so the auth check reports it.
-            await expect(controller.getIsUserAuthenticated()).resolves.toBe(
-              false,
-            );
+            expect(
+              await baseMessenger.call(
+                'SeedlessOnboardingController:getIsUserAuthenticated',
+              ),
+            ).toBe(false);
 
             // A subsequent refresh must fail fast without calling the auth service again.
             await expect(
@@ -9545,6 +9547,7 @@ describe('SeedlessOnboardingController', () => {
               statusCode: 401,
             });
             mockRefreshJWTToken.mockImplementationOnce(async () => {
+              // @ts-expect-error - simulate concurrent rotation while refresh is in flight
               controller.update((state) => {
                 state.refreshToken = 'rotated-refresh-token';
               });
