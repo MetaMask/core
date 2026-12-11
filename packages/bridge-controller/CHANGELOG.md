@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.9.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))

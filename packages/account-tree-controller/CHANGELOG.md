@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add XRPL account type (`xrpl:account`) to `ACCOUNT_TYPE_TO_SORT_ORDER` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Add `getAccountContextByAddress` method and `AccountTreeController:getAccountContextByAddress` action ([#12078](https://github.com/MetaMask/core/pull/12078))
+  - This can be used to map an account (using its address) back to its position (wallet, group) in the account tree.
 
 ### Changed
 
