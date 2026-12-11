@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/eth-json-rpc-infura` from `^10.3.0` to `^11.0.0` ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Bump `@metamask/eth-json-rpc-infura` from `^10.3.0` to `^11.0.0` ([#12113](https://github.com/MetaMask/core/pull/12113))
 - Bump `@metamask/eth-json-rpc-middleware` from `^26.0.1` to `^26.1.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/eth-block-tracker` from `^16.0.0` to `^16.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/eth-json-rpc-provider` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
