@@ -47,7 +47,8 @@ type QuoteCaches = {
  */
 export type ProcessL2BookDataParams = QuoteCaches & {
   data: L2BookResponse;
-} & QuotePublishing;
+  notifySubscribers: () => void;
+};
 
 export type ProcessBboDataParams = QuoteCaches & {
   data: BboWsEvent;

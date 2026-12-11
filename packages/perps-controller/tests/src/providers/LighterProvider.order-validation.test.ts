@@ -2522,6 +2522,74 @@ describe('LighterProvider', () => {
       unsubscribe();
     });
 
+    it('gives each subscriber of one market the depth it asked for', async () => {
+      const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
+      const socketsBefore = StreamFakeWebSocket.instances.length;
+      const shallow = vi.fn<(...args: [OrderBookData]) => void>();
+      const deep = vi.fn<(...args: [OrderBookData]) => void>();
+      const shallowTwin = vi.fn<(...args: [OrderBookData]) => void>();
+      const unsubscribers = [
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 3,
+          callback: shallow,
+        }),
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 10,
+          callback: deep,
+        }),
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 3,
+          callback: shallowTwin,
+        }),
+      ];
+      await vi.waitFor(() =>
+        expect(StreamFakeWebSocket.instances.length).toBeGreaterThan(
+          socketsBefore,
+        ),
+      );
+      const socket =
+        StreamFakeWebSocket.instances[StreamFakeWebSocket.instances.length - 1];
+      socket.open();
+      await vi.waitFor(() =>
+        expect(socket.sent).toContain(
+          JSON.stringify({ type: 'subscribe', channel: 'order_book/1' }),
+        ),
+      );
+      const offsets = Array.from({ length: 12 }, (_, offset) => offset);
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'subscribed/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            nonce: 10,
+            bids: offsets.map((offset) => ({
+              price: String(90000 - offset * 10),
+              size: '1',
+            })),
+            asks: offsets.map((offset) => ({
+              price: String(90010 + offset * 10),
+              size: '1',
+            })),
+          },
+        }),
+      });
+
+      const shallowBook = shallow.mock.calls[shallow.mock.calls.length - 1][0];
+      const deepBook = deep.mock.calls[deep.mock.calls.length - 1][0];
+      expect(shallowBook.bids).toHaveLength(3);
+      expect(shallowBook.asks).toHaveLength(3);
+      expect(deepBook.bids).toHaveLength(10);
+      expect(deepBook.asks).toHaveLength(10);
+      expect(deepBook.bids.slice(0, 3)).toStrictEqual(shallowBook.bids);
+      expect(shallowTwin.mock.calls[shallowTwin.mock.calls.length - 1][0]).toBe(
+        shallowBook,
+      );
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    });
+
     it('rejects a malformed order book frame without emitting or poisoning its cached nonce', async () => {
       const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
       const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();
