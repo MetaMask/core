@@ -9,11 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **BREAKING:** Expose `status` on `AccountGroupMultichainAccountObject` ([#9104](https://github.com/MetaMask/core/pull/9104))
+  - The field reflects `MultichainAccountGroupStatus` and is kept in sync via `MultichainAccountService:groupStatusChange`.
 - Add XRPL account type (`xrpl:account`) to `ACCOUNT_TYPE_TO_SORT_ORDER` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Add `getAccountContextByAddress` method and `AccountTreeController:getAccountContextByAddress` action ([#12078](https://github.com/MetaMask/core/pull/12078))
   - This can be used to map an account (using its address) back to its position (wallet, group) in the account tree.
 
 ### Changed
+
+- **BREAKING:** Require `MultichainAccountService:getMultichainAccountWallets` action and `MultichainAccountService:groupStatusChange` event on the controller messenger ([#9104](https://github.com/MetaMask/core/pull/9104))
+  - Consumers must delegate `MultichainAccountService:getMultichainAccountWallets` and `MultichainAccountService:groupStatusChange` to `AccountTreeController`'s messenger.
 
 - Bump `@metamask/utils` from `^12.0.0` to `^12.1.0` ([#11107](https://github.com/MetaMask/core/pull/11107), [#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/accounts-controller` from `^40.1.0` to `^40.2.2` ([#11390](https://github.com/MetaMask/core/pull/11390), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
