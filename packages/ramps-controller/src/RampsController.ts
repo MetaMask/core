@@ -4793,8 +4793,7 @@ export class RampsController extends BaseController<
       const unknownFiat =
         Boolean(sourceCurrency) &&
         !(autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency);
-      const unknownDestination =
-        Boolean(destination) && !autoramp.destination;
+      const unknownDestination = Boolean(destination) && !autoramp.destination;
       return unknownFiat || unknownDestination;
     });
   }

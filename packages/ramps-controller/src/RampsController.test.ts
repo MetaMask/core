@@ -13,6 +13,7 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import type { AutorampAccount } from './autorampAccount.js';
 import {
   AutorampDestinationConflictError,
   AutorampStatus,
@@ -10897,11 +10898,8 @@ describe('RampsController', () => {
         );
         const terminal = (
           id: string,
-          route: {
-            sourceCurrency?: string;
-            destination?: { token: string; blockchain: string };
-          },
-        ) => ({
+          route: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>,
+        ): AutorampAccount => ({
           id,
           customerId: 'cust-99',
           walletAddress: '0xAbC',
@@ -10927,8 +10925,7 @@ describe('RampsController', () => {
         await controller.createAutoramp(buildAutorampRequest('0xAbC', 'EUR'));
 
         expect(createAutoramp).toHaveBeenCalledWith(expect.anything(), {
-          idempotencyKey:
-            'eur-usdc-monad:cust-99:0xabc:ar-eur-usdc:ar-legacy',
+          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc:ar-eur-usdc:ar-legacy',
         });
       });
     });

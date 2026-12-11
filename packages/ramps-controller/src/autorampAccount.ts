@@ -186,7 +186,7 @@ export function readAutorampDestination(
  */
 function normalizeRouteFiat(code: string | undefined): string | undefined {
   const normalized = code?.trim().toLowerCase();
-  return normalized ? normalized : undefined;
+  return normalized?.length ? normalized : undefined;
 }
 
 /**
@@ -252,7 +252,8 @@ export function autorampRouteMatches(
 function formatAutorampRoute(
   route: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>,
 ): string {
-  const fiat = route.sourceCurrency?.trim().toUpperCase() || 'an unknown fiat';
+  const storedFiat = route.sourceCurrency?.trim().toUpperCase();
+  const fiat = storedFiat?.length ? storedFiat : 'an unknown fiat';
   const destination = readAutorampDestination(route.destination);
   return `${fiat} to ${
     destination
@@ -714,7 +715,10 @@ export function applyAutorampRemoteStatus(
   // omits the route on partial pushes, so keep the local value rather than
   // wiping it. Same rule as the identity fields below.
   const remoteSourceCurrency = remote.sourceCurrency?.trim();
-  const sourceCurrency = remoteSourceCurrency || local.sourceCurrency;
+  const sourceCurrency =
+    remoteSourceCurrency && remoteSourceCurrency.length > 0
+      ? remoteSourceCurrency
+      : local.sourceCurrency;
   const destination =
     readAutorampDestination(remote.destination) ?? local.destination;
 

@@ -533,7 +533,10 @@ describe('autorampAccount', () => {
     const route = (
       sourceCurrency?: string,
       destination?: AutorampDestination,
-    ) => ({ sourceCurrency, destination });
+    ): Pick<AutorampAccount, 'sourceCurrency' | 'destination'> => ({
+      sourceCurrency,
+      destination,
+    });
     const usdc = { token: 'USDC', blockchain: 'Monad' };
     const musd = { token: 'mUSD', blockchain: 'Monad' };
 
@@ -549,11 +552,32 @@ describe('autorampAccount', () => {
         { token: 'USDC', blockchain: 'Ethereum' },
         false,
       ],
-      ['only the stored fixture is known', 'EUR', usdc, undefined, undefined, true],
-      ['only the requested fixture is known', undefined, undefined, 'EUR', usdc, true],
+      [
+        'only the stored fixture is known',
+        'EUR',
+        usdc,
+        undefined,
+        undefined,
+        true,
+      ],
+      [
+        'only the requested fixture is known',
+        undefined,
+        undefined,
+        'EUR',
+        usdc,
+        true,
+      ],
     ] as const)(
       'is %s: %j',
-      (_case, storedFiat, storedDestination, requestedFiat, requestedDestination, expected) => {
+      (
+        _case,
+        storedFiat,
+        storedDestination,
+        requestedFiat,
+        requestedDestination,
+        expected,
+      ) => {
         expect(
           autorampRouteMatches(
             route(storedFiat, storedDestination),
@@ -693,10 +717,18 @@ describe('autorampAccount', () => {
         blockchain: 'Monad',
       });
       expect(
-        createAutorampAccount({ id: 'ar-2', customerId: 'c', walletAddress: 'w' }),
+        createAutorampAccount({
+          id: 'ar-2',
+          customerId: 'c',
+          walletAddress: 'w',
+        }),
       ).not.toHaveProperty('sourceCurrency');
       expect(
-        createAutorampAccount({ id: 'ar-3', customerId: 'c', walletAddress: 'w' }),
+        createAutorampAccount({
+          id: 'ar-3',
+          customerId: 'c',
+          walletAddress: 'w',
+        }),
       ).not.toHaveProperty('destination');
     });
 
