@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `buildMoneyAccountMultiVaultWithdrawBatch` to redeem Money Account withdrawals from base, premium, or both vaults based on on-chain holdings
+
 ## [2.3.0]
 
 ### Added

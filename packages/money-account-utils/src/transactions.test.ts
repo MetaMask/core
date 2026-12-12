@@ -12,6 +12,7 @@ import {
   applySlippage,
   buildMoneyAccountDepositBatch,
   buildMoneyAccountDepositPlaceholderBatch,
+  buildMoneyAccountMultiVaultWithdrawBatch,
   buildMoneyAccountWithdrawBatch,
   buildMoneyAccountWithdrawPlaceholderBatch,
   getMoneyAccountDepositAssetAddress,
@@ -19,6 +20,7 @@ import {
   getSharesForWithdrawal,
   TELLER_ABI,
 } from './transactions.js';
+import type { MoneyAccountVaultConfig } from './vault-config.js';
 
 vi.mock('@ethersproject/contracts');
 
@@ -551,5 +553,279 @@ describe('buildMoneyAccountWithdrawPlaceholderBatch', () => {
         tellerAddress: TELLER,
       }),
     ).toThrow(`mUSD not deployed on chain ${UNSUPPORTED_CHAIN_ID}`);
+  });
+});
+
+describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
+  const BASE_VAULT_CONFIG: MoneyAccountVaultConfig = {
+    chainId: CHAIN_ID,
+    boringVault: BORING_VAULT,
+    tellerAddress: TELLER,
+    accountantAddress: ACCOUNTANT,
+    lensAddress: LENS,
+  };
+
+  const PREMIUM_VAULT_CONFIG: MoneyAccountVaultConfig = {
+    chainId: CHAIN_ID,
+    boringVault: '0x1111111111111111111111111111111111111111',
+    tellerAddress: '0x2222222222222222222222222222222222222222',
+    accountantAddress: '0x3333333333333333333333333333333333333333',
+    lensAddress: '0x4444444444444444444444444444444444444444',
+  };
+
+  let balancesByVault: Record<string, () => Promise<bigint>>;
+  let ratesByAccountant: Record<string, () => Promise<bigint>>;
+  let readOverrides: unknown[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    balancesByVault = {};
+    ratesByAccountant = {};
+    readOverrides = [];
+    MockContract.mockImplementation(function (address: string, abi: unknown) {
+      const abiStr = JSON.stringify(abi);
+      if (abiStr.includes('balanceOf')) {
+        return {
+          balanceOf: vi.fn((_account: string, overrides?: unknown) => {
+            readOverrides.push(overrides);
+            const fn = balancesByVault[address];
+            return fn ? fn() : Promise.resolve(0n);
+          }),
+        } as unknown as Contract;
+      }
+      return {
+        getRate: vi.fn((overrides?: unknown) => {
+          readOverrides.push(overrides);
+          const fn = ratesByAccountant[address];
+          return fn ? fn() : Promise.resolve(1_000_000n);
+        }),
+      } as unknown as Contract;
+    });
+  });
+
+  function setVaultState(
+    config: MoneyAccountVaultConfig,
+    shares: bigint,
+    rate: bigint,
+  ): void {
+    balancesByVault[config.boringVault] = async (): Promise<bigint> => shares;
+    ratesByAccountant[config.accountantAddress] = async (): Promise<bigint> =>
+      rate;
+  }
+
+  function multiWithdrawArgs(
+    overrides: Partial<
+      Parameters<typeof buildMoneyAccountMultiVaultWithdrawBatch>[0]
+    > = {},
+  ): Parameters<typeof buildMoneyAccountMultiVaultWithdrawBatch>[0] {
+    return {
+      amount: 1_000_000n,
+      chainId: CHAIN_ID,
+      baseVaultConfig: BASE_VAULT_CONFIG,
+      premiumVaultConfig: PREMIUM_VAULT_CONFIG,
+      moneyAccountAddress: MONEY_ACCOUNT_ADDRESS,
+      recipient: RECIPIENT_ADDRESS,
+      provider: PROVIDER,
+      ...overrides,
+    };
+  }
+
+  function arg(result: Result, index: number): string {
+    return String((result as readonly unknown[])[index]);
+  }
+
+  it('redeems from base only when base covers the amount', async () => {
+    setVaultState(BASE_VAULT_CONFIG, 2_000_000n, 1_000_000n);
+    setVaultState(PREMIUM_VAULT_CONFIG, 0n, 1_000_000n);
+
+    const result = await buildMoneyAccountMultiVaultWithdrawBatch(
+      multiWithdrawArgs({ amount: 1_000_000n }),
+    );
+
+    expect(result.withdrawTxs).toHaveLength(1);
+    expect(readOverrides).toStrictEqual([
+      { blockTag: 'pending' },
+      { blockTag: 'pending' },
+      { blockTag: 'pending' },
+      { blockTag: 'pending' },
+    ]);
+    expect(result.withdrawTxs[0]?.params.to).toBe(
+      BASE_VAULT_CONFIG.tellerAddress,
+    );
+    expect(result.withdrawTxs[0]?.type).toBe(
+      TransactionType.moneyAccountWithdraw,
+    );
+    const decodedTransfer = decodeErc20Call(
+      'transfer',
+      result.transferTx.params.data,
+    );
+    expectSameAddress(arg(decodedTransfer, 0), RECIPIENT_ADDRESS);
+    expect(BigInt(arg(decodedTransfer, 1))).toBe(1_000_000n);
+  });
+
+  it('redeems from premium only when base cannot cover and premium covers', async () => {
+    setVaultState(BASE_VAULT_CONFIG, 0n, 1_000_000n);
+    setVaultState(PREMIUM_VAULT_CONFIG, 2_000_000n, 1_000_000n);
+
+    const result = await buildMoneyAccountMultiVaultWithdrawBatch(
+      multiWithdrawArgs({ amount: 1_500_000n }),
+    );
+
+    expect(result.withdrawTxs).toHaveLength(1);
+    expect(result.withdrawTxs[0]?.params.to).toBe(
+      PREMIUM_VAULT_CONFIG.tellerAddress,
+    );
+    const decoded = decodeTellerCall(
+      'withdraw',
+      result.withdrawTxs[0]?.params.data,
+    );
+    expect(BigInt(arg(decoded, 1))).toBe(1_500_000n);
+    expect(BigInt(arg(decoded, 2))).toBe(1_499_999n);
+  });
+
+  it('prefers base when both vaults cover the amount', async () => {
+    setVaultState(BASE_VAULT_CONFIG, 2_000_000n, 1_000_000n);
+    setVaultState(PREMIUM_VAULT_CONFIG, 5_000_000n, 1_000_000n);
+
+    const result = await buildMoneyAccountMultiVaultWithdrawBatch(
+      multiWithdrawArgs({ amount: 1_000_000n }),
+    );
+
+    expect(result.withdrawTxs).toHaveLength(1);
+    expect(result.withdrawTxs[0]?.params.to).toBe(
+      BASE_VAULT_CONFIG.tellerAddress,
+    );
+  });
+
+  it('splits across base and premium with different rates without exceeding held shares', async () => {
+    const baseShares = 600_000n;
+    const baseRate = 1_050_000n; // capacity = 630_000
+    const premiumShares = 1_000_000n;
+    const premiumRate = 1_100_000n; // capacity = 1_100_000
+    setVaultState(BASE_VAULT_CONFIG, baseShares, baseRate);
+    setVaultState(PREMIUM_VAULT_CONFIG, premiumShares, premiumRate);
+
+    const result = await buildMoneyAccountMultiVaultWithdrawBatch(
+      multiWithdrawArgs({ amount: 1_500_000n }),
+    );
+
+    expect(result.withdrawTxs).toHaveLength(2);
+    expect(result.withdrawTxs[0]?.params.to).toBe(
+      BASE_VAULT_CONFIG.tellerAddress,
+    );
+    expect(result.withdrawTxs[1]?.params.to).toBe(
+      PREMIUM_VAULT_CONFIG.tellerAddress,
+    );
+
+    const baseCall = decodeTellerCall(
+      'withdraw',
+      result.withdrawTxs[0]?.params.data,
+    );
+    const premiumCall = decodeTellerCall(
+      'withdraw',
+      result.withdrawTxs[1]?.params.data,
+    );
+    expect(BigInt(arg(baseCall, 1))).toBeLessThanOrEqual(baseShares);
+    expect(BigInt(arg(premiumCall, 1))).toBeLessThanOrEqual(premiumShares);
+    expect(BigInt(arg(baseCall, 2))).toBe(630_000n - 1n);
+    expect(BigInt(arg(premiumCall, 2))).toBe(870_000n - 1n);
+  });
+
+  it('handles an amount exactly equal to combined capacity', async () => {
+    const baseShares = 500_000n;
+    const baseRate = 1_000_094n; // capacity = 500_047
+    const premiumShares = 500_000n;
+    const premiumRate = 1_020_000n; // capacity = 510_000
+    setVaultState(BASE_VAULT_CONFIG, baseShares, baseRate);
+    setVaultState(PREMIUM_VAULT_CONFIG, premiumShares, premiumRate);
+
+    const result = await buildMoneyAccountMultiVaultWithdrawBatch(
+      multiWithdrawArgs({ amount: 500_047n + 510_000n }),
+    );
+
+    expect(result.withdrawTxs).toHaveLength(2);
+    const baseCall = decodeTellerCall(
+      'withdraw',
+      result.withdrawTxs[0]?.params.data,
+    );
+    const premiumCall = decodeTellerCall(
+      'withdraw',
+      result.withdrawTxs[1]?.params.data,
+    );
+    expect(BigInt(arg(baseCall, 1))).toBeLessThanOrEqual(baseShares);
+    expect(BigInt(arg(premiumCall, 1))).toBeLessThanOrEqual(premiumShares);
+  });
+
+  it('throws when combined capacity is insufficient', async () => {
+    setVaultState(BASE_VAULT_CONFIG, 400_000n, 1_000_000n);
+    setVaultState(PREMIUM_VAULT_CONFIG, 400_000n, 1_000_000n);
+
+    await expect(
+      buildMoneyAccountMultiVaultWithdrawBatch(
+        multiWithdrawArgs({ amount: 1_000_000n }),
+      ),
+    ).rejects.toThrow(
+      'Insufficient Money Account vault balance for withdrawal',
+    );
+  });
+
+  it('succeeds when premium read fails and base covers the amount', async () => {
+    setVaultState(BASE_VAULT_CONFIG, 2_000_000n, 1_000_000n);
+    balancesByVault[PREMIUM_VAULT_CONFIG.boringVault] =
+      async (): Promise<bigint> => {
+        throw new Error('premium RPC down');
+      };
+
+    const result = await buildMoneyAccountMultiVaultWithdrawBatch(
+      multiWithdrawArgs({ amount: 1_000_000n }),
+    );
+
+    expect(result.withdrawTxs).toHaveLength(1);
+    expect(result.withdrawTxs[0]?.params.to).toBe(
+      BASE_VAULT_CONFIG.tellerAddress,
+    );
+  });
+
+  it('rethrows when base read fails and premium cannot cover the amount', async () => {
+    balancesByVault[BASE_VAULT_CONFIG.boringVault] =
+      async (): Promise<bigint> => {
+        throw new Error('base RPC down');
+      };
+    setVaultState(PREMIUM_VAULT_CONFIG, 500_000n, 1_000_000n);
+
+    await expect(
+      buildMoneyAccountMultiVaultWithdrawBatch(
+        multiWithdrawArgs({ amount: 1_000_000n }),
+      ),
+    ).rejects.toThrow('base RPC down');
+  });
+
+  it('ignores a premium config on another chain', async () => {
+    setVaultState(BASE_VAULT_CONFIG, 500_000n, 1_000_000n);
+    setVaultState(PREMIUM_VAULT_CONFIG, 5_000_000n, 1_000_000n);
+
+    await expect(
+      buildMoneyAccountMultiVaultWithdrawBatch(
+        multiWithdrawArgs({
+          amount: 1_000_000n,
+          premiumVaultConfig: {
+            ...PREMIUM_VAULT_CONFIG,
+            chainId: '0x1',
+          },
+        }),
+      ),
+    ).rejects.toThrow(
+      'Insufficient Money Account vault balance for withdrawal',
+    );
+  });
+
+  it('throws on a zero amount', async () => {
+    await expect(
+      buildMoneyAccountMultiVaultWithdrawBatch(
+        multiWithdrawArgs({ amount: 0n }),
+      ),
+    ).rejects.toThrow(
+      'Cannot encode a zero-amount Money Account vault call — use buildMoneyAccountWithdrawPlaceholderBatch for placeholder batches',
+    );
   });
 });

@@ -5,7 +5,8 @@ import {
 } from '@metamask/bridge-controller';
 import type { Trade } from '@metamask/bridge-controller';
 import {
-  buildMoneyAccountWithdrawBatch,
+  buildMoneyAccountMultiVaultWithdrawBatch,
+  getMoneyAccountPremiumVaultConfig,
   getMoneyAccountVaultConfig,
 } from '@metamask/money-account-utils';
 import type { MoneyAccountVaultConfig } from '@metamask/money-account-utils';
@@ -25,7 +26,8 @@ import type { SubmitStrategyParams, SubmitStepResult } from './types.js';
 
 const generateWithdrawTxData = async (
   args: SubmitStrategyParams<Trade>,
-  vaultConfig: MoneyAccountVaultConfig,
+  baseVaultConfig: MoneyAccountVaultConfig,
+  premiumVaultConfig: MoneyAccountVaultConfig | undefined,
   primaryMoneyAccount: { address: `0x${string}` },
 ): Promise<QuoteAndTxMetadata[]> => {
   const {
@@ -39,16 +41,16 @@ const generateWithdrawTxData = async (
     quoteResponse.quote.srcChainId,
   );
 
-  const { chainId, tellerAddress, accountantAddress } = vaultConfig;
-  const { withdrawTx, transferTx } = await buildMoneyAccountWithdrawBatch({
-    amount: BigInt(quoteResponse.quote.srcTokenAmount),
-    chainId,
-    tellerAddress,
-    accountantAddress,
-    moneyAccountAddress: primaryMoneyAccount.address,
-    recipient: selectedAccount?.address as `0x${string}`,
-    provider: ethersProvider,
-  });
+  const { withdrawTxs, transferTx } =
+    await buildMoneyAccountMultiVaultWithdrawBatch({
+      amount: BigInt(quoteResponse.quote.srcTokenAmount),
+      chainId: baseVaultConfig.chainId,
+      baseVaultConfig,
+      premiumVaultConfig,
+      moneyAccountAddress: primaryMoneyAccount.address,
+      recipient: selectedAccount?.address as `0x${string}`,
+      provider: ethersProvider,
+    });
 
   const sharedTxParams = {
     from: primaryMoneyAccount.address,
@@ -56,24 +58,14 @@ const generateWithdrawTxData = async (
     gasLimit: null,
   };
 
-  return [
-    {
-      quoteResponse,
-      tx: {
-        ...withdrawTx.params,
-        ...sharedTxParams,
-      },
-      type: withdrawTx.type,
+  return [...withdrawTxs, transferTx].map((tx) => ({
+    quoteResponse,
+    tx: {
+      ...tx.params,
+      ...sharedTxParams,
     },
-    {
-      quoteResponse,
-      tx: {
-        ...transferTx.params,
-        ...sharedTxParams,
-      },
-      type: transferTx.type,
-    },
-  ];
+    type: tx.type,
+  }));
 };
 
 /**
@@ -103,6 +95,7 @@ export async function* submitWithdrawHandler(
   if (!vaultConfig?.underlyingToken) {
     throw new Error('Failed to get vault config');
   }
+  const premiumVaultConfig = getMoneyAccountPremiumVaultConfig(featureFlags);
 
   const { chainId, underlyingToken } = vaultConfig;
 
@@ -136,6 +129,7 @@ export async function* submitWithdrawHandler(
   const tradeData = await generateWithdrawTxData(
     args,
     vaultConfig,
+    premiumVaultConfig,
     primaryMoneyAccount,
   );
 

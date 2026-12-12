@@ -53,13 +53,17 @@ import * as transactionUtils from './utils/transaction.js';
 
 const mockGetMoneyAccountVaultConfig =
   vi.fn<() => MoneyAccountVaultConfig | undefined>();
-const mockBuildMoneyAccountWithdrawBatch = vi.fn();
+const mockGetMoneyAccountPremiumVaultConfig =
+  vi.fn<() => MoneyAccountVaultConfig | undefined>();
+const mockBuildMoneyAccountMultiVaultWithdrawBatch = vi.fn();
 vi.mock('@metamask/money-account-utils', async (importOriginal) => ({
   ...(await importOriginal()),
   getMoneyAccountVaultConfig: () => mockGetMoneyAccountVaultConfig(),
+  getMoneyAccountPremiumVaultConfig: () =>
+    mockGetMoneyAccountPremiumVaultConfig(),
   // oxlint-disable-next-line typescript/no-unsafe-return
-  buildMoneyAccountWithdrawBatch: (...args: unknown[]) =>
-    mockBuildMoneyAccountWithdrawBatch(...args),
+  buildMoneyAccountMultiVaultWithdrawBatch: (...args: unknown[]) =>
+    mockBuildMoneyAccountMultiVaultWithdrawBatch(...args),
 }));
 
 const WITHDRAW_SWAP_TX_HASH = '0xwithdrawHash1';
@@ -291,14 +295,16 @@ const requireDestAssetId = (
   return destAssetId;
 };
 const MOCK_WITHDRAW_TXS = {
-  withdrawTx: {
-    params: {
-      to: '0x123',
-      data: '0xdata',
-      value: '0x0',
+  withdrawTxs: [
+    {
+      params: {
+        to: '0x123',
+        data: '0xdata',
+        value: '0x0',
+      },
+      type: TransactionType.moneyAccountWithdraw,
     },
-    type: TransactionType.moneyAccountWithdraw,
-  },
+  ],
   transferTx: {
     params: {
       to: '0x123',
@@ -449,7 +455,7 @@ describe('BridgeStatusController (withdraw)', () => {
       mockMessengerCall.mockReturnValueOnce('arb'); // get network client
       mockMessengerCall.mockReturnValueOnce({ provider: vi.fn() });
 
-      mockBuildMoneyAccountWithdrawBatch.mockResolvedValueOnce(
+      mockBuildMoneyAccountMultiVaultWithdrawBatch.mockResolvedValueOnce(
         MOCK_WITHDRAW_TXS,
       );
 
@@ -759,7 +765,7 @@ describe('BridgeStatusController (withdraw)', () => {
       mockMessengerCall.mockReturnValueOnce(mockSelectedAccount); // money account
       mockMessengerCall.mockReturnValueOnce('arb');
       mockMessengerCall.mockReturnValueOnce(provider);
-      mockBuildMoneyAccountWithdrawBatch.mockResolvedValueOnce(
+      mockBuildMoneyAccountMultiVaultWithdrawBatch.mockResolvedValueOnce(
         MOCK_WITHDRAW_TXS,
       );
     };
@@ -860,7 +866,7 @@ describe('BridgeStatusController (withdraw)', () => {
       mockMessengerCall.mockReturnValueOnce(mockSelectedAccount);
       mockMessengerCall.mockReturnValueOnce('arb');
       mockMessengerCall.mockReturnValueOnce({ provider: vi.fn() });
-      mockBuildMoneyAccountWithdrawBatch.mockResolvedValueOnce(
+      mockBuildMoneyAccountMultiVaultWithdrawBatch.mockResolvedValueOnce(
         MOCK_WITHDRAW_TXS,
       );
       queueBatchLookup(MOCK_TRANSACTION_META);
@@ -905,7 +911,7 @@ describe('BridgeStatusController (withdraw)', () => {
       mockMessengerCall.mockReturnValueOnce(mockSelectedAccount);
       mockMessengerCall.mockReturnValueOnce('arb');
       mockMessengerCall.mockReturnValueOnce({ provider: vi.fn() });
-      mockBuildMoneyAccountWithdrawBatch.mockResolvedValueOnce(
+      mockBuildMoneyAccountMultiVaultWithdrawBatch.mockResolvedValueOnce(
         MOCK_WITHDRAW_TXS,
       );
       queueBatchLookup(MOCK_TRANSACTION_META);
@@ -998,6 +1004,72 @@ describe('BridgeStatusController (withdraw)', () => {
         await expect(submitWithdraw(rootMessenger)).rejects.toThrow(
           'Failed to find trade meta after withdraw batch added',
         );
+      });
+    });
+
+    it('submits a three-call batch in order when multi-vault withdraw splits across base and premium', async () => {
+      const premiumVaultConfig: MoneyAccountVaultConfig = {
+        ...MOCK_VAULT_CONFIG,
+        boringVault: '0x1111111111111111111111111111111111111111',
+        tellerAddress: '0x2222222222222222222222222222222222222222',
+        accountantAddress: '0x3333333333333333333333333333333333333333',
+      };
+      mockGetMoneyAccountPremiumVaultConfig.mockReturnValueOnce(
+        premiumVaultConfig,
+      );
+      queueWithdrawSubmitCalls();
+      mockMessengerCall.mockReturnValueOnce(mockSelectedAccount);
+      mockMessengerCall.mockReturnValueOnce('arb');
+      mockMessengerCall.mockReturnValueOnce({ provider: vi.fn() });
+      mockBuildMoneyAccountMultiVaultWithdrawBatch.mockResolvedValueOnce({
+        withdrawTxs: [
+          {
+            params: { to: '0xbaseTeller', data: '0xbaseData', value: '0x0' },
+            type: TransactionType.moneyAccountWithdraw,
+          },
+          {
+            params: {
+              to: '0xpremiumTeller',
+              data: '0xpremiumData',
+              value: '0x0',
+            },
+            type: TransactionType.moneyAccountWithdraw,
+          },
+        ],
+        transferTx: {
+          params: { to: '0xmusd', data: '0xtransferData', value: '0x0' },
+          type: TransactionType.tokenMethodTransfer,
+        },
+      });
+      queueBatchLookup(MOCK_TRANSACTION_META);
+
+      await withController({ mockMessengerCall }, async ({ rootMessenger }) => {
+        addTransactionBatchFn.mockImplementation(async () => {
+          await completeMmPay(rootMessenger);
+        });
+        await submitWithdraw(rootMessenger);
+
+        expect(
+          mockBuildMoneyAccountMultiVaultWithdrawBatch,
+        ).toHaveBeenCalledWith(
+          expect.objectContaining({
+            baseVaultConfig: MOCK_VAULT_CONFIG,
+            premiumVaultConfig,
+          }),
+        );
+        const batchArg = addTransactionBatchFn.mock.calls[0]?.[0] as {
+          transactions: { params: { to: string }; type: TransactionType }[];
+        };
+        expect(
+          batchArg.transactions.map((tx) => ({
+            to: tx.params.to,
+            type: tx.type,
+          })),
+        ).toStrictEqual([
+          { to: '0xbaseTeller', type: TransactionType.moneyAccountWithdraw },
+          { to: '0xpremiumTeller', type: TransactionType.moneyAccountWithdraw },
+          { to: '0xmusd', type: TransactionType.tokenMethodTransfer },
+        ]);
       });
     });
   });

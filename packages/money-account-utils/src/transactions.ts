@@ -8,6 +8,7 @@ import {
   MUSD_TOKEN_ADDRESS_BY_CHAIN,
   MUSD_TOKEN_ASSET_ID_BY_CHAIN,
 } from './musd.js';
+import type { MoneyAccountVaultConfig } from './vault-config.js';
 
 const LENS_ABI = [
   'function previewDeposit(address depositAsset, uint256 depositAmount, address boringVault, address accountant) view returns (uint256 shares)',
@@ -22,6 +23,7 @@ const ACCOUNTANT_ABI = ['function getRate() view returns (uint256 rate)'];
 
 const ERC20_ABI = [
   'function approve(address spender, uint256 amount)',
+  'function balanceOf(address account) view returns (uint256)',
   'function transfer(address to, uint256 amount)',
 ];
 
@@ -368,17 +370,31 @@ export function buildMoneyAccountDepositPlaceholderBatch({
  * @param options - Options bag.
  * @param options.accountantAddress - Address of the vault accountant contract.
  * @param options.provider - Provider used for the read call.
+ * @param options.blockTag - Optional block tag for the read call.
  * @returns The current vault rate.
  */
 async function getVaultRate({
   accountantAddress,
   provider,
+  blockTag,
 }: {
   accountantAddress: string;
   provider: Provider;
+  blockTag?: string | number;
 }): Promise<bigint> {
-  const accountant = new Contract(accountantAddress, ACCOUNTANT_ABI, provider);
-  const rate = await accountant.getRate();
+  const accountant = new Contract(
+    accountantAddress,
+    ACCOUNTANT_ABI,
+    provider,
+  ) as Contract & {
+    getRate: (overrides?: {
+      blockTag?: string | number;
+    }) => Promise<{ toString(): string }>;
+  };
+  const rate =
+    blockTag === undefined
+      ? await accountant.getRate()
+      : await accountant.getRate({ blockTag });
   return BigInt(rate.toString());
 }
 
@@ -561,6 +577,188 @@ export function buildMoneyAccountWithdrawPlaceholderBatch({
     transferTx: {
       params: {
         to: getMoneyAccountDepositAssetAddress(chainId),
+        value: '0x0',
+      },
+      type: TransactionType.tokenMethodTransfer,
+    },
+  };
+}
+
+export type MoneyAccountMultiVaultWithdrawBatchResult = {
+  withdrawTxs: MoneyAccountTxParams[];
+  transferTx: MoneyAccountTxParams;
+};
+
+export type BuildMoneyAccountMultiVaultWithdrawBatchOptions = {
+  amount: bigint;
+  chainId: Hex;
+  baseVaultConfig: MoneyAccountVaultConfig;
+  premiumVaultConfig?: MoneyAccountVaultConfig;
+  /** Address of the money account — vaults send the redeemed mUSD here first. */
+  moneyAccountAddress: Hex;
+  /** Address of the user's selected EVM account — receives the mUSD transfer. */
+  recipient: Hex;
+  provider: Provider;
+};
+
+type VaultRedemptionHoldings = {
+  config: MoneyAccountVaultConfig;
+  rate: bigint;
+  capacity: bigint;
+};
+
+const PENDING_BLOCK_TAG = 'pending';
+
+async function readVaultRedemptionHoldings({
+  config,
+  moneyAccountAddress,
+  provider,
+}: {
+  config: MoneyAccountVaultConfig;
+  moneyAccountAddress: Hex;
+  provider: Provider;
+}): Promise<VaultRedemptionHoldings> {
+  const shareToken = new Contract(
+    config.boringVault,
+    ERC20_ABI,
+    provider,
+  ) as Contract & {
+    balanceOf: (
+      account: string,
+      overrides?: { blockTag?: string | number },
+    ) => Promise<{ toString(): string }>;
+  };
+  const [rawShares, rate] = await Promise.all([
+    shareToken.balanceOf(moneyAccountAddress, { blockTag: PENDING_BLOCK_TAG }),
+    getVaultRate({
+      accountantAddress: config.accountantAddress,
+      provider,
+      blockTag: PENDING_BLOCK_TAG,
+    }),
+  ]);
+  const shares = BigInt(rawShares.toString());
+  const capacity = rate > 0n ? (shares * rate) / SHARE_DECIMALS_SCALAR : 0n;
+
+  return { config, rate, capacity };
+}
+
+function selectWithdrawalLegs(
+  amount: bigint,
+  baseHoldings: VaultRedemptionHoldings | undefined,
+  premiumHoldings: VaultRedemptionHoldings | undefined,
+): { holdings: VaultRedemptionHoldings; amount: bigint }[] | undefined {
+  if (baseHoldings && baseHoldings.capacity >= amount) {
+    return [{ holdings: baseHoldings, amount }];
+  }
+  if (premiumHoldings && premiumHoldings.capacity >= amount) {
+    return [{ holdings: premiumHoldings, amount }];
+  }
+  if (
+    baseHoldings &&
+    premiumHoldings &&
+    baseHoldings.capacity + premiumHoldings.capacity >= amount
+  ) {
+    const baseAmount = baseHoldings.capacity;
+    const premiumAmount = amount - baseAmount;
+    return [
+      ...(baseAmount > 0n
+        ? [{ holdings: baseHoldings, amount: baseAmount }]
+        : []),
+      ...(premiumAmount > 0n
+        ? [{ holdings: premiumHoldings, amount: premiumAmount }]
+        : []),
+    ];
+  }
+  return undefined;
+}
+
+/**
+ * Builds a Money Account withdrawal batch across base and optional premium
+ * vaults based on on-chain share holdings at the `pending` block.
+ *
+ * Prefers base when it alone covers `amount`, else premium when it alone covers
+ * `amount`, else splits across base (up to capacity) and premium (remainder).
+ * Always emits one ERC-20 transfer of the exact requested `amount` to `recipient`.
+ *
+ * @param options - Options bag.
+ * @param options.amount - Withdrawal amount in mUSD base units. Must be non-zero.
+ * @param options.chainId - Chain the withdrawal happens on.
+ * @param options.baseVaultConfig - Base vault config (`vmUSD`).
+ * @param options.premiumVaultConfig - Optional premium vault config (`pvmUSD`).
+ * @param options.moneyAccountAddress - Money account address holding vault shares.
+ * @param options.recipient - Address that receives the subsequent mUSD transfer.
+ * @param options.provider - Provider used for the `balanceOf` and `getRate` reads.
+ * @returns The ordered withdraw transactions and the single transfer transaction.
+ */
+export async function buildMoneyAccountMultiVaultWithdrawBatch({
+  amount,
+  chainId,
+  baseVaultConfig,
+  premiumVaultConfig,
+  moneyAccountAddress,
+  recipient,
+  provider,
+}: BuildMoneyAccountMultiVaultWithdrawBatchOptions): Promise<MoneyAccountMultiVaultWithdrawBatchResult> {
+  assertNonZeroAmount(amount, 'buildMoneyAccountWithdrawPlaceholderBatch');
+
+  const musdAddress = getMoneyAccountDepositAssetAddress(chainId);
+  const validPremium =
+    premiumVaultConfig?.chainId.toLowerCase() === chainId.toLowerCase()
+      ? premiumVaultConfig
+      : undefined;
+
+  const reads = await Promise.allSettled([
+    readVaultRedemptionHoldings({
+      config: baseVaultConfig,
+      moneyAccountAddress,
+      provider,
+    }),
+    validPremium
+      ? readVaultRedemptionHoldings({
+          config: validPremium,
+          moneyAccountAddress,
+          provider,
+        })
+      : Promise.resolve(undefined),
+  ]);
+
+  const [baseHoldings, premiumHoldings] = reads.map((read) =>
+    read.status === 'fulfilled' ? read.value : undefined,
+  );
+
+  const legs = selectWithdrawalLegs(amount, baseHoldings, premiumHoldings);
+  if (!legs) {
+    const failedRead = reads.find((read) => read.status === 'rejected');
+    if (failedRead) {
+      throw failedRead.reason;
+    }
+    throw new Error('Insufficient Money Account vault balance for withdrawal');
+  }
+
+  const withdrawTxs: MoneyAccountTxParams[] = legs.map((leg) => {
+    const shareAmount = getSharesForWithdrawal(leg.amount, leg.holdings.rate);
+    const minimumAssets = leg.amount - 1n;
+    return {
+      params: {
+        to: leg.holdings.config.tellerAddress,
+        data: buildWithdrawData(
+          musdAddress,
+          shareAmount,
+          minimumAssets,
+          moneyAccountAddress,
+        ),
+        value: '0x0',
+      },
+      type: TransactionType.moneyAccountWithdraw,
+    };
+  });
+
+  return {
+    withdrawTxs,
+    transferTx: {
+      params: {
+        to: musdAddress,
+        data: buildErc20TransferData(recipient, amount),
         value: '0x0',
       },
       type: TransactionType.tokenMethodTransfer,
