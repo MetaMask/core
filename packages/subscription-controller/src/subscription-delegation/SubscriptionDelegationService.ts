@@ -567,6 +567,11 @@ export class SubscriptionDelegationService {
     );
     const isTrialRequested =
       config.price.trialPeriodDays > 0 && isEligibleForTrial;
+    if (request.requireTrial && !isTrialRequested) {
+      throw new Error(
+        SubscriptionDelegationServiceErrorMessage.TrialEligibilityChanged,
+      );
+    }
 
     await this.#messenger.call(
       'MoneyAccountUpgradeController:forceUpgradeAccount',
