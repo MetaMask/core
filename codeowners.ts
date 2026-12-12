@@ -301,6 +301,9 @@ const config = {
     'polling-controller': {
       teams: ['@MetaMask/core-platform'],
     },
+    'post-quantum': {
+      teams: ['@MetaMask/core-platform'],
+    },
     'preferences-controller': {
       teams: ['@MetaMask/core-platform'],
     },
