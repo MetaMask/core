@@ -134,6 +134,9 @@
       "path": "./packages/eth-json-rpc-provider/tsconfig.build.json"
     },
     {
+      "path": "./packages/eth-sig-util/tsconfig.build.json"
+    },
+    {
       "path": "./packages/foundryup/tsconfig.build.json"
     },
     {
@@ -260,6 +263,9 @@
       "path": "./packages/polling-controller/tsconfig.build.json"
     },
     {
+      "path": "./packages/post-quantum/tsconfig.build.json"
+    },
+    {
       "path": "./packages/preferences-controller/tsconfig.build.json"
     },
     {
@@ -345,9 +351,6 @@
     },
     {
       "path": "./packages/watch-only-account-service/tsconfig.build.json"
-    },
-    {
-      "path": "./packages/eth-sig-util/tsconfig.build.json"
     }
   ],
   "files": [],
