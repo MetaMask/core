@@ -610,6 +610,8 @@ export type LighterSubAccount = {
   totalOrderCount: number;
   pendingOrderCount: number;
   status: number;
+  /** Venue-reported Cross-only equity, excluding isolated collateral. */
+  crossAssetValue?: string;
   collateral: string;
   availableBalance: string;
   positions?: LighterApiPosition[];

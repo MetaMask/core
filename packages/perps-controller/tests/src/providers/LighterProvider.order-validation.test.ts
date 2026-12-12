@@ -3722,10 +3722,6 @@ describe('LighterProvider', () => {
       });
       expect(fees.protocolFeeRate).toBe(0);
       expect(fees.feeAmount).toBe(0);
-      expect(await provider.previewPositionModify({} as never)).toStrictEqual({
-        status: 'unsupported',
-        reason: 'provider',
-      });
     });
 
     it('returns immediate empty snapshots from subscriptions', async () => {
