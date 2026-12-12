@@ -4090,16 +4090,16 @@
   },
   "packages/money-account-utils/src/transactions.ts": {
     "typescript/no-unsafe-argument": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-unsafe-assignment": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-unsafe-call": {
-      "count": 4
+      "count": 2
     },
     "typescript/no-unsafe-member-access": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/multichain-account-service/src/MultichainAccountGroup.test.ts": {
