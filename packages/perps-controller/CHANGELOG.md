@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Lighter Chase snapshots omit `restingPrice` and `distanceChasedBps` until a child has been observed on the venue, and report the price of the most recently observed child instead of a pending or refused reprice, matching the `ChaseOrder` contract and the HyperLiquid snapshot. ([#12125](https://github.com/MetaMask/core/pull/12125))
+
 ### Added
 
 - Add the MetaMask integrator fee on Lighter orders: a Standard account the provider moves to the MetaMask tier now pays MetaMask's 10 bps retail fee on Lighter perps trades, charged through Lighter's Partner Attribution (`integratorAccountIndex` / `integratorTakerFee` / `integratorMakerFee` tx attributes) and credited to the client's configured fee collector. ([#12077](https://github.com/MetaMask/core/pull/12077))

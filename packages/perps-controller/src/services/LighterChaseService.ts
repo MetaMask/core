@@ -1479,11 +1479,11 @@ export class LighterChaseService {
 export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
   const { intent } = record;
   const child = record.children.at(-1);
-  const price = child?.price ?? intent.arrivalPrice;
   const arrival = amount(intent.arrivalPrice);
-  const adverse = intent.isBuy
-    ? amount(price).minus(arrival)
-    : arrival.minus(amount(price));
+  // The last observed child — a pending or refused reprice child is skipped.
+  const restedChild = record.children
+    .filter((candidate) => candidate.observation !== undefined)
+    .at(-1);
   // Derived from the durable dispatch, never from the free-form error.
   const cancellation = child?.cancellations.at(-1);
   let cancellationFailure: ChaseOrder['cancellationFailure'];
@@ -1518,16 +1518,25 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
       .minus(record.executedSize)
       .toFixed(),
     arrivalPrice: intent.arrivalPrice,
-    restingPrice: price,
+    ...(restedChild === undefined
+      ? {}
+      : {
+          restingPrice: restedChild.price,
+          distanceChasedBps: BigNumber.maximum(
+            0,
+            (intent.isBuy
+              ? amount(restedChild.price).minus(arrival)
+              : arrival.minus(amount(restedChild.price))
+            )
+              .div(arrival)
+              .times(BASIS_POINTS_DIVISOR),
+          )
+            .integerValue(BigNumber.ROUND_HALF_UP)
+            .toNumber(),
+        }),
     restingOrderId: child?.observation?.terminal
       ? null
       : (child?.observation?.orderId ?? null),
-    distanceChasedBps: BigNumber.maximum(
-      0,
-      adverse.div(arrival).times(BASIS_POINTS_DIVISOR),
-    )
-      .integerValue(BigNumber.ROUND_HALF_UP)
-      .toNumber(),
     maxDistanceBps: intent.maxDistanceBps,
     repricings: record.repricings,
     startedAt: intent.startedAt,
