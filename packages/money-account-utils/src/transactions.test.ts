@@ -634,7 +634,7 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
     };
   }
 
-  function arg(result: Result, index: number): string {
+  function decodedArgAt(result: Result, index: number): string {
     return String((result as readonly unknown[])[index]);
   }
 
@@ -663,8 +663,8 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
       'transfer',
       result.transferTx.params.data,
     );
-    expectSameAddress(arg(decodedTransfer, 0), RECIPIENT_ADDRESS);
-    expect(BigInt(arg(decodedTransfer, 1))).toBe(1_000_000n);
+    expectSameAddress(decodedArgAt(decodedTransfer, 0), RECIPIENT_ADDRESS);
+    expect(BigInt(decodedArgAt(decodedTransfer, 1))).toBe(1_000_000n);
   });
 
   it('redeems from premium only when base cannot cover and premium covers', async () => {
@@ -683,8 +683,8 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
       'withdraw',
       result.withdrawTxs[0]?.params.data,
     );
-    expect(BigInt(arg(decoded, 1))).toBe(1_500_000n);
-    expect(BigInt(arg(decoded, 2))).toBe(1_499_999n);
+    expect(BigInt(decodedArgAt(decoded, 1))).toBe(1_500_000n);
+    expect(BigInt(decodedArgAt(decoded, 2))).toBe(1_499_999n);
   });
 
   it('prefers base when both vaults cover the amount', async () => {
@@ -729,10 +729,12 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
       'withdraw',
       result.withdrawTxs[1]?.params.data,
     );
-    expect(BigInt(arg(baseCall, 1))).toBeLessThanOrEqual(baseShares);
-    expect(BigInt(arg(premiumCall, 1))).toBeLessThanOrEqual(premiumShares);
-    expect(BigInt(arg(baseCall, 2))).toBe(630_000n - 1n);
-    expect(BigInt(arg(premiumCall, 2))).toBe(870_000n - 1n);
+    expect(BigInt(decodedArgAt(baseCall, 1))).toBeLessThanOrEqual(baseShares);
+    expect(BigInt(decodedArgAt(premiumCall, 1))).toBeLessThanOrEqual(
+      premiumShares,
+    );
+    expect(BigInt(decodedArgAt(baseCall, 2))).toBe(630_000n - 1n);
+    expect(BigInt(decodedArgAt(premiumCall, 2))).toBe(870_000n - 1n);
   });
 
   it('handles an amount exactly equal to combined capacity', async () => {
@@ -756,8 +758,10 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
       'withdraw',
       result.withdrawTxs[1]?.params.data,
     );
-    expect(BigInt(arg(baseCall, 1))).toBeLessThanOrEqual(baseShares);
-    expect(BigInt(arg(premiumCall, 1))).toBeLessThanOrEqual(premiumShares);
+    expect(BigInt(decodedArgAt(baseCall, 1))).toBeLessThanOrEqual(baseShares);
+    expect(BigInt(decodedArgAt(premiumCall, 1))).toBeLessThanOrEqual(
+      premiumShares,
+    );
   });
 
   it('throws when combined capacity is insufficient', async () => {

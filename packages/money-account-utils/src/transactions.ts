@@ -613,6 +613,7 @@ export function buildMoneyAccountWithdrawPlaceholderBatch({
 }
 
 export type MoneyAccountMultiVaultWithdrawBatchResult = {
+  /** Ordered withdraw transactions (1–2 legs) to execute before `transferTx`. */
   withdrawTxs: MoneyAccountTxParams[];
   transferTx: MoneyAccountTxParams;
 };
@@ -642,7 +643,7 @@ type VaultRedemptionHoldings = {
  * @param options.config - Vault config to query.
  * @param options.moneyAccountAddress - Money account address holding shares.
  * @param options.provider - Provider used for the read calls.
- * @param options.blockTag - Optional pinned block number for consistent reads.
+ * @param options.blockTag - Block number to pin the reads to.
  * @returns The vault's config, rate, and floored mUSD capacity.
  */
 async function readVaultRedemptionHoldings({
@@ -743,7 +744,7 @@ export async function buildMoneyAccountMultiVaultWithdrawBatch({
 
   const { chainId } = baseVaultConfig;
   const musdAddress = getMoneyAccountDepositAssetAddress(chainId);
-  const validPremium =
+  const sameChainPremiumConfig =
     premiumVaultConfig?.chainId.toLowerCase() === chainId.toLowerCase()
       ? premiumVaultConfig
       : undefined;
@@ -757,9 +758,9 @@ export async function buildMoneyAccountMultiVaultWithdrawBatch({
       provider,
       blockTag,
     }),
-    validPremium
+    sameChainPremiumConfig
       ? readVaultRedemptionHoldings({
-          config: validPremium,
+          config: sameChainPremiumConfig,
           moneyAccountAddress,
           provider,
           blockTag,
