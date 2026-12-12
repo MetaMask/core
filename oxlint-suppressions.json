@@ -5091,9 +5091,6 @@
     }
   },
   "packages/perps-controller/src/services/LighterChaseService.ts": {
-    "no-shadow": {
-      "count": 1
-    },
     "typescript/return-await": {
       "count": 2
     }
@@ -5480,7 +5477,7 @@
       "count": 1
     },
     "vitest/no-conditional-in-test": {
-      "count": 4
+      "count": 2
     }
   },
   "packages/perps-controller/tests/src/services/LighterClientService.test.ts": {
