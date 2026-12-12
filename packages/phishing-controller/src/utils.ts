@@ -12,6 +12,7 @@ import {
   ADDRESS_SCAN_SUPPORTED_CHAINS,
   APPROVAL_SUPPORTED_CHAINS,
   DEFAULT_CHAIN_ID_TO_NAME,
+  RecommendedAction,
   TOKEN_SCAN_SUPPORTED_CHAINS,
 } from './types.js';
 import type {
@@ -426,6 +427,26 @@ export const getPhishingDetectionScanUrlParam = (
   const scanUrlParam = pathSuffix ? `${hostname}${pathSuffix}` : hostname;
 
   return [scanUrlParam, true];
+};
+
+/**
+ * Ranks a {@link RecommendedAction} by how risky it is, for comparing scan verdicts.
+ * `BLOCK` ranks highest, then `WARN`; `NONE`, `VERIFIED` and unrecognized values rank 0.
+ *
+ * @param recommendedAction - The recommended action to rank.
+ * @returns The severity rank: 2 for `BLOCK`, 1 for `WARN`, otherwise 0.
+ */
+export const getRecommendedActionSeverity = (
+  recommendedAction: RecommendedAction | undefined,
+): number => {
+  switch (recommendedAction) {
+    case RecommendedAction.Block:
+      return 2;
+    case RecommendedAction.Warn:
+      return 1;
+    default:
+      return 0;
+  }
 };
 
 export const getPathnameFromUrl = (url: string): string => {

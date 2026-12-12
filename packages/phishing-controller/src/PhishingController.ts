@@ -72,6 +72,7 @@ import {
   roundToNearestMinute,
   getHostnameFromWebUrl,
   getPhishingDetectionScanUrlParam,
+  getRecommendedActionSeverity,
   buildCacheKey,
   splitCacheHits,
   resolveChainName,
@@ -1243,6 +1244,11 @@ export class PhishingController extends BaseController<
 
     const cachedResult = this.#urlScanCache.get(scanUrlParam);
     if (cachedResult) {
+      this.#mirrorPathScanResultToHostname(
+        scanUrlParam,
+        hostname,
+        cachedResult,
+      );
       return cachedResult;
     }
 
@@ -1291,9 +1297,72 @@ export class PhishingController extends BaseController<
       recommendedAction: scanResult.recommendedAction,
     };
 
-    this.#urlScanCache.set(scanUrlParam, result);
+    this.#setUrlScanCacheEntry(scanUrlParam, result);
+    this.#mirrorPathScanResultToHostname(scanUrlParam, hostname, result);
 
     return result;
+  }
+
+  /**
+   * For path-based hosts (see `PHISHING_DETECTION_PATH_BASED_ROOT_DOMAINS`), scan results are
+   * cached under `hostname + pathname`, but consumers that only know the requesting origin
+   * look up `urlScanCache` by bare hostname. To make sure those consumers still see a risky
+   * verdict, this copies a `WARN` or `BLOCK` result for a path-based scan to the bare
+   * hostname key as well.
+   *
+   * The hostname entry is only ever raised, never lowered: `NONE` / `VERIFIED` results are
+   * not copied, and a result replaces the hostname entry only when it is at least as severe
+   * (which also refreshes its expiry). This means a scan of a benign page on the same host
+   * cannot clear a risky verdict, at the cost of the hostname entry briefly reflecting the
+   * most severe recent path on that host.
+   *
+   * @param scanUrlParam - The cache key the scan result was stored under.
+   * @param hostname - The bare hostname of the scanned URL.
+   * @param result - The scan result.
+   */
+  #mirrorPathScanResultToHostname(
+    scanUrlParam: string,
+    hostname: string,
+    result: PhishingDetectionScanResult,
+  ): void {
+    if (!hostname || scanUrlParam === hostname) {
+      return;
+    }
+
+    if (getRecommendedActionSeverity(result.recommendedAction) === 0) {
+      return;
+    }
+
+    this.#setUrlScanCacheEntry(hostname, {
+      hostname,
+      recommendedAction: result.recommendedAction,
+    });
+  }
+
+  /**
+   * Store a scan result in `urlScanCache` unless the key already holds a more severe result.
+   *
+   * A fresh scan only finds an entry here if another scan wrote it while this one was in
+   * flight (otherwise it would have been served from the cache), e.g. a path scan whose
+   * `WARN` / `BLOCK` was mirrored to the hostname key. Keeping the more severe of the two
+   * means such a race can never lower a risky verdict.
+   *
+   * @param key - The cache key.
+   * @param result - The scan result.
+   */
+  #setUrlScanCacheEntry(
+    key: string,
+    result: PhishingDetectionScanResult,
+  ): void {
+    const existing = this.#urlScanCache.get(key);
+    if (
+      existing &&
+      getRecommendedActionSeverity(existing.recommendedAction) >
+        getRecommendedActionSeverity(result.recommendedAction)
+    ) {
+      return;
+    }
+    this.#urlScanCache.set(key, result);
   }
 
   /**
@@ -1386,7 +1455,7 @@ export class PhishingController extends BaseController<
         Object.entries(batchResponse.results).forEach(([url, result]) => {
           const hostname = urlsToHostnames[url];
           if (hostname) {
-            this.#urlScanCache.set(hostname, result);
+            this.#setUrlScanCacheEntry(hostname, result);
           }
           combinedResponse.results[url] = result;
         });
