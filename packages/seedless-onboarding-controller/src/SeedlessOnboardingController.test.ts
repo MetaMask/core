@@ -9480,7 +9480,13 @@ describe('SeedlessOnboardingController', () => {
               withMockAuthenticatedUser: true,
             }),
           },
-          async ({ mockRefreshJWTToken, baseMessenger }) => {
+          async ({ controller, mockRefreshJWTToken, baseMessenger }) => {
+            const {
+              userId: initialUserId,
+              authConnectionId: initialAuthConnectionId,
+              authConnection: initialAuthConnection,
+            } = controller.state;
+
             // Simulate a RefreshTokenHttpError with statusCode 401 (token revoked).
             const httpError = Object.assign(new Error('Unauthorized'), {
               name: 'RefreshTokenHttpError',
@@ -9495,6 +9501,74 @@ describe('SeedlessOnboardingController', () => {
             ).rejects.toThrow(
               SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken,
             );
+
+            expect(controller.state.refreshToken).toBeUndefined();
+            expect(controller.state.accessToken).toBeUndefined();
+            expect(controller.state.isSeedlessOnboardingUserAuthenticated).toBe(
+              false,
+            );
+            expect(controller.state.userId).toBe(initialUserId);
+            expect(controller.state.authConnectionId).toBe(
+              initialAuthConnectionId,
+            );
+            expect(controller.state.authConnection).toBe(initialAuthConnection);
+            // The refused session is no longer usable, so the auth check reports it.
+            expect(
+              await baseMessenger.call(
+                'SeedlessOnboardingController:getIsUserAuthenticated',
+              ),
+            ).toBe(false);
+
+            // A subsequent refresh must fail fast without calling the auth service again.
+            await expect(
+              baseMessenger.call(
+                'SeedlessOnboardingController:refreshAuthTokens',
+              ),
+            ).rejects.toThrow(
+              SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken,
+            );
+            expect(mockRefreshJWTToken).toHaveBeenCalledTimes(1);
+          },
+        );
+      });
+
+      it('should keep a newer refresh token when a stale refresh is refused with 401', async () => {
+        await withController(
+          {
+            state: getMockInitialControllerState({
+              withMockAuthenticatedUser: true,
+            }),
+          },
+          async ({ controller, mockRefreshJWTToken, baseMessenger }) => {
+            // Simulate a concurrent rotation that replaces the refresh token
+            // while the stale refresh request is still in flight, then fails.
+            const httpError = Object.assign(new Error('Unauthorized'), {
+              name: 'RefreshTokenHttpError',
+              statusCode: 401,
+            });
+            mockRefreshJWTToken.mockImplementationOnce(async () => {
+              // Avoid calling protected BaseController.update from the test.
+              (
+                controller as unknown as {
+                  update: (
+                    fn: (state: { refreshToken?: string }) => void,
+                  ) => void;
+                }
+              ).update((state) => {
+                state.refreshToken = 'rotated-refresh-token';
+              });
+              throw httpError;
+            });
+
+            await expect(
+              baseMessenger.call(
+                'SeedlessOnboardingController:refreshAuthTokens',
+              ),
+            ).rejects.toThrow(
+              SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken,
+            );
+
+            expect(controller.state.refreshToken).toBe('rotated-refresh-token');
           },
         );
       });
@@ -9506,7 +9580,9 @@ describe('SeedlessOnboardingController', () => {
               withMockAuthenticatedUser: true,
             }),
           },
-          async ({ mockRefreshJWTToken, baseMessenger }) => {
+          async ({ controller, mockRefreshJWTToken, baseMessenger }) => {
+            const originalRefreshToken = controller.state.refreshToken;
+
             // Simulate a RefreshTokenHttpError with a transient status code (503).
             const httpError = Object.assign(new Error('Service Unavailable'), {
               name: 'RefreshTokenHttpError',
@@ -9520,6 +9596,11 @@ describe('SeedlessOnboardingController', () => {
               ),
             ).rejects.toThrow(
               SeedlessOnboardingControllerErrorMessage.FailedToRefreshJWTTokens,
+            );
+
+            expect(controller.state.refreshToken).toBe(originalRefreshToken);
+            expect(controller.state.isSeedlessOnboardingUserAuthenticated).toBe(
+              true,
             );
           },
         );

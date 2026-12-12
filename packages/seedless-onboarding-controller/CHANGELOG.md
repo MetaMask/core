@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Clear the stored `refreshToken` and `accessToken` and set `isSeedlessOnboardingUserAuthenticated` to `false` when auth-service refuses a refresh token with HTTP 401, so subsequent refresh attempts fail fast with `InvalidRefreshToken` without resending the refused token. As a result, `getIsUserAuthenticated` returns `false` for that session; clients that rely on it (for example, trial eligibility checks in `SubscriptionController`) will see the session as unauthenticated until the user signs in again ([#12091](https://github.com/MetaMask/core/pull/12091))
+
 ## [13.0.1]
 
 ### Changed

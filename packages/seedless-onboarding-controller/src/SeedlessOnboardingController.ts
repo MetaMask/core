@@ -3067,6 +3067,29 @@ export class SeedlessOnboardingController<
   }
 
   /**
+   * Clears the persisted refresh token and marks the auth session as no longer
+   * refreshable after a permanent server-side token refusal (HTTP 401), so
+   * subsequent refresh attempts fail fast without resending the dead token.
+   * Vault and social-login identity fields are preserved for re-authentication.
+   *
+   * The clear only applies if the stored refresh token is still the one that
+   * was refused. A concurrent login or rotation may have replaced it while the
+   * refresh was in flight, and that newer token must not be discarded.
+   *
+   * @param refusedRefreshToken - The refresh token the server rejected.
+   */
+  #invalidateRefreshSession(refusedRefreshToken: string | undefined): void {
+    this.update((state) => {
+      if (state.refreshToken !== refusedRefreshToken) {
+        return;
+      }
+      delete state.refreshToken;
+      delete state.accessToken;
+      state.isSeedlessOnboardingUserAuthenticated = false;
+    });
+  }
+
+  /**
    * Internal implementation of token refresh.  Called exclusively by
    * `refreshAuthTokens` which gates concurrent access via
    * `#pendingRefreshPromise`.
@@ -3099,6 +3122,9 @@ export class SeedlessOnboardingController<
         error instanceof Error &&
         error.name === 'RefreshTokenHttpError' &&
         httpStatusCode === 401;
+      if (isTokenRevoked) {
+        this.#invalidateRefreshSession(refreshToken);
+      }
       throw new SeedlessOnboardingError(
         isTokenRevoked
           ? SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken
