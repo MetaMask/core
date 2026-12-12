@@ -44,7 +44,6 @@ const generateWithdrawTxData = async (
   const { withdrawTxs, transferTx } =
     await buildMoneyAccountMultiVaultWithdrawBatch({
       amount: BigInt(quoteResponse.quote.srcTokenAmount),
-      chainId: baseVaultConfig.chainId,
       baseVaultConfig,
       premiumVaultConfig,
       moneyAccountAddress: primaryMoneyAccount.address,

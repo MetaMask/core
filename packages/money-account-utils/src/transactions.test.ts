@@ -613,6 +613,11 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
       rate;
   }
 
+  const PINNED_BLOCK = 12345;
+  const MULTI_WITHDRAW_PROVIDER = {
+    getBlockNumber: vi.fn(async () => PINNED_BLOCK),
+  } as unknown as Provider;
+
   function multiWithdrawArgs(
     overrides: Partial<
       Parameters<typeof buildMoneyAccountMultiVaultWithdrawBatch>[0]
@@ -620,12 +625,11 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
   ): Parameters<typeof buildMoneyAccountMultiVaultWithdrawBatch>[0] {
     return {
       amount: 1_000_000n,
-      chainId: CHAIN_ID,
       baseVaultConfig: BASE_VAULT_CONFIG,
       premiumVaultConfig: PREMIUM_VAULT_CONFIG,
       moneyAccountAddress: MONEY_ACCOUNT_ADDRESS,
       recipient: RECIPIENT_ADDRESS,
-      provider: PROVIDER,
+      provider: MULTI_WITHDRAW_PROVIDER,
       ...overrides,
     };
   }
@@ -644,10 +648,10 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
 
     expect(result.withdrawTxs).toHaveLength(1);
     expect(readOverrides).toStrictEqual([
-      { blockTag: 'pending' },
-      { blockTag: 'pending' },
-      { blockTag: 'pending' },
-      { blockTag: 'pending' },
+      { blockTag: PINNED_BLOCK },
+      { blockTag: PINNED_BLOCK },
+      { blockTag: PINNED_BLOCK },
+      { blockTag: PINNED_BLOCK },
     ]);
     expect(result.withdrawTxs[0]?.params.to).toBe(
       BASE_VAULT_CONFIG.tellerAddress,
