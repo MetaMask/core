@@ -3745,6 +3745,51 @@ describe('SubscriptionController', () => {
       );
     });
 
+    it('rejects a Money Account Plus delegation trial when refresh reveals a prior trial', async () => {
+      await withController(
+        {
+          state: {
+            subscriptions: [],
+            trialedProducts: [],
+            pricing: {
+              products: [MOCK_MONEY_ACCOUNT_PRODUCT_PRICE_WITH_TRIAL],
+              paymentMethods: [],
+            },
+          },
+        },
+        async ({ rootMessenger, mockService }) => {
+          mockService.getSubscriptions.mockResolvedValue({
+            customerId: 'cus_1',
+            subscriptions: [],
+            trialedProducts: [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+          });
+
+          await expect(
+            rootMessenger.call(
+              'SubscriptionController:startSubscriptionWithCrypto',
+              {
+                products: [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+                isTrialRequested: true,
+                assertTrialEligibility: true,
+                recurringInterval: RECURRING_INTERVALS.month,
+                billingCycles: 12,
+                chainId: '0x8f',
+                payerAddress: '0x0000000000000000000000000000000000000001',
+                tokenSymbol: 'pvmUSD',
+                cryptoAuthMethod: 'delegation',
+                delegationHash: '0xabc',
+              },
+            ),
+          ).rejects.toThrow(
+            SubscriptionDelegationServiceErrorMessage.TrialEligibilityChanged,
+          );
+          expect(
+            mockService.startSubscriptionWithCrypto,
+          ).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     it('does not request a trial when the product has already been trialed', async () => {
       await withController(
         {

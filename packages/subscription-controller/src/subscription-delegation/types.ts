@@ -93,6 +93,12 @@ export type StartSubscriptionWithDelegationRequest = {
    * created subscription. Omit to leave the subscription on real time.
    */
   useTestClock?: boolean;
+  /**
+   * When true, rejects with `TrialEligibilityChanged` before account upgrade or
+   * signing if a trial is not available. Omit or pass `false` for no trial
+   * requirement.
+   */
+  requireTrial?: boolean;
 };
 
 export type PrepareAuthorizationBundleResult =

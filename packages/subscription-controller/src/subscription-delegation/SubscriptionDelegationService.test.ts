@@ -1750,6 +1750,101 @@ describe('SubscriptionDelegationService', () => {
         1_700_000_000 + PRICE.trialPeriodDays * 86_400,
       );
     });
+
+    it('rejects before upgrading or signing when requireTrial is true and the user is ineligible', async () => {
+      const { service, mocks } = setup({ trialedProducts: [] });
+      mocks.isUserEligibleForTrial.mockResolvedValue(false);
+
+      await expect(
+        service.startSubscriptionWithDelegation({
+          ...START_REQUEST,
+          requireTrial: true,
+        }),
+      ).rejects.toThrow(
+        SubscriptionDelegationServiceErrorMessage.TrialEligibilityChanged,
+      );
+
+      expect(mocks.forceUpgradeAccount).not.toHaveBeenCalled();
+      expect(mocks.listDelegations).not.toHaveBeenCalled();
+      expect(mocks.signDelegation).not.toHaveBeenCalled();
+      expect(mocks.createDelegation).not.toHaveBeenCalled();
+      expect(mocks.startSubscriptionWithCrypto).not.toHaveBeenCalled();
+    });
+
+    it('rejects before upgrading or signing when requireTrial is true and the price offers no trial', async () => {
+      const { service, mocks } = setup({
+        trialedProducts: [],
+        pricing: {
+          ...PRICING,
+          products: [
+            {
+              name: PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
+              prices: [{ ...PRICE, trialPeriodDays: 0 }],
+            },
+          ],
+        },
+      });
+      mocks.isUserEligibleForTrial.mockResolvedValue(true);
+
+      await expect(
+        service.startSubscriptionWithDelegation({
+          ...START_REQUEST,
+          requireTrial: true,
+        }),
+      ).rejects.toThrow(
+        SubscriptionDelegationServiceErrorMessage.TrialEligibilityChanged,
+      );
+
+      expect(mocks.forceUpgradeAccount).not.toHaveBeenCalled();
+      expect(mocks.listDelegations).not.toHaveBeenCalled();
+      expect(mocks.signDelegation).not.toHaveBeenCalled();
+      expect(mocks.createDelegation).not.toHaveBeenCalled();
+      expect(mocks.startSubscriptionWithCrypto).not.toHaveBeenCalled();
+    });
+
+    it('requests a trial and defers the delegation start when requireTrial is true and the user is eligible', async () => {
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      const { service, mocks } = setup({ trialedProducts: [] });
+      mocks.isUserEligibleForTrial.mockResolvedValue(true);
+
+      await service.startSubscriptionWithDelegation({
+        ...START_REQUEST,
+        requireTrial: true,
+      });
+      nowSpy.mockRestore();
+
+      expect(mocks.startSubscriptionWithCrypto).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isTrialRequested: true,
+          assertTrialEligibility: true,
+        }),
+      );
+      expect(getSignedPeriodStartDate(mocks)).toBe(
+        1_700_000_000 + PRICE.trialPeriodDays * 86_400,
+      );
+    });
+
+    it('treats requireTrial: false as no requirement rather than forcing paid checkout', async () => {
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      const { service, mocks } = setup({ trialedProducts: [] });
+      mocks.isUserEligibleForTrial.mockResolvedValue(true);
+
+      await service.startSubscriptionWithDelegation({
+        ...START_REQUEST,
+        requireTrial: false,
+      });
+      nowSpy.mockRestore();
+
+      expect(mocks.startSubscriptionWithCrypto).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isTrialRequested: true,
+          assertTrialEligibility: true,
+        }),
+      );
+      expect(getSignedPeriodStartDate(mocks)).toBe(
+        1_700_000_000 + PRICE.trialPeriodDays * 86_400,
+      );
+    });
   });
 
   describe('checkMoneyAccountBalance', () => {
