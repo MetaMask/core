@@ -654,7 +654,7 @@ async function readVaultRedemptionHoldings({
   config: MoneyAccountVaultConfig;
   moneyAccountAddress: Hex;
   provider: Provider;
-  blockTag?: number;
+  blockTag: number;
 }): Promise<VaultRedemptionHoldings> {
   const shareToken = new Contract(
     config.boringVault,
@@ -667,9 +667,7 @@ async function readVaultRedemptionHoldings({
     ) => Promise<{ toString(): string }>;
   };
   const [rawShares, rate] = await Promise.all([
-    blockTag === undefined
-      ? shareToken.balanceOf(moneyAccountAddress)
-      : shareToken.balanceOf(moneyAccountAddress, { blockTag }),
+    shareToken.balanceOf(moneyAccountAddress, { blockTag }),
     getVaultRate({
       accountantAddress: config.accountantAddress,
       provider,
@@ -677,7 +675,7 @@ async function readVaultRedemptionHoldings({
     }),
   ]);
   const shares = BigInt(rawShares.toString());
-  const capacity = rate > 0n ? (shares * rate) / SHARE_DECIMALS_SCALAR : 0n;
+  const capacity = (shares * rate) / SHARE_DECIMALS_SCALAR;
 
   return { config, rate, capacity };
 }
@@ -708,14 +706,9 @@ function selectWithdrawalLegs(
     baseHoldings.capacity + premiumHoldings.capacity >= amount
   ) {
     const baseAmount = baseHoldings.capacity;
-    const premiumAmount = amount - baseAmount;
     return [
-      ...(baseAmount > 0n
-        ? [{ holdings: baseHoldings, amount: baseAmount }]
-        : []),
-      ...(premiumAmount > 0n
-        ? [{ holdings: premiumHoldings, amount: premiumAmount }]
-        : []),
+      { holdings: baseHoldings, amount: baseAmount },
+      { holdings: premiumHoldings, amount: amount - baseAmount },
     ];
   }
   return undefined;
@@ -755,10 +748,7 @@ export async function buildMoneyAccountMultiVaultWithdrawBatch({
       ? premiumVaultConfig
       : undefined;
 
-  const blockTag =
-    typeof provider.getBlockNumber === 'function'
-      ? await provider.getBlockNumber()
-      : undefined;
+  const blockTag = await provider.getBlockNumber();
 
   const reads = await Promise.allSettled([
     readVaultRedemptionHoldings({
