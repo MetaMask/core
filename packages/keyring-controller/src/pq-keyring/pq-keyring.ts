@@ -274,10 +274,10 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     return {
       ...keyPair,
       ...key,
-      address: getPQAccountAddress(
-        bytesToHex(keyPair.publicKey),
-        this.#authenticator,
-      ),
+      address: getPQAccountAddress({
+        authenticator: this.#authenticator,
+        publicKey: bytesToHex(keyPair.publicKey),
+      }),
     };
   }
 

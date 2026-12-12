@@ -3,66 +3,96 @@ import type { Hex } from '@metamask/utils';
 import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
 
 /**
- * Creation of post-quantum frame accounts with the canonical EIP-8130
- * Keystore's `createAccount`, on the local devnet.
+ * Deterministic deployment proxy, which creates the post-quantum frame
+ * accounts with CREATE2 and a zero salt.
+ */
+export const DETERMINISTIC_DEPLOYER: Hex =
+  '0x4e59b44847b379578588920ca78fbf26c0b4956c';
+
+/**
+ * PQ EIP-7702 DeleGator on the local devnet, the implementation of the
+ * account's ERC-1167 proxy.
  *
  * Hardcoded for the PoC; must match the accounts the TransactionController
  * creates. In production this would be a signed remote feature flag.
  */
-export const PQ_ACCOUNT_KEYSTORE = {
-  /** Canonical EIP-8130 Keystore. */
-  address: '0x813012Bd8D971928475235BBac6F0488c4A100AC' as Hex,
+export const PQ_DELEGATOR_ADDRESS: Hex =
+  '0xfC06B0682304F296Ae04C1c255C3a734d55c1a45';
 
-  /** Account code, an ERC-1167 proxy to the PQ EIP-7702 DeleGator. */
-  code: '0x363d3d373d3d3d363d739ca071a6329e67c7ba0477f47f887e920cd9d1875af43d82803e903d91602b57fd5bf3' as Hex,
+/**
+ * Init code template of the account, the delegation framework's
+ * `PQAccountInit`. Followed by the delegator, authenticator and actor ID, it
+ * writes the key's EIP-8130 Keystore records into the account's own storage,
+ * as the Keystore's `createAccount` would, and returns an ERC-1167 proxy to
+ * the delegator.
+ */
+export const PQ_ACCOUNT_INIT_TEMPLATE: Hex =
+  '0x606038605f19015f395f805160208051604080518086528584528186208452308087528287206001600160a01b0385169055600185528287207001000000000000000100000000000000009055848752938052606092831b6001600160601b03191690915292937f7427678b205ea26cd22254b5ebdc924c4bf6f9bb78e436872e49599e979635599190a369363d3d373d3d3d363d7360b01b5f90815260609190911b6001600160601b031916600a526e5af43d82803e903d91602b57fd5bf360881b601e52602d90f3';
 
-  /** `createAccount` user salt. */
-  userSalt: `0x${'00'.repeat(32)}`,
-};
+/**
+ * Get the init code of the post-quantum frame account for a public key, with
+ * the key as its only actor, an unrestricted admin with the algorithm's
+ * authenticator.
+ *
+ * @param request - Request.
+ * @param request.authenticator - EIP-8130 authenticator of the algorithm.
+ * @param request.publicKey - Public key, whose keccak256 hash is the actor ID.
+ * @returns Init code.
+ */
+export function getPQAccountInitCode({
+  authenticator,
+  publicKey,
+}: {
+  authenticator: Hex;
+  publicKey: Hex;
+}): Hex {
+  return bytesToHex(
+    concatBytes([
+      hexToBytes(PQ_ACCOUNT_INIT_TEMPLATE),
+      pad32(hexToBytes(PQ_DELEGATOR_ADDRESS)),
+      pad32(hexToBytes(authenticator)),
+      keccak256(hexToBytes(publicKey)),
+    ]),
+  );
+}
 
 /**
  * Get the counterfactual address of the post-quantum frame account for a
- * public key, created by the Keystore with the key as its only actor, an
- * unrestricted admin with the algorithm's authenticator.
+ * public key, created by the deterministic deployer from the init code of
+ * {@link getPQAccountInitCode}.
  *
- * @param publicKey - Public key, whose keccak256 hash is the actor ID.
- * @param authenticator - EIP-8130 authenticator of the algorithm.
+ * @param request - Request.
+ * @param request.authenticator - EIP-8130 authenticator of the algorithm.
+ * @param request.publicKey - Public key, whose keccak256 hash is the actor ID.
  * @returns Account address.
  */
-export function getPQAccountAddress(publicKey: Hex, authenticator: Hex): Hex {
-  const actor = keccak256(
-    concatBytes([
-      keccak256(hexToBytes(publicKey)),
-      hexToBytes(authenticator),
-      new Uint8Array(2),
-    ]),
-  );
-
-  const code = hexToBytes(PQ_ACCOUNT_KEYSTORE.code);
-  const length = hexToBytes(code.length.toString(16).padStart(4, '0'));
-
-  const deploymentCode = concatBytes([
-    new Uint8Array([0x61]),
-    length,
-    hexToBytes('0x600e600039'),
-    new Uint8Array([0x61]),
-    length,
-    hexToBytes('0x6000f3'),
-    code,
-  ]);
-
-  const salt = keccak256(
-    concatBytes([hexToBytes(PQ_ACCOUNT_KEYSTORE.userSalt), keccak256(actor)]),
-  );
+export function getPQAccountAddress({
+  authenticator,
+  publicKey,
+}: {
+  authenticator: Hex;
+  publicKey: Hex;
+}): Hex {
+  const initCode = getPQAccountInitCode({ authenticator, publicKey });
 
   const hash = keccak256(
     concatBytes([
       new Uint8Array([0xff]),
-      hexToBytes(PQ_ACCOUNT_KEYSTORE.address),
-      salt,
-      keccak256(deploymentCode),
+      hexToBytes(DETERMINISTIC_DEPLOYER),
+      new Uint8Array(32),
+      keccak256(hexToBytes(initCode)),
     ]),
   );
 
   return bytesToHex(hash.slice(12));
+}
+
+/**
+ * Left-pad bytes to 32 bytes.
+ *
+ * @param bytes - Bytes.
+ * @returns Padded bytes.
+ */
+function pad32(bytes: Uint8Array): Uint8Array {
+  return concatBytes([new Uint8Array(32 - bytes.length), bytes]);
 }

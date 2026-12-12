@@ -9,7 +9,7 @@ import { rpcRequest } from './provider.js';
 vi.mock('./provider.js');
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
-const DELEGATOR_MOCK = '0x9ca071A6329E67C7BA0477F47F887e920cD9D187';
+const DELEGATOR_MOCK = '0xfC06B0682304F296Ae04C1c255C3a734d55c1a45';
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
 const ECDSA_DISABLED_CODE_MOCK = `0xef0101${DELEGATOR_MOCK.slice(2)}` as Hex;
 const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
@@ -43,13 +43,13 @@ function createTransaction(
 }
 
 /**
- * Encode a Keystore `getActorConfig` result.
+ * Encode a Keystore actor config storage word.
  *
  * @param authenticator - Authenticator, zero if the key is not an actor.
- * @returns ABI-encoded result.
+ * @returns Storage word.
  */
 function encodeActorConfig(authenticator: string): Hex {
-  return `0x${authenticator.slice(2).toLowerCase().padStart(64, '0')}${'0'.repeat(128)}`;
+  return `0x${authenticator.slice(2).toLowerCase().padStart(64, '0')}`;
 }
 
 describe('Frame account utils', () => {
@@ -160,6 +160,16 @@ describe('Frame account utils', () => {
       expect(messenger.call).toHaveBeenCalledWith(
         'KeyringController:getFramePublicKey',
         { from: FROM_MOCK, keyringType: LEAN_SPHINCS_KEYRING_TYPE },
+      );
+      expect(rpcRequestMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'eth_getStorageAt',
+          params: [
+            FROM_MOCK,
+            expect.stringMatching(/^0x[0-9a-f]{64}$/u),
+            'latest',
+          ],
+        }),
       );
     });
 

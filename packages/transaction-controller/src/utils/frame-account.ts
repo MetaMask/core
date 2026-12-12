@@ -22,7 +22,7 @@ import { rpcRequest } from './provider.js';
  *
  * Accounts of post-quantum keyrings always are. EOAs are when delegated to
  * the PQ EIP-7702 DeleGator, with or without ECDSA disabled, and the key of the keyring they are linked to is their actor in the
- * EIP-8130 Keystore, except for transactions with an authorization list,
+ * EIP-8130 Keystore records in their own storage, except for transactions with an authorization list,
  * which frame transactions cannot carry, or that force ECDSA signing.
  *
  * @param request - Request.
@@ -88,14 +88,14 @@ export async function getFrameAccount({
 
   const authenticator = await getPQ7702KeyAuthenticator({
     account: from,
-    call: async (params) =>
+    chainId,
+    getStorageAt: async (address, slot) =>
       (await rpcRequest({
         messenger,
         networkClientId,
-        method: 'eth_call',
-        params: [params, 'latest'],
+        method: 'eth_getStorageAt',
+        params: [address, slot, 'latest'],
       })) as Hex,
-    chainId,
     publicKey,
   });
 

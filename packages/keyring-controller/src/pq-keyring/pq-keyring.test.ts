@@ -1,5 +1,6 @@
-import { hexToBytes } from '@metamask/utils';
+import { bytesToHex, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
 import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { slh_dsa_sha2_128s as slhDsaSha2128s } from '@noble/post-quantum/slh-dsa.js';
 import { readFile } from 'node:fs/promises';
@@ -17,7 +18,10 @@ import {
   SLH_DSA_KEYRING_TYPE,
   SLHDSAKeyring,
 } from '../slh-dsa-keyring/index.js';
-import { getPQAccountAddress } from './account-address.js';
+import {
+  getPQAccountAddress,
+  getPQAccountInitCode,
+} from './account-address.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring } from './pq-keyring.js';
 
@@ -106,14 +110,43 @@ async function createKeyring(): Promise<PQKeyring> {
 }
 
 describe('getPQAccountAddress', () => {
-  it('derives the EIP-8130 Keystore createAccount address', () => {
-    // Created on the devnet by the canonical Keystore.
-    expect(getPQAccountAddress('0x123456', ML_DSA_44_AUTHENTICATOR)).toBe(
-      '0xe789af947cce231fa51494e29961e3e1005671e8',
+  it('matches the delegation framework golden vector', () => {
+    const publicKey: Hex = `0x${'01'.repeat(32)}`;
+
+    expect(
+      bytesToHex(
+        keccak256(
+          hexToBytes(
+            getPQAccountInitCode({
+              authenticator: LEAN_SPHINCS_AUTHENTICATOR,
+              publicKey,
+            }),
+          ),
+        ),
+      ),
+    ).toBe(
+      '0xb3eefb95479222caa3991a740bb321a1f3a858bdbc243deba8035ae54f592db1',
     );
     expect(
-      getPQAccountAddress('0x123456', LEAN_SPHINCS_AUTHENTICATOR),
-    ).not.toBe('0xe789af947cce231fa51494e29961e3e1005671e8');
+      getPQAccountAddress({
+        authenticator: LEAN_SPHINCS_AUTHENTICATOR,
+        publicKey,
+      }),
+    ).toBe('0xc7343fce833a77bada1a56c9a9f90374464e681b');
+  });
+
+  it('depends on the authenticator', () => {
+    expect(
+      getPQAccountAddress({
+        authenticator: ML_DSA_44_AUTHENTICATOR,
+        publicKey: '0x123456',
+      }),
+    ).not.toBe(
+      getPQAccountAddress({
+        authenticator: LEAN_SPHINCS_AUTHENTICATOR,
+        publicKey: '0x123456',
+      }),
+    );
   });
 });
 
@@ -198,9 +231,12 @@ describe('PQKeyring', () => {
 
     expect(hexToBytes(publicKey)).toHaveLength(32);
     expect(hexToBytes(signature)).toHaveLength(7740);
-    expect(getPQAccountAddress(publicKey, LEAN_SPHINCS_AUTHENTICATOR)).toBe(
-      address,
-    );
+    expect(
+      getPQAccountAddress({
+        authenticator: LEAN_SPHINCS_AUTHENTICATOR,
+        publicKey,
+      }),
+    ).toBe(address);
   });
 
   it('signs with SLH-DSA-SHA2-128s', async () => {
@@ -220,7 +256,12 @@ describe('PQKeyring', () => {
         hexToBytes(publicKey),
       ),
     ).toBe(true);
-    expect(getPQAccountAddress(publicKey, SLH_DSA_AUTHENTICATOR)).toBe(address);
+    expect(
+      getPQAccountAddress({
+        authenticator: SLH_DSA_AUTHENTICATOR,
+        publicKey,
+      }),
+    ).toBe(address);
   });
 
   it('signs for linked accounts with independent keys', async () => {
@@ -372,9 +413,12 @@ describe('PQKeyring', () => {
     const publicKey = await keyring.getFramePublicKey(address);
 
     expect(hexToBytes(publicKey)).toHaveLength(1312);
-    expect(getPQAccountAddress(publicKey, ML_DSA_44_AUTHENTICATOR)).toBe(
-      address,
-    );
+    expect(
+      getPQAccountAddress({
+        authenticator: ML_DSA_44_AUTHENTICATOR,
+        publicKey,
+      }),
+    ).toBe(address);
   });
 
   it('signs a hash that verifies with the public key', async () => {
@@ -417,7 +461,12 @@ describe('PQKeyring', () => {
     const [address] = await keyring.getAccounts();
 
     expect(keyring.type).toBe('Test Keyring');
-    expect(address).toBe(getPQAccountAddress('0x01', ML_DSA_44_AUTHENTICATOR));
+    expect(address).toBe(
+      getPQAccountAddress({
+        authenticator: ML_DSA_44_AUTHENTICATOR,
+        publicKey: '0x01',
+      }),
+    );
     expect(await keyring.getFramePublicKey(address)).toBe('0x01');
     expect(await keyring.signFrameTransactionHash(address, '0x03')).toBe(
       '0x0203',

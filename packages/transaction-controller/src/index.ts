@@ -169,9 +169,13 @@ export {
   getPQ7702RegisterKeyData,
   getPQ7702RegisterKeyKeyringType,
   getPQ7702RegisterKeyRecipient,
+  getPQ7702SupportedKeyringTypes,
   isPQ7702Delegator,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
 } from './utils/pq-7702-account.js';
-export type { PQ7702Call } from './utils/pq-7702-account.js';
+export type {
+  PQ7702GetCode,
+  PQ7702GetStorageAt,
+} from './utils/pq-7702-account.js';
 export { getPQAlgorithmId, getPQKeyringType } from './utils/pq-algorithm.js';

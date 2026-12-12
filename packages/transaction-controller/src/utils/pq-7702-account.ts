@@ -32,16 +32,23 @@ export const PQ_7702_ACCOUNT_CONFIG = {
    * EIP-7851 self-delegate of accounts that disable ECDSA.
    */
   delegatorAddresses: {
-    '0x539': '0x9ca071A6329E67C7BA0477F47F887e920cD9D187',
+    '0x539': '0xfC06B0682304F296Ae04C1c255C3a734d55c1a45',
   } as Record<Hex, Hex>,
 
-  /** Canonical EIP-8130 Keystore deployments, keyed by chain ID. */
+  /**
+   * Canonical EIP-8130 Keystore deployments, keyed by chain ID. Accounts
+   * DELEGATECALL its code, so their Keystore records are in their own
+   * storage.
+   */
   keystoreAddresses: {
     '0x539': '0x813012Bd8D971928475235BBac6F0488c4A100AC',
   } as Record<Hex, Hex>,
 
-  /** Gas limits of the VERIFY frame, about 14k when cold. */
-  verifyFrameGas: { execution: 25_000, state: 0 },
+  /**
+   * Gas limits of the VERIFY frame, which DELEGATECALLs the Keystore code.
+   * Part of the EIP-8141 mempool cap of the validation prefix.
+   */
+  verifyFrameGas: { execution: 20_000, state: 0 },
 };
 
 /**
@@ -87,11 +94,23 @@ const SIGNED_ACCOUNT_CHANGES_TYPEHASH: Hex =
 const ACCOUNT_CHANGE_TYPEHASH: Hex =
   '0x681f8ef00ffa856a78cc6a384ed51300e5805fdf59f4567ee51634dc39e0cb43';
 
-/** Keystore `getActorConfig(address,bytes32)` selector. */
-const GET_ACTOR_CONFIG_SELECTOR = '0xd1a62df4';
+/**
+ * DeleGator `applyKeystoreChanges(bytes)` selector, which applies the
+ * Keystore changes to the account's own storage.
+ */
+const APPLY_KEYSTORE_CHANGES_SELECTOR = '0xa9309d3b';
 
-/** Keystore `getChangeSequences(address)` selector. */
-const GET_CHANGE_SEQUENCES_SELECTOR = '0x82e5f7c6';
+/**
+ * Storage slot of the Keystore's `_actors` mapping,
+ * `actorId => account => ActorRecord`, whose first word is the actor config.
+ */
+const KEYSTORE_ACTORS_SLOT = 0;
+
+/**
+ * Storage slot of the Keystore's `_accountState` mapping,
+ * `account => AccountState`.
+ */
+const KEYSTORE_ACCOUNT_STATE_SLOT = 1;
 
 /**
  * DeleGator `registerAndDisableECDSA(bytes)` selector, which applies the
@@ -108,18 +127,23 @@ type AccountChange = {
   payload: Hex;
 };
 
-/** Read-only call of a contract, returning its result. */
-export type PQ7702Call = (request: { data: Hex; to: Hex }) => Promise<Hex>;
+/** Get a contract's code. */
+export type PQ7702GetCode = (address: Hex) => Promise<Hex | undefined>;
+
+/** Get the value of a storage slot of an account. */
+export type PQ7702GetStorageAt = (address: Hex, slot: Hex) => Promise<Hex>;
 
 /**
  * Get the experimental EOA upgraded with EIP-7702 to the PQ EIP-7702
  * DeleGator, with or without ECDSA disabled.
  *
- * The EOA keeps its address, and its post-quantum key is an actor in the
- * EIP-8130 Keystore, with the algorithm's authenticator. A PROOF frame proves
+ * The EOA keeps its address, and its post-quantum key is an EIP-8130
+ * Keystore actor, with the algorithm's authenticator, recorded in its own
+ * storage. A PROOF frame proves
  * the key's claim over the signature hash with the algorithm's protocol
  * verifier. Its VERIFY frame calls `validateFrame()` on itself with
- * `authenticator || key`, which authenticates the claim with the Keystore.
+ * `authenticator || key`, which authenticates the claim by DELEGATECALLing
+ * the Keystore code.
  *
  * @param keyringType - Type of the keyring holding the key, which determines
  * the authenticator.
@@ -218,94 +242,124 @@ export function isPQ7702Delegator(chainId: Hex, address: Hex): boolean {
 }
 
 /**
- * Get the authenticator of an account's post-quantum key in the EIP-8130
- * Keystore.
+ * Get the authenticator of an account's post-quantum key, from the EIP-8130
+ * Keystore actor config in the account's own storage.
  *
  * @param request - Request.
  * @param request.account - Account.
- * @param request.call - Call a contract view.
  * @param request.chainId - Chain ID.
+ * @param request.getStorageAt - Get the value of a storage slot.
  * @param request.publicKey - Public key, whose keccak256 hash is the actor ID.
  * @returns Authenticator address, or undefined if the key is not an actor of
  * the account.
  */
 export async function getPQ7702KeyAuthenticator({
   account,
-  call,
   chainId,
+  getStorageAt,
   publicKey,
 }: {
   account: Hex;
-  call: PQ7702Call;
   chainId: Hex;
+  getStorageAt: PQ7702GetStorageAt;
   publicKey: Hex;
 }): Promise<Hex | undefined> {
-  const keystore = getPQ7702KeystoreAddress(chainId);
-
-  if (!keystore) {
+  if (!getPQ7702KeystoreAddress(chainId)) {
     return undefined;
   }
 
-  const args = defaultAbiCoder.encode(
-    ['address', 'bytes32'],
-    [account, keccak256(hexToBytes(publicKey))],
+  const configSlot = getKeystoreConfigSlot(
+    account,
+    bytesToHex(keccak256(hexToBytes(publicKey))),
   );
 
-  const result = remove0x(
-    (await call({
-      data: add0x(remove0x(GET_ACTOR_CONFIG_SELECTOR) + remove0x(args)),
-      to: keystore,
-    })) ?? '0x',
-  );
+  const config = parseWord(await getStorageAt(account, configSlot));
+  const authenticator = config % 2n ** 160n;
 
-  if (result.length < 64) {
-    return undefined;
-  }
-
-  const authenticator = add0x(result.slice(24, 64));
-
-  return BigInt(authenticator) === 0n ? undefined : authenticator;
+  return authenticator === 0n
+    ? undefined
+    : add0x(authenticator.toString(16).padStart(40, '0'));
 }
 
 /**
  * Get the next local-channel sequence of an account's EIP-8130 Keystore
- * changes, `localEpoch << 32 | localSequence`.
+ * changes, `localEpoch << 32 | localSequence`, from the Keystore account
+ * state in the account's own storage.
  *
  * @param request - Request.
  * @param request.account - Account.
- * @param request.call - Call a contract view.
  * @param request.chainId - Chain ID.
+ * @param request.getStorageAt - Get the value of a storage slot.
  * @returns Sequence.
  * @throws If the Keystore is not supported on the chain.
  */
 export async function getPQ7702ChangeSequence({
   account,
-  call,
   chainId,
+  getStorageAt,
 }: {
   account: Hex;
-  call: PQ7702Call;
   chainId: Hex;
+  getStorageAt: PQ7702GetStorageAt;
 }): Promise<bigint> {
-  const keystore = getPQ7702KeystoreAddress(chainId);
-
-  if (!keystore) {
+  if (!getPQ7702KeystoreAddress(chainId)) {
     throw new Error(`EIP-8130 Keystore is not supported on ${chainId}`);
   }
 
-  const args = defaultAbiCoder.encode(['address'], [account]);
+  const stateSlot = getKeystoreStateSlot(account);
+  const state = parseWord(await getStorageAt(account, stateSlot));
 
-  const result = await call({
-    data: add0x(remove0x(GET_CHANGE_SEQUENCES_SELECTOR) + remove0x(args)),
-    to: keystore,
-  });
+  // `localSequence` is bits 64 to 95, and `localEpoch` bits 96 to 127.
+  return (state / 2n ** 64n) % 2n ** 64n;
+}
 
-  const [, localEpoch, localSequence] = defaultAbiCoder.decode(
-    ['uint64', 'uint32', 'uint32'],
-    result,
-  ) as [unknown, number, number];
+/**
+ * Get the types of the post-quantum keyrings whose keys are supported on a
+ * chain: the Keystore, DeleGator and the algorithm's authenticator are
+ * deployed.
+ *
+ * @param request - Request.
+ * @param request.chainId - Chain ID.
+ * @param request.getCode - Get a contract's code.
+ * @returns Supported keyring types.
+ */
+export async function getPQ7702SupportedKeyringTypes({
+  chainId,
+  getCode,
+}: {
+  chainId: Hex;
+  getCode: PQ7702GetCode;
+}): Promise<string[]> {
+  const keystore = getPQ7702KeystoreAddress(chainId);
+  const delegator = getPQ7702DelegatorAddress(chainId);
 
-  return BigInt(localEpoch) * 2n ** 32n + BigInt(localSequence);
+  if (!keystore || !delegator) {
+    return [];
+  }
+
+  const hasCode = async (address: Hex): Promise<boolean> =>
+    parseWord(await getCode(address)) !== 0n;
+
+  const [hasKeystore, hasDelegator] = await Promise.all([
+    hasCode(keystore),
+    hasCode(delegator),
+  ]);
+
+  if (!hasKeystore || !hasDelegator) {
+    return [];
+  }
+
+  const authenticators = Object.entries(
+    PQ_7702_ACCOUNT_CONFIG.authenticatorAddresses,
+  );
+
+  const supported = await Promise.all(
+    authenticators.map(([, address]) => hasCode(address)),
+  );
+
+  return authenticators
+    .filter((_entry, index) => supported[index])
+    .map(([keyringType]) => keyringType);
 }
 
 /**
@@ -380,11 +434,13 @@ export function getPQ7702KeyRegistrationHash({
 }
 
 /**
- * Get the EIP-8130 Keystore `applySignedAccountChanges` call data
- * registering a post-quantum key on an EOA, sent in the EIP-7702 upgrade
- * transaction to the address from {@link getPQ7702RegisterKeyRecipient}.
- * When also disabling ECDSA, it is wrapped in a call of the DeleGator's
- * `registerAndDisableECDSA`, which then runs EIP-7851 SETSELFDELEGATE.
+ * Get the call data registering a post-quantum key on an EOA, sent in the
+ * EIP-7702 upgrade transaction to the EOA itself, from
+ * {@link getPQ7702RegisterKeyRecipient}. The EIP-8130 Keystore
+ * `applySignedAccountChanges` call data is wrapped in a call of the
+ * DeleGator's `applyKeystoreChanges`, or `registerAndDisableECDSA` when also
+ * disabling ECDSA, which then runs EIP-7851 SETSELFDELEGATE. The DeleGator
+ * DELEGATECALLs the Keystore code, so the changes apply to its own storage.
  *
  * @param request - Request.
  * @param request.account - Account registering the key.
@@ -434,37 +490,33 @@ export function getPQ7702RegisterKeyData({
     remove0x(APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR) + remove0x(args),
   );
 
-  if (!disableECDSA) {
-    return data;
-  }
+  const selector = disableECDSA
+    ? REGISTER_AND_DISABLE_ECDSA_SELECTOR
+    : APPLY_KEYSTORE_CHANGES_SELECTOR;
 
   return add0x(
-    remove0x(REGISTER_AND_DISABLE_ECDSA_SELECTOR) +
-      remove0x(defaultAbiCoder.encode(['bytes'], [data])),
+    remove0x(selector) + remove0x(defaultAbiCoder.encode(['bytes'], [data])),
   );
 }
 
 /**
  * Get the recipient of the EIP-7702 upgrade transaction registering a
- * post-quantum key: the Keystore, or the EOA itself when also disabling
- * ECDSA, so the DeleGator runs `registerAndDisableECDSA`.
+ * post-quantum key: the EOA itself, so the DeleGator applies the Keystore
+ * changes to its own storage.
  *
  * @param request - Request.
  * @param request.chainId - Chain ID.
- * @param request.disableECDSA - Whether the upgrade also disables ECDSA.
  * @param request.from - The EOA.
  * @returns Recipient, if supported on the chain.
  */
 export function getPQ7702RegisterKeyRecipient({
   chainId,
-  disableECDSA,
   from,
 }: {
   chainId: Hex;
-  disableECDSA: boolean;
   from: Hex;
 }): Hex | undefined {
-  return disableECDSA ? from : getPQ7702KeystoreAddress(chainId);
+  return getPQ7702KeystoreAddress(chainId) ? from : undefined;
 }
 
 /**
@@ -501,7 +553,8 @@ export function getPQ7702RegisterKeyKeyringType(
 
 /**
  * Whether call data registers a post-quantum key on an EOA with the EIP-8130
- * Keystore.
+ * Keystore, with the DeleGator's `applyKeystoreChanges` or
+ * `registerAndDisableECDSA`.
  *
  * @param data - Call data.
  * @returns True if the data applies Keystore changes authorizing a
@@ -574,25 +627,85 @@ function getRegisterKeyChanges({
 }
 
 /**
- * Decode the changes of `applySignedAccountChanges` call data.
+ * Get the slot of an actor's EIP-8130 Keystore config in an account's own
+ * storage, the first word of `_actors[actorId][account]`.
+ *
+ * @param account - Account.
+ * @param actorId - Actor ID.
+ * @returns Slot.
+ */
+function getKeystoreConfigSlot(account: Hex, actorId: Hex): Hex {
+  return hashAbi(
+    ['address', 'bytes32'],
+    [account, hashAbi(['bytes32', 'uint256'], [actorId, KEYSTORE_ACTORS_SLOT])],
+  );
+}
+
+/**
+ * Get the slot of an account's EIP-8130 Keystore state in its own storage,
+ * `_accountState[account]`.
+ *
+ * @param account - Account.
+ * @returns Slot.
+ */
+function getKeystoreStateSlot(account: Hex): Hex {
+  return hashAbi(
+    ['address', 'uint256'],
+    [account, KEYSTORE_ACCOUNT_STATE_SLOT],
+  );
+}
+
+/**
+ * Get the keccak256 hash of ABI-encoded values.
+ *
+ * @param types - ABI types.
+ * @param values - Values.
+ * @returns Hash.
+ */
+function hashAbi(types: string[], values: unknown[]): Hex {
+  return bytesToHex(
+    keccak256(hexToBytes(defaultAbiCoder.encode(types, values))),
+  );
+}
+
+/**
+ * Parse a hex value, such as a storage word or code, empty values being
+ * zero.
+ *
+ * @param value - Hex value.
+ * @returns Value.
+ */
+function parseWord(value: Hex | undefined): bigint {
+  return BigInt(add0x(remove0x(value ?? '0x') || '0'));
+}
+
+/**
+ * Decode the Keystore changes of `applyKeystoreChanges` or
+ * `registerAndDisableECDSA` call data.
  *
  * @param data - Call data.
  * @returns Changes, or undefined if the data is not such a call.
  */
 function decodeChanges(data?: string): AccountChange[] | undefined {
   try {
-    const keystoreData = data
-      ?.toLowerCase()
-      .startsWith(REGISTER_AND_DISABLE_ECDSA_SELECTOR)
-      ? (defaultAbiCoder.decode(
-          ['bytes'],
-          add0x(remove0x(data).slice(8)),
-        )[0] as string)
-      : data;
+    const selector = data?.toLowerCase().slice(0, 10);
+
+    if (
+      !data ||
+      (selector !== APPLY_KEYSTORE_CHANGES_SELECTOR &&
+        selector !== REGISTER_AND_DISABLE_ECDSA_SELECTOR)
+    ) {
+      return undefined;
+    }
+
+    const [keystoreData] = defaultAbiCoder.decode(
+      ['bytes'],
+      add0x(remove0x(data).slice(8)),
+    ) as [string];
 
     if (
       !keystoreData
-        ?.toLowerCase()
+        .toLowerCase()
         .startsWith(APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR)
     ) {
       return undefined;

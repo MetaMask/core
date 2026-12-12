@@ -9,7 +9,7 @@ import {
   PQ_7702_ACCOUNT_CONFIG,
   getPQ7702Account,
   getPQ7702AuthenticatorAddress,
-  getPQ7702KeystoreAddress,
+  getPQ7702DelegatorAddress,
 } from './pq-7702-account.js';
 import { getPQProofFrameGas } from './pq-algorithm.js';
 
@@ -21,43 +21,44 @@ import { getPQProofFrameGas } from './pq-algorithm.js';
  */
 export const PQ_ACCOUNT_CONFIG = {
   /**
-   * Account code, an ERC-1167 proxy to the PQ EIP-7702 DeleGator. Must match
-   * the code the PQ keyrings derive account addresses from.
+   * Deterministic deployment proxy, which creates the account with CREATE2
+   * and a zero salt.
    */
-  code: '0x363d3d373d3d3d363d739ca071a6329e67c7ba0477f47f887e920cd9d1875af43d82803e903d91602b57fd5bf3' as Hex,
+  deployer: '0x4e59b44847b379578588920ca78fbf26c0b4956c' as Hex,
 
-  /**
-   * State gas limit of the deploy frame, the mempool validation cap. The
-   * Keystore's `createAccount` uses about 448k.
-   */
+  /** State gas limit of the deploy frame. */
   deployFrameStateGas: 500_000,
 
-  /** `createAccount` user salt. */
-  userSalt: `0x${'00'.repeat(32)}`,
+  /**
+   * Init code template of the account, the delegation framework's
+   * `PQAccountInit`. Followed by the delegator, authenticator and actor ID,
+   * it writes the key's EIP-8130 Keystore records into the account's own
+   * storage, as the Keystore's `createAccount` would, and returns an
+   * ERC-1167 proxy to the delegator.
+   *
+   * Keep in sync with the keyring controller's `PQ_ACCOUNT_INIT_TEMPLATE`,
+   * which derives the account addresses; see the golden vector test.
+   */
+  initCodeTemplate:
+    '0x606038605f19015f395f805160208051604080518086528584528186208452308087528287206001600160a01b0385169055600185528287207001000000000000000100000000000000009055848752938052606092831b6001600160601b03191690915292937f7427678b205ea26cd22254b5ebdc924c4bf6f9bb78e436872e49599e979635599190a369363d3d373d3d3d363d7360b01b5f90815260609190911b6001600160601b031916600a526e5af43d82803e903d91602b57fd5bf360881b601e52602d90f3' as Hex,
 };
 
 /**
- * Devnet mempool cap of the validation prefix execution gas, PROOF frames
- * included. The EIP-8141 cap of 100k does not fit deploying SLH-DSA accounts,
- * as the Keystore's `createAccount` takes about 57k.
+ * EIP-8141 mempool cap of the validation prefix execution gas, PROOF and
+ * deploy frames included.
  */
-const MAX_VERIFY_GAS = 150_000;
-
-/**
- * Keystore `createAccount(bytes32,bytes,(bytes32,address,uint16,bytes)[])`
- * selector.
- */
-const CREATE_ACCOUNT_SELECTOR = '0x28ecd68b';
+const MAX_VERIFY_GAS = 100_000;
 
 /**
  * Get the experimental post-quantum account for the keys of a keyring type.
  *
- * Created by the canonical EIP-8130 Keystore's `createAccount`, with the key
- * as its only actor, an unrestricted admin with the algorithm's
- * authenticator, so its address commits to the key. Its code is a proxy to
- * the PQ EIP-7702 DeleGator, so it validates frame transactions like
- * upgraded EOAs, authenticating its key with the Keystore. Until created, a
- * deploy frame creates it.
+ * Created by the deterministic deployer from init code committing to the
+ * key, which writes the key's EIP-8130 Keystore records into the account's
+ * own storage, as the only actor, an unrestricted admin with the
+ * algorithm's authenticator. So its address commits to the key. Its code is
+ * a proxy to the PQ EIP-7702 DeleGator, so it validates frame transactions
+ * like upgraded EOAs, authenticating its key by DELEGATECALLing the Keystore
+ * code. Until created, a deploy frame creates it.
  *
  * @param keyringType - Type of the keyring holding the key, which determines
  * the authenticator.
@@ -79,26 +80,29 @@ export function getPQAccount(keyringType: string): FrameAccount {
         publicKey,
       });
 
-      const keystore = getPQ7702KeystoreAddress(chainId);
+      if (isDeployed) {
+        return [verifyFrame];
+      }
 
-      if (!keystore) {
-        throw new Error(`EIP-8130 Keystore is not supported on ${chainId}`);
+      const delegator = getPQ7702DelegatorAddress(chainId);
+
+      if (!delegator) {
+        throw new Error(`PQ EIP-7702 DeleGator is not supported on ${chainId}`);
       }
 
       return [
-        ...(isDeployed
-          ? []
-          : [
-              {
-                data: getCreateAccountData(publicKey, keyringType),
-                gasLimit: deployGas,
-                flags: FrameFlags.None,
-                mode: FrameMode.Default,
-                stateGasLimit: PQ_ACCOUNT_CONFIG.deployFrameStateGas,
-                target: keystore,
-                value: 0n,
-              },
-            ]),
+        {
+          data: add0x(
+            '00'.repeat(32) +
+              remove0x(getInitCode({ delegator, keyringType, publicKey })),
+          ),
+          gasLimit: deployGas,
+          flags: FrameFlags.None,
+          mode: FrameMode.Default,
+          stateGasLimit: PQ_ACCOUNT_CONFIG.deployFrameStateGas,
+          target: PQ_ACCOUNT_CONFIG.deployer,
+          value: 0n,
+        },
         verifyFrame,
       ];
     },
@@ -106,28 +110,34 @@ export function getPQAccount(keyringType: string): FrameAccount {
 }
 
 /**
- * Get the Keystore `createAccount` call data creating the account of a key.
+ * Get the init code creating the account of a key.
  *
- * @param publicKey - Public key, whose keccak256 hash is the actor ID.
- * @param keyringType - Type of the keyring holding the key.
- * @returns Call data.
+ * @param request - Request.
+ * @param request.delegator - PQ EIP-7702 DeleGator, the proxy implementation.
+ * @param request.keyringType - Type of the keyring holding the key.
+ * @param request.publicKey - Public key, whose keccak256 hash is the actor ID.
+ * @returns Init code.
  */
-function getCreateAccountData(publicKey: Hex, keyringType: string): Hex {
-  const args = defaultAbiCoder.encode(
-    ['bytes32', 'bytes', 'tuple(bytes32,address,uint16,bytes)[]'],
-    [
-      PQ_ACCOUNT_CONFIG.userSalt,
-      PQ_ACCOUNT_CONFIG.code,
-      [
-        [
-          bytesToHex(keccak256(hexToBytes(publicKey))),
-          getPQ7702AuthenticatorAddress(keyringType),
-          0,
-          '0x',
-        ],
-      ],
-    ],
+function getInitCode({
+  delegator,
+  keyringType,
+  publicKey,
+}: {
+  delegator: Hex;
+  keyringType: string;
+  publicKey: Hex;
+}): Hex {
+  return add0x(
+    remove0x(PQ_ACCOUNT_CONFIG.initCodeTemplate) +
+      remove0x(
+        defaultAbiCoder.encode(
+          ['address', 'address', 'bytes32'],
+          [
+            delegator,
+            getPQ7702AuthenticatorAddress(keyringType),
+            bytesToHex(keccak256(hexToBytes(publicKey))),
+          ],
+        ),
+      ),
   );
-
-  return add0x(remove0x(CREATE_ACCOUNT_SELECTOR) + remove0x(args));
 }
