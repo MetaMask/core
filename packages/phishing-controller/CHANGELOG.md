@@ -7,11 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export `buildCacheKey`, `SCANNABLE_NON_EVM_ASSET_NAMESPACES`, `isScannableNonEvmAssetNamespace`, and `ScannableNonEvmAssetNamespace` from the package entry point so consumers share the same token scan cache keys and scannable non-EVM asset namespaces as `PhishingController`
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.9.0` ([#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+### Fixed
+
+- Match hex-keyed Tron results returned by the Security Alerts bulk token scan API back to their base58 input addresses so Tron token verdicts are cached and returned under `tron:<base58>`
 
 ## [18.3.2]
 

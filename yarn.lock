@@ -7974,6 +7974,7 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/transaction-controller": "npm:^74.9.0"
     "@noble/hashes": "npm:^1.8.0"
+    "@scure/base": "npm:^2.4.0"
     "@types/punycode": "npm:^2.1.4"
     "@typescript/native": "npm:typescript@^7.0.2"
     ethereum-cryptography: "npm:^3.2.0"
