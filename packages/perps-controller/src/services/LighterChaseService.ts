@@ -1480,18 +1480,10 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
   const { intent } = record;
   const child = record.children.at(-1);
   const arrival = amount(intent.arrivalPrice);
-  const price = child?.price ?? intent.arrivalPrice;
-  const adverse = intent.isBuy
-    ? amount(price).minus(arrival)
-    : arrival.minus(amount(price));
-  // A chase has rested if any child was ever observed on the venue.
-  // A submitted child awaiting its first observation has not rested,
-  // even if the dispatch was acknowledged; cancelled or filled children
-  // keep their last chased price.
-  const hasRested = record.children.some((child) => child.observation);
-  // Whether the last child is terminal, only relevant when hasRested is true.
-  const lastChildTerminal = hasRested && child?.observation?.terminal === true;
-  const lastChildOrderId = child?.observation?.orderId ?? null;
+  // The last observed child — a pending or refused reprice child is skipped.
+  const restedChild = record.children
+    .filter((candidate) => candidate.observation !== undefined)
+    .at(-1);
   // Derived from the durable dispatch, never from the free-form error.
   const cancellation = child?.cancellations.at(-1);
   let cancellationFailure: ChaseOrder['cancellationFailure'];
@@ -1526,18 +1518,25 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
       .minus(record.executedSize)
       .toFixed(),
     arrivalPrice: intent.arrivalPrice,
-    ...(hasRested
-      ? {
-          restingPrice: price,
+    ...(restedChild === undefined
+      ? {}
+      : {
+          restingPrice: restedChild.price,
           distanceChasedBps: BigNumber.maximum(
             0,
-            adverse.div(arrival).times(BASIS_POINTS_DIVISOR),
+            (intent.isBuy
+              ? amount(restedChild.price).minus(arrival)
+              : arrival.minus(amount(restedChild.price))
+            )
+              .div(arrival)
+              .times(BASIS_POINTS_DIVISOR),
           )
             .integerValue(BigNumber.ROUND_HALF_UP)
             .toNumber(),
-        }
-      : {}),
-    restingOrderId: lastChildTerminal ? null : lastChildOrderId,
+        }),
+    restingOrderId: child?.observation?.terminal
+      ? null
+      : (child?.observation?.orderId ?? null),
     maxDistanceBps: intent.maxDistanceBps,
     repricings: record.repricings,
     startedAt: intent.startedAt,
