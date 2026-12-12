@@ -22,10 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.9.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `eth-chainlist` from `^0.0.888` to `^0.0.892` ([#11965](https://github.com/MetaMask/core/pull/11965))
-- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 
 ### Fixed
 
+- Compact percentages are no longer 100 times too small on runtimes where compact notation or `signDisplay` is broken, such as Hermes on iOS: `15` with `{ style: 'percent', notation: 'compact' }` is now `1.5K%`, not `15%` ([#12112](https://github.com/MetaMask/core/pull/12112))
 - `formatCurrency` treats `currencyDisplay: undefined` in a call as not set, so the formatters' own `currencyDisplay` still applies ([#12012](https://github.com/MetaMask/core/pull/12012))
 - Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity. ([#11986](https://github.com/MetaMask/core/pull/11986))
 

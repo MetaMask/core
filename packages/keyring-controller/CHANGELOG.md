@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/keyring-sdk` from `^4.3.0` to `^4.3.1` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Bump `@metamask/eth-hd-keyring` from `^16.0.0` to `^16.0.1` ([#12092](https://github.com/MetaMask/core/pull/12092))
+- Bump `@metamask/eth-simple-keyring` from `^13.0.3` to `^13.0.4` ([#12092](https://github.com/MetaMask/core/pull/12092))
 
 ## [28.3.0]
 

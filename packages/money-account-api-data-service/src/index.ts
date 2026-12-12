@@ -50,6 +50,7 @@ export type {
   ApyHistoryVault,
   RateHistoryResponse,
   VaultCompositionResponse,
+  VaultCompositionYieldBreakdown,
   VaultRateResponse,
   VaultSummary,
   VaultsResponse,

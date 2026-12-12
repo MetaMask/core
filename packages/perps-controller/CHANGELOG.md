@@ -63,7 +63,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
 - Lighter serves regular trading accounts (account kind 0) of every fee tier instead of refusing every non-Standard account. `account_type` is the account kind, not the tier: pool accounts (public pool, staking pool, LLP) and unverifiable account rows are still refused, with kind-named errors. ([#12038](https://github.com/MetaMask/core/pull/12038))
 - Lighter `calculateFees` quotes the account's own effective fee from its `accountLimits` fee ticks instead of the market metadata's default (Standard) rate, so fee-bearing tiers are no longer quoted a false zero; a tier whose limits cannot be read fails the quote instead of fabricating a rate. ([#12038](https://github.com/MetaMask/core/pull/12038))
-- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 
 ### Fixed
 
