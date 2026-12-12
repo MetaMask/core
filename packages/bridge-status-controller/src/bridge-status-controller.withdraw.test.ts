@@ -1014,10 +1014,12 @@ describe('BridgeStatusController (withdraw)', () => {
         tellerAddress: '0x2222222222222222222222222222222222222222',
         accountantAddress: '0x3333333333333333333333333333333333333333',
       };
+      mockGetMoneyAccountVaultConfig.mockReturnValueOnce(MOCK_VAULT_CONFIG);
       mockGetMoneyAccountPremiumVaultConfig.mockReturnValueOnce(
         premiumVaultConfig,
       );
       queueWithdrawSubmitCalls();
+      mockMessengerCall.mockReturnValueOnce({}); // feature flags
       mockMessengerCall.mockReturnValueOnce(mockSelectedAccount);
       mockMessengerCall.mockReturnValueOnce('arb');
       mockMessengerCall.mockReturnValueOnce({ provider: vi.fn() });
