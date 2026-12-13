@@ -6,8 +6,8 @@ import {
   concatBytes,
   remove0x,
 } from '@metamask/utils';
-import { scryptAsync } from '@noble/hashes/scrypt';
-import { sha256 } from '@noble/hashes/sha256';
+import { scryptAsync } from '@noble/hashes/scrypt.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 import type { NativeScrypt } from '../types/encryption.js';
 import {
@@ -339,12 +339,12 @@ class EncryptorDecryptor {
         o.dkLen,
       );
     } else {
-      newKey = (await scryptAsync(password, salt, {
+      newKey = await scryptAsync(stringToBytes(password), salt, {
         N: o.N,
         r: o.r,
         p: o.p,
         dkLen: o.dkLen,
-      })) as Uint8Array<ArrayBuffer>;
+      });
     }
 
     setCachedKey(hashedPassword, salt, newKey);
@@ -366,6 +366,6 @@ export default encryption;
  * @returns sha256 hash
  */
 export function createSHA256Hash(data: string): string {
-  const hashedData = sha256(data);
+  const hashedData = sha256(stringToBytes(data));
   return remove0x(bytesToHex(hashedData));
 }
