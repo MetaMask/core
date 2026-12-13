@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/storage-service` from `^2.0.0` to `^2.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
+### Fixed
+
+- Omit tokens missing from a partial `getBalancesInSingleCall` response so they are not detected as having a non-zero balance ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+
 ## [113.3.6]
 
 ### Changed
