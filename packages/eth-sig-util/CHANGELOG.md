@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@noble/ciphers` from `^1.3.0` to `^2.4.0` ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Bump `@noble/ciphers` from `^1.3.0` to `^2.4.0` ([#12138](https://github.com/MetaMask/core/pull/12138))
   - `decrypt` errors for a malformed nonce now come from noble v2 and read `"nonce" expected Uint8Array of length 24, got length=N` instead of `Uint8Array expected of length 24, got length=N`
 
 ## [11.0.0]
