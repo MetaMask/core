@@ -4,9 +4,9 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 
 import { isValidBytesKey } from '../utils.js';
 
-export const curve: { readonly n: bigint } = {
+export const curve: { readonly n: bigint } = Object.freeze({
   n: secp256k1.Point.CURVE().n,
-};
+});
 export const name = 'secp256k1';
 
 // Secret is defined in BIP-32 and SLIP-10:

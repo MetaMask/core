@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **BREAKING:** The `curve` export of `secp256k1`, `ed25519` and `ed25519Bip32` is now typed as `{ readonly n: bigint }` instead of exposing `@noble/curves` curve parameter types ([#12140](https://github.com/MetaMask/core/pull/12140))
-  - Only the curve order `n` is exposed, the other curve parameters are no longer available from these exports. Derived keys are unchanged.
+  - Only the curve order `n` is exposed, the other curve parameters are no longer available from these exports. The objects are frozen. Derived keys are unchanged.
 - Bump `@noble/curves` from `^1.9.7` to `^2.4.0` ([#12140](https://github.com/MetaMask/core/pull/12140))
 - Bump `@scure/base` from `^1.2.6` to `^2.4.0` ([#10596](https://github.com/MetaMask/core/pull/10596))
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))

@@ -10,6 +10,10 @@ import {
 } from './secp256k1.js';
 
 describe('secp256k1', () => {
+  it('exports a frozen curve object', () => {
+    expect(Object.isFrozen(curve)).toBe(true);
+  });
+
   describe('curve', () => {
     it('has the curve parameters', () => {
       expect(curve.n).toBe(

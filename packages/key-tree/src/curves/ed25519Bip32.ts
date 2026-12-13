@@ -4,7 +4,9 @@ import { assert } from '@metamask/type-utils';
 import { mod } from '@noble/curves/abstract/modular.js';
 import { ed25519 } from '@noble/curves/ed25519.js';
 
-export const curve: { readonly n: bigint } = { n: ed25519.Point.CURVE().n };
+export const curve: { readonly n: bigint } = Object.freeze({
+  n: ed25519.Point.CURVE().n,
+});
 
 /**
  * Named after whitepaper: BIP32-Ed25519 Hierarchical Deterministic Keys over a Non-linear Keyspace
