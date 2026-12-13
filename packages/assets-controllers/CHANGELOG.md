@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Omit tokens missing from a partial `getBalancesInSingleCall` response so they are not detected as having a non-zero balance ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Omit tokens missing from a partial `getBalancesInSingleCall` response so they are not detected as having a non-zero balance ([#12141](https://github.com/MetaMask/core/pull/12141))
 
 ## [113.3.6]
 
