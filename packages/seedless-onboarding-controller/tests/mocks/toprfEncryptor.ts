@@ -1,7 +1,6 @@
 import type { KeyPair } from '@metamask/toprf-secure-backup';
-import { gcm } from '@noble/ciphers/aes';
-import { bytesToNumberBE } from '@noble/ciphers/utils';
-import { managedNonce } from '@noble/ciphers/webcrypto';
+import { gcm } from '@noble/ciphers/aes.js';
+import { bytesToNumberBE, managedNonce } from '@noble/ciphers/utils.js';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';

@@ -42,9 +42,8 @@ import {
   bytesToString,
   stringToBytes,
 } from '@metamask/utils';
-import { gcm } from '@noble/ciphers/aes';
-import { utf8ToBytes } from '@noble/ciphers/utils';
-import { managedNonce } from '@noble/ciphers/webcrypto';
+import { gcm } from '@noble/ciphers/aes.js';
+import { managedNonce, utf8ToBytes } from '@noble/ciphers/utils.js';
 import { Mutex } from 'async-mutex';
 import type { webcrypto } from 'node:crypto';
 import type { Mock, MockInstance } from 'vitest';
