@@ -55,7 +55,7 @@
     "@metamask/abi-utils": "^3.0.0",
     "@metamask/delegation-core": "^3.0.0",
     "@metamask/utils": "^12.1.0",
-    "@noble/hashes": "^1.8.0"
+    "@noble/hashes": "^2.4.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",

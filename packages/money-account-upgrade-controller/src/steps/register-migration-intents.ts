@@ -15,7 +15,7 @@ import {
 } from '@metamask/delegation-core';
 import { add0x, bytesToHex, hexToBigInt, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 
 import type { MoneyAccountUpgradeControllerMessenger } from '../MoneyAccountUpgradeController.js';
 import { equalsIgnoreCase } from './delegation-matchers.js';

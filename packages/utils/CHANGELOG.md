@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@types/lodash` from `^4.17.27` to `^4.17.28` ([#11843](https://github.com/MetaMask/core/pull/11843))
+- Bump `@noble/hashes` from `^1.8.0` to `^2.4.0` ([#0000](https://github.com/MetaMask/core/pull/0000))
 
 ## [12.1.0]
 
