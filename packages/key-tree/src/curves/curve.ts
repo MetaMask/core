@@ -56,4 +56,4 @@ export function getCurveByName(curveName: SupportedCurve): Curve {
   return curves[curveName];
 }
 
-export { mod } from '@noble/curves/abstract/modular';
+export { mod } from '@noble/curves/abstract/modular.js';

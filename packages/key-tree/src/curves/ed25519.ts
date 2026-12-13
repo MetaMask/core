@@ -1,8 +1,8 @@
 import { concatBytes, stringToBytes } from '@metamask/byte-utils';
 import { getPublicKey as getPublicKeyNative } from '@metamask/cryptography/ed25519';
-import { ed25519 } from '@noble/curves/ed25519';
+import { ed25519 } from '@noble/curves/ed25519.js';
 
-export const curve = ed25519.CURVE;
+export const curve: { readonly n: bigint } = { n: ed25519.Point.CURVE().n };
 export const name = 'ed25519';
 
 // Secret is defined in SLIP-10:

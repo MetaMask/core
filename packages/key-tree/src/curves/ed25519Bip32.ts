@@ -1,10 +1,10 @@
 import { bytesToHex } from '@metamask/byte-utils';
 import { hexToBigInt, remove0x, stringToBytes } from '@metamask/byte-utils';
 import { assert } from '@metamask/type-utils';
-import { mod } from '@noble/curves/abstract/modular';
-import { ed25519 } from '@noble/curves/ed25519';
+import { mod } from '@noble/curves/abstract/modular.js';
+import { ed25519 } from '@noble/curves/ed25519.js';
 
-export const curve = ed25519.Point.CURVE();
+export const curve: { readonly n: bigint } = { n: ed25519.Point.CURVE().n };
 
 /**
  * Named after whitepaper: BIP32-Ed25519 Hierarchical Deterministic Keys over a Non-linear Keyspace
@@ -88,7 +88,7 @@ export const multiplyWithBase = (
 ): Uint8Array<ArrayBuffer> => {
   // Little-endian SHA512 with modulo n
   const scalar = mod(bytesToNumberLE(key), curve.n); // The actual scalar
-  const point = ed25519.ExtendedPoint.BASE.multiply(scalar); // Point on Edwards curve aka public key
+  const point = ed25519.Point.BASE.multiply(scalar); // Point on Edwards curve aka public key
   return point.toBytes() as Uint8Array<ArrayBuffer>;
 };
 
