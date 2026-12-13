@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 - Bump `@noble/curves` from `^1.9.7` to `^2.4.0` ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Bump `@noble/curves` from `^1.9.7` to `^2.4.0` ([#12140](https://github.com/MetaMask/core/pull/12140))
 
 ## [36.3.1]
 
