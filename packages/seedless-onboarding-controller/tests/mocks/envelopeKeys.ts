@@ -1,6 +1,6 @@
 import type { EnvelopeKeys, KeyPair } from '@metamask/toprf-secure-backup';
-import { secp256k1 } from '@noble/curves/secp256k1';
-import { bytesToNumberBE } from '@noble/curves/utils';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { bytesToNumberBE } from '@noble/curves/utils.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 

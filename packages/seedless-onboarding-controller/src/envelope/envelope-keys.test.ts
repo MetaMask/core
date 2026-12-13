@@ -1,5 +1,6 @@
 import { bigIntToHex, bytesToBase64, stringToBytes } from '@metamask/utils';
-import { secp256k1 } from '@noble/curves/secp256k1';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { numberToBytesBE } from '@noble/curves/utils.js';
 import { describe, expect, it } from 'vitest';
 
 import { deriveKeyPair } from '../../tests/mocks/envelopeKeys.js';
@@ -291,7 +292,10 @@ describe('envelope keys', () => {
     const { sk } = deriveKeyPair(new Uint8Array(32).fill(2));
 
     expect(
-      pubKeysEqual(secp256k1.getPublicKey(sk, true), derivePubKey(sk)),
+      pubKeysEqual(
+        secp256k1.getPublicKey(numberToBytesBE(sk, 32), true),
+        derivePubKey(sk),
+      ),
     ).toBe(true);
   });
 });

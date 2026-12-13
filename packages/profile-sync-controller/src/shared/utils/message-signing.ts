@@ -8,7 +8,7 @@ import {
   hexToBytes,
   stringToBytes,
 } from '@metamask/utils';
-import { secp256k1 } from '@noble/curves/secp256k1';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 
@@ -163,6 +163,6 @@ export async function signMessageWithMessageSigningKey(
 ): Promise<string> {
   const privateKey = await deriveMessageSigningPrivateKey(seed, salt);
   const digest = sha256(stringToBytes(message));
-  const signature = secp256k1.sign(digest, privateKey);
-  return `0x${signature.toCompactHex()}`;
+  const signature = secp256k1.sign(digest, privateKey, { prehash: false });
+  return bytesToHex(signature);
 }

@@ -1,5 +1,5 @@
-import { ed25519 } from '@noble/curves/ed25519';
-import { p384, p521 } from '@noble/curves/nist';
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { p384, p521 } from '@noble/curves/nist.js';
 import { sha384, sha512 } from '@noble/hashes/sha2.js';
 import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -62,11 +62,14 @@ describe('verifySignature', () => {
 
     const data = new Uint8Array(32).fill(0xcc);
     const hash = sha384(data);
-    const ecdsaSig = p384.sign(hash, privateKey);
+    const ecdsaSig = p384.sign(hash, privateKey, {
+      prehash: false,
+      format: 'der',
+    });
 
     const result = await verifySignature({
       cosePublicKey: coseMap,
-      signature: new Uint8Array(ecdsaSig.toDERRawBytes()),
+      signature: new Uint8Array(ecdsaSig),
       data,
     });
 
@@ -696,11 +699,14 @@ describe('verifySignature RSA hash variants', () => {
 
     const data = new Uint8Array(32).fill(0xab);
     const hash = sha512(data);
-    const ecdsaSig = p521.sign(hash, privateKey);
+    const ecdsaSig = p521.sign(hash, privateKey, {
+      prehash: false,
+      format: 'der',
+    });
 
     const result = await verifySignature({
       cosePublicKey: coseMap,
-      signature: new Uint8Array(ecdsaSig.toDERRawBytes()),
+      signature: new Uint8Array(ecdsaSig),
       data,
     });
 

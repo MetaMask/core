@@ -24,7 +24,7 @@ import {
   bytesToBase64,
   bytesToHex,
 } from '@metamask/utils';
-import { secp256k1 } from '@noble/curves/secp256k1';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { Mutex } from 'async-mutex';
 
 import { PrimarySrpBackupRepairService } from './backup-repair/PrimarySrpBackupRepairService.js';
@@ -1537,9 +1537,9 @@ export class SeedlessOnboardingController<
       }
 
       // use noble lib to deserialize and compare curve point
-      const isExpiredPwd = !secp256k1.Point.fromHex(
+      const isExpiredPwd = !secp256k1.Point.fromBytes(
         currentDeviceAuthPubKey,
-      ).equals(secp256k1.Point.fromHex(globalAuthPubKey));
+      ).equals(secp256k1.Point.fromBytes(globalAuthPubKey));
       // Cache the result in state
       this.update((state) => {
         state.passwordOutdatedCache = { isExpiredPwd, timestamp: Date.now() };

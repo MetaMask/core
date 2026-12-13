@@ -1,5 +1,5 @@
 import { base64ToBytes } from '@metamask/utils';
-import { ed25519 } from '@noble/curves/ed25519';
+import { ed25519 } from '@noble/curves/ed25519.js';
 import { describe, expect, it, beforeAll } from 'vitest';
 
 import {

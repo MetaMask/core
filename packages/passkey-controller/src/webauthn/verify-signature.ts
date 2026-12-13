@@ -1,6 +1,6 @@
 import { concatBytes, sha256, sha384, sha512 } from '@metamask/utils';
-import { ed25519 } from '@noble/curves/ed25519';
-import { p256, p384, p521 } from '@noble/curves/nist';
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { p256, p384, p521 } from '@noble/curves/nist.js';
 
 import { bytesToBase64URL } from '../utils/encoding.js';
 import { COSEALG, COSECRV, COSEKEYS, COSEKTY } from './constants.js';
@@ -20,6 +20,13 @@ function getKeyType(cosePublicKey: COSEPublicKey): number {
   }
   return kty;
 }
+
+/**
+ * Options that keep the pre-v2 behavior of `@noble/curves` for WebAuthn: the
+ * message is already hashed, signatures are ASN.1 DER encoded, and high-S
+ * signatures are accepted (authenticators do not normalize S).
+ */
+const VERIFY_OPTIONS = { prehash: false, format: 'der', lowS: false } as const;
 
 /**
  * Verify an EC2 (P-256, P-384, P-521) signature using @noble/curves.
@@ -55,11 +62,26 @@ async function verifyEC2(
 
   switch (crv) {
     case COSECRV.P256:
-      return p256.verify(signature, await sha256(data), uncompressed);
+      return p256.verify(
+        signature,
+        await sha256(data),
+        uncompressed,
+        VERIFY_OPTIONS,
+      );
     case COSECRV.P384:
-      return p384.verify(signature, await sha384(data), uncompressed);
+      return p384.verify(
+        signature,
+        await sha384(data),
+        uncompressed,
+        VERIFY_OPTIONS,
+      );
     case COSECRV.P521:
-      return p521.verify(signature, await sha512(data), uncompressed);
+      return p521.verify(
+        signature,
+        await sha512(data),
+        uncompressed,
+        VERIFY_OPTIONS,
+      );
     default:
       throw new Error(`Unsupported EC2 curve: ${crv}`);
   }
