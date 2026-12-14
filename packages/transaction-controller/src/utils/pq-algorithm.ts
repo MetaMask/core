@@ -45,9 +45,9 @@ const PQ_VERIFIERS_BY_KEYRING_TYPE: Record<string, PQVerifier> = {
     verifier: MLDSA44_VERIFIER as Hex,
   },
   'leanSPHINCS Keyring': {
-    isKeyHashed: false,
-    isPublicKeyInProof: false,
-    signatureLength: 7740,
+    isKeyHashed: true,
+    isPublicKeyInProof: true,
+    signatureLength: 5646,
     verifier: LEANSPHINCS_VERIFIER as Hex,
   },
   'SLH-DSA-SHA2-128s Keyring': {

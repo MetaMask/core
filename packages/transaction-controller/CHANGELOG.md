@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Create PQ accounts with the deterministic deployer, from init code writing the key's EIP-8130 Keystore records into the account's own storage as its only actor, with an ERC-1167 proxy to the PQ EIP-7702 DeleGator as their code, so they validate like upgraded EOAs; add a `chainId` to `FrameAccount.getValidationFrames` requests.
   - Replace `PQ_7702_ACCOUNT` and `getPQ7702Key` with `getPQ7702Account` and `getPQ7702KeyAuthenticator`, and add `getPQ7702AuthenticatorAddress`, `getPQ7702AuthenticatorKeyringType`, `getPQ7702ChangeSequence`, `getPQ7702KeystoreAddress`, `getPQ7702RegisterKeyRecipient` and `getPQ7702SupportedKeyringTypes` utilities.
   - Keep Keystore records in the account's own storage, with the DeleGator DELEGATECALLing the Keystore code: send key registrations to the account itself, wrapped in the DeleGator's `applyKeystoreChanges` or `registerAndDisableECDSA`, read them with `eth_getStorageAt`, and fit the deploy, PROOF and VERIFY frames in the EIP-8141 validation gas cap of 100k.
+  - Prove leanSPHINCS keys as EIP-8141 now specifies, like ML-DSA-44: the claim key is `keccak256(pk)` and the proof `pk || signature`, with the devnet's new leanSPHINCS authenticator.
 
 ### Changed
 

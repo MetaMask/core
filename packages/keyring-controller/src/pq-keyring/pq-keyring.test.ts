@@ -25,7 +25,7 @@ import {
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring } from './pq-keyring.js';
 
-const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
+const LEAN_SPHINCS_AUTHENTICATOR = '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3';
 const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
 const SLH_DSA_AUTHENTICATOR = '0xc1B68904f30dfE493dc12BA660151eb08F7C833D';
 
@@ -125,14 +125,14 @@ describe('getPQAccountAddress', () => {
         ),
       ),
     ).toBe(
-      '0xb3eefb95479222caa3991a740bb321a1f3a858bdbc243deba8035ae54f592db1',
+      '0x673c290f6288bc41e2de63d476ebd1d8c0553cbeeaf5b4a138e7dc460b99392a',
     );
     expect(
       getPQAccountAddress({
         authenticator: LEAN_SPHINCS_AUTHENTICATOR,
         publicKey,
       }),
-    ).toBe('0xc7343fce833a77bada1a56c9a9f90374464e681b');
+    ).toBe('0xc17426ad59979bea2f800e199e8b77863a56ecc1');
   });
 
   it('depends on the authenticator', () => {
@@ -229,8 +229,8 @@ describe('PQKeyring', () => {
       HASH_MOCK,
     );
 
-    expect(hexToBytes(publicKey)).toHaveLength(32);
-    expect(hexToBytes(signature)).toHaveLength(7740);
+    expect(hexToBytes(publicKey)).toHaveLength(36);
+    expect(hexToBytes(signature)).toHaveLength(5646);
     expect(
       getPQAccountAddress({
         authenticator: LEAN_SPHINCS_AUTHENTICATOR,

@@ -26,7 +26,7 @@ describe('createLeanSPHINCSAlgorithm', () => {
     expect(first.secretKey).toStrictEqual(seed);
     expect(
       await LEAN_SPHINCS.sign(new Uint8Array(32).fill(6), first.secretKey),
-    ).toHaveLength(7740);
+    ).toHaveLength(5646);
   });
 
   it('rejects messages that are not 32 bytes', async () => {
@@ -46,7 +46,7 @@ describe('createLeanSPHINCSAlgorithm', () => {
       'load failed',
     );
     expect((await algorithm.keygen(new Uint8Array(32))).publicKey).toHaveLength(
-      32,
+      36,
     );
   });
 });

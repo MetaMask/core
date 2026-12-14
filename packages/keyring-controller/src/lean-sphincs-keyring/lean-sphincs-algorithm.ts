@@ -6,6 +6,7 @@ type LeanSPHINCSExports = {
   dealloc: (pointer: number, length: number) => void;
   keygen: (seed: number, out: number) => void;
   memory: WebAssembly.Memory;
+  message_size: () => number;
   public_key_size: () => number;
   sign: (seed: number, message: number, out: number) => void;
   signature_size: () => number;
@@ -15,15 +16,16 @@ type LeanSPHINCSExports = {
 export const LEAN_SPHINCS_NAME = 'leanSPHINCS';
 
 /**
- * leanSPHINCS with a 2^30 signature lifetime, as built from leanVM commit
- * `283686575c4e`, which fixes its parameter set and key generation.
+ * leanSPHINCS of `ethereum/lean-sphincs` commit `e03316d`, which EIP-8141 pins
+ * and which fixes its parameter set and key generation.
  */
-const LEAN_SPHINCS_KEY_TYPE = 'leanSPHINCS-L30-leanVM-283686575c4e';
+const LEAN_SPHINCS_KEY_TYPE = 'leanSPHINCS-lean-sphincs-e03316d';
 
 /**
  * Create the leanSPHINCS algorithm (hash-based, stateless), backed by its
  * WebAssembly module, which is loaded on first use. Its secret key is the
- * 32-byte seed, and it signs 32-byte messages.
+ * 32-byte seed, and it signs 32-byte messages, zero-padded to the scheme's
+ * message size as the protocol verifier does.
  *
  * @param loadWasm - Load the leanSPHINCS WebAssembly module or its bytes.
  * @returns leanSPHINCS algorithm.
@@ -92,8 +94,11 @@ export function createLeanSPHINCSAlgorithm(
         );
       }
 
+      const paddedMessage = new Uint8Array((await getExports()).message_size());
+      paddedMessage.set(message);
+
       return await call(
-        [secretKey, message],
+        [secretKey, paddedMessage],
         (wasm) => wasm.signature_size(),
         (wasm, [seedPointer, messagePointer], out) =>
           wasm.sign(seedPointer, messagePointer, out),

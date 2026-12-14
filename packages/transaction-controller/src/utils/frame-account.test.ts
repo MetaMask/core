@@ -1,4 +1,6 @@
+import { bytesToHex, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
+import { keccak256 } from 'ethereum-cryptography/keccak';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionControllerMessenger } from '../TransactionController.js';
@@ -12,10 +14,10 @@ const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const DELEGATOR_MOCK = '0xfC06B0682304F296Ae04C1c255C3a734d55c1a45';
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
 const ECDSA_DISABLED_CODE_MOCK = `0xef0101${DELEGATOR_MOCK.slice(2)}` as Hex;
-const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
+const LEAN_SPHINCS_AUTHENTICATOR = '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3';
 const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
 const VALIDATE_FRAME_SELECTOR = '0x634b01e8';
-const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(32)}`;
+const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(36)}`;
 const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
@@ -155,7 +157,7 @@ describe('Frame account utils', () => {
           publicKey: PUBLIC_KEY_MOCK,
         })[0].data,
       ).toBe(
-        `${VALIDATE_FRAME_SELECTOR}${LEAN_SPHINCS_AUTHENTICATOR.slice(2).toLowerCase()}${PUBLIC_KEY_MOCK.slice(2)}`,
+        `${VALIDATE_FRAME_SELECTOR}${LEAN_SPHINCS_AUTHENTICATOR.slice(2).toLowerCase()}${bytesToHex(keccak256(hexToBytes(PUBLIC_KEY_MOCK))).slice(2)}`,
       );
       expect(messenger.call).toHaveBeenCalledWith(
         'KeyringController:getFramePublicKey',

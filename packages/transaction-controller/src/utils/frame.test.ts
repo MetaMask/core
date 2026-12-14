@@ -16,8 +16,8 @@ const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const TO_MOCK = '0x0987654321098765432109876543210987654321';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 const LEAN_SPHINCS_VERIFIER = '0x00000000000000000000000000000000000081a3';
-const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(32)}`;
-const SIGNATURE_MOCK: Hex = `0x${'ab'.repeat(7740)}`;
+const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(36)}`;
+const SIGNATURE_MOCK: Hex = `0x${'ab'.repeat(5646)}`;
 
 describe('Frame utils', () => {
   const account = getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE);
@@ -42,7 +42,7 @@ describe('Frame utils', () => {
         FrameMode.Sender,
       ]);
       expect(tx.frames[0].target?.toString()).toBe(LEAN_SPHINCS_VERIFIER);
-      expect(tx.getProofs()[0]).toStrictEqual(new Uint8Array(7740));
+      expect(tx.getProofs()[0]).toStrictEqual(new Uint8Array(36 + 5646));
       expect(tx.raw()[1]).toStrictEqual([]);
       expect(tx.maxFee).toBe(2n * tx.gasLimit);
     });
@@ -93,7 +93,9 @@ describe('Frame utils', () => {
 
       const signed = createFrame8141TxFromRLP(hexToBytes(rawTx), { common });
 
-      expect(bytesToHex(signed.getProofs()[0])).toBe(SIGNATURE_MOCK);
+      expect(bytesToHex(signed.getProofs()[0])).toBe(
+        `${PUBLIC_KEY_MOCK}${SIGNATURE_MOCK.slice(2)}`,
+      );
       expect(bytesToHex(signed.hash())).toBe(hash);
       expect(call).toHaveBeenCalledWith(
         'KeyringController:signFrameTransactionHash',

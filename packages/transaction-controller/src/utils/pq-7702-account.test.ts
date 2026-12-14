@@ -20,15 +20,16 @@ import {
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const KEYSTORE_MOCK = '0x813012Bd8D971928475235BBac6F0488c4A100AC';
-const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
+const LEAN_SPHINCS_AUTHENTICATOR = '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
 const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 const SLH_DSA_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Keyring';
 const DIGEST_MOCK =
-  '0x46ed8342e7b890778edf6a1aaa1094195db8d5f1c23206e14fe6e893e1f6cb3f';
+  '0x41f846e3e8d16697ec62b21c2cd8eb4226c975c1718c029fcb42ba77364e8ceb';
 const SIGNATURE_MOCK: Hex = `0x${'ab'.repeat(65)}`;
-const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(32)}`;
+const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(36)}`;
+const CLAIM_KEY_MOCK = bytesToHex(keccak256(hexToBytes(PUBLIC_KEY_MOCK)));
 
 describe('PQ EIP-7702 account utils', () => {
   it('validates with a VERIFY frame calling validateFrame on the sender', () => {
@@ -40,7 +41,7 @@ describe('PQ EIP-7702 account utils', () => {
       }),
     ).toStrictEqual([
       {
-        data: `0x634b01e8${LEAN_SPHINCS_AUTHENTICATOR.slice(2).toLowerCase()}${'12'.repeat(32)}`,
+        data: `0x634b01e8${LEAN_SPHINCS_AUTHENTICATOR.slice(2).toLowerCase()}${CLAIM_KEY_MOCK.slice(2)}`,
         gasLimit: 20_000,
         flags: FrameFlags.ApproveExecutionAndPayment,
         mode: FrameMode.Verify,
@@ -57,14 +58,14 @@ describe('PQ EIP-7702 account utils', () => {
       account.getProofs({ publicKey: PUBLIC_KEY_MOCK, signature: '0xabcd' }),
     ).toStrictEqual([
       {
-        gasLimit: 13_300,
-        key: PUBLIC_KEY_MOCK,
-        proof: '0xabcd',
+        gasLimit: 21_300,
+        key: CLAIM_KEY_MOCK,
+        proof: `${PUBLIC_KEY_MOCK}abcd`,
         verifier: '0x00000000000000000000000000000000000081a3',
       },
     ]);
     expect(account.getProofs({ publicKey: PUBLIC_KEY_MOCK })[0].proof).toBe(
-      7740,
+      36 + 5646,
     );
   });
 

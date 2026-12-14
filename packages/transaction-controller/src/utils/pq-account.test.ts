@@ -46,7 +46,7 @@ describe('PQ account utils', () => {
     });
 
     expect(deployFrame).toMatchObject({
-      gasLimit: 100_000 - 13_300 - 20_000,
+      gasLimit: 100_000 - 21_300 - 20_000,
       mode: FrameMode.Default,
       stateGasLimit: 500_000,
       target: DETERMINISTIC_DEPLOYER,
@@ -96,10 +96,10 @@ describe('PQ account utils', () => {
     ).slice(12);
 
     expect(bytesToHex(initCodeHash)).toBe(
-      '0xb3eefb95479222caa3991a740bb321a1f3a858bdbc243deba8035ae54f592db1',
+      '0x673c290f6288bc41e2de63d476ebd1d8c0553cbeeaf5b4a138e7dc460b99392a',
     );
     expect(bytesToHex(address)).toBe(
-      '0xc7343fce833a77bada1a56c9a9f90374464e681b',
+      '0xc17426ad59979bea2f800e199e8b77863a56ecc1',
     );
   });
 

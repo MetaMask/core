@@ -21,7 +21,7 @@ export const PQ_7702_ACCOUNT_CONFIG = {
    */
   authenticatorAddresses: {
     'ML-DSA-44 Keyring': '0xf891819cEdF11cdedDAACB18651289E9a2e28739',
-    'leanSPHINCS Keyring': '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f',
+    'leanSPHINCS Keyring': '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3',
     'SLH-DSA-SHA2-128s Keyring': '0xc1B68904f30dfE493dc12BA660151eb08F7C833D',
   } as Record<string, Hex>,
 

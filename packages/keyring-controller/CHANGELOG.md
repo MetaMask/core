@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add experimental post-quantum keyrings `MLDSA44Keyring` and `LeanSPHINCSKeyring`, with keys derived from the SRP with ERC-8499 (HKDF-SHA512), using a key type naming the algorithm, its parameter set and a key version; `LeanSPHINCSKeyring` loads leanSPHINCS from an injected WebAssembly module. Account addresses are those of accounts created by the deterministic deployer from init code with the key as their only EIP-8130 Keystore actor, from `getPQAccountAddress` and `getPQAccountInitCode`.
   - Support linking HD accounts of any SRP to a post-quantum keyring, which then signs their frame transactions with the key of their BIP-44 address index, such as for EOAs upgraded with EIP-7702 to an account validating post-quantum signatures; list them in a keyring's `frameAccounts` in state.
   - Add the ERC-8499 root secret of every SRP to keyrings with an `addRoot` method, deriving it again on every unlock rather than storing it.
+  - Sign with the leanSPHINCS of `ethereum/lean-sphincs@e03316d`, which EIP-8141 pins, zero-padding messages to its message size, under a new ERC-8499 key type.
 
 ### Changed
 

@@ -5,7 +5,7 @@ import { createLeanSPHINCSAlgorithm } from './lean-sphincs-algorithm.js';
 export const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
 /** EIP-8130 Keystore authenticator of leanSPHINCS keys. */
-const LEAN_SPHINCS_AUTHENTICATOR = '0x5F18CFd4F8B334e606a4D537D91aA2631Aa7eC0f';
+const LEAN_SPHINCS_AUTHENTICATOR = '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3';
 
 /** Post-quantum keyring using leanSPHINCS. */
 export class LeanSPHINCSKeyring extends PQKeyring {
