@@ -50,12 +50,6 @@ const config: KnipConfig = {
     'packages/assets-controller': {
       ignoreDependencies: ['@metamask/snaps-sdk'],
     },
-    'packages/assets-controllers': {
-      ignoreDependencies: [
-        '@metamask/multichain-account-service',
-        'bitcoin-address-validation',
-      ],
-    },
     'packages/bridge-controller': {
       ignoreDependencies: [
         '@metamask/eth-json-rpc-provider',

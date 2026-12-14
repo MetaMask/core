@@ -9,9 +9,6 @@
       "path": "../messenger/tsconfig.lint.json"
     },
     {
-      "path": "../storage-service/tsconfig.lint.json"
-    },
-    {
       "path": "../account-tree-controller/tsconfig.lint.json"
     },
     {
@@ -33,13 +30,7 @@
       "path": "../keyring-controller/tsconfig.lint.json"
     },
     {
-      "path": "../multichain-account-service/tsconfig.lint.json"
-    },
-    {
       "path": "../network-controller/tsconfig.lint.json"
-    },
-    {
-      "path": "../network-enablement-controller/tsconfig.lint.json"
     },
     {
       "path": "../permission-controller/tsconfig.lint.json"
@@ -52,9 +43,6 @@
     },
     {
       "path": "../preferences-controller/tsconfig.lint.json"
-    },
-    {
-      "path": "../profile-sync-controller/tsconfig.lint.json"
     },
     {
       "path": "../remote-feature-flag-controller/tsconfig.lint.json"
