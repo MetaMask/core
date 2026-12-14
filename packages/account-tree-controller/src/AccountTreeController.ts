@@ -82,8 +82,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'clearState',
   'syncWithUserStorage',
   'syncWithUserStorageAtLeastOnce',
-  'init',
-  'reinit',
+  'ensureReady',
+  'refresh',
   'exportState',
   'importState',
 ] as const;
@@ -227,7 +227,7 @@ export class AccountTreeController extends BaseController<
       },
     });
 
-    // This will be set to true upon the first `init` call.
+    // This will be set to true after the first live build.
     this.#initialized = false;
 
     // Reverse map to allow fast node access from an account ID.
@@ -273,7 +273,7 @@ export class AccountTreeController extends BaseController<
     );
 
     // We build the initial tree (from the state), but this might get updated
-    // after `init` got called. Having it available now, allow our consumers to
+    // when the live tree is built. Having it available now allows consumers to
     // re-use the state that was already available before we restart/lock the
     // wallet.
     this.#initTreeContext(this.state.accountTree);
@@ -370,19 +370,23 @@ export class AccountTreeController extends BaseController<
   }
 
   /**
-   * Initialize the controller's state.
-   *
-   * It constructs the initial state of the account tree (tree nodes, nodes
-   * names, metadata, etc..) and will automatically update the controller's
-   * state with it.
+   * Builds the live tree if it is not already initialized. Call this after
+   * AccountsController has reconciled the keyring state.
    */
-  init(): void {
-    if (this.#initialized) {
-      // We prevent re-initilializing the state multiple times. Though, we can use
-      // `reinit` to re-init everything from scratch.
-      return;
+  async ensureReady(): Promise<void> {
+    if (!this.#initialized) {
+      await this.refresh();
     }
+  }
 
+  /**
+   * Rebuilds the tree from the current accounts, even if already initialized.
+   *
+   * Replaces the tree in one state update without clearing persisted metadata
+   * or exposing an intermediate empty tree. Emits `initialized` on completion.
+   */
+  async refresh(): Promise<void> {
+    this.#initialized = false;
     log('Initializing...');
 
     const wallets: AccountTreeControllerState['accountTree']['wallets'] = {};
@@ -478,20 +482,8 @@ export class AccountTreeController extends BaseController<
   }
 
   /**
-   * Re-initialize the controller's state.
-   *
-   * This is done in one single (atomic) `update` block to avoid having a temporary
-   * cleared state. Use this when you need to force a full re-init even if already initialized.
-   */
-  reinit(): void {
-    log('Re-initializing...');
-    this.#initialized = false;
-    this.init();
-  }
-
-  /**
-   * Whether `init()` has completed and the account tree is ready to consume.
-   * Returns false after `clearState()` until the next successful `init()`.
+   * Whether the live tree has been built and is ready to consume.
+   * Returns false after `clearState()` until the next successful build.
    *
    * @returns True when the controller has been initialized.
    */
@@ -1192,9 +1184,8 @@ export class AccountTreeController extends BaseController<
    * @param accounts - New accounts.
    */
   #handleAccountsAdded(accounts: InternalAccount[]): void {
-    // We wait for the first `init` to be called to actually build up the tree and
-    // mutate it. We expect the caller to first update the `AccountsController` state
-    // to force the migration of accounts, and then call `init`.
+    // The first build uses a snapshot of AccountsController after reconciliation.
+    // Ignore incremental changes until that build has completed.
     if (!this.#initialized) {
       return;
     }
@@ -2164,7 +2155,7 @@ export class AccountTreeController extends BaseController<
     this.#backupAndSyncService.clearState();
 
     // Clear in-memory reverse-lookup Maps so stale data is not accessible
-    // between this call and the next init().
+    // between this call and the next live build.
     this.#clearTreeContext();
 
     // Notify subscribers that the selected group has been cleared,
