@@ -141,6 +141,15 @@ describe('CAIP Formatters', () => {
         `Invalid cross-chain swaps chainId: ${SolScope.Mainnet}`,
       );
     });
+
+    it('rejects XRPL CAIP chain IDs without changing numeric bridge IDs', () => {
+      expect(() => formatChainIdToHex(XrpScope.Mainnet)).toThrow(
+        `Invalid cross-chain swaps chainId: ${XrpScope.Mainnet}`,
+      );
+      expect(formatChainIdToHex(ChainId.XRPL)).toBe(
+        `0x${ChainId.XRPL.toString(16)}`,
+      );
+    });
   });
 
   describe('formatAddressToCaipReference', () => {

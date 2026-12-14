@@ -125,13 +125,16 @@ export const formatChainIdToHex = (
     return numberToHex(Number(chainId));
   }
   if (isCaipChainId(chainId)) {
-    const { reference } = parseCaipChainId(chainId);
-    if (isCaipReference(reference) && !isNaN(Number(reference))) {
+    const { namespace, reference } = parseCaipChainId(chainId);
+    // XRPL's CAIP reference is not its numeric bridge chain ID.
+    if (
+      namespace !== 'xrpl' &&
+      isCaipReference(reference) &&
+      !isNaN(Number(reference))
+    ) {
       return numberToHex(Number(reference));
     }
   }
-  // Throw an error if a non-evm chainId is passed to this function
-  // This should never happen, but it's a sanity check
   throw new Error(`Invalid cross-chain swaps chainId: ${chainId}`);
 };
 
