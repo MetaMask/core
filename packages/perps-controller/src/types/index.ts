@@ -5464,7 +5464,11 @@ export type {
   SpotMetaResponse,
 } from './hyperliquid-types.js';
 
-export type { ExchangeAccountStatusState } from './exchangeAccountStatus.js';
+export type {
+  ExchangeAccountStatusState,
+  RefreshVenueAccountParams,
+  RefreshVenueAccountResult,
+} from './exchangeAccountStatus.js';
 
 export type {
   DepositDescriptorParams,

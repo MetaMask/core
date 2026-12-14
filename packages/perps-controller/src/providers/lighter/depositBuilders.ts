@@ -211,25 +211,31 @@ export function buildLighterWithdrawRequiredAsset(
 
 /**
  * @param params - Available collateral and registration status.
- * @returns Maximum deposit in base units, rounded down.
+ * @param config - Selected bridge's deposit policy.
+ * @returns Maximum deposit in base units, or the venue minimum if MAX cannot meet it.
  */
 export function getLighterMaxDepositAmount(
   params: GetMaxDepositAmountParams,
+  config: BridgeConfig,
 ): GetMaxDepositAmountResult {
   if (!/^0x[\da-f]+$/iu.test(params.availableBalance)) {
     throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
   }
   const available = BigInt(params.availableBalance);
-  if (available >= UINT256_LIMIT) {
+  const minimum = parseUsdc(config.minDepositUsdc);
+  if (available >= UINT256_LIMIT || minimum === null) {
     throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
   }
-  return {
-    amount: toQuantity(
-      params.accountExists
-        ? available
-        : (available * FIRST_DEPOSIT_CAP_PERCENT) / PERCENT_DENOMINATOR,
-    ),
-  };
+  const max = params.accountExists
+    ? available
+    : (available * FIRST_DEPOSIT_CAP_PERCENT) / PERCENT_DENOMINATOR;
+  if (max < minimum) {
+    return {
+      errorCode: PERPS_ERROR_CODES.DEPOSIT_MINIMUM_AMOUNT,
+      minimumAmountUsdc: config.minDepositUsdc,
+    };
+  }
+  return { amount: toQuantity(max) };
 }
 
 /**

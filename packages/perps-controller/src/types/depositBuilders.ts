@@ -1,6 +1,6 @@
 import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
 
-import type { PerpsErrorCode } from '../perpsErrorCodes.js';
+import type { PERPS_ERROR_CODES, PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { PerpsProviderType } from './provider.js';
 
 type ProviderRoute = { providerId: PerpsProviderType };
@@ -84,7 +84,13 @@ export type IsDepositAccountCreationResult = {
   isDepositAccountCreation: boolean;
 };
 
-export type GetMaxDepositAmountResult = {
-  /** Maximum deposit in the token's smallest unit, as a hex quantity. */
-  amount: Hex;
-};
+export type GetMaxDepositAmountResult =
+  | {
+      /** Executable maximum in the token's smallest unit, as a hex quantity. */
+      amount: Hex;
+    }
+  | {
+      errorCode: typeof PERPS_ERROR_CODES.DEPOSIT_MINIMUM_AMOUNT;
+      /** Minimum deposit in human-readable USDC, for localized error copy. */
+      minimumAmountUsdc: string;
+    };

@@ -3373,7 +3373,7 @@ export class LighterProvider implements PerpsProvider {
   getMaxDepositAmount(
     params: GetMaxDepositAmountParams,
   ): GetMaxDepositAmountResult {
-    return getLighterMaxDepositAmount(params);
+    return getLighterMaxDepositAmount(params, this.#bridgeConfig);
   }
 
   /**

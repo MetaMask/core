@@ -125,6 +125,8 @@ import type {
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
   ExchangeAccountStatusState,
+  RefreshVenueAccountParams,
+  RefreshVenueAccountResult,
   DepositDescriptorParams,
   GetMaxDepositAmountParams,
   GetMaxDepositAmountResult,
@@ -1320,7 +1322,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getAccountState',
   'getAccountSupport',
   'getExchangeAccountStatus',
-  'refreshExchangeAccountStatus',
+  'refreshVenueAccount',
   'getDepositDescriptor',
   'getWithdrawRequiredAsset',
   'updateDepositAmount',
@@ -4360,17 +4362,23 @@ export class PerpsController extends BaseController<
    * settles, or retry a failed snapshot read.
    *
    * @param params - Explicit provider route.
+   * @returns Whether this refresh confirmed a fresh balance and registration,
+   * failed, or was superseded by a context change or newer update.
    */
-  async refreshExchangeAccountStatus(
-    params: GetExchangeAccountStatusParams,
-  ): Promise<void> {
+  async refreshVenueAccount(
+    params: RefreshVenueAccountParams,
+  ): Promise<RefreshVenueAccountResult> {
     const address = this.#reconcileSelectedTradingAddress();
     if (!address) {
       throw new Error(PERPS_ERROR_CODES.NO_ACCOUNT_SELECTED);
     }
     const { providerId } = params;
     const provider = this.#selectRegisteredProvider(providerId);
-    await this.#refreshVenueAccountSnapshot(providerId, provider, address);
+    return await this.#refreshVenueAccountSnapshot(
+      providerId,
+      provider,
+      address,
+    );
   }
 
   async #readExchangeAccountStatus(
@@ -10263,14 +10271,14 @@ export class PerpsController extends BaseController<
     providerId: PerpsProviderType,
     provider: PerpsProvider,
     accountAddress: string,
-  ): Promise<void> {
+  ): Promise<RefreshVenueAccountResult> {
     const isCurrent = this.#getVenueSnapshotGuard(
       providerId,
       provider,
       accountAddress,
     );
     if (!isCurrent()) {
-      return;
+      return { status: 'skipped' };
     }
     const previousBalance = this.state.perpsBalances[providerId];
     const loading: ExchangeAccountStatusState = {
@@ -10282,26 +10290,16 @@ export class PerpsController extends BaseController<
     this.update((state) => {
       state.exchangeAccountStatuses[providerId] = loading;
     });
-    let status: ExchangeAccountStatusState | undefined;
+    let account: AccountState | undefined;
+    let status:
+      | Exclude<RefreshVenueAccountResult, { status: 'skipped' }>
+      | undefined;
     try {
-      const account = await this.getAccountState({
+      account = await this.getAccountState({
         providerId,
         throwOnUnavailable: true,
       });
       if (isCurrent() && ownsRefresh()) {
-        // Keep a newer stream balance even if that stream didn't emit status.
-        if (this.state.perpsBalances[providerId] === previousBalance) {
-          this.update((state) => {
-            state.perpsBalances[providerId] = {
-              totalBalance: account.totalBalance,
-              unrealizedPnl: account.unrealizedPnl,
-              ...(account.withdrawableBalance === undefined
-                ? {}
-                : { withdrawableBalance: account.withdrawableBalance }),
-              lastUpdated: Date.now(),
-            };
-          });
-        }
         const registration =
           account.exchangeAccountStatus ??
           (await this.#readExchangeAccountStatus(provider, { providerId }));
@@ -10327,16 +10325,39 @@ export class PerpsController extends BaseController<
     }
     // A newer refresh or stream emission owns its own entry, including
     // overlapping requests for the same wallet.
-    if (ownsRefresh()) {
-      const next = isCurrent() ? status : undefined;
-      this.update((state) => {
-        if (next) {
-          state.exchangeAccountStatuses[providerId] = next;
-        } else {
-          delete state.exchangeAccountStatuses[providerId];
-        }
-      });
+    if (!ownsRefresh()) {
+      return { status: 'skipped' };
     }
+    const next = isCurrent() ? status : undefined;
+    // A stream can replace or clear the balance without emitting registration.
+    // In that case this REST read cannot report that it refreshed the balance.
+    const balance =
+      next &&
+      account &&
+      this.state.perpsBalances[providerId] === previousBalance
+        ? {
+            totalBalance: account.totalBalance,
+            unrealizedPnl: account.unrealizedPnl,
+            ...(account.withdrawableBalance === undefined
+              ? {}
+              : { withdrawableBalance: account.withdrawableBalance }),
+            lastUpdated: Date.now(),
+          }
+        : undefined;
+    this.update((state) => {
+      if (balance) {
+        state.perpsBalances[providerId] = balance;
+      }
+      if (next) {
+        state.exchangeAccountStatuses[providerId] = next;
+      } else {
+        delete state.exchangeAccountStatuses[providerId];
+      }
+    });
+    if (next?.status === 'error') {
+      return next;
+    }
+    return balance && next ? next : { status: 'skipped' };
   }
 
   /**

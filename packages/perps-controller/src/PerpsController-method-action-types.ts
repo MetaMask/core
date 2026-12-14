@@ -107,10 +107,12 @@ export type PerpsControllerGetExchangeAccountStatusAction = {
  * settles, or retry a failed snapshot read.
  *
  * @param params - Explicit provider route.
+ * @returns Whether this refresh confirmed a fresh balance and registration,
+ * failed, or was superseded by a context change or newer update.
  */
-export type PerpsControllerRefreshExchangeAccountStatusAction = {
-  type: `PerpsController:refreshExchangeAccountStatus`;
-  handler: PerpsController['refreshExchangeAccountStatus'];
+export type PerpsControllerRefreshVenueAccountAction = {
+  type: `PerpsController:refreshVenueAccount`;
+  handler: PerpsController['refreshVenueAccount'];
 };
 
 /**
@@ -2093,7 +2095,7 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetActiveProviderAction
   | PerpsControllerGetAccountSupportAction
   | PerpsControllerGetExchangeAccountStatusAction
-  | PerpsControllerRefreshExchangeAccountStatusAction
+  | PerpsControllerRefreshVenueAccountAction
   | PerpsControllerResolveWithdrawalRouteAction
   | PerpsControllerGetActiveProviderOrNullAction
   | PerpsControllerGetOrderCapabilitiesAction

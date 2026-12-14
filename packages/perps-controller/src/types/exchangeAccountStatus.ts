@@ -1,4 +1,5 @@
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
+import type { PerpsProviderType } from './provider.js';
 
 /**
  * Per-venue exchange account registration status stored in controller state.
@@ -32,3 +33,11 @@ export type ExchangeAccountStatusState =
       updatedAt: number;
     }
   | { status: 'error'; accountAddress: string; errorCode: PerpsErrorCode };
+
+/** Selects which registered venue to refresh for the selected wallet. */
+export type RefreshVenueAccountParams = { providerId: PerpsProviderType };
+
+/** Outcome of this refresh, independent of any newer state written while it was pending. */
+export type RefreshVenueAccountResult =
+  | Exclude<ExchangeAccountStatusState, { status: 'loading' }>
+  | { status: 'skipped' };
