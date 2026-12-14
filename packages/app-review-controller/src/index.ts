@@ -4,10 +4,11 @@ export {
 } from './AppReviewController.js';
 export type {
   AppReviewControllerCanShowSurveyToastAction,
-  AppReviewControllerClaimEligiblePromptAction,
+  AppReviewControllerGetEligiblePromptAction,
   AppReviewControllerMethodActions,
   AppReviewControllerRecordBlockerAction,
   AppReviewControllerRecordPromptOutcomeAction,
+  AppReviewControllerRecordPromptShownAction,
   AppReviewControllerRecordSurveyToastShownAction,
   AppReviewControllerRecordTriggerAction,
 } from './AppReviewController-method-action-types.js';

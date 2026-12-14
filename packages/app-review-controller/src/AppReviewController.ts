@@ -89,7 +89,8 @@ const controllerMetadata: StateMetadata<AppReviewControllerState> = {
 const MESSENGER_EXPOSED_METHODS = [
   'recordTrigger',
   'recordBlocker',
-  'claimEligiblePrompt',
+  'getEligiblePrompt',
+  'recordPromptShown',
   'recordPromptOutcome',
   'recordSurveyToastShown',
   'canShowSurveyToast',
@@ -203,13 +204,14 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Atomically evaluates eligibility and consumes the pending trigger if
-   * eligible. Returns the prompt payload, or `null` otherwise.
+   * Evaluates eligibility without consuming the pending trigger or mutating
+   * display counters. Call {@link recordPromptShown} once the UI actually
+   * renders the prompt.
    *
    * @param onboardingDate - Wallet onboarding timestamp, if known.
    * @returns The eligible prompt payload, or `null`.
    */
-  claimEligiblePrompt(
+  getEligiblePrompt(
     onboardingDate?: number | null,
   ): EligibleReviewPrompt | null {
     if (!this.#platform.isEnabled()) {
@@ -287,20 +289,30 @@ export class AppReviewController extends BaseController<
       return null;
     }
 
-    const prompt: EligibleReviewPrompt = {
+    return {
       trigger: pendingTrigger.trigger,
       store: storeInfo.store,
       storeDisplayName: storeInfo.displayName,
       reviewUrl: storeInfo.reviewUrl,
     };
+  }
 
+  /**
+   * Records that the eligible review prompt was displayed to the user.
+   * Consumes the pending trigger, increments `shownCount`, and starts the
+   * cooldown window. No-op when there is no pending trigger.
+   */
+  recordPromptShown(): void {
+    if (!this.state.pendingTrigger) {
+      return;
+    }
+
+    const now = Date.now();
     this.update((state) => {
       state.pendingTrigger = null;
       state.shownCount += 1;
       state.lastShownAt = now;
     });
-
-    return prompt;
   }
 
   /**

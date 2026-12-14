@@ -262,8 +262,8 @@ describe('AppReviewController', () => {
     });
   });
 
-  describe('claimEligiblePrompt', () => {
-    it('returns eligible prompt and consumes the pending trigger when gates pass', () => {
+  describe('getEligiblePrompt', () => {
+    it('returns eligible prompt without consuming pendingTrigger or incrementing shownCount', () => {
       const { controller } = createController();
 
       controller.recordTrigger({
@@ -275,7 +275,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'bridge-1',
       });
 
-      const prompt = controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE);
+      const prompt = controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE);
 
       expect(prompt).toStrictEqual({
         trigger: AppReviewTrigger.BridgeCompleted,
@@ -283,9 +283,9 @@ describe('AppReviewController', () => {
         storeDisplayName: DEFAULT_STORE_INFO.displayName,
         reviewUrl: DEFAULT_STORE_INFO.reviewUrl,
       });
-      expect(controller.state.pendingTrigger).toBeNull();
-      expect(controller.state.shownCount).toBe(1);
-      expect(controller.state.lastShownAt).toBe(BASE_TIME);
+      expect(controller.state.pendingTrigger).not.toBeNull();
+      expect(controller.state.shownCount).toBe(0);
+      expect(controller.state.lastShownAt).toBeNull();
     });
 
     it('returns null when platform feature flag is disabled', () => {
@@ -293,23 +293,21 @@ describe('AppReviewController', () => {
       const { controller } = createController(undefined, platform);
       recordTwoTriggers(controller);
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('treats missing onboardingDate as eligible', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
-      expect(controller.claimEligiblePrompt(null)).not.toBeNull();
+      expect(controller.getEligiblePrompt(null)).not.toBeNull();
     });
 
     it('returns null if onboarding was less than 2 days ago', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
-      expect(controller.claimEligiblePrompt(BASE_TIME - DAY)).toBeNull();
+      expect(controller.getEligiblePrompt(BASE_TIME - DAY)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
       expect(controller.state.shownCount).toBe(0);
     });
@@ -321,15 +319,11 @@ describe('AppReviewController', () => {
       const { controller } = createController(undefined, platform);
       recordTwoTriggers(controller);
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
 
       vi.mocked(platform.isNormalInstall).mockReturnValue(true);
       vi.mocked(platform.resolveStoreReviewInfo).mockReturnValue(null);
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('expires pendingTrigger after 24 hours', () => {
@@ -338,9 +332,7 @@ describe('AppReviewController', () => {
 
       advanceTime(DAY + SECOND);
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).toBeNull();
     });
 
@@ -352,9 +344,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-1',
       });
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
       expect(controller.state.shownCount).toBe(0);
     });
@@ -364,8 +354,9 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
+      controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
       controller.recordTrigger({
@@ -374,9 +365,7 @@ describe('AppReviewController', () => {
       });
       advanceTime(HOUR);
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -385,8 +374,9 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
+      controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
       advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
@@ -396,7 +386,7 @@ describe('AppReviewController', () => {
       });
 
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
     });
 
@@ -405,8 +395,9 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
+      controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
       advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
@@ -415,8 +406,9 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-3',
       });
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
+      controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
       advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
@@ -425,9 +417,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-4',
       });
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('returns null once maxShowings is reached', () => {
@@ -441,9 +431,7 @@ describe('AppReviewController', () => {
         },
       });
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -457,9 +445,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-3',
       });
 
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -478,7 +464,7 @@ describe('AppReviewController', () => {
       });
 
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
     });
 
@@ -486,8 +472,9 @@ describe('AppReviewController', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
+      controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Rated);
 
       advanceTime(100 * DAY);
@@ -495,17 +482,16 @@ describe('AppReviewController', () => {
         trigger: AppReviewTrigger.SendConfirmed,
         dedupeKey: 'tx-3',
       });
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('ignores unknown prompt outcomes', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
+      controller.recordPromptShown();
 
       controller.recordPromptOutcome('unknown' as AppReviewPromptOutcome);
 
@@ -515,9 +501,30 @@ describe('AppReviewController', () => {
 
     it('returns null when there is no pending trigger', () => {
       const { controller } = createController();
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+    });
+  });
+
+  describe('recordPromptShown', () => {
+    it('consumes pendingTrigger, increments shownCount, and records lastShownAt', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+
+      controller.recordPromptShown();
+
+      expect(controller.state.pendingTrigger).toBeNull();
+      expect(controller.state.shownCount).toBe(1);
+      expect(controller.state.lastShownAt).toBe(BASE_TIME);
+    });
+
+    it('is a no-op when there is no pending trigger', () => {
+      const { controller } = createController();
+
+      controller.recordPromptShown();
+
+      expect(controller.state.pendingTrigger).toBeNull();
+      expect(controller.state.shownCount).toBe(0);
+      expect(controller.state.lastShownAt).toBeNull();
     });
   });
 
@@ -528,8 +535,9 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
+      controller.recordPromptShown();
 
       expect(controller.canShowSurveyToast()).toBe(false);
 
@@ -542,9 +550,7 @@ describe('AppReviewController', () => {
       recordTwoTriggers(controller);
 
       controller.recordSurveyToastShown();
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -557,9 +563,7 @@ describe('AppReviewController', () => {
         trigger: AppReviewTrigger.SendConfirmed,
         dedupeKey: 'tx-3',
       });
-      expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
-      ).toBeNull();
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
 
       advanceTime(
         APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.SurveyToastResponded]
@@ -570,7 +574,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-4',
       });
       expect(
-        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
     });
   });

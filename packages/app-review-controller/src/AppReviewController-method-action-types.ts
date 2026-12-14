@@ -31,15 +31,26 @@ export type AppReviewControllerRecordBlockerAction = {
 };
 
 /**
- * Atomically evaluates eligibility and consumes the pending trigger if
- * eligible. Returns the prompt payload, or `null` otherwise.
+ * Evaluates eligibility without consuming the pending trigger or mutating
+ * display counters. Call {@link recordPromptShown} once the UI actually
+ * renders the prompt.
  *
  * @param onboardingDate - Wallet onboarding timestamp, if known.
  * @returns The eligible prompt payload, or `null`.
  */
-export type AppReviewControllerClaimEligiblePromptAction = {
-  type: `AppReviewController:claimEligiblePrompt`;
-  handler: AppReviewController['claimEligiblePrompt'];
+export type AppReviewControllerGetEligiblePromptAction = {
+  type: `AppReviewController:getEligiblePrompt`;
+  handler: AppReviewController['getEligiblePrompt'];
+};
+
+/**
+ * Records that the eligible review prompt was displayed to the user.
+ * Consumes the pending trigger, increments `shownCount`, and starts the
+ * cooldown window. No-op when there is no pending trigger.
+ */
+export type AppReviewControllerRecordPromptShownAction = {
+  type: `AppReviewController:recordPromptShown`;
+  handler: AppReviewController['recordPromptShown'];
 };
 
 /**
@@ -77,7 +88,8 @@ export type AppReviewControllerCanShowSurveyToastAction = {
 export type AppReviewControllerMethodActions =
   | AppReviewControllerRecordTriggerAction
   | AppReviewControllerRecordBlockerAction
-  | AppReviewControllerClaimEligiblePromptAction
+  | AppReviewControllerGetEligiblePromptAction
+  | AppReviewControllerRecordPromptShownAction
   | AppReviewControllerRecordPromptOutcomeAction
   | AppReviewControllerRecordSurveyToastShownAction
   | AppReviewControllerCanShowSurveyToastAction;
