@@ -287,29 +287,52 @@ describe('ERC20Standard', () => {
     vi.restoreAllMocks();
   });
 
-  // it('should handle getTokenName non-revert exception rethrow', async () => {
-  //   const mockProvider = {
-  //     call: vi.fn(),
-  //     detectNetwork: jest
-  //       .fn()
-  //       .mockResolvedValue({ name: 'mainnet', chainId: 1 }),
-  //   };
+  it('should throw when getTokenName reverts on empty response', async () => {
+    const provider = new Web3Provider(async (): Promise<string> => '0x', 1);
+    vi.spyOn(provider, 'detectNetwork').mockResolvedValue({
+      name: 'mainnet',
+      chainId: 1,
+    });
+    vi.spyOn(provider, 'call').mockResolvedValue('0x');
 
-  //   const testInstance = new ERC20Standard(mockProvider as any);
+    const testInstance = new ERC20Standard(provider);
 
-  //   // Mock Contract to throw a non-revert error (should be rethrown on line 74)
-  //   jest
-  //     .spyOn(require('@ethersproject/contracts'), 'Contract')
-  //     .mockImplementation(() => ({
-  //       name: vi.fn().mockRejectedValue(new Error('Network timeout')),
-  //     }));
+    await expect(
+      testInstance.getTokenName('0x1234567890123456789012345678901234567890'),
+    ).rejects.toThrow('Failed to parse token name');
+  });
 
-  //   await expect(
-  //     testInstance.getTokenName('0x1234567890123456789012345678901234567890'),
-  //   ).rejects.toThrow('Network timeout');
+  it('should rethrow non-revert errors in getTokenName', async () => {
+    const provider = new Web3Provider(async (): Promise<string> => '0x', 1);
+    vi.spyOn(provider, 'detectNetwork').mockResolvedValue({
+      name: 'mainnet',
+      chainId: 1,
+    });
+    vi.spyOn(provider, 'call').mockRejectedValue(new Error('Network timeout'));
 
-  //   require('@ethersproject/contracts').Contract.mockRestore();
-  // });
+    const testInstance = new ERC20Standard(provider);
+
+    await expect(
+      testInstance.getTokenName('0x1234567890123456789012345678901234567890'),
+    ).rejects.toThrow('Network timeout');
+  });
+
+  it('should rethrow non-revert errors in getTokenDecimals', async () => {
+    const provider = new Web3Provider(async (): Promise<string> => '0x', 1);
+    vi.spyOn(provider, 'detectNetwork').mockResolvedValue({
+      name: 'mainnet',
+      chainId: 1,
+    });
+    vi.spyOn(provider, 'call').mockRejectedValue(new Error('Network timeout'));
+
+    const testInstance = new ERC20Standard(provider);
+
+    await expect(
+      testInstance.getTokenDecimals(
+        '0x1234567890123456789012345678901234567890',
+      ),
+    ).rejects.toThrow('Network timeout');
+  });
 
   it('should handle getTokenSymbol parsing failure', async () => {
     const mockProvider = {

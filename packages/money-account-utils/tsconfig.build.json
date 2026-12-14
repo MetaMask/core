@@ -6,6 +6,9 @@
   },
   "references": [
     {
+      "path": "../chomp-api-service/tsconfig.build.json"
+    },
+    {
       "path": "../transaction-controller/tsconfig.build.json"
     },
     {

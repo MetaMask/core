@@ -20,6 +20,7 @@ import {
   record,
   string,
   type,
+  unknown,
 } from '@metamask/superstruct';
 import type { Hex } from '@metamask/utils';
 import {
@@ -35,6 +36,7 @@ import type { QueryClientConfig } from '@tanstack/query-core';
 import type { ChompApiServiceMethodActions } from './chomp-api-service-method-action-types.js';
 import type {
   AddressIdentityResponse,
+  AddressMonitoringRetirementState,
   AssociateAddressResponse,
   AssociateAddressV2Params,
   CreateAddressChallengeParams,
@@ -75,8 +77,10 @@ const CHOMP_MIGRATION_INTENT_TYPES: ChompMigrationIntentType[] = [
 ];
 
 const MIGRATION_STEPS: MigrationStep[] = [
-  'SUCCESSOR_DEPOSIT_INTENT',
-  'SUCCESSOR_WITHDRAWAL_INTENT',
+  'SUCCESSOR_STANDARD_DEPOSIT_INTENT',
+  'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT',
+  'SUCCESSOR_PREMIUM_DEPOSIT_INTENT',
+  'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT',
   'SUCCESSOR_SUBSCRIPTION_INTENT',
   'SUCCESSOR_MONITORED',
   'ROOT_DELEGATION',
@@ -295,6 +299,35 @@ const DerivedIdentitiesResponseStruct = type({
   identities: array(DerivedIdentityStruct),
 });
 
+const ADDRESS_MONITORING_RETIREMENT_STATES: readonly AddressMonitoringRetirementState[] =
+  ['SCHEDULED', 'RETIRED', 'RESTORED'];
+
+/**
+ * Parses the monitoring retirement of an address. CHOMP deployments that
+ * predate the field omit it, and a state this client does not know cannot be
+ * interpreted, so both parse as `null` rather than failing the whole identity.
+ */
+const AddressMonitoringRetirementStruct = coerce(
+  nullable(
+    type({
+      state: enums(ADDRESS_MONITORING_RETIREMENT_STATES),
+      migratedAt: nullable(string()),
+      retiresAt: string(),
+      retiredAt: nullable(string()),
+      restoredAt: nullable(string()),
+    }),
+  ),
+  unknown(),
+  (value) =>
+    value === undefined ||
+    (isObject(value) &&
+      !ADDRESS_MONITORING_RETIREMENT_STATES.includes(
+        value.state as AddressMonitoringRetirementState,
+      ))
+      ? null
+      : value,
+);
+
 const AddressIdentityResponseStruct = type({
   identity: DerivedIdentityStruct,
   address: type({
@@ -302,6 +335,7 @@ const AddressIdentityResponseStruct = type({
     role: enums(['CURRENT', 'PREVIOUS', 'PENDING_SUCCESSOR']),
     predecessor: nullable(LowercaseHexAddressStruct),
     successor: nullable(LowercaseHexAddressStruct),
+    retirement: AddressMonitoringRetirementStruct,
   }),
 });
 

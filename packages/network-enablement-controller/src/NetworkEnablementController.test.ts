@@ -4,7 +4,13 @@ import {
   RegistryNetworkConfig,
 } from '@metamask/config-registry-controller';
 import { BuiltInNetworkName, ChainId } from '@metamask/controller-utils';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MessengerActions,
@@ -223,6 +229,7 @@ const setupController = ({
       [SolScope.Mainnet]: { chainId: SolScope.Mainnet, name: 'Solana' },
       [TrxScope.Mainnet]: { chainId: TrxScope.Mainnet, name: 'Tron' },
       [XlmScope.Pubnet]: { chainId: XlmScope.Pubnet, name: 'Stellar' },
+      [XrpScope.Mainnet]: { chainId: XrpScope.Mainnet, name: 'Ripple' },
     },
     selectedMultichainNetworkChainId: 'eip155:1',
     isEvmSelected: true,
@@ -323,6 +330,9 @@ describe('NetworkEnablementController', () => {
           [XlmScope.Pubnet]: true,
           [XlmScope.Testnet]: false,
         },
+        [KnownCaipNamespace.Xrpl]: {
+          [XrpScope.Mainnet]: true,
+        },
       },
       nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
     });
@@ -383,6 +393,9 @@ describe('NetworkEnablementController', () => {
         [KnownCaipNamespace.Stellar]: {
           [XlmScope.Pubnet]: true,
           [XlmScope.Testnet]: false,
+        },
+        [KnownCaipNamespace.Xrpl]: {
+          [XrpScope.Mainnet]: true,
         },
       },
       nativeAssetIdentifiers: {
@@ -451,6 +464,9 @@ describe('NetworkEnablementController', () => {
         [KnownCaipNamespace.Stellar]: {
           [XlmScope.Pubnet]: true,
           [XlmScope.Testnet]: false,
+        },
+        [KnownCaipNamespace.Xrpl]: {
+          [XrpScope.Mainnet]: true,
         },
       },
       nativeAssetIdentifiers: expectedNativeAssetIdentifiers,
@@ -599,6 +615,9 @@ describe('NetworkEnablementController', () => {
           [XlmScope.Pubnet]: true,
           [XlmScope.Testnet]: false,
         },
+        [KnownCaipNamespace.Xrpl]: {
+          [XrpScope.Mainnet]: true,
+        },
       },
       nativeAssetIdentifiers: expectedNativeAssetIdentifiersForFallback,
     });
@@ -702,6 +721,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: true,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: true,
           },
         },
         // init() populates nativeAssetIdentifiers from NetworkController (EVM networks only)
@@ -1312,6 +1334,12 @@ describe('NetworkEnablementController', () => {
             isEvm: false,
             nativeCurrency: 'stellar:pubnet/slip44:148',
           },
+          [XrpScope.Mainnet]: {
+            chainId: XrpScope.Mainnet,
+            name: 'Ripple Mainnet',
+            isEvm: false,
+            nativeCurrency: 'xrpl:0/slip44:144',
+          },
         },
         selectedMultichainNetworkChainId: SolScope.Mainnet,
         isEvmSelected: false,
@@ -1354,6 +1382,9 @@ describe('NetworkEnablementController', () => {
             [XlmScope.Pubnet]: true,
             [XlmScope.Testnet]: false,
           },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: true,
+          },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
       });
@@ -1392,6 +1423,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: true,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: true,
           },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
@@ -1472,6 +1506,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
           },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
@@ -1798,6 +1835,9 @@ describe('NetworkEnablementController', () => {
             [XlmScope.Pubnet]: true,
             [XlmScope.Testnet]: false,
           },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: true,
+          },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
       });
@@ -1836,6 +1876,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
           },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
@@ -1896,6 +1939,9 @@ describe('NetworkEnablementController', () => {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
           },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
+          },
         },
         nativeAssetIdentifiers: {
           ...getDefaultNativeAssetIdentifiers(),
@@ -1939,6 +1985,9 @@ describe('NetworkEnablementController', () => {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
           },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
+          },
         },
         nativeAssetIdentifiers: {
           ...getDefaultNativeAssetIdentifiers(),
@@ -1981,6 +2030,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
           },
         },
         nativeAssetIdentifiers: {
@@ -2036,6 +2088,9 @@ describe('NetworkEnablementController', () => {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
           },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
+          },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
       });
@@ -2080,6 +2135,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
           },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
@@ -2140,6 +2198,9 @@ describe('NetworkEnablementController', () => {
             [XlmScope.Pubnet]: false,
             [XlmScope.Testnet]: false,
           },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: false,
+          },
         },
         nativeAssetIdentifiers: {
           ...getDefaultNativeAssetIdentifiers(),
@@ -2190,6 +2251,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: true,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: true,
           },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
@@ -2243,6 +2307,9 @@ describe('NetworkEnablementController', () => {
           [KnownCaipNamespace.Stellar]: {
             [XlmScope.Pubnet]: true,
             [XlmScope.Testnet]: false,
+          },
+          [KnownCaipNamespace.Xrpl]: {
+            [XrpScope.Mainnet]: true,
           },
         },
         nativeAssetIdentifiers: getDefaultNativeAssetIdentifiers(),
@@ -2666,7 +2733,7 @@ describe('NetworkEnablementController', () => {
       const { controller } = setupController();
       const result = controller.listPopularNetworks();
 
-      // Default setup: 3 EVM (0x1, 0xe708, 0x2105) + 4 multichain (Btc, Sol, Trx, Stellar)
+      // Default setup: 3 EVM (0x1, 0xe708, 0x2105) + 5 multichain (Btc, Sol, Trx, Stellar, Ripple)
       expect(result).toContain('eip155:1');
       expect(result).toContain('eip155:59144');
       expect(result).toContain('eip155:8453');
@@ -2674,7 +2741,8 @@ describe('NetworkEnablementController', () => {
       expect(result).toContain(SolScope.Mainnet);
       expect(result).toContain(TrxScope.Mainnet);
       expect(result).toContain(XlmScope.Pubnet);
-      expect(result).toHaveLength(7);
+      expect(result).toContain(XrpScope.Mainnet);
+      expect(result).toHaveLength(8);
     });
 
     it('excludes multichain mainnets when not in MultichainNetworkController state', () => {
@@ -2695,6 +2763,7 @@ describe('NetworkEnablementController', () => {
       expect(result).not.toContain(SolScope.Mainnet);
       expect(result).not.toContain(TrxScope.Mainnet);
       expect(result).not.toContain(XlmScope.Pubnet);
+      expect(result).not.toContain(XrpScope.Mainnet);
       expect(result).toHaveLength(3);
     });
 
@@ -2742,7 +2811,7 @@ describe('NetworkEnablementController', () => {
   });
 
   describe('listPopularMultichainNetworks', () => {
-    it('returns only Bitcoin, Solana, Tron, Stellar mainnets that exist in MultichainNetworkController state', () => {
+    it('returns only Bitcoin, Solana, Tron, Stellar, Ripple mainnets that exist in MultichainNetworkController state', () => {
       const { controller } = setupController();
       const result = controller.listPopularMultichainNetworks();
 
@@ -2750,7 +2819,8 @@ describe('NetworkEnablementController', () => {
       expect(result).toContain(SolScope.Mainnet);
       expect(result).toContain(TrxScope.Mainnet);
       expect(result).toContain(XlmScope.Pubnet);
-      expect(result).toHaveLength(4);
+      expect(result).toContain(XrpScope.Mainnet);
+      expect(result).toHaveLength(5);
     });
 
     it('returns empty when none of the multichain mainnets are configured', () => {
@@ -3706,7 +3776,7 @@ describe('NetworkEnablementController', () => {
         blockExplorerUrls: [],
         defaultRpcEndpointIndex: 0,
         name: 'Arc',
-        nativeCurrency: 'ARC',
+        nativeCurrency: 'USDC',
         rpcEndpoints: [
           {
             url: 'https://rpc.arc.network',
@@ -3730,7 +3800,7 @@ describe('NetworkEnablementController', () => {
       ).toBeDefined();
     });
 
-    it('leaves active selection unchanged and adds network disabled when auto-enabled network is added in popular networks mode', async () => {
+    it('enables a popular auto-enabled network when it is added in popular networks mode', async () => {
       const {
         controller,
         rootMessenger,
@@ -3765,7 +3835,7 @@ describe('NetworkEnablementController', () => {
         blockExplorerUrls: [],
         defaultRpcEndpointIndex: 0,
         name: 'Arc',
-        nativeCurrency: 'ARC',
+        nativeCurrency: 'USDC',
         rpcEndpoints: [
           {
             url: 'https://rpc.arc.network',
@@ -3777,12 +3847,68 @@ describe('NetworkEnablementController', () => {
 
       await vi.advanceTimersByTimeAsync(1);
 
-      expect(controller.isNetworkEnabled('0x13b2')).toBe(false);
+      expect(controller.isNetworkEnabled('0x13b2')).toBe(true);
       expect(controller.isNetworkEnabled('0x1')).toBe(true);
       expect(controller.isNetworkEnabled('0xe708')).toBe(true);
       expect(controller.isNetworkEnabled('0x2105')).toBe(true);
       expect(
         controller.state.enabledNetworkMap[KnownCaipNamespace.Eip155]['0x13b2'],
+      ).toBe(true);
+    });
+
+    it('adds a non-popular auto-enabled network disabled in popular networks mode', async () => {
+      const {
+        controller,
+        rootMessenger,
+        configRegistryControllerGetStateMock,
+      } = setupController();
+
+      configRegistryControllerGetStateMock.mockReturnValue({
+        configs: {
+          networks: {
+            'eip155:4242': createMockRegistryNetworkConfig({
+              chainId: 'eip155:4242',
+              config: {
+                isAutoEnabled: true,
+                isActive: true,
+                isDeprecated: false,
+                isFeatured: false,
+              },
+            }),
+          },
+        },
+        version: '1',
+        lastFetched: Date.now(),
+        etag: 'mock-etag',
+      });
+
+      expect(controller.isNetworkEnabled('0x1')).toBe(true);
+      expect(controller.isNetworkEnabled('0xe708')).toBe(true);
+      expect(controller.isNetworkEnabled('0x2105')).toBe(true);
+
+      rootMessenger.publish('NetworkController:networkAdded', {
+        chainId: '0x1092',
+        blockExplorerUrls: [],
+        defaultRpcEndpointIndex: 0,
+        name: 'Test chain',
+        nativeCurrency: 'TEST',
+        rpcEndpoints: [
+          {
+            url: 'https://rpc.arc.network',
+            networkClientId: 'id',
+            type: RpcEndpointType.Custom,
+          },
+        ],
+      });
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(controller.isNetworkEnabled('0x1092')).toBe(false);
+      expect(controller.isNetworkEnabled('0x1')).toBe(true);
+      expect(controller.isNetworkEnabled('0xe708')).toBe(true);
+      expect(controller.isNetworkEnabled('0x2105')).toBe(true);
+      expect(
+        controller.state.enabledNetworkMap[KnownCaipNamespace.Eip155]['0x1092'],
       ).toBe(false);
     });
 
@@ -3827,7 +3953,7 @@ describe('NetworkEnablementController', () => {
         blockExplorerUrls: [],
         defaultRpcEndpointIndex: 0,
         name: 'Arc',
-        nativeCurrency: 'ARC',
+        nativeCurrency: 'USDC',
         rpcEndpoints: [
           {
             url: 'https://rpc.arc.network',

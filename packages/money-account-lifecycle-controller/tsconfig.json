@@ -26,7 +26,7 @@
       "path": "../money-account-upgrade-controller"
     },
     {
-      "path": "../subscription-controller"
+      "path": "../money-account-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

@@ -5,6 +5,7 @@ import { TransactionPayClientId } from '../../constants.js';
 import type { FeatureFlags } from '../../utils/feature-flags.js';
 import { getFeatureFlags } from '../../utils/feature-flags.js';
 import { TradeType } from '../../utils/trade-type.js';
+import { QuoteError } from '../../utils/validation.js';
 import { RELAY_STATUS_URL } from './constants.js';
 import {
   fetchRelayQuote,
@@ -169,6 +170,70 @@ describe('relay-api', () => {
         fetchRelayQuote(MESSENGER_MOCK, QUOTE_REQUEST_MOCK),
       ).rejects.toThrow('500');
     });
+
+    it('throws an amount too high quote error when the body has the amount too high error code', async () => {
+      mockErrorResponse(400, {
+        errorCode: 'AMOUNT_TOO_HIGH',
+        maxAmountUsd: 500000,
+        message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+        statusCode: 400,
+      });
+
+      await expect(
+        fetchRelayQuote(MESSENGER_MOCK, QUOTE_REQUEST_MOCK),
+      ).rejects.toStrictEqual(
+        new QuoteError({
+          maxAmountUsd: 500000,
+          message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+          reason: 'amount-too-high',
+        }),
+      );
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['not a number', '500000'],
+      ['not finite', Infinity],
+    ])(
+      'omits max amount from the amount too high quote error when %s',
+      async (_title, maxAmountUsd) => {
+        mockErrorResponse(400, {
+          errorCode: 'AMOUNT_TOO_HIGH',
+          maxAmountUsd,
+          message: 'too large',
+        });
+
+        await expect(
+          fetchRelayQuote(MESSENGER_MOCK, QUOTE_REQUEST_MOCK),
+        ).rejects.toHaveProperty('info', {
+          message: 'too large',
+          reason: 'amount-too-high',
+        });
+      },
+    );
+
+    it('uses a default message in the amount too high quote error when the body has none', async () => {
+      mockErrorResponse(400, { errorCode: 'AMOUNT_TOO_HIGH' });
+
+      await expect(
+        fetchRelayQuote(MESSENGER_MOCK, QUOTE_REQUEST_MOCK),
+      ).rejects.toHaveProperty('info', {
+        message: 'Amount too high',
+        reason: 'amount-too-high',
+      });
+    });
+
+    it('throws a generic error when the body has another error code', async () => {
+      mockErrorResponse(400, {
+        errorCode: 'NO_QUOTES',
+        maxAmountUsd: 500000,
+        message: 'no routes',
+      });
+
+      await expect(
+        fetchRelayQuote(MESSENGER_MOCK, QUOTE_REQUEST_MOCK),
+      ).rejects.toStrictEqual(new Error('400 - no routes'));
+    });
   });
 
   describe('submitRelayExecute', () => {
@@ -268,6 +333,18 @@ describe('relay-api', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(EXECUTE_REQUEST_MOCK),
       });
+    });
+
+    it('throws a generic error when the body has the amount too high error code', async () => {
+      mockErrorResponse(400, {
+        errorCode: 'AMOUNT_TOO_HIGH',
+        maxAmountUsd: 500000,
+        message: 'too large',
+      });
+
+      await expect(
+        submitRelayExecute(MESSENGER_MOCK, EXECUTE_REQUEST_MOCK),
+      ).rejects.toStrictEqual(new Error('400 - too large'));
     });
   });
 

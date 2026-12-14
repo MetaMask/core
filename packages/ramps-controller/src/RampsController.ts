@@ -43,7 +43,7 @@ import type {
   NeoBankServiceGetAutorampAction,
   NeoBankServiceGetAutorampsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
-  NeoBankServiceGetCustomerByExternalIdAction,
+  NeoBankServiceGetCustomerAction,
   NeoBankServiceListAutorampTransactionsAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
@@ -155,6 +155,9 @@ import type {
   TransakServiceCancelOrderAction,
   TransakServiceCancelAllActiveOrdersAction,
   TransakServiceGetActiveOrdersAction,
+  TransakServiceSubmitMicaConsentAction,
+  TransakServiceSubmitSourceOfIncomeAction,
+  TransakServiceSubmitAdditionalDetailsNationalityAction,
 } from './TransakService-method-action-types.js';
 import type {
   TransakAccessToken,
@@ -171,6 +174,9 @@ import type {
   TransakOrderPaymentMethod,
   PatchUserRequestBody,
   TransakOrder,
+  SubmitMicaConsentResponse,
+  SubmitSourceOfIncomeResponse,
+  SubmitAdditionalDetailsNationalityResponse,
 } from './TransakService.js';
 import type { TransakServiceActions } from './TransakService.js';
 import {
@@ -236,11 +242,14 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'TransakService:cancelOrder',
   'TransakService:cancelAllActiveOrders',
   'TransakService:getActiveOrders',
+  'TransakService:submitMicaConsent',
+  'TransakService:submitSourceOfIncome',
+  'TransakService:submitAdditionalDetailsNationality',
   'NeoBankService:getAutoramp',
   'NeoBankService:getAutoramps',
   'NeoBankService:createAutoramp',
   'NeoBankService:listAutorampTransactions',
-  'NeoBankService:getCustomerByExternalId',
+  'NeoBankService:getCustomer',
   'NeoBankService:getWalletRegistrationStatus',
   'NeoBankService:registerSelfHostedWallet',
   'NeoBankService:getCustomerAbilities',
@@ -1202,11 +1211,14 @@ type AllowedActions =
   | TransakServiceCancelOrderAction
   | TransakServiceCancelAllActiveOrdersAction
   | TransakServiceGetActiveOrdersAction
+  | TransakServiceSubmitMicaConsentAction
+  | TransakServiceSubmitSourceOfIncomeAction
+  | TransakServiceSubmitAdditionalDetailsNationalityAction
   | NeoBankServiceGetAutorampAction
   | NeoBankServiceGetAutorampsAction
   | NeoBankServiceCreateAutorampAction
   | NeoBankServiceListAutorampTransactionsAction
-  | NeoBankServiceGetCustomerByExternalIdAction
+  | NeoBankServiceGetCustomerAction
   | NeoBankServiceGetWalletRegistrationStatusAction
   | NeoBankServiceRegisterSelfHostedWalletAction
   | NeoBankServiceGetCustomerAbilitiesAction
@@ -1519,6 +1531,9 @@ const MESSENGER_EXPOSED_METHODS = [
   'transakCancelOrder',
   'transakCancelAllActiveOrders',
   'transakGetActiveOrders',
+  'transakSubmitMicaConsent',
+  'transakSubmitSourceOfIncome',
+  'transakSubmitAdditionalDetailsNationality',
   'syncOrdersWithUserStorage',
 ] as const;
 
@@ -4098,6 +4113,13 @@ export class RampsController extends BaseController<
    * rejected or cancelled autoramp ids. A caller-supplied key is used only
    * when the body has no source fiat or recipient address.
    *
+   * When the create returns HTTP 409 (conflict), the method refetches the
+   * autoramp list and returns a matching existing autoramp if one is found
+   * for the same customer and recipient address. Source currency mismatches
+   * do not prevent the match, so an existing BRL autoramp matches a USD create
+   * request for the same wallet. When no matching autoramp is found after a
+   * 409, an error is thrown with a descriptive message.
+   *
    * @param request - CreateAutoramp payload, including the source fiat.
    * @param options - Optional idempotency key forwarded when the body does
    * not identify a fiat route.
@@ -4125,20 +4147,45 @@ export class RampsController extends BaseController<
           }
         : options;
 
-    const body = { ...request, customer_id: customerId };
-    const remote = await this.messenger.call(
-      'NeoBankService:createAutoramp',
-      body,
-      requestOptions,
-    );
-    return this.#applyAutorampRemoteSnapshot(remote);
+    const { customer_id: _omittedCustomerId, ...body } = request;
+
+    try {
+      const remote = await this.messenger.call(
+        'NeoBankService:createAutoramp',
+        body,
+        requestOptions,
+      );
+      return this.#applyAutorampRemoteSnapshot(remote);
+    } catch (error) {
+      if (error instanceof HttpError && error.httpStatus === 409) {
+        // Conflict: an autoramp already exists. Refetch the list and find
+        // the matching autoramp by wallet address only, ignoring source
+        // currency mismatches.
+        await this.#replaceAutorampCursorFromList();
+
+        const match = walletAddress
+          ? this.#findMatchingAutorampForWallet(walletAddress)
+          : null;
+
+        if (match) {
+          return match;
+        }
+
+        // No matching autoramp found after 409. This can happen if the
+        // conflicting autoramp belongs to a different wallet, or was
+        // deleted between the POST and the refetch.
+        throw new Error(
+          `Autoramp creation returned HTTP 409 (already exists), but no matching autoramp was found${walletAddress ? ` for wallet ${walletAddress}` : ''}. The existing autoramp may belong to a different wallet or have been deleted.`,
+        );
+      }
+      throw error;
+    }
   }
 
   /**
-   * Resolves the vendor `customer_id` for autoramp / Money Account operations.
-   *
-   * Maps the wallet's Profile Sync id (the partner `external_id`) to the
-   * vendor customer via `GET /neobank/customers/{external_id}/external`.
+   * Resolves the vendor `customer_id` for autoramp / Money Account operations
+   * via `GET /neobank/customers/me` (the proxy derives the caller from the
+   * verified JWT `sub`).
    *
    * @returns The vendor customer id.
    */
@@ -4148,35 +4195,18 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Loads the MoonPay customer for the signed-in profile, including lifecycle
+   * Loads the MoonPay customer for the signed-in caller, including lifecycle
    * `status`. Wallet registration is allowed only when that status is `Active`.
    *
    * @returns The customer id and status.
    */
   async #resolveMoonpayCustomer(): Promise<MoonpayCustomerRecord> {
-    const profile = await this.messenger.call(
-      'AuthenticationController:getSessionProfile',
-    );
-    const canonical = profile?.canonicalProfileId;
-    const externalId =
-      typeof canonical === 'string' && canonical.length > 0
-        ? canonical
-        : profile?.profileId;
-    if (typeof externalId !== 'string' || externalId.length === 0) {
-      throw new Error(
-        'Cannot resolve MoonPay customer id: wallet is not signed in to Profile Sync.',
-      );
-    }
-
     const customer = readMoonpayCustomerRecord(
-      await this.messenger.call(
-        'NeoBankService:getCustomerByExternalId',
-        externalId,
-      ),
+      await this.messenger.call('NeoBankService:getCustomer'),
     );
     if (!customer) {
       throw new Error(
-        `Cannot resolve MoonPay customer id: no MoonPay customer is mapped to external id "${externalId}".`,
+        'Cannot resolve MoonPay customer id: no MoonPay customer exists for the signed-in caller.',
       );
     }
     return customer;
@@ -4243,7 +4273,7 @@ export class RampsController extends BaseController<
       try {
         return await this.messenger.call(
           'NeoBankService:getWalletRegistrationStatus',
-          { customerId, address },
+          { address },
         );
       } catch (error) {
         return toLookupUnavailableResult(error);
@@ -4325,7 +4355,6 @@ export class RampsController extends BaseController<
           'NeoBankService:registerSelfHostedWallet',
           {
             address,
-            customerId,
             message,
             signature,
             idempotencyKey,
@@ -4631,14 +4660,53 @@ export class RampsController extends BaseController<
   }
 
   /**
+   * Finds a matching autoramp by recipient wallet address only.
+   * Matches on wallet address only (not source currency), so an existing BRL
+   * autoramp matches a USD create request for the same wallet. This prevents
+   * 409 infinite loops when the source currency differs.
+   *
+   * Returns the first usable (non-terminal) match, or the most recently
+   * updated terminal autoramp if no usable match is found.
+   *
+   * @param walletAddress - Destination wallet address.
+   * @returns The matching autoramp, or null when none is found.
+   */
+  #findMatchingAutorampForWallet(
+    walletAddress: string,
+  ): AutorampAccount | null {
+    const normalizedWallet = walletAddress.trim().toLowerCase();
+
+    const candidates = this.state.autoramps.filter(
+      (autoramp) => autoramp.walletAddress.toLowerCase() === normalizedWallet,
+    );
+
+    if (candidates.length === 0) {
+      return null;
+    }
+
+    // Prefer a usable (non-terminal) autoramp
+    const usable = candidates.find(
+      (autoramp) =>
+        autoramp.status !== AutorampStatus.Rejected &&
+        autoramp.status !== AutorampStatus.Cancelled,
+    );
+    if (usable) {
+      return usable;
+    }
+
+    // Fall back to the most recently updated terminal autoramp
+    return candidates.reduce((latest, current) =>
+      current.updatedAt > latest.updatedAt ? current : latest,
+    );
+  }
+
+  /**
    * Replaces the autoramp cursor from `GET /neobank/autoramps` and records
    * `vbaAutorampListFetchedAt` only after that GET succeeds.
    */
   async #replaceAutorampCursorFromList(): Promise<void> {
-    const customerId = await this.resolveAutorampCustomerId();
     const remoteAutoramps = await this.messenger.call(
       'NeoBankService:getAutoramps',
-      { customerId },
     );
     const remoteAutorampIds = new Set(
       remoteAutoramps.map((autoramp) => autoramp.id),
@@ -5958,6 +6026,75 @@ export class RampsController extends BaseController<
     this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call('TransakService:getActiveOrders');
+    } catch (error) {
+      throw this.#getNormalizedTransakError(error, { syncAuth: true })
+        .normalizedError;
+    }
+  }
+
+  /**
+   * Submits MiCA consent for the authenticated user.
+   *
+   * @param consentedAt - ISO 8601 timestamp of consent.
+   * @returns The submission response containing the status.
+   */
+  async transakSubmitMicaConsent(
+    consentedAt: string,
+  ): Promise<SubmitMicaConsentResponse> {
+    this.#assertNetworkAccessAllowed();
+    try {
+      return await this.messenger.call(
+        'TransakService:submitMicaConsent',
+        consentedAt,
+      );
+    } catch (error) {
+      throw this.#getNormalizedTransakError(error, { syncAuth: true })
+        .normalizedError;
+    }
+  }
+
+  /**
+   * Submits source of income details for the authenticated user.
+   *
+   * @param monthlyVolume - Expected monthly transaction volume.
+   * @param sourceOfFundsType - Source of funds (e.g., "salary", "business_income").
+   * @returns The submission response containing the status.
+   */
+  async transakSubmitSourceOfIncome(
+    monthlyVolume: string,
+    sourceOfFundsType: string,
+  ): Promise<SubmitSourceOfIncomeResponse> {
+    this.#assertNetworkAccessAllowed();
+    try {
+      return await this.messenger.call(
+        'TransakService:submitSourceOfIncome',
+        monthlyVolume,
+        sourceOfFundsType,
+      );
+    } catch (error) {
+      throw this.#getNormalizedTransakError(error, { syncAuth: true })
+        .normalizedError;
+    }
+  }
+
+  /**
+   * Submits additional nationality details for the authenticated user.
+   *
+   * @param employmentStatus - Employment status (e.g., "employed", "self_employed").
+   * @param countryOfCitizenship - ISO 3166-1 alpha-2 country code.
+   * @returns The submission response containing the status.
+   */
+  async transakSubmitAdditionalDetailsNationality(
+    employmentStatus: string,
+    countryOfCitizenship: string,
+  ): Promise<SubmitAdditionalDetailsNationalityResponse> {
+    this.#assertNetworkAccessAllowed();
+    try {
+      return await this.messenger.call(
+        'TransakService:submitAdditionalDetailsNationality',
+        employmentStatus,
+        countryOfCitizenship,
+      );
     } catch (error) {
       throw this.#getNormalizedTransakError(error, { syncAuth: true })
         .normalizedError;

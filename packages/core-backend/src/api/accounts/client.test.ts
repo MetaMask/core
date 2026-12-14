@@ -839,14 +839,19 @@ describe('AccountsApiClient', () => {
           'accountAddresses=eip155%3A1%3A0x123',
         );
 
-        expect(queryOptions.getNextPageParam?.(mockResponse)).toBe(
-          'cursor-page-2',
-        );
         expect(
-          queryOptions.getNextPageParam?.({
-            ...mockResponse,
-            pageInfo: { count: 1, hasNextPage: false },
-          }),
+          queryOptions.getNextPageParam?.(mockResponse, [], undefined, []),
+        ).toBe('cursor-page-2');
+        expect(
+          queryOptions.getNextPageParam?.(
+            {
+              ...mockResponse,
+              pageInfo: { count: 1, hasNextPage: false },
+            },
+            [],
+            undefined,
+            [],
+          ),
         ).toBeUndefined();
       });
     });

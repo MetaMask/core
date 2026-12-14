@@ -14,13 +14,18 @@ import type { ServicePolicy } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import { SDK } from '@metamask/profile-sync-controller';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
+import type { Infer } from '@metamask/superstruct';
 import {
   array,
+  boolean,
+  create,
+  defaulted,
   number,
   string,
   type as structType,
   validate,
 } from '@metamask/superstruct';
+import type { Json } from '@metamask/utils';
 
 import type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
 
@@ -40,6 +45,14 @@ const NonceBatchResponseStruct = array(
   }),
 );
 
+const VerifiedAccountsResponseStruct = array(
+  structType({
+    account: string(),
+    scopes: defaulted(array(string()), []),
+    verified: boolean(),
+  }),
+);
+
 // === GENERAL ===
 
 /**
@@ -47,6 +60,22 @@ const NonceBatchResponseStruct = array(
  * service's actions and events.
  */
 export const serviceName = 'ProfileMetricsService';
+
+/**
+ * A failure from a request's underlying fetch call (connectivity/transport),
+ * not its authentication, HTTP status, or response parsing.
+ */
+export class ProfileMetricsFetchError extends Error {
+  /**
+   * Wrap a rejected fetch call.
+   *
+   * @param cause - The error thrown by fetch.
+   */
+  constructor(cause: unknown) {
+    super('Profile metrics request failed', { cause });
+    this.name = 'ProfileMetricsFetchError';
+  }
+}
 
 /**
  * A cryptographic proof that the caller controls the private key of an
@@ -89,6 +118,13 @@ export type AccountWithScopes = {
 };
 
 /**
+ * A profile account address and its chain scopes returned by the auth API.
+ */
+export type ProfileAccount = Infer<
+  typeof VerifiedAccountsResponseStruct
+>[number];
+
+/**
  * The shape of the request object for submitting metrics.
  */
 export type ProfileMetricsSubmitMetricsRequest = {
@@ -123,7 +159,11 @@ export const MAX_NONCE_BATCH_SIZE = 50;
 
 // === MESSENGER ===
 
-const MESSENGER_EXPOSED_METHODS = ['submitMetrics', 'fetchNonces'] as const;
+const MESSENGER_EXPOSED_METHODS = [
+  'submitMetrics',
+  'fetchNonces',
+  'fetchVerifiedAccounts',
+] as const;
 
 /**
 
@@ -231,7 +271,7 @@ export class ProfileMetricsService extends BaseDataService<
    * `node-fetch`).
    * @param args.policyOptions - Options to pass to `createServicePolicy`, which
    * is used to wrap each request. See {@link CreateServicePolicyOptions}.
-   * `fetchNonces` is retried according to these options: a failed nonce fetch
+   * `fetchNonces` and `fetchVerifiedAccounts` are retried according to these options: a failed nonce fetch
    * soft-degrades to a proof-less submit that clears the queue, so retries
    * here are what preserve proofs across transient errors. `submitMetrics` is
    * never retried (proof nonces are single-use; the controller poll re-fetches
@@ -335,15 +375,20 @@ export class ProfileMetricsService extends BaseDataService<
         'AuthenticationController:getBearerToken',
         entropySourceId ?? undefined,
       );
-      const response = await this.#fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ identifiers }),
-        credentials: 'omit',
-      });
+      let response: Response;
+      try {
+        response = await this.#fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ identifiers }),
+          credentials: 'omit',
+        });
+      } catch (cause) {
+        throw new ProfileMetricsFetchError(cause);
+      }
       if (!response.ok) {
         throw new HttpError(
           response.status,
@@ -387,6 +432,57 @@ export class ProfileMetricsService extends BaseDataService<
   }
 
   /**
+   * Fetch verified accounts for an entropy source.
+   *
+   * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+   * Omit or pass `null` to use the primary SRP.
+   * @returns Verified account addresses and scopes.
+   */
+  async fetchVerifiedAccounts(
+    entropySourceId?: string | null,
+  ): Promise<ProfileAccount[]> {
+    const url = new URL(`${this.#baseURL}/profile/accounts?verified_only=true`);
+    const json = await this.fetchQuery({
+      queryKey: [`${this.name}:fetchVerifiedAccounts`, entropySourceId ?? null],
+      staleTime: 0,
+      gcTime: 0,
+      queryFn: async (): Promise<Json> => {
+        const authToken = await this.messenger.call(
+          'AuthenticationController:getBearerToken',
+          entropySourceId ?? undefined,
+        );
+        let response: Response;
+        try {
+          response = await this.#fetch(url, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${authToken}` },
+            credentials: 'omit',
+          });
+        } catch (cause) {
+          throw new ProfileMetricsFetchError(cause);
+        }
+        if (!response.ok) {
+          throw new HttpError(
+            response.status,
+            `Fetching '${url.toString()}' failed with status '${response.status}'`,
+          );
+        }
+        return (await response.json()) as Json;
+      },
+    });
+    // Validated outside the policy: a malformed response will not change on
+    // retry, and it says nothing about the health of the endpoint.
+    let accounts: ProfileAccount[];
+    try {
+      accounts = create(json, VerifiedAccountsResponseStruct);
+    } catch {
+      throw new Error(`Malformed response received from '${url.toString()}'`);
+    }
+    // The backend may return unverified entries despite verified_only=true.
+    return accounts.filter(({ verified }) => verified);
+  }
+
+  /**
    * Submit metrics to the API.
    *
    * The request is never retried, because proof payloads embed single-use
@@ -406,26 +502,31 @@ export class ProfileMetricsService extends BaseDataService<
           data.entropySourceId ?? undefined,
         );
         const url = new URL(`${this.#baseURL}/profile/accounts`);
-        const response = await this.#fetch(url, {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            metametrics_id: data.metametricsId,
-            accounts: data.accounts.map(({ accountSource, ...account }) => ({
-              ...account,
-              // Omitted rather than sent empty when unknown, per the API spec.
-              ...(accountSource ? { account_source: accountSource } : {}),
-            })),
-          }),
-          // The auth API is stateless (no cookies used)
-          // prevent marketing cookies scoped to
-          // .metamask.io from being forwarded to api which
-          // causes 431 Request Header Fields Too Large errors.
-          credentials: 'omit',
-        });
+        let response: Response;
+        try {
+          response = await this.#fetch(url, {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${authToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              metametrics_id: data.metametricsId,
+              accounts: data.accounts.map(({ accountSource, ...account }) => ({
+                ...account,
+                // Omitted rather than sent empty when unknown, per the API spec.
+                ...(accountSource ? { account_source: accountSource } : {}),
+              })),
+            }),
+            // The auth API is stateless (no cookies used)
+            // prevent marketing cookies scoped to
+            // .metamask.io from being forwarded to api which
+            // causes 431 Request Header Fields Too Large errors.
+            credentials: 'omit',
+          });
+        } catch (cause) {
+          throw new ProfileMetricsFetchError(cause);
+        }
         if (!response.ok) {
           throw new HttpError(
             response.status,

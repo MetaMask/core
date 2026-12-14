@@ -83,6 +83,7 @@ function identityResponse(
       role,
       predecessor,
       successor: null,
+      retirement: null,
     },
   };
 }

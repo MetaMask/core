@@ -33,6 +33,30 @@ describe('siwe', () => {
       expect(result.isSIWEMessage).toBe(false);
       expect(result.parsedMessage).toBeNull();
     });
+
+    it('returns an object with isSIWEMessage set to true and parsedMessage when data is 0x-prefixed hex', () => {
+      const result = detectSIWE({ data: `0x${textAsHex(siweMessage)}` });
+      expect(result.isSIWEMessage).toBe(true);
+      expect(result.parsedMessage).toStrictEqual(parsedMessage);
+    });
+
+    it('returns an object with isSIWEMessage set to true and parsedMessage when data is plain text', () => {
+      const result = detectSIWE({ data: siweMessage });
+      expect(result.isSIWEMessage).toBe(true);
+      expect(result.parsedMessage).toStrictEqual(parsedMessage);
+    });
+
+    it('returns an object with isSIWEMessage set to false when hex data has an odd length', () => {
+      const result = detectSIWE({ data: `0x${textAsHex(siweMessage)}0` });
+      expect(result.isSIWEMessage).toBe(false);
+      expect(result.parsedMessage).toBeNull();
+    });
+
+    it('returns an object with isSIWEMessage set to false when hex data has trailing non-hex characters', () => {
+      const result = detectSIWE({ data: `0x${textAsHex(siweMessage)}zz` });
+      expect(result.isSIWEMessage).toBe(false);
+      expect(result.parsedMessage).toBeNull();
+    });
   });
 
   describe('isValidSIWEOrigin', () => {

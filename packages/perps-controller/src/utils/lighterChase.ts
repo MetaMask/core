@@ -11,6 +11,8 @@ import type {
 } from '../types/lighter-types.js';
 import { adaptFillFromLighterTrade } from './lighterAdapter.js';
 
+export const LIGHTER_CHASE_PREFIX = 'lighter-chase:';
+
 /** Authoritative observation of one exact ordinary post-only child. */
 export type LighterChaseChildObservation = {
   orderId: string;

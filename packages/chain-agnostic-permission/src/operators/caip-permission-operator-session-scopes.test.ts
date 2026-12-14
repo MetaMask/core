@@ -397,8 +397,14 @@ describe('CAIP-25 session scopes adapters', () => {
       );
 
       expect(getCapabilities).toHaveBeenCalledTimes(2);
-      expect(getCapabilities).toHaveBeenCalledWith({ address: '0xdead' });
-      expect(getCapabilities).toHaveBeenCalledWith({ address: '0xbeef' });
+      expect(getCapabilities).toHaveBeenCalledWith({
+        address: '0xdead',
+        chainIds: ['0x1', '0x89'],
+      });
+      expect(getCapabilities).toHaveBeenCalledWith({
+        address: '0xbeef',
+        chainIds: ['0x1', '0x89'],
+      });
     });
 
     it('returns the session properties with an eip155Capabilities record keyed by address', async () => {

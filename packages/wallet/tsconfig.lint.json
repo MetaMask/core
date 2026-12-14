@@ -30,6 +30,9 @@
       "path": "../claims-controller/tsconfig.lint.json"
     },
     {
+      "path": "../chain-agnostic-permission/tsconfig.lint.json"
+    },
+    {
       "path": "../client-controller/tsconfig.lint.json"
     },
     {
@@ -85,6 +88,15 @@
     },
     {
       "path": "../geolocation-controller/tsconfig.lint.json"
+    },
+    {
+      "path": "../json-rpc-engine/tsconfig.lint.json"
+    },
+    {
+      "path": "../signature-controller/tsconfig.lint.json"
+    },
+    {
+      "path": "../core-backend/tsconfig.lint.json"
     }
   ]
 }

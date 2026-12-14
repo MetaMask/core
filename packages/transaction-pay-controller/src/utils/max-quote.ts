@@ -90,7 +90,8 @@ export type MaxQuotesRequest<OriginalQuote> = {
  * the max amount. The request's `atomic` value is a subsidy hint:
  *
  * - Not `false`: quote atomically first, falling back to a non-atomic quote
- * when the route is not subsidized.
+ * when the route is not subsidized. If the provider deferred the calls, the
+ * quote is kept and the calls run as a second leg.
  * - `false`: quote non-atomically first, promoting to an atomic quote when the
  * route turns out to be subsidized. A failed promotion is terminal.
  *
@@ -205,6 +206,17 @@ async function getAtomicFirstQuotes<OriginalQuote>(
 
   return Promise.all(
     quotes.map(async (quote) => {
+      // The provider deferred the calls, so the quote already spends the whole
+      // balance and the calls run as a second leg. Any gas station adjustment
+      // must be quoted non-atomically, as only the source amount is reduced.
+      if (quote.requiresSecondLeg) {
+        return await withGasStation(quote, options, (adjustedRequest) => ({
+          ...request,
+          atomic: false,
+          sourceTokenAmount: adjustedRequest.sourceTokenAmount,
+        }));
+      }
+
       if (getQuoteDetails(quote).isSubsidized) {
         return withAtomicPromotionFailure(async () => {
           await validateAtomicQuote?.(quote);
@@ -272,6 +284,12 @@ async function getPromotedQuotes<OriginalQuote>(
           atomic.transaction,
         );
 
+        // The provider deferred the calls, so keep the non-atomic quote that
+        // already reserves gas and runs the calls as a second leg.
+        if (promotedQuote.requiresSecondLeg) {
+          return quote;
+        }
+
         if (!getQuoteDetails(promotedQuote).isSubsidized) {
           throw new Error('Promoted quote lost subsidy');
         }
@@ -310,13 +328,16 @@ async function withAtomicPromotionFailure<Result>(
 function withGasStation<OriginalQuote>(
   quote: TransactionPayQuote<OriginalQuote>,
   { fullRequest, getQuoteDetails, requote }: MaxQuotesRequest<OriginalQuote>,
+  buildRequest: (adjustedRequest: QuoteRequest) => QuoteRequest = (
+    adjustedRequest,
+  ) => adjustedRequest,
 ): Promise<TransactionPayQuote<OriginalQuote>> {
   return getMaxGasStationQuote({
     getQuoteDetails,
     messenger: fullRequest.messenger,
     quote,
     requote: (adjustedRequest) =>
-      requote(quote, adjustedRequest, fullRequest.transaction),
+      requote(quote, buildRequest(adjustedRequest), fullRequest.transaction),
   });
 }
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import type {
+  GetAmountDataRequest,
   PayStrategyGetQuotesRequest,
   QuoteRequest,
   TransactionPayControllerMessenger,
@@ -68,16 +69,19 @@ function makeQuote(
   {
     isSubsidized = false,
     request = REQUEST_MOCK,
+    requiresSecondLeg,
     targetAmountRaw = '900',
   }: {
     isSubsidized?: boolean;
     request?: QuoteRequest;
+    requiresSecondLeg?: boolean;
     targetAmountRaw?: string;
   } = {},
 ): QuoteMock {
   return {
     original: { id, isSubsidized, targetAmountRaw },
     request,
+    requiresSecondLeg,
   } as QuoteMock;
 }
 
@@ -305,8 +309,11 @@ describe('max-quote', () => {
 
         await run();
 
-        const [, { amount, transaction }] = messengerCallMock.mock.calls[0];
+        const request = messengerCallMock.mock
+          .calls[0][1] as GetAmountDataRequest;
+        const { amount, transaction } = request;
 
+        expect(request).not.toHaveProperty('secondLeg');
         expect(messengerCallMock).toHaveBeenCalledWith(
           'TransactionPayController:getAmountData',
           expect.anything(),
@@ -345,6 +352,48 @@ describe('max-quote', () => {
         expect(requoteMock).toHaveBeenCalledWith(
           atomicQuote,
           { ...REQUEST_MOCK, atomic: false },
+          TRANSACTION_MOCK,
+        );
+      });
+
+      it('returns gas station quote without re-quoting if calls deferred', async () => {
+        getQuotesMock.mockResolvedValue([
+          makeQuote('deferred', {
+            isSubsidized: true,
+            requiresSecondLeg: true,
+          }),
+        ]);
+
+        const result = await run();
+
+        expect(result.map((quote) => quote.original.id)).toStrictEqual([
+          'deferred-gas-station',
+        ]);
+        expect(requoteMock).not.toHaveBeenCalled();
+        expect(validateAtomicQuoteMock).not.toHaveBeenCalled();
+      });
+
+      it('re-quotes deferred quote non-atomically for gas station', async () => {
+        const deferredQuote = makeQuote('deferred', {
+          requiresSecondLeg: true,
+        });
+
+        getQuotesMock.mockResolvedValue([deferredQuote]);
+
+        await run();
+
+        const { requote } = getMaxGasStationQuoteMock.mock.calls[0][0];
+
+        await requote({
+          ...deferredQuote.request,
+          atomic: true,
+          sourceTokenAmount: '1',
+          targetAmountMinimum: '2',
+        });
+
+        expect(requoteMock).toHaveBeenCalledWith(
+          deferredQuote,
+          { ...REQUEST_MOCK, atomic: false, sourceTokenAmount: '1' },
           TRANSACTION_MOCK,
         );
       });
@@ -449,7 +498,9 @@ describe('max-quote', () => {
         ]);
         expect(requoteMock).toHaveBeenCalledWith(
           expect.objectContaining({
-            original: expect.objectContaining({ id: 'a-gas-station' }),
+            original: expect.objectContaining({
+              id: 'a-gas-station',
+            }) as unknown,
           }),
           { ...REQUEST_MOCK, atomic: true, targetAmountMinimum: '950' },
           expect.objectContaining({
@@ -457,6 +508,26 @@ describe('max-quote', () => {
             requiredAssets: [expect.objectContaining({ amount: '0x3b6' })],
           }),
         );
+      });
+
+      it('returns non-atomic quote if promoted quote defers calls', async () => {
+        getQuotesMock.mockResolvedValue([
+          makeQuote('a', { isSubsidized: true }),
+        ]);
+
+        requoteMock.mockResolvedValue(
+          makeQuote('promoted', {
+            isSubsidized: true,
+            requiresSecondLeg: true,
+          }),
+        );
+
+        const result = await run(NON_ATOMIC_REQUEST_MOCK);
+
+        expect(result.map((quote) => quote.original.id)).toStrictEqual([
+          'a-gas-station',
+        ]);
+        expect(validateAtomicQuoteMock).not.toHaveBeenCalled();
       });
 
       it('does not promote subsidized quote if account requires MFA', async () => {

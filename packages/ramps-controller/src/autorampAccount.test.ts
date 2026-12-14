@@ -3,16 +3,24 @@ import { describe, expect, it } from 'vitest';
 import type {
   ApplyAutorampRemoteStatusResult,
   AutorampAccount,
+  AutorampDepositRailReadiness,
+  AutorampDestination,
   AutorampRemoteSnapshot,
 } from './autorampAccount.js';
 import {
   AutorampStatus,
   applyAutorampRemoteStatus,
+  buildAutorampRequest,
+  buildBrazilAutorampRequest,
   buildBrazilMusdAutorampRequest,
   buildMusdAutorampRequest,
   createAutorampAccount,
+  getAutorampDepositRailReadiness,
+  getDefaultAutorampDestination,
   getMusdAutorampDepositRailReadiness,
+  isAutorampDestinationAvailable,
   isTerminalAutorampStatus,
+  isTokenUnavailableInJurisdictionError,
   markAutorampNotified,
   normalizeAutorampStatus,
 } from './autorampAccount.js';
@@ -21,29 +29,224 @@ import type {
   NeoBankCustomerAbilities,
 } from './NeoBankService.js';
 
+const cryptoOn = (
+  flows: NeoBankCustomerAbilities['currencies'][number]['flows'],
+  token = 'mUSD',
+  blockchain = 'Monad',
+): NeoBankCustomerAbilities['currencies'][number] => ({
+  currency: { type: 'Crypto', token, blockchain },
+  flows,
+  counterparts: [],
+});
+
 const abilitiesWith = (
   fiatDeposit: Record<string, Record<string, NeoBankAbilityStatus>>,
+  currencies: NeoBankCustomerAbilities['currencies'] = [
+    cryptoOn(['Onramp', 'Offramp', 'Swap']),
+  ],
 ): NeoBankCustomerAbilities => ({
   fiat_deposit: fiatDeposit,
   fiat_payout: {},
-  currencies: [],
+  currencies,
   blocking_abilities: {},
 });
 
 describe('autorampAccount', () => {
-  describe('getMusdAutorampDepositRailReadiness', () => {
+  describe('isAutorampDestinationAvailable', () => {
+    const destination: AutorampDestination = {
+      token: 'USDC',
+      blockchain: 'Monad',
+    };
+
+    it('is true when the destination allows Onramp, ignoring case', () => {
+      expect(
+        isAutorampDestinationAvailable(
+          abilitiesWith({}, [
+            cryptoOn(['Onramp'], 'usdc', 'monad'),
+            cryptoOn(['Offramp', 'Swap']),
+          ]),
+          destination,
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['the destination is missing', [cryptoOn(['Onramp'])]],
+      [
+        'the destination is only on another chain',
+        [cryptoOn(['Onramp'], 'USDC', 'Ethereum')],
+      ],
+      ['the destination lacks Onramp', [cryptoOn(['Offramp', 'Swap'])]],
+      ['the list is empty', []],
+    ])('is false when %s', (_case, currencies) => {
+      expect(
+        isAutorampDestinationAvailable(
+          abilitiesWith({}, currencies),
+          destination,
+        ),
+      ).toBe(false);
+    });
+
+    it('fails open when currencies is missing', () => {
+      const { currencies: _omitted, ...abilities } = abilitiesWith({});
+      expect(
+        isAutorampDestinationAvailable(
+          abilities as NeoBankCustomerAbilities,
+          destination,
+        ),
+      ).toBe(true);
+    });
+  });
+
+  describe('getAutorampDepositRailReadiness destination check', () => {
+    const activeBrl = {
+      brl: { pix: 'Active', pix_thirdparty: 'Active' },
+    } as const;
+    const readiness = (
+      currencies: NeoBankCustomerAbilities['currencies'],
+    ): AutorampDepositRailReadiness =>
+      getAutorampDepositRailReadiness(
+        abilitiesWith(activeBrl, currencies),
+        'BRL',
+      );
+
+    it('is active when mUSD on Monad allows Onramp, ignoring case', () => {
+      expect(readiness([cryptoOn(['Onramp'], 'MUSD', 'monad')])).toBe('active');
+    });
+
+    it.each([
+      ['mUSD on Monad is missing', [cryptoOn(['Onramp'], 'USDC')]],
+      [
+        'mUSD is only on another chain',
+        [cryptoOn(['Onramp'], 'mUSD', 'Ethereum')],
+      ],
+      ['mUSD on Monad lacks Onramp', [cryptoOn(['Offramp', 'Swap'])]],
+      ['the list is empty', []],
+    ])(
+      'is unavailable when %s and every rail is Active',
+      (_case, currencies) => {
+        expect(readiness(currencies)).toBe('unavailable');
+      },
+    );
+
+    it.each([
+      ['pending', { pix: 'Active', pix_thirdparty: 'Pending' }],
+      ['pending', { pix: 'Active' }],
+      ['blocked', { pix: 'Active', pix_thirdparty: 'Blocked' }],
+    ] as const)(
+      'keeps the rail state %s while rails are not all Active, even without the destination',
+      (expected, brlRails) => {
+        expect(
+          getAutorampDepositRailReadiness(
+            abilitiesWith({ brl: brlRails }, []),
+            'BRL',
+          ),
+        ).toBe(expected);
+      },
+    );
+
+    it('is unavailable for a fiat with no required rails when mUSD is missing', () => {
+      expect(
+        getAutorampDepositRailReadiness(abilitiesWith({}, []), 'GBP'),
+      ).toBe('unavailable');
+    });
+
+    it('fails open to the rail check when currencies is missing', () => {
+      const { currencies: _omitted, ...abilities } = abilitiesWith(activeBrl);
+      expect(
+        getAutorampDepositRailReadiness(
+          abilities as NeoBankCustomerAbilities,
+          'BRL',
+        ),
+      ).toBe('active');
+    });
+  });
+
+  describe('isTokenUnavailableInJurisdictionError', () => {
+    it('matches the proxy code in the error message', () => {
+      expect(
+        isTokenUnavailableInJurisdictionError(
+          new Error(
+            `Fetching '/neobank/autoramps' failed with status '400' - {"statusCode":400,"code":"token_unavailable_in_jurisdiction"}`,
+          ),
+        ),
+      ).toBe(true);
+    });
+
+    it("matches MoonPay's text when the proxy forwards it as is", () => {
+      expect(
+        isTokenUnavailableInJurisdictionError(
+          new Error(
+            `Fetching '/neobank/autoramps' failed with status '400' - "This token is not available in the jurisdiction"`,
+          ),
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      new Error("Fetching '/neobank/autoramps' failed with status '400'"),
+      new Error(
+        "Fetching '/neobank/autoramps' failed with status '400' - \"This token is not supported\"",
+      ),
+      'token_unavailable_in_jurisdiction',
+      undefined,
+    ])('is false for %p', (error) => {
+      expect(isTokenUnavailableInJurisdictionError(error)).toBe(false);
+    });
+  });
+
+  describe('getAutorampDepositRailReadiness', () => {
     it.each([
       ['BRL', { pix: 'Active', pix_thirdparty: 'Active' }],
       ['USD', { ach: 'Active', ach_thirdparty: 'Active' }],
       ['usd', { ach: 'Active', ach_thirdparty: 'Active' }],
-      ['EUR', { sepa: 'Active' }],
+      ['GBP', {}],
     ] as const)('is active when every %s rail is Active', (code, rails) => {
       expect(
-        getMusdAutorampDepositRailReadiness(
+        getAutorampDepositRailReadiness(
           abilitiesWith({ [code.toLowerCase()]: rails }),
           code,
         ),
       ).toBe('active');
+    });
+
+    it('is active for EUR when sepa and USDC on Monad allow Onramp', () => {
+      expect(
+        getAutorampDepositRailReadiness(
+          abilitiesWith({ eur: { sepa: 'Active' } }, [
+            cryptoOn(['Onramp'], 'USDC'),
+          ]),
+          'EUR',
+        ),
+      ).toBe('active');
+    });
+
+    it('is unavailable for EUR when only mUSD is available', () => {
+      expect(
+        getAutorampDepositRailReadiness(
+          abilitiesWith({ eur: { sepa: 'Active' } }),
+          'EUR',
+        ),
+      ).toBe('unavailable');
+    });
+
+    it('uses an explicit destination over the fiat default', () => {
+      expect(
+        getAutorampDepositRailReadiness(
+          abilitiesWith({ eur: { sepa: 'Active' } }),
+          'EUR',
+          { token: 'mUSD', blockchain: 'Monad' },
+        ),
+      ).toBe('active');
+      expect(
+        getAutorampDepositRailReadiness(
+          abilitiesWith({ eur: { sepa: 'Active' } }, [
+            cryptoOn(['Onramp'], 'USDC'),
+          ]),
+          'EUR',
+          { token: 'mUSD', blockchain: 'Monad' },
+        ),
+      ).toBe('unavailable');
     });
 
     it.each([
@@ -66,16 +269,16 @@ describe('autorampAccount', () => {
     );
 
     it('is pending when the fiat is missing from the abilities', () => {
-      expect(
-        getMusdAutorampDepositRailReadiness(abilitiesWith({}), 'BRL'),
-      ).toBe('pending');
+      expect(getAutorampDepositRailReadiness(abilitiesWith({}), 'BRL')).toBe(
+        'pending',
+      );
     });
 
     it.each(['Unavailable', 'Blocked'] as const)(
       'is blocked when a rail is %s, even if another is pending',
       (status) => {
         expect(
-          getMusdAutorampDepositRailReadiness(
+          getAutorampDepositRailReadiness(
             abilitiesWith({ usd: { ach: 'Pending', ach_thirdparty: status } }),
             'USD',
           ),
@@ -87,7 +290,7 @@ describe('autorampAccount', () => {
       'is blocked when the EUR sepa rail is %s',
       (status) => {
         expect(
-          getMusdAutorampDepositRailReadiness(
+          getAutorampDepositRailReadiness(
             abilitiesWith({ eur: { sepa: status } }),
             'EUR',
           ),
@@ -97,23 +300,109 @@ describe('autorampAccount', () => {
 
     it('is active for EUR while sepa_thirdparty is unavailable', () => {
       expect(
-        getMusdAutorampDepositRailReadiness(
-          abilitiesWith({
-            eur: { sepa: 'Active', sepa_thirdparty: 'Unavailable' },
-          }),
+        getAutorampDepositRailReadiness(
+          abilitiesWith(
+            { eur: { sepa: 'Active', sepa_thirdparty: 'Unavailable' } },
+            [cryptoOn(['Onramp'], 'USDC')],
+          ),
           'EUR',
         ),
       ).toBe('active');
     });
 
     it('is active for a fiat with no required rails', () => {
-      expect(
-        getMusdAutorampDepositRailReadiness(abilitiesWith({}), 'GBP'),
-      ).toBe('active');
+      expect(getAutorampDepositRailReadiness(abilitiesWith({}), 'GBP')).toBe(
+        'active',
+      );
     });
   });
 
-  describe('buildMusdAutorampRequest', () => {
+  describe('getMusdAutorampDepositRailReadiness (deprecated)', () => {
+    it('keeps checking mUSD for EUR instead of the USDC default', () => {
+      expect(
+        getMusdAutorampDepositRailReadiness(
+          abilitiesWith({ eur: { sepa: 'Active' } }),
+          'EUR',
+        ),
+      ).toBe('active');
+      expect(
+        getMusdAutorampDepositRailReadiness(
+          abilitiesWith({ eur: { sepa: 'Active' } }, [
+            cryptoOn(['Onramp'], 'USDC'),
+          ]),
+          'EUR',
+        ),
+      ).toBe('unavailable');
+    });
+  });
+
+  describe('getDefaultAutorampDestination', () => {
+    it.each([
+      ['EUR', { token: 'USDC', blockchain: 'Monad' }],
+      ['eur', { token: 'USDC', blockchain: 'Monad' }],
+      ['BRL', { token: 'mUSD', blockchain: 'Monad' }],
+      ['USD', { token: 'mUSD', blockchain: 'Monad' }],
+      ['GBP', { token: 'mUSD', blockchain: 'Monad' }],
+    ] as const)('maps %s to %j', (sourceCurrencyCode, destination) => {
+      expect(getDefaultAutorampDestination(sourceCurrencyCode)).toStrictEqual(
+        destination,
+      );
+    });
+  });
+
+  describe('buildAutorampRequest', () => {
+    it('builds a standing EUR to USDC autoramp on Monad by default', () => {
+      expect(buildAutorampRequest('0xabc', 'EUR')).toMatchInlineSnapshot(`
+        {
+          "destination_currency": {
+            "blockchain": "Monad",
+            "token": "USDC",
+            "type": "Crypto",
+          },
+          "recipient_account": {
+            "address": "0xabc",
+            "chain": "Monad",
+            "type": "Crypto",
+          },
+          "source_currencies": [
+            {
+              "code": "EUR",
+              "type": "Fiat",
+            },
+          ],
+        }
+      `);
+    });
+
+    it.each(['BRL', 'USD'] as const)(
+      'keeps %s on mUSD on Monad by default',
+      (sourceCurrencyCode) => {
+        expect(buildAutorampRequest('0xabc', sourceCurrencyCode)).toStrictEqual(
+          buildMusdAutorampRequest('0xabc', sourceCurrencyCode),
+        );
+      },
+    );
+
+    it('uses an explicit destination over the fiat default', () => {
+      expect(
+        buildAutorampRequest('0xabc', 'EUR', {
+          token: 'mUSD',
+          blockchain: 'Monad',
+        }),
+      ).toStrictEqual(buildMusdAutorampRequest('0xabc', 'EUR'));
+    });
+
+    it.each(['BRL', 'USD', 'EUR'] as const)(
+      'leaves source_is_third_party to the proxy for %s creates',
+      (sourceCurrencyCode) => {
+        expect(
+          buildAutorampRequest('0xabc', sourceCurrencyCode),
+        ).not.toHaveProperty('source_is_third_party');
+      },
+    );
+  });
+
+  describe('buildMusdAutorampRequest (deprecated)', () => {
     it('builds a standing USD to mUSD autoramp on Monad', () => {
       expect(buildMusdAutorampRequest('0xabc', 'USD')).toMatchInlineSnapshot(`
         {
@@ -137,19 +426,19 @@ describe('autorampAccount', () => {
       `);
     });
 
-    it.each(['BRL', 'USD', 'EUR'] as const)(
-      'leaves source_is_third_party to the proxy for %s creates',
-      (sourceCurrencyCode) => {
-        expect(
-          buildMusdAutorampRequest('0xabc', sourceCurrencyCode),
-        ).not.toHaveProperty('source_is_third_party');
-      },
-    );
+    it('keeps EUR on mUSD instead of following the fiat default', () => {
+      expect(buildMusdAutorampRequest('0xabc', 'EUR')).toStrictEqual(
+        buildAutorampRequest('0xabc', 'EUR', {
+          token: 'mUSD',
+          blockchain: 'Monad',
+        }),
+      );
+    });
   });
 
-  describe('buildBrazilMusdAutorampRequest', () => {
+  describe('buildBrazilAutorampRequest', () => {
     it('builds a standing BRL to mUSD autoramp on Monad', () => {
-      expect(buildBrazilMusdAutorampRequest('0xabc')).toMatchInlineSnapshot(`
+      expect(buildBrazilAutorampRequest('0xabc')).toMatchInlineSnapshot(`
         {
           "destination_currency": {
             "blockchain": "Monad",
@@ -172,8 +461,16 @@ describe('autorampAccount', () => {
     });
 
     it('matches the generalized builder for BRL', () => {
+      expect(buildBrazilAutorampRequest('0xabc')).toStrictEqual(
+        buildAutorampRequest('0xabc', 'BRL'),
+      );
+    });
+  });
+
+  describe('buildBrazilMusdAutorampRequest (deprecated)', () => {
+    it('matches buildBrazilAutorampRequest', () => {
       expect(buildBrazilMusdAutorampRequest('0xabc')).toStrictEqual(
-        buildMusdAutorampRequest('0xabc', 'BRL'),
+        buildBrazilAutorampRequest('0xabc'),
       );
     });
   });

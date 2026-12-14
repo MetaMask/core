@@ -4,10 +4,10 @@ import {
   TYPED_MESSAGE_SCHEMA,
   typedSignatureHash,
 } from '@metamask/eth-sig-util';
+import type { MessageTypeProperty } from '@metamask/eth-sig-util';
 import type { DecodedPermission } from '@metamask/gator-permissions-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import type { Json } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import type { Hex, Json } from '@metamask/utils';
 import { validate } from 'jsonschema';
 
 import type {
@@ -20,6 +20,11 @@ import { isDelegationRequest } from './delegations.js';
 
 export const PRIMARY_TYPE_DELEGATION = 'Delegation';
 export const DELEGATOR_FIELD = 'delegator';
+
+/**
+ * A `0x`-prefixed, 20-byte hex address in any letter case.
+ */
+const CANONICAL_ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/u;
 
 /**
  * Validate a personal signature request.
@@ -137,7 +142,7 @@ function validateTypedSignatureRequestV3V4({
     );
   }
 
-  let data;
+  let data: MessageParamsTypedData;
   if (typeof messageData.data === 'object') {
     data = messageData.data;
   } else {
@@ -159,7 +164,7 @@ function validateTypedSignatureRequestV3V4({
     throw new Error('Current chainId cannot be null or undefined.');
   }
 
-  let { chainId } = data.domain;
+  let chainId = data.domain.chainId as number | string | undefined;
   if (chainId) {
     if (typeof chainId === 'string') {
       chainId = parseInt(chainId, chainId.startsWith('0x') ? 16 : 10);
@@ -168,17 +173,13 @@ function validateTypedSignatureRequestV3V4({
     const activeChainId = parseInt(currentChainId, 16);
     if (Number.isNaN(activeChainId)) {
       throw new Error(
-        `Cannot sign messages for chainId "${
-          chainId as string
-        }", because MetaMask is switching networks.`,
+        `Cannot sign messages for chainId "${chainId}", because MetaMask is switching networks.`,
       );
     }
 
     if (chainId !== activeChainId) {
       throw new Error(
-        `Provided chainId "${
-          chainId as string
-        }" must match the active chainId "${activeChainId}"`,
+        `Provided chainId "${chainId}" must match the active chainId "${activeChainId}"`,
       );
     }
   }
@@ -229,7 +230,7 @@ function validateVerifyingContract({
   data: MessageParamsTypedData;
   internalAccounts: Hex[];
   origin: string | undefined;
-}) {
+}): void {
   const verifyingContract = data?.domain?.verifyingContract;
   const isExternal = origin && origin !== ORIGIN_METAMASK;
 
@@ -267,28 +268,63 @@ function validateDelegation({
   internalAccounts: Hex[];
   origin: string | undefined;
   decodedPermission?: DecodedPermission;
-}) {
+}): void {
   if (!isDelegationRequest(data)) {
     return;
   }
 
   const hasDecodedPermission = decodedPermission !== undefined;
-  if (!hasDecodedPermission) {
-    const isOriginExternal = origin && origin !== ORIGIN_METAMASK;
+  const isOriginExternal = origin && origin !== ORIGIN_METAMASK;
 
-    const delegatorAddressLowercase = (
-      (data.message as Record<string, Json>)?.[DELEGATOR_FIELD] as Hex
-    )?.toLowerCase();
-
-    const isSignerInternal = internalAccounts.some(
-      (internalAccount) =>
-        internalAccount.toLowerCase() === delegatorAddressLowercase,
-    );
-
-    if (isOriginExternal && isSignerInternal) {
-      throw new Error(
-        `External signature requests cannot sign delegations for internal accounts.`,
-      );
-    }
+  if (hasDecodedPermission || !isOriginExternal) {
+    return;
   }
+
+  const delegationType =
+    (data.types as Record<string, MessageTypeProperty[] | undefined>)[
+      PRIMARY_TYPE_DELEGATION
+    ] ?? [];
+
+  const isDelegatorAddress = delegationType.some(
+    (field) => field.name === DELEGATOR_FIELD && field.type === 'address',
+  );
+
+  const delegator = (data.message as Record<string, Json>)[DELEGATOR_FIELD];
+
+  // Missing and null values are not encoded as addresses.
+  if (delegator === undefined || delegator === null) {
+    return;
+  }
+
+  // An `address` value is signed as the encoded address rather than the
+  // string, so it must be in the format that is compared below.
+  if (
+    typeof delegator !== 'string' ||
+    (isDelegatorAddress && !isCanonicalAddress(delegator))
+  ) {
+    throw new Error(
+      `External signature requests must specify the delegator as a hex address.`,
+    );
+  }
+
+  const isSignerInternal = internalAccounts.some(
+    (internalAccount) =>
+      internalAccount.toLowerCase() === delegator.toLowerCase(),
+  );
+
+  if (isSignerInternal) {
+    throw new Error(
+      `External signature requests cannot sign delegations for internal accounts.`,
+    );
+  }
+}
+
+/**
+ * Check whether a value is a `0x`-prefixed, 20-byte hex address.
+ *
+ * @param value - The value to check.
+ * @returns True if the value is a `0x`-prefixed, 20-byte hex address.
+ */
+function isCanonicalAddress(value: Json | undefined): value is Hex {
+  return typeof value === 'string' && CANONICAL_ADDRESS_REGEX.test(value);
 }

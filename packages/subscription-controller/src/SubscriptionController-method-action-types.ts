@@ -175,6 +175,33 @@ export type SubscriptionControllerUpdatePaymentMethodAction = {
 };
 
 /**
+ * Replaces a subscription's crypto payment method, then refreshes the
+ * subscriptions and the access token.
+ *
+ * @param request - The replace payment method request.
+ * @returns The updated subscription.
+ */
+export type SubscriptionControllerReplacePaymentMethodAction = {
+  type: `SubscriptionController:replacePaymentMethod`;
+  handler: SubscriptionController['replacePaymentMethod'];
+};
+
+/**
+ * Retries a failed crypto charge with the stored payment method: verifies
+ * the payment method of a paused subscription, otherwise pays the last
+ * invoice. The charged subscription from the response replaces the one in
+ * the refreshed subscriptions.
+ *
+ * @param request - The retry request.
+ * @param request.subscriptionId - The subscription to retry.
+ * @returns The refreshed subscriptions.
+ */
+export type SubscriptionControllerRetryCryptoChargeAction = {
+  type: `SubscriptionController:retryCryptoCharge`;
+  handler: SubscriptionController['retryCryptoCharge'];
+};
+
+/**
  * Gets the billing portal URL.
  *
  * @returns The billing portal URL
@@ -207,6 +234,17 @@ export type SubscriptionControllerCacheLastSelectedPaymentMethodAction = {
 export type SubscriptionControllerClearLastSelectedPaymentMethodAction = {
   type: `SubscriptionController:clearLastSelectedPaymentMethod`;
   handler: SubscriptionController['clearLastSelectedPaymentMethod'];
+};
+
+/**
+ * Sets whether `SubscriptionDelegationService` is retrying a stuck Money
+ * Account Plus charge.
+ *
+ * @param isChargeRetryInProgress - Whether the charge retry is in progress.
+ */
+export type SubscriptionControllerSetChargeRetryInProgressAction = {
+  type: `SubscriptionController:setChargeRetryInProgress`;
+  handler: SubscriptionController['setChargeRetryInProgress'];
 };
 
 /**
@@ -338,9 +376,12 @@ export type SubscriptionControllerMethodActions =
   | SubscriptionControllerSubmitSubscriptionCryptoApprovalAction
   | SubscriptionControllerGetCryptoApproveTransactionParamsAction
   | SubscriptionControllerUpdatePaymentMethodAction
+  | SubscriptionControllerReplacePaymentMethodAction
+  | SubscriptionControllerRetryCryptoChargeAction
   | SubscriptionControllerGetBillingPortalUrlAction
   | SubscriptionControllerCacheLastSelectedPaymentMethodAction
   | SubscriptionControllerClearLastSelectedPaymentMethodAction
+  | SubscriptionControllerSetChargeRetryInProgressAction
   | SubscriptionControllerSubmitSponsorshipIntentsAction
   | SubscriptionControllerSubmitUserEventAction
   | SubscriptionControllerAssignUserToCohortAction

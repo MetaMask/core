@@ -649,7 +649,11 @@ function getControllerMessenger(
       'AuthenticationController:getBearerToken',
       'KeyringController:signTypedMessage',
     ],
-    events: ['TransactionController:transactionStatusUpdated'],
+    events: [
+      'TransactionController:transactionStatusUpdated',
+      'MultichainTransactionsController:transactionConfirmed',
+      'MultichainTransactionsController:transactionFailed',
+    ],
   });
   return messenger;
 }
@@ -3544,6 +3548,131 @@ describe('BridgeStatusController', () => {
           expect(startPollingForBridgeTxStatusSpy).toHaveBeenCalledTimes(0);
         },
       );
+    });
+
+    it('does not finalize the quote status at broadcast', async () => {
+      mockMessengerCall.mockReturnValueOnce(mockSolanaAccount);
+      mockMessengerCall.mockImplementationOnce(vi.fn()); // track event
+      mockMessengerCall.mockResolvedValueOnce({
+        signature: 'signature',
+      });
+      mockMessengerCall.mockReturnValueOnce(mockSolanaAccount);
+      mockMessengerCall.mockReturnValueOnce({
+        transactions: [],
+      });
+      const reportFinalisedSpy = vi.spyOn(
+        QuoteStatusManager.prototype,
+        'reportFinalised',
+      );
+
+      try {
+        await withController(
+          { mockMessengerCall },
+          async ({ controller, rootMessenger }) => {
+            await rootMessenger.call('BridgeStatusController:submitTx', {
+              accountAddress: 'SOLaccountAddress',
+              quoteResponses: [mockQuoteResponse],
+              isStxEnabled: false,
+            });
+            controller.stopAllPolling();
+
+            expect(reportFinalisedSpy).not.toHaveBeenCalled();
+          },
+        );
+      } finally {
+        reportFinalisedSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      ['MultichainTransactionsController:transactionConfirmed', true],
+      ['MultichainTransactionsController:transactionFailed', false],
+    ] as const)(
+      'finalizes the quote status on %s for the swap transaction',
+      async (eventType, success) => {
+        mockMessengerCall.mockReturnValueOnce(mockSolanaAccount);
+        mockMessengerCall.mockImplementationOnce(vi.fn()); // track event
+        mockMessengerCall.mockResolvedValueOnce({
+          signature: 'signature',
+        });
+        mockMessengerCall.mockReturnValueOnce(mockSolanaAccount);
+        mockMessengerCall.mockReturnValueOnce({
+          transactions: [],
+        });
+        const reportFinalisedSpy = vi.spyOn(
+          QuoteStatusManager.prototype,
+          'reportFinalised',
+        );
+
+        try {
+          await withController(
+            { mockMessengerCall },
+            async ({ controller, rootMessenger }) => {
+              await rootMessenger.call('BridgeStatusController:submitTx', {
+                accountAddress: 'SOLaccountAddress',
+                quoteResponses: [
+                  { ...mockQuoteResponse, quoteId: 'solana-quote-id' },
+                ],
+                isStxEnabled: false,
+              });
+              controller.stopAllPolling();
+
+              rootMessenger.publish(eventType, { id: 'signature' } as never);
+
+              expect(reportFinalisedSpy).toHaveBeenCalledTimes(1);
+              expect(reportFinalisedSpy).toHaveBeenCalledWith(
+                'signature',
+                success,
+                ChainId.SOLANA,
+                'signature',
+              );
+            },
+          );
+        } finally {
+          reportFinalisedSpy.mockRestore();
+        }
+      },
+    );
+
+    it('ignores Snap transaction updates for transactions it did not submit', async () => {
+      mockMessengerCall.mockReturnValueOnce(mockSolanaAccount);
+      mockMessengerCall.mockImplementationOnce(vi.fn()); // track event
+      mockMessengerCall.mockResolvedValueOnce({
+        signature: 'signature',
+      });
+      mockMessengerCall.mockReturnValueOnce(mockSolanaAccount);
+      mockMessengerCall.mockReturnValueOnce({
+        transactions: [],
+      });
+      const reportFinalisedSpy = vi.spyOn(
+        QuoteStatusManager.prototype,
+        'reportFinalised',
+      );
+
+      try {
+        await withController(
+          { mockMessengerCall },
+          async ({ controller, rootMessenger }) => {
+            await rootMessenger.call('BridgeStatusController:submitTx', {
+              accountAddress: 'SOLaccountAddress',
+              quoteResponses: [
+                { ...mockQuoteResponse, quoteId: 'solana-quote-id' },
+              ],
+              isStxEnabled: false,
+            });
+            controller.stopAllPolling();
+
+            rootMessenger.publish(
+              'MultichainTransactionsController:transactionConfirmed',
+              { id: 'other-signature' } as never,
+            );
+
+            expect(reportFinalisedSpy).not.toHaveBeenCalled();
+          },
+        );
+      } finally {
+        reportFinalisedSpy.mockRestore();
+      }
     });
 
     it('should throw error when snap ID is missing', async () => {

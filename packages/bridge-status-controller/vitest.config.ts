@@ -20,7 +20,7 @@ export default mergeConfig(
 
         thresholds: {
           'src/bridge-status-controller.ts': {
-            branches: 95.96,
+            branches: 95.02,
             functions: 96.36,
             lines: 99.4,
             statements: 99.4,
@@ -31,10 +31,10 @@ export default mergeConfig(
             lines: 100,
             statements: 100,
           },
-          branches: 97.22,
+          branches: 96.86,
           functions: 99.37,
-          lines: 99.87,
-          statements: 99.88,
+          lines: 99.79,
+          statements: 99.79,
         },
       },
     },

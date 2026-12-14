@@ -4,16 +4,34 @@ import { CLIENT_ID_HEADER } from '../../constants.js';
 import type { TransactionPayClientId } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type { TransactionPayControllerMessenger } from '../../types.js';
-import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
+import { getServerBaseUrl } from '../../utils/feature-flags.js';
 import type {
   ServerQuoteRequest,
   ServerQuoteResponse,
+  ServerStatusLog,
   ServerStatusResponse,
   ServerSubmitRequest,
   ServerSubmitResponse,
 } from './types.js';
 
 const log = createModuleLogger(projectLogger, 'server-api');
+
+/**
+ * Error thrown when the server intents API returns a non-OK response.
+ */
+export class ServerApiError extends Error {
+  readonly status: number;
+
+  /**
+   * @param status - HTTP status code of the response.
+   * @param message - Error message.
+   */
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ServerApiError';
+    this.status = status;
+  }
+}
 
 /**
  * Fetch a quote from the server intents API.
@@ -28,8 +46,8 @@ export async function fetchServerQuote(
   body: ServerQuoteRequest,
   signal?: AbortSignal,
 ): Promise<ServerQuoteResponse> {
-  const { server } = getPayStrategiesConfig(messenger);
-  const quoteUrl = `${server.baseUrl}/quote`;
+  const baseUrl = getServerBaseUrl(messenger);
+  const quoteUrl = `${baseUrl}/quote`;
 
   log('Fetching quote', { url: quoteUrl });
 
@@ -54,8 +72,8 @@ export async function submitServerIntent(
   messenger: TransactionPayControllerMessenger,
   body: ServerSubmitRequest,
 ): Promise<ServerSubmitResponse> {
-  const { server } = getPayStrategiesConfig(messenger);
-  const submitUrl = `${server.baseUrl}/submit`;
+  const baseUrl = getServerBaseUrl(messenger);
+  const submitUrl = `${baseUrl}/submit`;
 
   log('Submitting intent', { url: submitUrl });
 
@@ -72,29 +90,42 @@ export async function submitServerIntent(
  * Fetch the status of a server intent.
  *
  * @param messenger - Controller messenger.
- * @param params - Status query parameters.
- * @param params.provider - The provider that the intent was submitted to.
+ * @param params - Status request parameters.
+ * @param params.elapsedMs - Optional milliseconds since the intent was
+ * submitted, so the server can report a provider-specific timeout.
+ * @param params.hash - Optional source transaction hash.
  * @param params.id - The intent ID.
- * @param params.hash - Optional transaction hash to include in the status query.
+ * @param params.logs - Optional logs from the source transaction receipt.
+ * @param params.provider - The provider that the intent was submitted to.
  * @returns The current status of the intent.
  */
 export async function getServerStatus(
   messenger: TransactionPayControllerMessenger,
-  params: { provider: string; id: string; hash?: string },
+  params: {
+    elapsedMs?: number;
+    hash?: string;
+    id: string;
+    logs?: ServerStatusLog[];
+    provider: string;
+  },
 ): Promise<ServerStatusResponse> {
-  const { server } = getPayStrategiesConfig(messenger);
-  const query = new URLSearchParams({
-    provider: params.provider,
-    id: params.id,
-  });
-  if (params.hash) {
-    query.set('hash', params.hash);
-  }
-  const url = `${server.baseUrl}/status?${query.toString()}`;
+  const baseUrl = getServerBaseUrl(messenger);
+  const url = `${baseUrl}/status`;
+  const { elapsedMs, hash, id, logs, provider } = params;
 
   log('Fetching status', { url });
 
-  const response = await serverFetch(messenger, url, { method: 'GET' });
+  const response = await serverFetch(messenger, url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      provider,
+      id,
+      ...(hash ? { hash } : {}),
+      ...(logs ? { logs } : {}),
+      ...(elapsedMs === undefined ? {} : { elapsedMs }),
+    }),
+  });
 
   return (await response.json()) as ServerStatusResponse;
 }
@@ -137,7 +168,8 @@ async function serverFetch(
     } catch {
       // Body wasn't JSON; fall through to status-only error.
     }
-    throw new Error(
+    throw new ServerApiError(
+      response.status,
       detail ? `${response.status} - ${detail}` : String(response.status),
     );
   }

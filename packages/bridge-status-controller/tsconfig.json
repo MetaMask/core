@@ -50,6 +50,9 @@
       "path": "../money-account-controller"
     },
     {
+      "path": "../multichain-transactions-controller"
+    },
+    {
       "path": "../transaction-pay-controller"
     },
     {

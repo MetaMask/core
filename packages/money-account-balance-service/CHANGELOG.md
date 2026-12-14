@@ -7,8 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.4]
+
 ### Changed
 
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/money-account-api-data-service` from `^2.6.0` to `^3.0.0` ([#12111](https://github.com/MetaMask/core/pull/12111))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+## [3.2.3]
+
+### Changed
+
+- Bump `@metamask/money-account-api-data-service` from `^2.5.0` to `^2.6.0` ([#11943](https://github.com/MetaMask/core/pull/11943))
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+
+## [3.2.2]
+
+### Changed
+
+- Bump `@metamask/money-account-api-data-service` from `^2.4.0` to `^2.5.0` ([#11709](https://github.com/MetaMask/core/pull/11709))
 - Bump `@metamask/network-controller` from `^38.0.0` to `^38.0.1` ([#11447](https://github.com/MetaMask/core/pull/11447))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
 - Bump `@ethersproject/contracts` from `^5.7.0` to `^5.8.0` ([#11645](https://github.com/MetaMask/core/pull/11645))
@@ -221,7 +240,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Compute mUSD-equivalent value of vault share holdings (`getMusdEquivalentValue`)
   - Fetch vault APY from the Veda performance REST API (`getVaultApy`)
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.4...HEAD
+[3.2.4]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.3...@metamask/money-account-balance-service@3.2.4
+[3.2.3]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.2...@metamask/money-account-balance-service@3.2.3
+[3.2.2]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.1...@metamask/money-account-balance-service@3.2.2
 [3.2.1]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.2.0...@metamask/money-account-balance-service@3.2.1
 [3.2.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.1.2...@metamask/money-account-balance-service@3.2.0
 [3.1.2]: https://github.com/MetaMask/core/compare/@metamask/money-account-balance-service@3.1.1...@metamask/money-account-balance-service@3.1.2

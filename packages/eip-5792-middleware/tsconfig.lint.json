@@ -15,10 +15,16 @@
       "path": "../preferences-controller/tsconfig.lint.json"
     },
     {
+      "path": "../sentinel-api-service/tsconfig.lint.json"
+    },
+    {
       "path": "../transaction-controller/tsconfig.lint.json"
     },
     {
       "path": "../utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../bridge-controller/tsconfig.lint.json"
     }
   ]
 }

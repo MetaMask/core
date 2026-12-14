@@ -27,6 +27,8 @@ export type {
 export type {
   AccountUpgradeStatus,
   AddressIdentityResponse,
+  AddressMonitoringRetirement,
+  AddressMonitoringRetirementState,
   AssociateAddressResponse,
   AssociateAddressV2Params,
   AssociationPurpose,

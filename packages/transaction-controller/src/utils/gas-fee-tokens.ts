@@ -107,6 +107,9 @@ export async function getGasFeeTokens({
           withTransfer: true,
           withFeeTransfer: true,
           with7702,
+          // The EIP-7702 publish hook restricts the batch of the transaction
+          // and the fee transfer with an ExactExecutionBatchEnforcer caveat.
+          withExactExecutionBatchEnforcer: with7702,
           // The EIP-7702 publish hook always restricts redemption to the relay
           // signers via a RedeemerEnforcer caveat, so include it in the estimate.
           withRedeemerEnforcer: with7702,
@@ -233,7 +236,14 @@ function parseGasFeeTokens(response: SentinelSimulationResponse): {
   const feeLevel = response.transactions?.[0]
     ?.fees?.[0] as Required<SentinelSimulationResponseTransaction>['fees'][0];
 
-  const isGasFeeSponsored = response.sponsorship?.isSponsored ?? false;
+  const sponsorshipError = response.sponsorship?.error?.trim();
+
+  if (sponsorshipError) {
+    log('Sponsorship error', sponsorshipError);
+  }
+
+  const isGasFeeSponsored =
+    Boolean(response.sponsorship?.isSponsored) && !sponsorshipError;
   const sponsor = isGasFeeSponsored ? response.sponsorship?.sponsor : undefined;
 
   const tokenFees = feeLevel?.tokenFees ?? [];

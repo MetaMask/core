@@ -36,6 +36,7 @@ describe('@metamask/kyc-controller', () => {
     expect(packageExports.KYC_CURRENT_STEPS).toStrictEqual({
       processing: 'processing',
       emailOtpCollection: 'emailOtpCollection',
+      vendorMfaCollection: 'vendorMfaCollection',
       phoneOtpCollection: 'phoneOtpCollection',
       capabilityAuthorization: 'capabilityAuthorization',
       kyc: 'kyc',

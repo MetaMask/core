@@ -98,6 +98,7 @@ export type DownloadOptions = {
   headers?: Record<string, string>;
   agent?: HttpsAgent | HttpAgent;
   maxRedirects?: number;
+  streamHighWaterMark?: number;
 };
 
 // #endregion helpers

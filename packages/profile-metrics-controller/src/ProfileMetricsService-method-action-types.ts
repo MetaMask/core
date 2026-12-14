@@ -36,6 +36,18 @@ export type ProfileMetricsServiceFetchNoncesAction = {
 };
 
 /**
+ * Fetch verified accounts for an entropy source.
+ *
+ * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+ * Omit or pass `null` to use the primary SRP.
+ * @returns Verified account addresses and scopes.
+ */
+export type ProfileMetricsServiceFetchVerifiedAccountsAction = {
+  type: `ProfileMetricsService:fetchVerifiedAccounts`;
+  handler: ProfileMetricsService['fetchVerifiedAccounts'];
+};
+
+/**
  * Submit metrics to the API.
  *
  * The request is never retried, because proof payloads embed single-use
@@ -53,4 +65,5 @@ export type ProfileMetricsServiceSubmitMetricsAction = {
  */
 export type ProfileMetricsServiceMethodActions =
   | ProfileMetricsServiceFetchNoncesAction
+  | ProfileMetricsServiceFetchVerifiedAccountsAction
   | ProfileMetricsServiceSubmitMetricsAction;

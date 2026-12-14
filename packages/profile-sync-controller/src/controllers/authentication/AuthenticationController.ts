@@ -27,6 +27,7 @@ import {
   CompleteVerificationRequestStruct,
   GetVerificationTokenRequestStruct,
   RequestMfaApprovalRequestStruct,
+  RequestSocialLoginMfaApprovalRequestStruct,
   RemoveCredentialRequestStruct,
   parseVerificationTokenClaims,
 } from '../../sdk/authentication-jwt-bearer/mfa/schemas.js';
@@ -53,6 +54,7 @@ import type {
   MfaCredentialType,
   MfaVerificationAssertion,
   RequestMfaApprovalRequest,
+  RequestSocialLoginMfaApprovalRequest,
   RemoveCredentialRequest,
   VerificationChallenge,
   AccessToken,
@@ -240,6 +242,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'completeSocialLoginVerification',
   'getVerificationToken',
   'requestMfaApproval',
+  'requestSocialLoginMfaApproval',
   'removeCredential',
   'clearVerificationSession',
 ] as const;
@@ -1413,6 +1416,60 @@ export class AuthenticationController extends BaseController<
       async () => await this.#auth.exchangeMfaAssertion(assertion.token),
     );
     return this.#toVerificationToken(accessToken);
+  }
+
+  /**
+   * Requests an approval bound to one request (`POST /api/v2/mfa/approvals`)
+   * while the wallet is locked, for the recovery of a social login wallet.
+   *
+   * With `verificationToken`, from `completeSocialLoginVerification`, the
+   * approval proves that verification. An expired token throws a
+   * `StepUpRequiredError` (`aal2_required`) without calling the server, and
+   * the server answers the same way when it finds the verification too old:
+   * either way, the caller verifies again and calls again. Without it, the
+   * approval proves the social login only. No keyring or verification session
+   * is involved. Throws when the wallet is unlocked: unlocked features use
+   * `requestMfaApproval`.
+   *
+   * @param request - Request digest, audiences, the verification token when
+   * the approval must prove one, whether to return identifiers, and the trace
+   * reason.
+   * @returns The approval, its lifetime and the recovery identifiers.
+   */
+  public async requestSocialLoginMfaApproval(
+    request: RequestSocialLoginMfaApprovalRequest,
+  ): Promise<MfaApproval> {
+    this.#assertIsLocked('requestSocialLoginMfaApproval');
+    assertValidMfaRequest(request, RequestSocialLoginMfaApprovalRequestStruct);
+    const { verificationToken } = request;
+    if (
+      verificationToken &&
+      Date.now() >=
+        verificationToken.obtainedAt + verificationToken.expiresIn * 1000
+    ) {
+      throw new StepUpRequiredError(
+        'requestSocialLoginMfaApproval requires a live verification token',
+      );
+    }
+    const accessToken =
+      verificationToken?.accessToken ??
+      (await this.exchangeSocialAccessToken()).token.accessToken;
+    return await this.#runMfaRequest(
+      'MFA Social Login Approval',
+      request.reason.operation,
+      verificationToken ? verificationToken.claims.amr.join(',') : 'none',
+      async () =>
+        await this.#auth.requestMfaApproval(
+          {
+            request_hash: request.requestHash,
+            audiences: request.audiences,
+            ...(request.includeIdentifiers === undefined
+              ? {}
+              : { include_identifiers: request.includeIdentifiers }),
+          },
+          { accessToken },
+        ),
+    );
   }
 
   /**

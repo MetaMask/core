@@ -53,8 +53,8 @@ const SIGNATURE: Hex = `0x${'cd'.repeat(65)}`;
 const USER_SIGNATURE: Hex = `0x${'ab'.repeat(65)}`;
 
 const STANDARD_STEPS: MigrationStep[] = [
-  'SUCCESSOR_DEPOSIT_INTENT',
-  'SUCCESSOR_WITHDRAWAL_INTENT',
+  'SUCCESSOR_STANDARD_DEPOSIT_INTENT',
+  'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT',
   'SUCCESSOR_MONITORED',
   'ROOT_DELEGATION',
   'TRANSFER_INTENT_MUSD',
@@ -64,6 +64,8 @@ const STANDARD_STEPS: MigrationStep[] = [
 
 const PREMIUM_STEPS: MigrationStep[] = [
   ...STANDARD_STEPS.slice(0, 2),
+  'SUCCESSOR_PREMIUM_DEPOSIT_INTENT',
+  'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT',
   'SUCCESSOR_SUBSCRIPTION_INTENT',
   ...STANDARD_STEPS.slice(2, 6),
   'TRANSFER_INTENT_PVMUSD',
@@ -112,6 +114,7 @@ function migratingIdentity({
       role: 'CURRENT',
       predecessor: null,
       successor: to,
+      retirement: null,
     },
   };
 }

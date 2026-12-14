@@ -20,25 +20,39 @@ export type OrderBookCacheEntry = {
 };
 
 /**
- * Parameters for processing L2 book data
+ * How a processed quote is published. By default every frame publishes and
+ * `notifySubscribers` is called with no argument. With `scopeToChangedQuote`,
+ * a quote equal to the one already in the price cache is not published again,
+ * and `notifySubscribers` receives the changed symbol.
  */
-export type ProcessL2BookDataParams = {
+export type QuotePublishing =
+  | {
+      scopeToChangedQuote?: false;
+      notifySubscribers: () => void;
+    }
+  | {
+      scopeToChangedQuote: true;
+      notifySubscribers: (changedSymbols?: Set<string>) => void;
+    };
+
+type QuoteCaches = {
   symbol: string;
-  data: L2BookResponse;
   orderBookCache: Map<string, OrderBookCacheEntry>;
   cachedPriceData: Map<string, PriceUpdate> | null;
   createPriceUpdate: (symbol: string, price: string) => PriceUpdate;
+};
+
+/**
+ * Parameters for processing L2 book data
+ */
+export type ProcessL2BookDataParams = QuoteCaches & {
+  data: L2BookResponse;
   notifySubscribers: () => void;
 };
 
-export type ProcessBboDataParams = {
-  symbol: string;
+export type ProcessBboDataParams = QuoteCaches & {
   data: BboWsEvent;
-  orderBookCache: Map<string, OrderBookCacheEntry>;
-  cachedPriceData: Map<string, PriceUpdate> | null;
-  createPriceUpdate: (symbol: string, price: string) => PriceUpdate;
-  notifySubscribers: () => void;
-};
+} & QuotePublishing;
 
 /**
  * Process Level 2 order book data and update caches
@@ -49,14 +63,7 @@ export type ProcessBboDataParams = {
  * @param params - Processing parameters
  */
 export function processL2BookData(params: ProcessL2BookDataParams): void {
-  const {
-    symbol,
-    data,
-    orderBookCache,
-    cachedPriceData,
-    createPriceUpdate,
-    notifySubscribers,
-  } = params;
+  const { symbol, data } = params;
 
   if (data?.coin !== symbol || !data?.levels) {
     return;
@@ -75,27 +82,12 @@ export function processL2BookData(params: ProcessL2BookDataParams): void {
   const spread =
     bidPrice > 0 && askPrice > 0 ? (askPrice - bidPrice).toFixed(5) : undefined;
 
-  // Update order book cache
-  orderBookCache.set(symbol, {
+  updateQuote({
+    ...params,
     bestBid: bestBid?.px,
     bestAsk: bestAsk?.px,
     spread,
-    lastUpdated: Date.now(),
   });
-
-  // Update cached price data with new order book data
-  const currentCachedPrice = cachedPriceData?.get(symbol);
-  if (!currentCachedPrice) {
-    return;
-  }
-
-  const updatedPrice = createPriceUpdate(symbol, currentCachedPrice.price);
-
-  // Ensure cache exists before setting
-  if (cachedPriceData) {
-    cachedPriceData.set(symbol, updatedPrice);
-    notifySubscribers();
-  }
 }
 
 /**
@@ -107,14 +99,7 @@ export function processL2BookData(params: ProcessL2BookDataParams): void {
  * @param params - The BBO processing parameters including symbol, data, and caches.
  */
 export function processBboData(params: ProcessBboDataParams): void {
-  const {
-    symbol,
-    data,
-    orderBookCache,
-    cachedPriceData,
-    createPriceUpdate,
-    notifySubscribers,
-  } = params;
+  const { symbol, data } = params;
 
   if (data?.coin !== symbol || !Array.isArray(data?.bbo)) {
     return;
@@ -130,21 +115,79 @@ export function processBboData(params: ProcessBboDataParams): void {
   const spread =
     bidPrice > 0 && askPrice > 0 ? (askPrice - bidPrice).toFixed(5) : undefined;
 
-  orderBookCache.set(symbol, {
+  updateQuote({
+    ...params,
     bestBid: bestBid?.px,
     bestAsk: bestAsk?.px,
+    spread,
+  });
+}
+
+/**
+ * Store a symbol's best bid/ask and publish it with the symbol's price.
+ *
+ * With `scopeToChangedQuote`, a quote equal to the one already published is
+ * not published again, and only this symbol's subscribers are notified: the
+ * venue resends the top of book on every tick, mostly with the same best
+ * prices. The comparison is against the published price, not the previous
+ * frame, so a quote that never reached the price cache is still published
+ * once the price arrives.
+ *
+ * @param params - The new quote and the caches to update.
+ * @param params.symbol - Symbol the quote belongs to.
+ * @param params.bestBid - Best bid price.
+ * @param params.bestAsk - Best ask price.
+ * @param params.spread - Ask minus bid, when both sides exist.
+ * @param params.orderBookCache - Top-of-book cache to update.
+ * @param params.cachedPriceData - Price cache carrying the quote to subscribers.
+ * @param params.createPriceUpdate - Builds a price update from the caches.
+ * @param params.notifySubscribers - Notifies price subscribers.
+ * @param params.scopeToChangedQuote - Publish only changed quotes, to this symbol.
+ */
+function updateQuote(
+  params: QuoteCaches &
+    QuotePublishing & {
+      bestBid?: string;
+      bestAsk?: string;
+      spread?: string;
+    },
+): void {
+  const {
+    symbol,
+    bestBid,
+    bestAsk,
+    spread,
+    orderBookCache,
+    cachedPriceData,
+    createPriceUpdate,
+  } = params;
+  orderBookCache.set(symbol, {
+    bestBid,
+    bestAsk,
     spread,
     lastUpdated: Date.now(),
   });
 
   const currentCachedPrice = cachedPriceData?.get(symbol);
-  if (!currentCachedPrice) {
+  if (!currentCachedPrice || !cachedPriceData) {
+    return;
+  }
+  if (
+    params.scopeToChangedQuote &&
+    currentCachedPrice.bestBid === bestBid &&
+    currentCachedPrice.bestAsk === bestAsk &&
+    currentCachedPrice.spread === spread
+  ) {
     return;
   }
 
-  const updatedPrice = createPriceUpdate(symbol, currentCachedPrice.price);
-  if (cachedPriceData) {
-    cachedPriceData.set(symbol, updatedPrice);
-    notifySubscribers();
+  cachedPriceData.set(
+    symbol,
+    createPriceUpdate(symbol, currentCachedPrice.price),
+  );
+  if (params.scopeToChangedQuote) {
+    params.notifySubscribers(new Set([symbol]));
+  } else {
+    params.notifySubscribers();
   }
 }

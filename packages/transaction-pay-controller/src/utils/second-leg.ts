@@ -9,7 +9,10 @@ import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
-import type { TransactionPayControllerMessenger } from '../types.js';
+import type {
+  GetAmountDataResponse,
+  TransactionPayControllerMessenger,
+} from '../types.js';
 import { withChompRecovery } from './chomp.js';
 import { prefixError } from './error-prefix.js';
 import { getNetworkClientId } from './provider.js';
@@ -169,6 +172,7 @@ async function resolveSecondLegCalls({
     'TransactionPayController:getAmountData',
     {
       amount: sourceAmountRaw,
+      secondLeg: true,
       transaction: updatedTransaction,
     },
   );
@@ -185,18 +189,10 @@ async function resolveSecondLegCalls({
     throw new Error('Missing nested transactions');
   }
 
-  for (const { nestedTransactionIndex, data } of updates) {
-    if (nestedTransactions[nestedTransactionIndex]) {
-      nestedTransactions[nestedTransactionIndex].data = data;
-    }
-  }
+  applyAmountUpdates(nestedTransactions, updates);
 
   updateTransaction({ transactionId, messenger, note }, (tx) => {
-    for (const { nestedTransactionIndex, data } of updates) {
-      if (tx.nestedTransactions?.[nestedTransactionIndex]) {
-        tx.nestedTransactions[nestedTransactionIndex].data = data;
-      }
-    }
+    applyAmountUpdates(tx.nestedTransactions, updates);
 
     if (tx.requiredAssets?.[0]) {
       tx.requiredAssets[0].amount = `0x${BigInt(sourceAmountRaw).toString(16)}`;
@@ -204,6 +200,26 @@ async function resolveSecondLegCalls({
   });
 
   return nestedTransactions;
+}
+
+/**
+ * Applies `getAmountData` updates to nested calls in place, skipping updates
+ * whose index has no call.
+ *
+ * @param nestedTransactions - Calls to update.
+ * @param updates - Updates returned by `getAmountData`.
+ */
+function applyAmountUpdates(
+  nestedTransactions: NestedTransactionMetadata[] | undefined,
+  updates: GetAmountDataResponse['updates'],
+): void {
+  for (const { nestedTransactionIndex, data, to } of updates) {
+    const nested = nestedTransactions?.[nestedTransactionIndex];
+    if (nested) {
+      nested.data = data;
+      nested.to = to ?? nested.to;
+    }
+  }
 }
 
 /**
@@ -309,6 +325,11 @@ async function submitBatch({
       (tx) => {
         tx.requiredTransactionIds ??= [];
         tx.requiredTransactionIds.push(id);
+
+        // Recorded so a resume can find the second leg after a restart.
+        if (tx.metamaskPay?.requiresSecondLeg) {
+          tx.metamaskPay.secondLegTransactionId = id;
+        }
       },
     );
   });

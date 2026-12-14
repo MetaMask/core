@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
 import { TransactionPayClientId } from '../../constants.js';
-import type { PayStrategiesConfig } from '../../utils/feature-flags.js';
-import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
+import { getServerBaseUrl } from '../../utils/feature-flags.js';
 import { TradeType } from '../../utils/trade-type.js';
 import {
   fetchServerQuote,
   getServerStatus,
+  ServerApiError,
   submitServerIntent,
 } from './server-api.js';
 import { ServerStatus } from './types.js';
@@ -15,7 +15,7 @@ import type { ServerQuoteRequest, ServerSubmitRequest } from './types.js';
 
 vi.mock(import('../../utils/feature-flags.js'));
 
-const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
+const getServerBaseUrlMock = vi.mocked(getServerBaseUrl);
 
 let fetchMock: MockInstance;
 
@@ -47,13 +47,7 @@ describe('server-api', () => {
       call: callMock,
     } as unknown as Parameters<typeof fetchServerQuote>[0];
 
-    getPayStrategiesConfigMock.mockReturnValue({
-      server: {
-        enabled: true,
-        baseUrl: BASE_URL_MOCK,
-        pollingInterval: 1000,
-      },
-    } as PayStrategiesConfig);
+    getServerBaseUrlMock.mockReturnValue(BASE_URL_MOCK);
   });
 
   afterEach(() => {
@@ -252,29 +246,76 @@ describe('server-api', () => {
       targetHash: '0xtarget' as const,
     };
 
-    it('gets the status URL with provider and id query parameters', async () => {
+    it('posts provider and id to the status URL', async () => {
       mockOkResponse(STATUS_RESPONSE_MOCK);
 
       await getServerStatus(MESSENGER_MOCK, STATUS_PARAMS_MOCK);
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        `${BASE_URL_MOCK}/status?provider=relay&id=0xabc`,
-        { method: 'GET' },
-      );
+      expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL_MOCK}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'relay', id: '0xabc' }),
+      });
     });
 
-    it('appends hash to the status URL when provided', async () => {
+    it('includes hash and logs in the body when provided', async () => {
+      const logs = [
+        {
+          address: '0x1234' as const,
+          data: '0xdata' as const,
+          topics: ['0xtopic1' as const, '0xtopic2' as const],
+        },
+      ];
+
       mockOkResponse(STATUS_RESPONSE_MOCK);
 
       await getServerStatus(MESSENGER_MOCK, {
         ...STATUS_PARAMS_MOCK,
         hash: '0xdeadbeef',
+        logs,
       });
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        `${BASE_URL_MOCK}/status?provider=relay&id=0xabc&hash=0xdeadbeef`,
-        { method: 'GET' },
-      );
+      expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL_MOCK}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'relay',
+          id: '0xabc',
+          hash: '0xdeadbeef',
+          logs,
+        }),
+      });
+    });
+
+    it('includes elapsedMs in the body when provided', async () => {
+      mockOkResponse(STATUS_RESPONSE_MOCK);
+
+      await getServerStatus(MESSENGER_MOCK, {
+        ...STATUS_PARAMS_MOCK,
+        elapsedMs: 0,
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL_MOCK}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'relay', id: '0xabc', elapsedMs: 0 }),
+      });
+    });
+
+    it('throws a ServerApiError with the response status on non-OK', async () => {
+      mockErrorResponse(400, { message: 'Missing logs' });
+
+      const error = await getServerStatus(
+        MESSENGER_MOCK,
+        STATUS_PARAMS_MOCK,
+      ).catch((caughtError: unknown) => caughtError);
+
+      expect(error).toBeInstanceOf(ServerApiError);
+      expect(error).toMatchObject({
+        message: '400 - Missing logs',
+        name: 'ServerApiError',
+        status: 400,
+      });
     });
 
     it('returns the parsed response', async () => {
@@ -292,8 +333,13 @@ describe('server-api', () => {
       await getServerStatus(MESSENGER_MOCK, STATUS_PARAMS_MOCK);
 
       expect(fetchMock).toHaveBeenCalledWith(
-        `${BASE_URL_MOCK}/status?provider=relay&id=0xabc`,
-        { method: 'GET', headers: { 'X-Client-Id': 'mobile' } },
+        `${BASE_URL_MOCK}/status`,
+        expect.objectContaining({
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Client-Id': 'mobile',
+          },
+        }),
       );
     });
   });

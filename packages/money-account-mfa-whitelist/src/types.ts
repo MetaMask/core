@@ -6,10 +6,12 @@ import type { Hex } from '@metamask/utils';
  * (e.g. `DELEGATOR_CONTRACTS['1.3.0'][143]`) can be passed as is.
  */
 export type DelegationFrameworkContracts = {
+  AllowedCalldataEnforcer: Hex;
   /** The EIP-712 `verifyingContract` of every delegation. */
   DelegationManager: Hex;
   /** The only implementation an EIP-7702 authorization may delegate to. */
   EIP7702StatelessDeleGatorImpl: Hex;
+  ERC20PeriodTransferEnforcer: Hex;
   ERC20TransferAmountEnforcer: Hex;
   ExactExecutionBatchEnforcer: Hex;
   ExactExecutionEnforcer: Hex;
@@ -32,6 +34,28 @@ export type MoneyAccountVault = {
   tellerAddress: Hex;
   /** The Veda vault adapter, the only redeemer of standing delegations. */
   vedaVaultAdapterAddress: Hex;
+};
+
+/**
+ * The Money Account Plus subscription, paid by a delegation to CHOMP's
+ * delegate that lets it transfer up to an amount of one token to the
+ * subscription treasury each period.
+ */
+export type MoneyAccountSubscription = {
+  /** The token subscriptions are paid in, e.g. pvmUSD. */
+  tokenAddress: Hex;
+  /** The subscription treasury, the only recipient of a payment. */
+  treasuryAddress: Hex;
+  /**
+   * The most a 28-day period may transfer, in the token's smallest unit, as
+   * a decimal or hex string.
+   */
+  maxMonthlyAmount: string;
+  /**
+   * The most a 365-day period may transfer, in the token's smallest unit, as
+   * a decimal or hex string.
+   */
+  maxYearlyAmount: string;
 };
 
 /**
@@ -64,6 +88,11 @@ export type MfaWhitelistConfig = {
    * current time. Defaults to five minutes.
    */
   maxMessageAge?: number;
+  /**
+   * The Money Account Plus subscription. Subscription delegations require
+   * MFA when this is not set.
+   */
+  subscription?: MoneyAccountSubscription;
 };
 
 /**
@@ -111,9 +140,12 @@ export type MfaWhitelistRule =
   | 'card-sign-in'
   | 'chomp-successor-association'
   | 'rewards-binding'
+  | 'rewards-claim-proof'
   | 'eip7702-authorization'
   | 'vault-standing-delegation'
-  | 'vault-deposit-delegation';
+  | 'subscription-delegation'
+  | 'vault-deposit-delegation'
+  | 'rewards-claim-delegation';
 
 /**
  * Whether a signature request requires MFA. A whitelisted request names the

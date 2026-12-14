@@ -245,6 +245,11 @@ export type FungibleAssetPrice = BaseAssetPrice & {
   pricePercentChange1y?: number;
   /** Current price in USD */
   usdPrice: number;
+  /**
+   * True when this asset can stream on `market-stats.v1`.
+   * Absent or false keeps the asset on the `/v3/spot-prices` poll.
+   */
+  wssSupport?: boolean;
 };
 
 /**
@@ -282,8 +287,9 @@ export type FungibleAssetBalance = {
   amount: string;
   /**
    * Network-specific balance fields, when the source provides them. Stellar
-   * native rows carry `spendableBalance` / `minimumReserveBalance`, and
-   * trustlines carry `limit` / `authorized` / `sponsored`.
+   * and XRPL native rows carry `spendableBalance` / `minimumReserveBalance`.
+   * Stellar trustlines carry `limit` / `authorized` / `sponsored`; XRPL IOUs
+   * carry `limit`.
    */
   metadata?: Json;
 };

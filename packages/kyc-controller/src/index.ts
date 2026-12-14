@@ -16,6 +16,8 @@ export type {
   KycControllerStateChangeEvent,
   FetchSessionDisclaimersParams,
   KycProviderFlowStatus,
+  KycTraceCallback,
+  KycTraceRequest,
 } from './KycController.js';
 export type {
   KycControllerClearStateAction,
@@ -39,6 +41,43 @@ export type {
   KycControllerStartSessionStatusPollingAction,
 } from './KycController-method-action-types.js';
 
+export {
+  VendorOnboardingController,
+  vendorOnboardingControllerName,
+  getDefaultVendorOnboardingControllerState,
+} from './VendorOnboardingController.js';
+export type {
+  VendorOnboardingControllerActions,
+  VendorOnboardingControllerEvents,
+  OnboardingProviderOutcome,
+  PendingSessionConsents,
+  SubmitKalshiTermsParams,
+  SubmitVendorTermsParams,
+  VendorOnboardingControllerGetStateAction,
+  VendorOnboardingControllerMessenger,
+  VendorOnboardingControllerOptions,
+  VendorOnboardingControllerState,
+  VendorOnboardingControllerStateChangeEvent,
+  OnboardingVendorState,
+} from './VendorOnboardingController.js';
+export type {
+  VendorOnboardingControllerRecordSessionDisclaimersAction,
+  VendorOnboardingControllerGetPartnerEmailAction,
+  VendorOnboardingControllerRecordMfaCompletedAction,
+  VendorOnboardingControllerSubmitTermsAction,
+  VendorOnboardingControllerFetchSessionDisclaimersAction,
+  VendorOnboardingControllerLaunchProviderFlowAction,
+  VendorOnboardingControllerRefreshStepAction,
+  VendorOnboardingControllerSendEmailOtpAction,
+  VendorOnboardingControllerResetAction,
+  VendorOnboardingControllerStartSessionAction,
+  VendorOnboardingControllerSendPhoneOtpAction,
+  VendorOnboardingControllerVerifyEmailOtpAction,
+  VendorOnboardingControllerVerifyPhoneOtpAction,
+  VendorOnboardingControllerSendVendorMfaOtpAction,
+  VendorOnboardingControllerVerifyVendorMfaOtpAction,
+} from './VendorOnboardingController-method-action-types.js';
+
 export { KYC_ANALYTICS_STATUSES, getKycAnalyticsStatus } from './analytics.js';
 export type {
   KycAnalyticsStatus,
@@ -48,6 +87,7 @@ export type {
   KycAnalyticsVerificationOutcomePayload,
 } from './analytics.js';
 
+export { KycApiError, getKycKalshiErrorCode } from './KycApiError.js';
 export { KycService, serviceName } from './KycService.js';
 export type {
   ApplicantAccessTokenResponse,
@@ -79,6 +119,7 @@ export type {
   UkycSessionResponse,
 } from './KycService.js';
 export type {
+  KycServiceAcceptVendorTermsAction,
   KycServiceCreateVendorCustomerAction,
   KycServiceCompleteDeletionAction,
   KycServiceCreateDeletionAction,
@@ -94,10 +135,17 @@ export type {
   KycServiceGetGeoCountryAction,
   KycServiceGetSessionStatusAction,
   KycServiceGetSessionStatusForVendorAction,
+  KycServiceGetStepAction,
   KycServiceResetWrappingKeysAction,
+  KycServiceSendEmailOtpAction,
+  KycServiceSendPhoneOtpAction,
+  KycServiceSendVendorMfaOtpAction,
   KycServiceSetAuthorizationsAction,
   KycServiceSubmitSessionDisclaimersAction,
   KycServiceSubmitVendorDisclaimersAction,
+  KycServiceVerifyEmailOtpAction,
+  KycServiceVerifyPhoneOtpAction,
+  KycServiceVerifyVendorMfaOtpAction,
 } from './KycService-method-action-types.js';
 
 export { selectKycSessionStatus, selectKycVendor } from './selectors.js';
@@ -120,6 +168,7 @@ export type {
   KycCatalogDocument,
   KycConsentDocument,
   KycConsentRecord,
+  KycConsumerDocument,
   KycCurrentStep,
   KycDataShare,
   KycDisclaimer,
@@ -135,6 +184,34 @@ export type {
   KycVendorDisclaimersAccepted,
   KycVendorSigning,
 } from './types.js';
+export {
+  KYC_KALSHI_ERROR_CODES,
+  KYC_SIGNED_REQUEST_LIMITS,
+  KYC_STEP_METADATA_STRUCTS,
+  KYC_STEP_STATUSES,
+  KYC_STEPS,
+  KYC_VENDOR_SIGN_OPERATIONS,
+  KYC_VENDOR_SIGN_PATHS,
+  toKycStep,
+  toKycStepObject,
+  toKycStepStatus,
+} from './VendorOnboardingTypes.js';
+export type {
+  KalshiRequestSigner,
+  KycClientContext,
+  KycKalshiErrorCode,
+  KycMfaChallengeStepMetadata,
+  KycSignedRequest,
+  KycStep,
+  KycStepInfo,
+  KycStepMetadataById,
+  KycStepMetadataStructs,
+  KycStepObject,
+  KycStepStatus,
+  KycVendorSignOperation,
+  KycVendorSignRequest,
+  OnboardingVendor,
+} from './VendorOnboardingTypes.js';
 export {
   FINAL_STATUSES_TO_SKIP_AUTH_REFRESH,
   CAPABILITY_AUTHORIZATION_STATUSES,

@@ -9,7 +9,7 @@ import type { MockedFunction } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
-import { TransactionPayStrategy } from '../constants.js';
+import { PaymentOverride, TransactionPayStrategy } from '../constants.js';
 import type {
   GetBalanceCallback,
   QuoteRequest,
@@ -68,7 +68,11 @@ vi.mock(import('./token.js'), async (importOriginal) =>
     'getEvmAsset',
     'getEvmPaymentToken',
     'getNativeToken',
+    'getPerpsBalanceStandInAssetId',
+    'getPostQuoteDestinationToken',
+    'isHyperliquidAsset',
     'isNonEvmPaymentToken',
+    'isPerpsBalanceAsset',
   ]),
 );
 
@@ -354,6 +358,98 @@ describe('Quotes Utils', () => {
       expect(calculateTotalsMock).toHaveBeenCalledWith(
         expect.objectContaining({ quotes: [] }),
       );
+    });
+
+    it('stores no-op quote for non-post-quote non-batch transaction when tokens is empty', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isPostQuote: false,
+          sourceAmounts: undefined,
+          tokens: [],
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      };
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(transactionDataMock).toMatchObject({
+        quotes: [
+          expect.objectContaining({
+            strategy: TransactionPayStrategy.None,
+          }),
+        ],
+      });
+    });
+
+    it('does not store no-op quote when transaction has no required tokens', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isPostQuote: true,
+          sourceAmounts: undefined,
+          tokens: [],
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      };
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(transactionDataMock).toMatchObject({
+        quotes: [],
+      });
+    });
+
+    it('does not store no-op quote when transaction has an empty nestedTransactions batch', async () => {
+      getTransactionMock.mockReturnValue({
+        ...TRANSACTION_META_MOCK,
+        nestedTransactions: [],
+      });
+
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isPostQuote: true,
+          sourceAmounts: undefined,
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      };
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(transactionDataMock).toMatchObject({
+        quotes: [],
+      });
     });
 
     it('does not store no-op quote if quote always required', async () => {
@@ -1510,6 +1606,52 @@ describe('Quotes Utils', () => {
       expect(result).toBe(false);
     });
 
+    it('does not persist quotes or sync transaction if transaction becomes non-unapproved while fetching quotes', async () => {
+      getQuotesMock.mockImplementation(async () => {
+        getTransactionMock.mockReturnValue({
+          ...TRANSACTION_META_MOCK,
+          status: TransactionStatus.approved,
+        });
+        return [QUOTE_MOCK];
+      });
+
+      const result = await run();
+
+      expect(result).toBe(false);
+      expect(calculateTotalsMock).not.toHaveBeenCalled();
+      expect(updateTransactionMock).not.toHaveBeenCalled();
+
+      const transactionDataMock: Record<string, unknown> = {};
+      updateTransactionDataMock.mock.calls.forEach((call: unknown[]) =>
+        (call[1] as (data: Record<string, unknown>) => void)(
+          transactionDataMock,
+        ),
+      );
+
+      expect(transactionDataMock.quotes).toBeUndefined();
+      expect(transactionDataMock.isLoading).toBe(true);
+    });
+
+    it('does not fetch quotes or update state if transaction becomes non-unapproved during balance refresh', async () => {
+      getLiveTokenBalanceMock.mockImplementation(async () => {
+        getTransactionMock.mockReturnValue({
+          ...TRANSACTION_META_MOCK,
+          status: TransactionStatus.submitted,
+        });
+        return '9000000';
+      });
+
+      const result = await run();
+
+      expect(result).toBe(false);
+      expect(getQuotesMock).not.toHaveBeenCalled();
+      expect(updateTransactionMock).not.toHaveBeenCalled();
+
+      // Only the initial isLoading=true update runs; neither balance refresh
+      // nor finally mutates transaction data after status changed.
+      expect(updateTransactionDataMock).toHaveBeenCalledTimes(1);
+    });
+
     it('refreshes payment token balance with live on-chain balance after quotes update', async () => {
       getLiveTokenBalanceMock.mockResolvedValue('9000000');
 
@@ -2215,6 +2357,110 @@ describe('Quotes Utils', () => {
     });
   });
 
+  describe('Lighter assets', () => {
+    const LIGHTER_ASSET_ID_MOCK = 'lighter:mainnet/perps:usdc' as CaipAssetType;
+
+    const LIGHTER_PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
+      assetId: LIGHTER_ASSET_ID_MOCK,
+      balanceFiat: '0',
+      balanceHuman: '0',
+      balanceRaw: '0',
+      balanceUsd: '0',
+      decimals: 6,
+      symbol: 'USDC',
+    };
+
+    it('requests a Lighter payment token as the source', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          paymentToken: LIGHTER_PAYMENT_TOKEN_MOCK,
+        },
+      });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [
+            expect.objectContaining({
+              sourceAccountId: `lighter:mainnet:${TRANSACTION_META_MOCK.txParams.from}`,
+              sourceAssetId: LIGHTER_ASSET_ID_MOCK,
+            }),
+          ],
+        }),
+      );
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [
+            expect.not.objectContaining({ isHyperliquidSource: true }),
+          ],
+        }),
+      );
+    });
+
+    it('requests the USDC that stands in for a Hyperliquid payment token as a Hyperliquid source', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          paymentToken: {
+            ...LIGHTER_PAYMENT_TOKEN_MOCK,
+            assetId: 'hyperliq:mainnet/perps:usdc',
+          },
+        },
+      });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [
+            expect.objectContaining({
+              isHyperliquidSource: true,
+              sourceAccountId: `eip155:42161:${TRANSACTION_META_MOCK.txParams.from}`,
+              sourceAssetId:
+                'eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('does not resolve an account or read an on-chain balance for a Lighter payment token', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          paymentToken: LIGHTER_PAYMENT_TOKEN_MOCK,
+        },
+      });
+
+      expect(getAssetAccount).not.toHaveBeenCalled();
+      expect(getLiveTokenBalanceMock).not.toHaveBeenCalled();
+    });
+
+    it('passes the Lighter asset declared on a required token as the target', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          paymentOverride: PaymentOverride.MoneyAccount,
+          tokens: [
+            {
+              ...TRANSACTION_DATA_MOCK.tokens[0],
+              assetId: LIGHTER_ASSET_ID_MOCK,
+            },
+          ],
+        },
+      });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [
+            expect.objectContaining({
+              paymentOverride: PaymentOverride.MoneyAccount,
+              targetAssetIdOverride: LIGHTER_ASSET_ID_MOCK,
+            }),
+          ],
+        }),
+      );
+    });
+  });
+
   describe('refreshQuotes', () => {
     it('updates quotes after refresh interval', async () => {
       getControllerStateMock.mockReturnValue({
@@ -2224,6 +2470,7 @@ describe('Quotes Utils', () => {
             paymentToken: TRANSACTION_DATA_MOCK.paymentToken,
             quotes: [QUOTE_MOCK],
             quotesLastUpdated: 1,
+            tokens: TRANSACTION_DATA_MOCK.tokens,
           } as TransactionData,
         },
       });
@@ -2257,6 +2504,7 @@ describe('Quotes Utils', () => {
             isLoading: false,
             paymentToken: TRANSACTION_DATA_MOCK.paymentToken,
             quotes: [QUOTE_MOCK],
+            tokens: TRANSACTION_DATA_MOCK.tokens,
           } as TransactionData,
         },
       });
@@ -2789,6 +3037,31 @@ describe('Quotes Utils', () => {
       );
     });
 
+    it('passes isTrueExactOutput through to the quote request', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isTrueExactOutput: true,
+        },
+      });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [expect.objectContaining({ isTrueExactOutput: true })],
+        }),
+      );
+    });
+
+    it('omits isTrueExactOutput from the quote request when not set', async () => {
+      await run();
+
+      const [{ requests }] = getQuotesMock.mock.calls[0] as [
+        PayStrategyGetQuotesRequest,
+      ];
+
+      expect(requests[0]).not.toHaveProperty('isTrueExactOutput');
+    });
+
     it('passes isHyperliquidSource through to post-quote request', async () => {
       await run({
         transactionData: {
@@ -2803,6 +3076,92 @@ describe('Quotes Utils', () => {
             expect.objectContaining({
               isPostQuote: true,
               isHyperliquidSource: true,
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('uses the declared source asset as the source of the post-quote request', async () => {
+      await run({
+        transactionData: {
+          ...POST_QUOTE_TRANSACTION_DATA,
+          sourceAmounts: [
+            {
+              ...POST_QUOTE_TRANSACTION_DATA.sourceAmounts?.[0],
+              sourceAssetId: 'lighter:mainnet/perps:usdc',
+            } as TransactionPaySourceAmount,
+          ],
+        },
+      });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [
+            expect.objectContaining({
+              isPostQuote: true,
+              sourceAccountId: `lighter:mainnet:${TRANSACTION_META_MOCK.txParams.from}`,
+              sourceAssetId: 'lighter:mainnet/perps:usdc',
+            }),
+          ],
+        }),
+      );
+    });
+
+    it.each([
+      {
+        assetId: 'lighter:mainnet/perps:usdc',
+        targetChainId: '0x1',
+        targetTokenAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      },
+      {
+        assetId: 'hyperliq:mainnet/perps:usdc',
+        targetChainId: '0xa4b1',
+        targetTokenAddress: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+      },
+    ])(
+      'declares the $assetId destination and sends its stand-in token as target',
+      async ({ assetId, targetChainId, targetTokenAddress }) => {
+        await run({
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA,
+            paymentToken: {
+              ...DESTINATION_TOKEN_MOCK,
+              assetId: assetId as CaipAssetType,
+            },
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_TRANSACTION_DATA.sourceAmounts?.[0],
+                targetTokenAddress: targetTokenAddress as Hex,
+              } as TransactionPaySourceAmount,
+            ],
+          },
+        });
+
+        expect(getQuotesMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            requests: [
+              expect.objectContaining({
+                isPostQuote: true,
+                targetAssetIdOverride: assetId,
+                targetChainId,
+                targetTokenAddress,
+              }),
+            ],
+          }),
+        );
+        expect(getAssetAccount).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not declare a target asset for an EVM destination', async () => {
+      await run({ transactionData: POST_QUOTE_TRANSACTION_DATA });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [
+            expect.not.objectContaining({
+              targetAssetIdOverride: expect.anything(),
             }),
           ],
         }),
@@ -2941,7 +3300,7 @@ describe('Quotes Utils', () => {
       ).toBe(false);
     });
 
-    it('returns false when no tokens present', () => {
+    it('returns true when no tokens present', () => {
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
           isPostQuote: true,
@@ -2949,7 +3308,52 @@ describe('Quotes Utils', () => {
           requests: [],
           tokens: [],
         }),
+      ).toBe(true);
+    });
+
+    it('returns false when no tokens present for non-post-quote flows', () => {
+      expect(
+        QuoteRoutingHelper.shouldSkipNoOpQuote({
+          isPostQuote: false,
+          isMaxAmount: false,
+          requests: [],
+          tokens: [],
+        }),
       ).toBe(false);
+    });
+
+    it('returns false when nestedTransactions is an empty batch for non-post-quote flows', () => {
+      expect(
+        QuoteRoutingHelper.shouldSkipNoOpQuote({
+          isPostQuote: false,
+          isMaxAmount: false,
+          nestedTransactions: [],
+          requests: [],
+          tokens: [
+            {
+              ...mockToken,
+              amountRaw: '1000000',
+            },
+          ],
+        }),
+      ).toBe(false);
+    });
+
+    it('returns true when nestedTransactions is an empty batch', () => {
+      expect(
+        QuoteRoutingHelper.shouldSkipNoOpQuote({
+          isPostQuote: true,
+          isMaxAmount: false,
+          nestedTransactions: [],
+          requests: [],
+          tokens: [
+            {
+              ...mockToken,
+              amountRaw: '1000000',
+            },
+          ],
+        }),
+      ).toBe(true);
     });
 
     it('returns true for pending max post-quote with zero-amount tokens', () => {

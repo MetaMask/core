@@ -1,7 +1,7 @@
 import type { Hex } from '@metamask/utils';
 
+import type { Token } from '../legacy-state-types.js';
 import type { EvmAssetWithMarketData } from '../token-prices-service/abstract-token-prices-service.js';
-import type { Token } from '../TokenRatesController.js';
 
 export type NotFoundTokenDisplayData = {
   found: false;

@@ -232,7 +232,7 @@ describe('crypto', () => {
     const receipt = {
       mutationId: '0x1',
       requestHash: '0x2',
-      escrowId: 'cubist',
+      escrowId: 'escrow-1',
       version: 1,
       receiptKeyId: '0xabc',
     };
@@ -243,12 +243,12 @@ describe('crypto', () => {
         receiptKeyId: '0xabc',
         requestHash: '0x2',
         mutationId: '0x1',
-        escrowId: 'cubist',
+        escrowId: 'escrow-1',
       }),
     );
     expect(await hashMutationReceipt(receipt)).toBe(
       await hash({
-        escrowId: 'cubist',
+        escrowId: 'escrow-1',
         mutationId: '0x1',
         receiptKeyId: '0xabc',
         requestHash: '0x2',
@@ -262,7 +262,7 @@ describe('crypto', () => {
     const unsigned = {
       mutationId: '0x1',
       requestHash: '0x2',
-      escrowId: 'cubist',
+      escrowId: 'escrow-1',
       version: 1,
       receiptKeyId: await receiptKeyId(key.publicKey),
     };

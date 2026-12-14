@@ -288,12 +288,16 @@ export type CreateWithdrawalResponse = {
 
 /**
  * A step that must be completed before a migration link counts as complete.
+ * `SUCCESSOR_PREMIUM_DEPOSIT_INTENT`, `SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT`,
  * `SUCCESSOR_SUBSCRIPTION_INTENT` and `TRANSFER_INTENT_PVMUSD` are only
- * required for premium subscribers.
+ * required for a premium link. The standard deposit and withdrawal intents
+ * of the successor are required for every link.
  */
 export type MigrationStep =
-  | 'SUCCESSOR_DEPOSIT_INTENT'
-  | 'SUCCESSOR_WITHDRAWAL_INTENT'
+  | 'SUCCESSOR_STANDARD_DEPOSIT_INTENT'
+  | 'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT'
+  | 'SUCCESSOR_PREMIUM_DEPOSIT_INTENT'
+  | 'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT'
   | 'SUCCESSOR_SUBSCRIPTION_INTENT'
   | 'SUCCESSOR_MONITORED'
   | 'ROOT_DELEGATION'
@@ -361,6 +365,35 @@ export type DerivedIdentityAddressRole =
   | 'PENDING_SUCCESSOR';
 
 /**
+ * Where monitoring of a migrated predecessor stands:
+ *
+ * - `SCHEDULED`: the address is still monitored until `retiresAt`, so funds
+ * that arrive before then are still moved to the current address.
+ * - `RETIRED`: monitoring stopped at `retiredAt`, so funds that arrive later
+ * are not moved.
+ * - `RESTORED`: an admin restored monitoring, so `retiresAt` is no longer a
+ * countdown.
+ */
+export type AddressMonitoringRetirementState =
+  | 'SCHEDULED'
+  | 'RETIRED'
+  | 'RESTORED';
+
+/**
+ * The monitoring retention of a migrated predecessor. Each address in a chain
+ * has its own. Timestamps are ISO-8601.
+ */
+export type AddressMonitoringRetirement = {
+  state: AddressMonitoringRetirementState;
+  /** When the migration away from this address completed. */
+  migratedAt: string | null;
+  /** When monitoring of this address is due to be retired. */
+  retiresAt: string;
+  retiredAt: string | null;
+  restoredAt: string | null;
+};
+
+/**
  * Returned by GET /v1/money-account/identities/address/:address. Addresses
  * are lowercased.
  */
@@ -371,6 +404,11 @@ export type AddressIdentityResponse = {
     role: DerivedIdentityAddressRole;
     predecessor: Hex | null;
     successor: Hex | null;
+    /**
+     * Set only for a predecessor (role `PREVIOUS`) once CHOMP has scheduled
+     * the retirement of its monitoring; `null` otherwise.
+     */
+    retirement: AddressMonitoringRetirement | null;
   };
 };
 

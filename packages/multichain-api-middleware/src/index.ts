@@ -5,3 +5,10 @@ export { multichainMethodCallValidatorMiddleware } from './middlewares/multichai
 export { MultichainMiddlewareManager } from './middlewares/MultichainMiddlewareManager.js';
 export { MultichainSubscriptionManager } from './middlewares/MultichainSubscriptionManager.js';
 export { MultichainApiNotifications } from './handlers/types.js';
+
+export { createSessionCapabilitiesCache } from './sessionCapabilitiesCache.js';
+export type {
+  SessionCapabilities,
+  SessionCapabilitiesCache,
+  SessionCapabilitiesCacheOptions,
+} from './sessionCapabilitiesCache.js';

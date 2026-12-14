@@ -6,6 +6,9 @@
   },
   "references": [
     {
+      "path": "../chomp-api-service/tsconfig.lint.json"
+    },
+    {
       "path": "../transaction-controller/tsconfig.lint.json"
     },
     {

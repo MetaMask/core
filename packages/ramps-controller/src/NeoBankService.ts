@@ -25,10 +25,7 @@ import type {
 } from './autoramp-types.js';
 import type { NeoBankServiceMethodActions } from './NeoBankService-method-action-types.js';
 import { RAMPS_SDK_VERSION, RampsEnvironment } from './RampsService.js';
-import {
-  WalletRegistrationError,
-  WalletRegistrationService,
-} from './wallet-registration-service.js';
+import { WalletRegistrationService } from './wallet-registration-service.js';
 import type {
   RegistrationOutcome,
   RegistrationStatus,
@@ -267,12 +264,10 @@ export type NeoBankQueryParams = Record<
 >;
 
 export type GetWalletRegistrationStatusParams = {
-  customerId: string;
   address: string;
 };
 
 export type RegisterSelfHostedWalletParams = {
-  customerId: string;
   address: string;
   message: string;
   signature: string;
@@ -291,7 +286,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'createAutoramp',
   'getAutorampQuoteForAutoramp',
   'attachAutorampQuote',
-  'getCustomerByExternalId',
+  'getCustomer',
   'getMoonpayCustomerId',
   'getMicrodeposits',
   'getCustomerAbilities',
@@ -321,8 +316,7 @@ export type NeoBankServiceActions =
   | NeoBankServiceInvalidateQueriesAction;
 
 type AllowedActions =
-  | AuthenticationController.AuthenticationControllerGetBearerTokenAction
-  | AuthenticationController.AuthenticationControllerGetSessionProfileAction;
+  AuthenticationController.AuthenticationControllerGetBearerTokenAction;
 
 /**
  * Published when {@link NeoBankService}'s cache is updated.
@@ -701,10 +695,6 @@ export class NeoBankService extends BaseDataService<
 
   #walletRegistrationService: WalletRegistrationService | undefined;
 
-  #customerIdLookup:
-    | { externalId: string; customerId: Promise<string> }
-    | undefined;
-
   constructor({
     messenger,
     environment = RampsEnvironment.Staging,
@@ -759,8 +749,6 @@ export class NeoBankService extends BaseDataService<
       baseUrl: this.#getBaseUrl(),
       getAuthToken: async (): Promise<string> =>
         this.messenger.call('AuthenticationController:getBearerToken'),
-      getExternalId: async (): Promise<string> =>
-        this.#getCanonicalExternalId(),
     });
     return this.#walletRegistrationService;
   }
@@ -893,27 +881,20 @@ export class NeoBankService extends BaseDataService<
   }
 
   /**
-   * Fetches autoramp accounts, following MoonPay `cursor` pages until the
-   * list is complete.
+   * Fetches the caller's autoramp accounts, following MoonPay `cursor` pages
+   * until the list is complete. neobank-proxy scopes the list to the caller's
+   * customer from the verified JWT. Each request uses MoonPay's maximum
+   * `page_size`.
    *
-   * Pass `customerId` to scope the list to one MoonPay customer. Omitting it
-   * asks the proxy for the partner-wide list. Each request uses MoonPay's
-   * maximum `page_size`.
-   *
-   * @param params - Optional filters.
-   * @param params.customerId - MoonPay customer id.
    * @returns Remote snapshots for every page.
    */
-  async getAutoramps(
-    params: { customerId?: string } = {},
-  ): Promise<AutorampRemoteSnapshot[]> {
+  async getAutoramps(): Promise<AutorampRemoteSnapshot[]> {
     const autoramps: AutorampResponseBody[] = [];
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
 
     do {
       const query: NeoBankQueryParams = {
-        customer_id: params.customerId,
         page_size: AUTORAMP_LIST_PAGE_SIZE,
         cursor,
       };
@@ -1201,25 +1182,22 @@ export class NeoBankService extends BaseDataService<
   }
 
   /**
-   * Fetches a customer by partner external id via neobank-proxy
-   * `GET /neobank/customers/{external_id}/external`.
+   * Fetches the caller's customer via neobank-proxy `GET /neobank/customers/me`,
+   * where the proxy resolves the caller from the verified JWT `sub`.
    *
-   * @param externalId - Partner-assigned external customer id.
    * @returns Parsed proxy JSON response.
    */
-  async getCustomerByExternalId(externalId: string): Promise<Json> {
+  async getCustomer(): Promise<Json> {
     return this.fetchQuery({
-      queryKey: [`${this.name}:getCustomerByExternalId`, externalId],
+      queryKey: [`${this.name}:getCustomer`],
       staleTime: 0,
       gcTime: 0,
-      queryFn: async () =>
-        this.#getJson(`customers/${encodeURIComponent(externalId)}/external`),
+      queryFn: async () => this.#getJson('customers/me'),
     });
   }
 
   /**
-   * Resolves Iron's internal customer id via neobank-proxy customer lookup,
-   * using the MetaMask canonical profile id as the partner `external_id`.
+   * Resolves Iron's internal customer id via neobank-proxy `GET /neobank/customers/me`.
    *
    * @returns Iron's internal customer id.
    */
@@ -1228,32 +1206,26 @@ export class NeoBankService extends BaseDataService<
   }
 
   /**
-   * Lists the customer's bank-link microdeposits via neobank-proxy
-   * `GET /neobank/customers/{customer_id}/microdeposits` (MoonPay
+   * Lists the caller's bank-link microdeposits via neobank-proxy
+   * `GET /neobank/customers/me/microdeposits` (MoonPay
    * `GET /api/customers/{id}/microdeposits`).
    *
-   * The customer id is resolved through {@link getMoonpayCustomerId} at most
-   * once per service instance; concurrent callers share the in-flight lookup
-   * and a failed lookup is retried by the next call. A 404 (from the customer
-   * lookup or the list) means there is no customer or no deposits yet and
-   * resolves `[]`. Any other non-2xx response throws an {@link HttpError}. The
-   * customer lookup is a single attempt: it does not go through the retry
-   * policy.
+   * A 404 means there is no customer or no deposits yet and resolves `[]`.
+   * Any other non-2xx response throws an {@link HttpError}.
    *
    * @returns MoonPay microdeposits, unmodified.
    */
   async getMicrodeposits(): Promise<NeoBankMicrodeposit[]> {
     let response: Infer<typeof MicrodepositListResponseStruct>;
     try {
-      const customerId = await this.#resolveCustomerId();
       response = await this.fetchQuery({
-        queryKey: [`${this.name}:getMicrodeposits`, customerId],
+        queryKey: [`${this.name}:getMicrodeposits`],
         staleTime: 0,
         gcTime: 0,
         responseStruct: MicrodepositListResponseStruct,
         queryFn: async () =>
           this.#getJson<Infer<typeof MicrodepositListResponseStruct>>(
-            `customers/${encodeURIComponent(customerId)}/microdeposits`,
+            'customers/me/microdeposits',
           ),
       });
     } catch (error) {
@@ -1266,79 +1238,42 @@ export class NeoBankService extends BaseDataService<
   }
 
   /**
-   * Reads the customer's rail abilities via neobank-proxy
-   * `GET /neobank/customers/{customer_id}/abilities` (MoonPay
+   * Reads the caller's rail abilities via neobank-proxy
+   * `GET /neobank/customers/me/abilities` (MoonPay
    * `GET /api/customers/{id}/abilities`).
    *
    * MoonPay rejects an autoramp create with a 422 when the rail it needs is not
-   * `Active`, even for an `Active` customer. The customer id is resolved the
-   * same way as in {@link getMicrodeposits}. Any non-2xx response, including a
+   * `Active`, even for an `Active` customer. Any non-2xx response, including a
    * 404 when there is no customer yet, throws an {@link HttpError}.
    *
    * @returns MoonPay customer abilities, unmodified.
    */
   async getCustomerAbilities(): Promise<NeoBankCustomerAbilities> {
-    const customerId = await this.#resolveCustomerId();
     const response = await this.fetchQuery({
-      queryKey: [`${this.name}:getCustomerAbilities`, customerId],
+      queryKey: [`${this.name}:getCustomerAbilities`],
       staleTime: 0,
       gcTime: 0,
       responseStruct: CustomerAbilitiesResponseStruct,
       queryFn: async () =>
         this.#getJson<Infer<typeof CustomerAbilitiesResponseStruct>>(
-          `customers/${encodeURIComponent(customerId)}/abilities`,
+          'customers/me/abilities',
         ),
     });
     return response as NeoBankCustomerAbilities;
   }
 
   /**
-   * Resolves the MoonPay customer id through {@link getMoonpayCustomerId} at
-   * most once per session profile, so a profile switch looks the customer up
-   * again. Concurrent callers share the in-flight lookup and a failed lookup
-   * is retried by the next call. The lookup is a single attempt: it does not
-   * go through the retry policy.
-   *
-   * @returns Iron's internal customer id.
-   */
-  async #resolveCustomerId(): Promise<string> {
-    const externalId = await this.#getCanonicalExternalId();
-    if (this.#customerIdLookup?.externalId !== externalId) {
-      const customerId = this.getMoonpayCustomerId().catch((error: unknown) => {
-        if (this.#customerIdLookup?.externalId === externalId) {
-          this.#customerIdLookup = undefined;
-        }
-        // The lookup runs outside the service policy and throws
-        // WalletRegistrationError; surface HTTP failures as HttpError like
-        // every other method.
-        if (error instanceof WalletRegistrationError && error.httpStatus) {
-          throw new HttpError(
-            error.httpStatus,
-            `Fetching neo-bank customer lookup failed with status '${error.httpStatus}'${error.body ? ` - ${error.body}` : ''}`,
-          );
-        }
-        throw error;
-      });
-      this.#customerIdLookup = { externalId, customerId };
-    }
-    return await this.#customerIdLookup.customerId;
-  }
-
-  /**
    * Checks whether a Monad Money Account address is already registered for the
-   * given Iron customer.
+   * caller's Iron customer.
    *
-   * @param params - Customer id and address to check.
-   * @param params.customerId - Iron / MoonPay customer UUID.
+   * @param params - Address to check.
    * @param params.address - Money Account address.
    * @returns Active, disabled, or absent registration status.
    */
   async getWalletRegistrationStatus({
-    customerId,
     address,
   }: GetWalletRegistrationStatusParams): Promise<RegistrationStatus> {
     return await this.#getWalletRegistrationService().getRegistrationStatus({
-      customerId,
       address,
       blockchain: 'Monad',
     });
@@ -1358,28 +1293,5 @@ export class NeoBankService extends BaseDataService<
       ...params,
       blockchain: 'Monad',
     });
-  }
-
-  /**
-   * Resolves the MetaMask canonical profile id used as MoonPay's partner
-   * `external_id` for neobank customer lookup.
-   *
-   * @returns Canonical profile id.
-   */
-  async #getCanonicalExternalId(): Promise<string> {
-    const profile = await this.messenger.call(
-      'AuthenticationController:getSessionProfile',
-    );
-    const canonical = profile?.canonicalProfileId;
-    const externalId =
-      typeof canonical === 'string' && canonical.length > 0
-        ? canonical
-        : profile?.profileId;
-    if (typeof externalId !== 'string' || externalId.length === 0) {
-      throw new Error(
-        'Unable to resolve MetaMask canonical profile id for MoonPay customer lookup',
-      );
-    }
-    return externalId;
   }
 }

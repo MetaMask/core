@@ -89,6 +89,9 @@ export type {
   RampsControllerTransakCancelOrderAction,
   RampsControllerTransakCancelAllActiveOrdersAction,
   RampsControllerTransakGetActiveOrdersAction,
+  RampsControllerTransakSubmitMicaConsentAction,
+  RampsControllerTransakSubmitSourceOfIncomeAction,
+  RampsControllerTransakSubmitAdditionalDetailsNationalityAction,
   RampsControllerSyncOrdersWithUserStorageAction,
 } from './RampsController-method-action-types.js';
 export {
@@ -154,6 +157,9 @@ export {
 export type { RampsClientIdentity } from './client-identity.js';
 export {
   addRampsClientIdentityParams,
+  isRampsClientBuild,
+  RampsClientBuild,
+  RAMPS_CLIENT_BUILD_PARAM,
   RAMPS_CLIENT_PRODUCT_PARAM,
   RAMPS_CLIENT_VERSION_PARAM,
 } from './client-identity.js';
@@ -270,6 +276,12 @@ export type {
   TransakUserLimits,
   TransakIdProofStatus,
   PatchUserRequestBody as TransakPatchUserRequestBody,
+  SubmitMicaConsentRequest,
+  SubmitMicaConsentResponse,
+  SubmitSourceOfIncomeRequest,
+  SubmitSourceOfIncomeResponse,
+  SubmitAdditionalDetailsNationalityRequest,
+  SubmitAdditionalDetailsNationalityResponse,
 } from './TransakService.js';
 export {
   TransakApiError,
@@ -297,6 +309,8 @@ export type {
 export type {
   AutorampAccount,
   ApplyAutorampRemoteStatusResult,
+  AutorampDepositRailReadiness,
+  AutorampDestination,
   CreateAutorampRequest,
   MusdAutorampDepositRailReadiness,
 } from './autorampAccount.js';
@@ -309,9 +323,15 @@ export {
   createAutorampAccount,
   applyAutorampRemoteStatus,
   markAutorampNotified,
+  getDefaultAutorampDestination,
+  buildAutorampRequest,
   buildMusdAutorampRequest,
+  buildBrazilAutorampRequest,
   buildBrazilMusdAutorampRequest,
+  getAutorampDepositRailReadiness,
   getMusdAutorampDepositRailReadiness,
+  isAutorampDestinationAvailable,
+  isTokenUnavailableInJurisdictionError,
 } from './autorampAccount.js';
 export { buildOwnershipMessage } from './ownership-message.js';
 export type {
@@ -360,7 +380,7 @@ export type {
   NeoBankServiceCreateAutorampAction,
   NeoBankServiceGetAutorampQuoteForAutorampAction,
   NeoBankServiceAttachAutorampQuoteAction,
-  NeoBankServiceGetCustomerByExternalIdAction,
+  NeoBankServiceGetCustomerAction,
   NeoBankServiceGetMoonpayCustomerIdAction,
   NeoBankServiceGetMicrodepositsAction,
   NeoBankServiceGetCustomerAbilitiesAction,

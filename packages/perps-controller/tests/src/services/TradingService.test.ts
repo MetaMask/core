@@ -59,6 +59,20 @@ describe('TradingService', () => {
     resolveFee: Mock;
   };
 
+  /**
+   * Statuses of every trade-transaction event emitted so far.
+   *
+   * @returns The `status` property of each event, in emission order.
+   */
+  const tradeTransactionStatuses = (): unknown[] =>
+    (
+      mockDeps.metrics.trackPerpsEvent as Mock<
+        (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
+      >
+    ).mock.calls
+      .filter((call) => call[0] === PerpsAnalyticsEvent.TradeTransaction)
+      .map((call) => call[1][PERPS_EVENT_PROPERTY.STATUS]);
+
   const defaultFeeResolution: PerpsFeeResolution = {
     feeBips: 10,
     discountBips: undefined,
@@ -929,6 +943,280 @@ describe('TradingService', () => {
       }
     });
 
+    it('tracks trackingData without a fee or market price', async () => {
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'market',
+        leverage: 10,
+        trackingData: { source: 'trending' },
+      };
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'order-123',
+        filledSize: '0.1',
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      const executedCall = (
+        mockDeps.metrics.trackPerpsEvent as Mock<
+          (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
+        >
+      ).mock.calls.find(
+        (call) =>
+          call[0] === PerpsAnalyticsEvent.TradeTransaction &&
+          call[1][PERPS_EVENT_PROPERTY.STATUS] ===
+            PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      );
+      expect(executedCall?.[1]).toStrictEqual(
+        expect.objectContaining({
+          [PERPS_EVENT_PROPERTY.SOURCE]: 'trending',
+        }),
+      );
+      expect(executedCall?.[1]).not.toHaveProperty(PERPS_EVENT_PROPERTY.FEES);
+      expect(executedCall?.[1]).not.toHaveProperty(
+        PERPS_EVENT_PROPERTY.ASSET_PRICE,
+      );
+    });
+
+    it('emits no result event for a waiting Chase and reports its first rest exactly once', async () => {
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'chase',
+        leverage: 10,
+        trackingData: { source: 'trending', tradeWithToken: false },
+      };
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'chase-handle',
+        childOrderIds: [],
+        placement: 'waiting',
+        submittedSize: '0.1',
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      // Only the pre-call submission event: no duplicate submitted, and no
+      // executed for a handle the venue has not accepted anything for. The
+      // data-lake "open" report waits for the first rest too.
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+
+      // The session's first child rests: the boundary fires exactly once,
+      // with the full result property set, a completion duration, and the
+      // deferred "open" report.
+      tradingService.handleWaitingChaseSettled({
+        handle: 'chase-handle',
+        outcome: 'rested',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+      expect(mockDeps.metrics.trackPerpsEvent).toHaveBeenCalledWith(
+        PerpsAnalyticsEvent.TradeTransaction,
+        expect.objectContaining({
+          [PERPS_EVENT_PROPERTY.STATUS]: PERPS_EVENT_VALUE.STATUS.EXECUTED,
+          [PERPS_EVENT_PROPERTY.ASSET]: 'BTC',
+          [PERPS_EVENT_PROPERTY.DIRECTION]: PERPS_EVENT_VALUE.DIRECTION.LONG,
+          [PERPS_EVENT_PROPERTY.ORDER_TYPE]: 'chase',
+          [PERPS_EVENT_PROPERTY.LEVERAGE]: 10,
+          [PERPS_EVENT_PROPERTY.ORDER_SIZE]: 0.1,
+          [PERPS_EVENT_PROPERTY.SOURCE]: 'trending',
+          [PERPS_EVENT_PROPERTY.TRADE_WITH_TOKEN]: false,
+          [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: expect.any(Number),
+        }),
+      );
+      expect(mockReportOrderToDataLake).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'open', symbol: 'BTC' }),
+      );
+
+      // The entry is dropped: a second push emits nothing more.
+      tradingService.handleWaitingChaseSettled({
+        handle: 'chase-handle',
+        outcome: 'rested',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+    });
+
+    it.each(['ended', 'unconfirmed'] as const)(
+      'drops a waiting Chase without a result event for %s',
+      async (outcome) => {
+        const orderParams: OrderParams = {
+          symbol: 'BTC',
+          isBuy: true,
+          size: '0.1',
+          orderType: 'chase',
+          leverage: 10,
+        };
+        mockProvider.placeOrder.mockResolvedValue({
+          success: true,
+          orderId: 'chase-handle',
+          childOrderIds: [],
+          placement: 'waiting',
+          submittedSize: '0.1',
+        });
+        mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+          undefined,
+        );
+
+        await tradingService.placeOrder({
+          provider: mockProvider,
+          params: orderParams,
+          context: mockContext,
+          reportOrderToDataLake: mockReportOrderToDataLake,
+        });
+
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome,
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        expect(tradeTransactionStatuses()).toStrictEqual([
+          PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        ]);
+        expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+
+        // The entry is dropped, so a later rest cannot revive it.
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome: 'rested',
+          restingOrderId: '55',
+          restingPrice: '50000',
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        expect(tradeTransactionStatuses()).toStrictEqual([
+          PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        ]);
+      },
+    );
+
+    it('consumes a settlement that arrives before the watch registers', async () => {
+      // Suspension during initial placement releases the placement waiter
+      // before the result finishes propagating, so the provider's `ended`
+      // push can arrive while `placeOrder` is still running. The early
+      // settlement is retained, and registration consumes it: no watch is
+      // left behind that can never settle.
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'chase',
+        leverage: 10,
+      };
+      mockProvider.placeOrder.mockImplementation(async () => {
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome: 'ended',
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        return {
+          success: true,
+          orderId: 'chase-handle',
+          childOrderIds: [],
+          placement: 'waiting',
+          submittedSize: '0.1',
+        } as OrderResult;
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+
+      // A later push finds no watch: the early settlement already settled it.
+      tradingService.handleWaitingChaseSettled({
+        handle: 'chase-handle',
+        outcome: 'rested',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+    });
+
+    it('tracks a filled Chase without remaining children as executed', async () => {
+      // Lighter reports a filled Chase with an empty `childOrderIds` and no
+      // `placement`: an empty array is not a waiting handle, so the result
+      // keeps its executed boundary.
+      const orderParams: OrderParams = {
+        symbol: 'ETH',
+        isBuy: true,
+        size: '1',
+        orderType: 'chase',
+        leverage: 5,
+      };
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'lighter-chase',
+        childOrderIds: [],
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+    });
+
     it('tracks accepted Scale size and weighted limit price separately from execution price', async () => {
       const orderParams: OrderParams = {
         symbol: 'ETH',
@@ -1260,10 +1548,56 @@ describe('TradingService', () => {
       expect(mockReportOrderToDataLake).toHaveBeenCalledWith({
         action: 'open',
         symbol: 'BTC',
+        providerId: 'hyperliquid',
         slPrice: 45000,
         tpPrice: 55000,
       });
     });
+
+    it.each([
+      [
+        'the result venue',
+        { providerId: 'lighter' as const },
+        {},
+        'aggregated',
+      ],
+      [
+        'the requested venue',
+        {},
+        { providerId: 'lighter' as const },
+        'aggregated',
+      ],
+      ['a direct provider', {}, {}, 'lighter'],
+    ])(
+      'passes the lighter venue to the report from %s',
+      async (_case, resultExtra, paramsExtra, protocolId) => {
+        mockProvider.placeOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+          ...resultExtra,
+        });
+        mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+          undefined,
+        );
+
+        await tradingService.placeOrder({
+          provider: { ...mockProvider, protocolId } as Mocked<PerpsProvider>,
+          params: {
+            symbol: 'BTC',
+            isBuy: true,
+            size: '0.1',
+            orderType: 'market',
+            ...paramsExtra,
+          },
+          context: mockContext,
+          reportOrderToDataLake: mockReportOrderToDataLake,
+        });
+
+        expect(mockReportOrderToDataLake).toHaveBeenCalledWith(
+          expect.objectContaining({ action: 'open', providerId: 'lighter' }),
+        );
+      },
+    );
 
     it('does not throw when data lake reporting fails', async () => {
       const orderParams: OrderParams = {
@@ -2464,6 +2798,37 @@ describe('TradingService', () => {
       },
     );
 
+    it('limits cancel-all discovery and strategy execution to the chosen exchange', async () => {
+      mockGetOpenOrders.mockResolvedValue([
+        { ...mockOrders[0], providerId: 'lighter', orderType: 'chase' },
+        { ...mockOrders[0], providerId: 'hyperliquid' },
+      ]);
+      (mockProvider.cancelOrders as Mock).mockResolvedValue({
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [],
+      });
+      await tradingService.cancelOrders({
+        provider: {
+          ...mockProvider,
+          protocolId: 'aggregated',
+          getProviderIds: () => ['hyperliquid', 'lighter'],
+        },
+        params: { providerId: 'lighter', cancelAll: true },
+        context: { ...mockContext, getOpenOrders: mockGetOpenOrders },
+        withStreamPause: mockWithStreamPause,
+      });
+      expect(mockProvider.cancelOrders).toHaveBeenCalledExactlyOnceWith([
+        {
+          symbol: 'BTC',
+          orderId: 'order-1',
+          providerId: 'lighter',
+          orderType: 'chase',
+        },
+      ]);
+    });
+
     it('allows canceling TP/SL orders when specified by orderId', async () => {
       const params: CancelOrdersParams = {
         orderIds: ['order-2', 'order-3'],
@@ -3052,6 +3417,32 @@ describe('TradingService', () => {
       expect(mockReportOrderToDataLake).toHaveBeenCalledWith({
         action: 'close',
         symbol: 'BTC',
+        providerId: 'hyperliquid',
+      });
+    });
+
+    it('passes the lighter venue to the report on successful close', async () => {
+      mockGetPositions.mockResolvedValue([mockPosition]);
+      mockProvider.closePosition.mockResolvedValue({
+        success: true,
+        orderId: 'close-123',
+        providerId: 'lighter',
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.closePosition({
+        provider: mockProvider,
+        params: { symbol: 'BTC' },
+        context: { ...mockContext, getPositions: mockGetPositions },
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      expect(mockReportOrderToDataLake).toHaveBeenCalledWith({
+        action: 'close',
+        symbol: 'BTC',
+        providerId: 'lighter',
       });
     });
 
@@ -3257,6 +3648,11 @@ describe('TradingService', () => {
 
   describe('closePositions', () => {
     describe('batch close fee pricing across venues', () => {
+      const taggedPositions = [
+        { symbol: 'BTC', providerId: 'hyperliquid' as const },
+        { symbol: 'ETH', providerId: 'hyperliquid' as const },
+        { symbol: 'BTC', providerId: 'lighter' as const },
+      ];
       const lighterMainnetScope = {
         providerId: 'lighter',
         isTestnet: false,
@@ -3330,7 +3726,9 @@ describe('TradingService', () => {
         };
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
         expect(
@@ -3348,7 +3746,9 @@ describe('TradingService', () => {
           .mockResolvedValueOnce(lighterResolution);
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
         expect(
@@ -3356,31 +3756,22 @@ describe('TradingService', () => {
         ).toHaveBeenNthCalledWith(2, 99000, lighterMainnetScope, 600);
       });
 
-      it('prices a closeAll fan-out per venue, each against its own positions', async () => {
-        // closeAll closes every venue. Each venue applies its own fee to its
-        // own batch, so each is priced against only the positions it closes.
-        const batchProvider = createAggregatedBatchProvider();
-
-        await tradingService.closePositions({
-          provider: batchProvider,
-          params: { closeAll: true },
-          context: mockContext,
-        });
-
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledTimes(
-          2,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          28000,
-          hyperliquidMainnetScope,
-          0,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          99000,
-          lighterMainnetScope,
-          0,
-        );
-      });
+      it.each([{}, { closeAll: true }])(
+        'does not price or dispatch an unscoped close %j',
+        async (params) => {
+          const batchProvider = createAggregatedBatchProvider();
+          const result = await tradingService.closePositions({
+            provider: batchProvider,
+            params,
+            context: mockContext,
+          });
+          expect(result.error).toBe(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+          expect(batchProvider.closePositions).not.toHaveBeenCalled();
+          expect(
+            mockRewardsIntegrationService.resolveFee,
+          ).not.toHaveBeenCalled();
+        },
+      );
 
       it('applies each venue resolution to that venue only and clears them all afterwards', async () => {
         const batchProvider = createAggregatedBatchProvider();
@@ -3403,7 +3794,9 @@ describe('TradingService', () => {
 
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
 
@@ -3413,50 +3806,16 @@ describe('TradingService', () => {
         );
       });
 
-      it('prices an empty request as a fan-out to every venue', async () => {
+      it('prices a routed close-all against only the selected venue', async () => {
         const batchProvider = createAggregatedBatchProvider();
-
         await tradingService.closePositions({
           provider: batchProvider,
-          params: {},
+          params: { providerId: 'lighter', closeAll: true },
           context: mockContext,
         });
-
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          28000,
-          hyperliquidMainnetScope,
-          0,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          99000,
-          lighterMainnetScope,
-          0,
-        );
-      });
-
-      it('prices the fan-out venue that is not the default with its own scope', async () => {
-        // With Lighter as the default write route, closeAll still closes the
-        // HyperLiquid positions under HyperLiquid's fee. Pricing them only
-        // from the default route would quote HyperLiquid an un-notionaled,
-        // Lighter-scoped fee.
-        const batchProvider = createAggregatedBatchProvider('lighter');
-
-        await tradingService.closePositions({
-          provider: batchProvider,
-          params: { closeAll: true },
-          context: mockContext,
-        });
-
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          28000,
-          hyperliquidMainnetScope,
-          0,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          99000,
-          lighterMainnetScope,
-          0,
-        );
+        expect(
+          mockRewardsIntegrationService.resolveFee,
+        ).toHaveBeenCalledExactlyOnceWith(99000, lighterMainnetScope, 0);
       });
 
       it('prices a target on a non-default venue against that venue', async () => {
@@ -3536,14 +3895,14 @@ describe('TradingService', () => {
         );
       });
 
-      it('prices a legacy symbol list only from the default write route', async () => {
-        // A symbols-only close is a single write through the default route,
+      it('prices a symbol list only from the chosen write route', async () => {
+        // A symbols-only close is a single write through the selected route,
         // so another venue's same-symbol position is not part of it.
         const batchProvider = createAggregatedBatchProvider();
 
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { symbols: ['BTC'] },
+          params: { symbols: ['BTC'], providerId: 'hyperliquid' },
           context: mockContext,
         });
 
@@ -3702,7 +4061,9 @@ describe('TradingService', () => {
 
         await tradingService.closePositions({
           provider: aggregated,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
 
@@ -3716,7 +4077,7 @@ describe('TradingService', () => {
           includeProtection: false,
         });
         expect(hyperliquid.closePositions).toHaveBeenCalledWith({
-          closeAll: true,
+          symbols: ['BTC', 'ETH'],
         });
       });
 
@@ -3778,44 +4139,42 @@ describe('TradingService', () => {
         },
       );
 
-      it.each([{ closeAll: true }, {}])(
-        'keeps every execution venue when fan-out pricing fails for %j',
-        async (params) => {
-          const batchProvider = createAggregatedBatchProvider('lighter');
-          batchProvider.getPositions.mockRejectedValueOnce(
-            new Error('offline'),
-          );
+      it('keeps every explicitly targeted venue when pricing fails', async () => {
+        const params = {
+          targets: taggedPositions,
+        };
+        const batchProvider = createAggregatedBatchProvider('lighter');
+        batchProvider.getPositions.mockRejectedValueOnce(new Error('offline'));
 
-          await tradingService.closePositions({
-            provider: batchProvider,
-            params,
-            context: mockContext,
-          });
+        await tradingService.closePositions({
+          provider: batchProvider,
+          params,
+          context: mockContext,
+        });
 
-          expect(
-            mockRewardsIntegrationService.resolveFee,
-          ).toHaveBeenCalledTimes(2);
-          expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-            undefined,
-            hyperliquidMainnetScope,
-            0,
-          );
-          expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-            undefined,
-            lighterMainnetScope,
-            0,
-          );
-          expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
-            hyperliquidResolution,
-            'hyperliquid',
-          );
-          expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
-            lighterResolution,
-            'lighter',
-          );
-          expect(batchProvider.closePositions).toHaveBeenCalledTimes(1);
-        },
-      );
+        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledTimes(
+          2,
+        );
+        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
+          undefined,
+          hyperliquidMainnetScope,
+          0,
+        );
+        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
+          undefined,
+          lighterMainnetScope,
+          0,
+        );
+        expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
+          hyperliquidResolution,
+          'hyperliquid',
+        );
+        expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
+          lighterResolution,
+          'lighter',
+        );
+        expect(batchProvider.closePositions).toHaveBeenCalledTimes(1);
+      });
 
       it('does not price a venue from a subtotal when one selected position value is non-finite', async () => {
         const batchProvider = createAggregatedBatchProvider();
@@ -3838,7 +4197,9 @@ describe('TradingService', () => {
         ]);
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
         expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
@@ -3866,7 +4227,9 @@ describe('TradingService', () => {
 
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
 
@@ -5072,6 +5435,29 @@ describe('TradingService', () => {
       },
     );
 
+    it('stamps the live position margin type on the risk events, since no position is forwarded', async () => {
+      mockProvider.replacePositionTPSLLeg = vi
+        .fn()
+        .mockResolvedValue({ success: true });
+      mockGetPositions.mockResolvedValue([legPosition]);
+
+      await tradingService.replacePositionTPSLLeg({
+        provider: mockProvider,
+        params: { symbol: 'BTC', leg: 'tp', triggerPrice: '60000' },
+        context: { ...mockContext, getPositions: mockGetPositions },
+      });
+
+      const riskEvents = (
+        mockDeps.metrics.trackPerpsEvent as Mock
+      ).mock.calls.filter(
+        ([event]) => event === PerpsAnalyticsEvent.RiskManagement,
+      );
+      expect(riskEvents.map(([, props]) => props.margin_type)).toStrictEqual([
+        'cross',
+        'cross',
+      ]);
+    });
+
     it('prices the fee from the replaced trigger over the whole position', async () => {
       mockProvider.replacePositionTPSLLeg = vi
         .fn()
@@ -5352,6 +5738,7 @@ describe('TradingService', () => {
         {
           status: 'executed',
           asset: 'BTC',
+          margin_type: 'isolated',
           action: 'remove_margin',
           margin_used: 25.5,
           completion_duration: expect.any(Number),
@@ -5359,6 +5746,7 @@ describe('TradingService', () => {
         {
           status: 'failed',
           asset: 'ETH',
+          margin_type: 'isolated',
           action: 'add_margin',
           margin_used: 100,
           completion_duration: expect.any(Number),
@@ -5367,6 +5755,7 @@ describe('TradingService', () => {
         {
           status: 'failed',
           asset: 'SOL',
+          margin_type: 'isolated',
           action: 'add_margin',
           margin_used: 7,
           completion_duration: expect.any(Number),
@@ -6250,6 +6639,684 @@ describe('TradingService', () => {
         expect(
           findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
         ).not.toHaveProperty('hl_fee_rate');
+      });
+    });
+
+    describe('margin_type and cross margin context', () => {
+      const isolatedClosePosition: Position = {
+        ...mockClosePosition,
+        leverage: { type: 'isolated', value: 10 },
+      };
+
+      const callsFor = (event: PerpsAnalyticsEvent) =>
+        (mockDeps.metrics.trackPerpsEvent as Mock).mock.calls
+          .filter(([calledEvent]) => calledEvent === event)
+          .map(([, props]) => props);
+
+      const lockedTo = (marginMode: 'cross' | 'isolated') => ({
+        status: 'locked' as const,
+        providerId: 'hyperliquid' as const,
+        marginMode,
+        reason: 'open_order' as const,
+      });
+
+      const restingOrder = (symbol: string, orderId: string): Order =>
+        ({
+          orderId,
+          symbol,
+          side: 'buy',
+          orderType: 'limit',
+          price: '50000',
+          size: '0.1',
+          originalSize: '0.1',
+          filledSize: '0',
+          remainingSize: '0.1',
+          status: 'open',
+          timestamp: 1,
+        }) as Order;
+
+      const placeBtcOrder = async (
+        overrides: Partial<OrderParams> = {},
+        context: ServiceContext = mockContext,
+      ): Promise<void> => {
+        mockProvider.placeOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-1',
+          filledSize: '0.1',
+          averagePrice: '50000',
+        });
+        await tradingService.placeOrder({
+          provider: mockProvider,
+          params: {
+            symbol: 'BTC',
+            isBuy: true,
+            size: '0.1',
+            orderType: 'market',
+            ...overrides,
+          },
+          context,
+          reportOrderToDataLake: mockReportOrderToDataLake,
+        });
+      };
+
+      it('stamps the order margin mode on the submitted and executed trade events', async () => {
+        await placeBtcOrder({ marginMode: 'cross' });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.TradeTransaction).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['cross', 'cross']);
+      });
+
+      it('lets the order margin mode win over the tracking data fallback', async () => {
+        await placeBtcOrder({
+          marginMode: 'isolated',
+          trackingData: { marginType: 'cross' },
+        });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'isolated' }));
+      });
+
+      it('falls back to the tracking data margin type when the order names none', async () => {
+        await placeBtcOrder({ trackingData: { marginType: 'cross' } });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('opens in isolated when the order names no mode and the market is flat', async () => {
+        await placeBtcOrder();
+
+        // The terminal event carries the resolved type; the submitted event
+        // does not wait on the lookup.
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'isolated' }));
+      });
+
+      it("opens in the open position's mode when the order names none", async () => {
+        mockGetPositions.mockResolvedValue([mockClosePosition]);
+
+        await placeBtcOrder(
+          {},
+          { ...mockContext, getPositions: mockGetPositions },
+        );
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('sends the order without waiting on a pending positions read', async () => {
+        let releasePositions!: (positions: Position[]) => void;
+        mockGetPositions.mockImplementation(
+          () =>
+            new Promise<Position[]>((resolve) => {
+              releasePositions = resolve;
+            }),
+        );
+
+        const placing = placeBtcOrder(
+          {},
+          { ...mockContext, getPositions: mockGetPositions },
+        );
+
+        // The order reaches the provider while the positions read is waiting.
+        await vi.waitFor(() =>
+          expect((mockProvider.placeOrder as Mock).mock.calls.length).toBe(1),
+        );
+        releasePositions([mockClosePosition]);
+        await placing;
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'submitted')?.[1],
+        ).not.toHaveProperty('margin_type');
+      });
+
+      it('falls back to isolated when the positions cannot be read', async () => {
+        mockGetPositions.mockRejectedValue(new Error('positions unavailable'));
+
+        await placeBtcOrder(
+          {},
+          { ...mockContext, getPositions: mockGetPositions },
+        );
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'isolated' }));
+      });
+
+      it('omits the account context fields when tracking data carries none', async () => {
+        await placeBtcOrder({ marginMode: 'cross' });
+
+        for (const props of callsFor(PerpsAnalyticsEvent.TradeTransaction)) {
+          expect(props).not.toHaveProperty('margin_ratio');
+          expect(props).not.toHaveProperty('account_leverage');
+          expect(props).not.toHaveProperty('cross_notional_usd');
+          expect(props).not.toHaveProperty('isolated_notional_usd');
+        }
+      });
+
+      it('passes the account context through from tracking data', async () => {
+        await placeBtcOrder({
+          marginMode: 'cross',
+          trackingData: {
+            marginRatio: 0.12,
+            accountLeverage: 0.3,
+            crossNotionalUsd: 5000,
+            isolatedNotionalUsd: 1200,
+          },
+        });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(
+          expect.objectContaining({
+            margin_type: 'cross',
+            margin_ratio: 0.12,
+            account_leverage: 0.3,
+            cross_notional_usd: 5000,
+            isolated_notional_usd: 1200,
+          }),
+        );
+      });
+
+      it('stamps the order margin mode on the edit order events', async () => {
+        mockProvider.editOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        await tradingService.editOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            newOrder: {
+              symbol: 'BTC',
+              isBuy: true,
+              size: '0.2',
+              orderType: 'limit',
+              price: '51000',
+              marginMode: 'cross',
+            },
+          },
+          context: mockContext,
+        });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it.each([
+        ['cross', mockClosePosition],
+        ['isolated', isolatedClosePosition],
+      ] as const)(
+        'stamps the live %s position margin type on the close events',
+        async (marginType, position) => {
+          mockGetPositions.mockResolvedValue([position]);
+          mockProvider.closePosition.mockResolvedValue({
+            success: true,
+            orderId: 'close-1',
+          });
+
+          await tradingService.closePosition({
+            provider: mockProvider,
+            // The position is the venue's truth, so a conflicting fallback loses.
+            params: {
+              symbol: 'BTC',
+              trackingData: {
+                marginType: marginType === 'cross' ? 'isolated' : 'cross',
+              },
+            },
+            context: { ...mockContext, getPositions: mockGetPositions },
+            reportOrderToDataLake: mockReportOrderToDataLake,
+          });
+
+          expect(
+            callsFor(PerpsAnalyticsEvent.PositionCloseTransaction).map(
+              (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+            ),
+          ).toStrictEqual([marginType, marginType]);
+        },
+      );
+
+      it('stamps the tracking data margin type on the cancel events', async () => {
+        mockProvider.cancelOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        await tradingService.cancelOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            symbol: 'BTC',
+            trackingData: { marginType: 'cross' },
+          },
+          context: mockContext,
+        });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.OrderCancelTransaction).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['cross', 'cross']);
+      });
+
+      it('prefers the open position over the tracking data on the cancel events', async () => {
+        mockGetPositions.mockResolvedValue([isolatedClosePosition]);
+        mockProvider.cancelOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        await tradingService.cancelOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            symbol: 'BTC',
+            trackingData: { marginType: 'cross' },
+          },
+          context: { ...mockContext, getPositions: mockGetPositions },
+        });
+
+        // The submitted event carries only caller-supplied types; the resolved
+        // type lands on the terminal event.
+        expect(
+          findCall(PerpsAnalyticsEvent.OrderCancelTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'isolated' }));
+      });
+
+      it('sends the cancel without waiting on a pending margin lock', async () => {
+        let releaseLock!: (lock: ReturnType<typeof lockedTo>) => void;
+        mockProvider.getMarginModeLock = vi.fn(
+          () =>
+            new Promise<ReturnType<typeof lockedTo>>((resolve) => {
+              releaseLock = resolve;
+            }),
+        );
+        mockProvider.cancelOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        const cancelling = tradingService.cancelOrder({
+          provider: mockProvider,
+          params: { orderId: 'order-123', symbol: 'BTC' },
+          context: mockContext,
+        });
+
+        // The cancel reaches the provider while the lock read is still
+        // waiting, so a reprice cannot swap the order ID in between.
+        await vi.waitFor(() =>
+          expect(mockProvider.cancelOrder).toHaveBeenCalledWith({
+            orderId: 'order-123',
+            symbol: 'BTC',
+          }),
+        );
+        releaseLock(lockedTo('cross'));
+        await cancelling;
+
+        expect(
+          findCall(PerpsAnalyticsEvent.OrderCancelTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('omits margin_type on the cancel events when nothing names the mode', async () => {
+        mockProvider.getMarginModeLock = vi
+          .fn()
+          .mockResolvedValue({ status: 'unlocked', providerId: 'hyperliquid' });
+        mockProvider.cancelOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        await tradingService.cancelOrder({
+          provider: mockProvider,
+          params: { orderId: 'order-123', symbol: 'BTC' },
+          context: mockContext,
+        });
+
+        for (const props of callsFor(
+          PerpsAnalyticsEvent.OrderCancelTransaction,
+        )) {
+          expect(props).not.toHaveProperty('margin_type');
+        }
+      });
+
+      it('survives an unreadable margin mode lock on the cancel events', async () => {
+        mockProvider.getMarginModeLock = vi
+          .fn()
+          .mockRejectedValue(new Error('lock unavailable'));
+        mockProvider.cancelOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        const result = await tradingService.cancelOrder({
+          provider: mockProvider,
+          params: { orderId: 'order-123', symbol: 'BTC' },
+          context: mockContext,
+        });
+
+        expect(result.success).toBe(true);
+        for (const props of callsFor(
+          PerpsAnalyticsEvent.OrderCancelTransaction,
+        )) {
+          expect(props).not.toHaveProperty('margin_type');
+        }
+      });
+
+      it('reads the margin mode lock for an edited order that names no mode', async () => {
+        mockProvider.getMarginModeLock = vi
+          .fn()
+          .mockResolvedValue(lockedTo('cross'));
+        mockProvider.editOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        await tradingService.editOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            newOrder: {
+              symbol: 'BTC',
+              isBuy: true,
+              size: '0.2',
+              orderType: 'limit',
+              price: '51000',
+            },
+          },
+          context: mockContext,
+        });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('sends the edit without waiting on a pending margin lock', async () => {
+        let releaseLock!: (lock: ReturnType<typeof lockedTo>) => void;
+        mockProvider.getMarginModeLock = vi.fn(
+          () =>
+            new Promise<ReturnType<typeof lockedTo>>((resolve) => {
+              releaseLock = resolve;
+            }),
+        );
+        mockProvider.editOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        const editing = tradingService.editOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            newOrder: {
+              symbol: 'BTC',
+              isBuy: true,
+              size: '0.2',
+              orderType: 'limit',
+              price: '51000',
+            },
+          },
+          context: mockContext,
+        });
+
+        await vi.waitFor(() =>
+          expect(mockProvider.editOrder).toHaveBeenCalled(),
+        );
+        releaseLock(lockedTo('cross'));
+        await editing;
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('loads the position margin type for TP/SL writes that omit the position', async () => {
+        mockGetPositions.mockResolvedValue([isolatedClosePosition]);
+        mockProvider.updatePositionTPSL.mockResolvedValue({ success: true });
+
+        await tradingService.updatePositionTPSL({
+          provider: mockProvider,
+          params: { symbol: 'BTC', takeProfitPrice: '55000' },
+          context: { ...mockContext, getPositions: mockGetPositions },
+        });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.RiskManagement).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['isolated', 'isolated']);
+      });
+
+      describe('batch events', () => {
+        const ethCross: Position = { ...mockClosePosition, symbol: 'ETH' };
+        const ethIsolated: Position = {
+          ...isolatedClosePosition,
+          symbol: 'ETH',
+        };
+        const batchResult = (symbols: string[]) => ({
+          success: true,
+          successCount: symbols.length,
+          failureCount: 0,
+          results: symbols.map((symbol, index) => ({
+            success: true,
+            orderId: `order-${index}`,
+            symbol,
+          })),
+        });
+
+        const batchCloseSummary = () =>
+          callsFor(PerpsAnalyticsEvent.PositionCloseTransaction).find(
+            (props) => props[PERPS_EVENT_PROPERTY.NUMBER_POSITIONS_CLOSED],
+          );
+        const batchCancelSummary = () =>
+          callsFor(PerpsAnalyticsEvent.OrderCancelTransaction).find(
+            (props) => props[PERPS_EVENT_PROPERTY.NUMBER_ORDERS_CANCELED],
+          );
+
+        const closeAll = async (positions: Position[]): Promise<void> => {
+          mockGetPositions.mockResolvedValue(positions);
+          (mockProvider.closePositions as Mock).mockResolvedValue(
+            batchResult(positions.map((position) => position.symbol)),
+          );
+          await tradingService.closePositions({
+            provider: mockProvider,
+            params: { closeAll: true },
+            context: { ...mockContext, getPositions: mockGetPositions },
+          });
+        };
+
+        const cancelAll = async (
+          orders: Order[],
+          positions: Position[],
+        ): Promise<void> => {
+          mockGetOpenOrders.mockResolvedValue(orders);
+          mockGetPositions.mockResolvedValue(positions);
+          (mockProvider.cancelOrders as Mock).mockResolvedValue(
+            batchResult(orders.map((order) => order.symbol)),
+          );
+          await tradingService.cancelOrders({
+            provider: mockProvider,
+            params: { cancelAll: true },
+            context: {
+              ...mockContext,
+              getOpenOrders: mockGetOpenOrders,
+              getPositions: mockGetPositions,
+            },
+            withStreamPause: mockWithStreamPause,
+          });
+        };
+
+        it('stamps the shared margin type on the batch close summary', async () => {
+          await closeAll([mockClosePosition, ethCross]);
+
+          expect(batchCloseSummary()).toStrictEqual(
+            expect.objectContaining({ margin_type: 'cross' }),
+          );
+        });
+
+        it('omits margin_type on a batch close summary that mixes margin types', async () => {
+          await closeAll([mockClosePosition, ethIsolated]);
+
+          expect(batchCloseSummary()).toBeDefined();
+          expect(batchCloseSummary()).not.toHaveProperty('margin_type');
+        });
+
+        it('drops a market whose position types disagree across venues', async () => {
+          await closeAll([
+            mockClosePosition,
+            { ...isolatedClosePosition, providerId: 'lighter' },
+          ]);
+
+          expect(batchCloseSummary()).not.toHaveProperty('margin_type');
+        });
+
+        it('stamps the shared margin type on the batch cancel summary', async () => {
+          await cancelAll(
+            [restingOrder('BTC', 'o-1'), restingOrder('ETH', 'o-2')],
+            [mockClosePosition, ethCross],
+          );
+
+          expect(batchCancelSummary()).toStrictEqual(
+            expect.objectContaining({ margin_type: 'cross' }),
+          );
+        });
+
+        it('omits margin_type on a batch cancel summary that mixes margin types', async () => {
+          await cancelAll(
+            [restingOrder('BTC', 'o-1'), restingOrder('ETH', 'o-2')],
+            [mockClosePosition, ethIsolated],
+          );
+
+          expect(batchCancelSummary()).toBeDefined();
+          expect(batchCancelSummary()).not.toHaveProperty('margin_type');
+        });
+
+        it('sends the batch cancel without waiting on a pending margin lock', async () => {
+          let releaseLock!: (lock: ReturnType<typeof lockedTo>) => void;
+          mockProvider.getMarginModeLock = vi.fn(
+            () =>
+              new Promise<ReturnType<typeof lockedTo>>((resolve) => {
+                releaseLock = resolve;
+              }),
+          );
+          mockGetOpenOrders.mockResolvedValue([restingOrder('BTC', 'o-1')]);
+          (mockProvider.cancelOrders as Mock).mockResolvedValue(
+            batchResult(['BTC']),
+          );
+
+          const cancelling = tradingService.cancelOrders({
+            provider: mockProvider,
+            params: { cancelAll: true },
+            context: { ...mockContext, getOpenOrders: mockGetOpenOrders },
+            withStreamPause: mockWithStreamPause,
+          });
+
+          await vi.waitFor(() =>
+            expect(mockProvider.cancelOrders).toHaveBeenCalled(),
+          );
+          releaseLock(lockedTo('isolated'));
+          await cancelling;
+
+          expect(batchCancelSummary()).toStrictEqual(
+            expect.objectContaining({ margin_type: 'isolated' }),
+          );
+        });
+
+        it('keeps the same symbol on two venues apart in a batch cancel', async () => {
+          mockProvider.getMarginModeLock = vi.fn(
+            async ({ providerId }: { providerId?: string }) =>
+              lockedTo(providerId === 'lighter' ? 'isolated' : 'cross'),
+          );
+          mockGetOpenOrders.mockResolvedValue([
+            { ...restingOrder('BTC', 'o-1'), providerId: 'hyperliquid' },
+            { ...restingOrder('BTC', 'o-2'), providerId: 'lighter' },
+          ]);
+          (mockProvider.cancelOrders as Mock).mockResolvedValue({
+            success: true,
+            successCount: 2,
+            failureCount: 0,
+            results: [
+              {
+                success: true,
+                orderId: 'o-1',
+                symbol: 'BTC',
+                providerId: 'hyperliquid',
+              },
+              {
+                success: true,
+                orderId: 'o-2',
+                symbol: 'BTC',
+                providerId: 'lighter',
+              },
+            ],
+          });
+
+          await tradingService.cancelOrders({
+            provider: mockProvider,
+            params: { cancelAll: true },
+            context: { ...mockContext, getOpenOrders: mockGetOpenOrders },
+            withStreamPause: mockWithStreamPause,
+          });
+
+          // Each venue is asked for its own lock, and the two modes disagree,
+          // so the summary has no single margin_type.
+          expect(mockProvider.getMarginModeLock).toHaveBeenCalledWith({
+            symbol: 'BTC',
+            providerId: 'lighter',
+          });
+          expect(batchCancelSummary()).toBeDefined();
+          expect(batchCancelSummary()).not.toHaveProperty('margin_type');
+        });
+      });
+
+      it('stamps the position margin type on the TP/SL risk events', async () => {
+        mockGetPositions.mockResolvedValue([mockClosePosition]);
+        mockProvider.updatePositionTPSL.mockResolvedValue({ success: true });
+
+        await tradingService.updatePositionTPSL({
+          provider: mockProvider,
+          params: {
+            symbol: 'BTC',
+            takeProfitPrice: '55000',
+            position: mockClosePosition,
+          },
+          context: { ...mockContext, getPositions: mockGetPositions },
+        });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.RiskManagement).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['cross', 'cross']);
+      });
+
+      it('stamps the position margin type on the flip events', async () => {
+        mockProvider.placeOrder.mockResolvedValue({ success: true });
+
+        await tradingService.flipPosition({
+          provider: mockProvider,
+          position: isolatedClosePosition,
+          context: mockContext,
+        });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.TradeTransaction).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['isolated', 'isolated']);
       });
     });
 

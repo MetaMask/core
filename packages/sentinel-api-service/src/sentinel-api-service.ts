@@ -10,12 +10,15 @@ import {
   ENDPOINT_NETWORK,
   ENDPOINT_NETWORKS,
   ENDPOINT_SMART_TRANSACTIONS,
+  ENDPOINT_VAULT_WHITELIST_SIGN,
   ENVIRONMENT_DOMAIN,
   NETWORK_STALE_TIME_MS,
   NETWORKS_STALE_TIME_MS,
   NETWORKS_SUBDOMAIN,
   RPC_METHOD_SEND_RELAY,
   RPC_METHOD_SIMULATE,
+  VAULT_WHITELIST_SIGN_INELIGIBLE_ERROR,
+  VAULT_WHITELIST_SIGN_TIMEOUT_MS,
   serviceName,
 } from './constants.js';
 import {
@@ -34,6 +37,7 @@ import {
   SentinelRelaySubmitResponseStruct,
   SentinelSimulationResponseStruct,
   SentinelSubmitTransactionsResponseStruct,
+  SentinelVaultWhitelistSignResponseStruct,
 } from './structs.js';
 import type {
   SentinelApiServiceMessenger,
@@ -57,6 +61,8 @@ import type {
   SentinelSmartTransactionResponse,
   SentinelSubmitTransactionsRequest,
   SentinelSubmitTransactionsResponse,
+  SentinelVaultWhitelistSignRequest,
+  SentinelVaultWhitelistSignResponse,
 } from './types.js';
 import { TRACES } from './types.js';
 
@@ -73,6 +79,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'submitRelayTransaction',
   'submitTransactions',
   'getSmartTransaction',
+  'getVaultWhitelistSignature',
 ] as const;
 
 /**
@@ -99,6 +106,8 @@ const MESSENGER_EXPOSED_METHODS = [
  * (`POST /v1/networks/{chainId}/cancel`). Not cached.
  * - {@link SentinelApiService.getBatchStatus} — smart-transaction status lookup
  * for several UUIDs (`GET /v1/networks/{chainId}/batchStatus`). Not cached.
+ * - {@link SentinelApiService.getVaultWhitelistSignature} — vault deposit signing
+ * (`POST /api/vault-whitelist-sign`). Not cached.
  *
  * Consumers derive higher-level concerns (whether a chain supports simulation
  * or relay, polling loops, etc.) from the raw endpoint responses.
@@ -549,6 +558,110 @@ export class SentinelApiService extends BaseDataService<
   }
 
   /**
+   * Requests a signature authorizing a vault deposit on the given chain.
+   *
+   * @param request - The chain, participants, and raw deposit amount.
+   * @returns The signature and deadline, or an ineligible result.
+   */
+  async getVaultWhitelistSignature(
+    request: SentinelVaultWhitelistSignRequest,
+  ): Promise<SentinelVaultWhitelistSignResponse> {
+    const signal = AbortSignal.timeout(VAULT_WHITELIST_SIGN_TIMEOUT_MS);
+    // The registry lookup and auth token do not take a signal, so race them too.
+    const timedOut = new Promise<never>((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason as Error), {
+        once: true,
+      }),
+    );
+    return await Promise.race([
+      this.#requestVaultWhitelistSignature(request, signal),
+      timedOut,
+    ]);
+  }
+
+  /**
+   * Performs the vault signature request for `getVaultWhitelistSignature`.
+   *
+   * @param request - The chain, participants, and raw deposit amount.
+   * @param signal - Aborts the request when the call times out.
+   * @returns The signature and deadline, or an ineligible result.
+   */
+  async #requestVaultWhitelistSignature(
+    request: SentinelVaultWhitelistSignRequest,
+    signal: AbortSignal,
+  ): Promise<SentinelVaultWhitelistSignResponse> {
+    const { chainId, sender, recipient, amount } = request;
+    const network = await this.#getRegistryEntry(chainId);
+    if (!network) {
+      throw new SentinelChainNotSupportedError(chainId);
+    }
+
+    const url = `${this.#buildUrl(network.network)}${ENDPOINT_VAULT_WHITELIST_SIGN}`;
+    // Signatures are single-use, so concurrent identical requests must not share one.
+    return await this.executeMutation({
+      mutationKey: [`${this.name}:getVaultWhitelistSignature`],
+      mutationFn: async (): Promise<SentinelVaultWhitelistSignResponse> => {
+        const headers = await this.#getHeaders();
+
+        log('getVaultWhitelistSignature', 'Request', url, request);
+
+        const response = await this.#fetch(url, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sender, recipient, amount }),
+          signal,
+        });
+        const data = await readJsonBody(response, signal);
+        if (!response.ok) {
+          // This 403 is the expected "not eligible" result, which callers
+          // route to the base vault, so it is returned rather than thrown.
+          if (
+            response.status === 403 &&
+            data &&
+            typeof data === 'object' &&
+            !Array.isArray(data) &&
+            data.error === VAULT_WHITELIST_SIGN_INELIGIBLE_ERROR
+          ) {
+            log('getVaultWhitelistSignature', 'Response', { eligible: false });
+            return { eligible: false };
+          }
+
+          const error = new HttpError(
+            response.status,
+            `Sentinel API: vault-whitelist-sign request failed with status '${response.status}'`,
+          );
+          if (data !== undefined) {
+            Object.assign(error, { data });
+          }
+          throw error;
+        }
+
+        const [error, payload] = validate(
+          data,
+          SentinelVaultWhitelistSignResponseStruct,
+        );
+        if (error) {
+          throw new SentinelApiResponseValidationError(
+            `Sentinel API: Malformed response from /api/vault-whitelist-sign endpoint: ${error.message}`,
+          );
+        }
+
+        // The signature is a single-use deposit authorization, so keep it out of logs.
+        log('getVaultWhitelistSignature', 'Response', {
+          eligible: true,
+          deadline: payload.deadline,
+        });
+
+        return {
+          eligible: true,
+          deadline: payload.deadline,
+          signature: payload.signature,
+        };
+      },
+    });
+  }
+
+  /**
    * Submits signed smart transactions via
    * `POST /v1/networks/{chainId}/submitTransactions`. Not cached.
    *
@@ -880,12 +993,19 @@ export class SentinelApiService extends BaseDataService<
  * not JSON, so a failed request can still surface its HTTP status.
  *
  * @param response - The response to read.
+ * @param signal - The signal used for the request, if any.
  * @returns The parsed JSON body, or undefined.
  */
-async function readJsonBody(response: Response): Promise<Json | undefined> {
+async function readJsonBody(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<Json | undefined> {
   try {
     return (await response.json()) as Json;
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
     return undefined;
   }
 }

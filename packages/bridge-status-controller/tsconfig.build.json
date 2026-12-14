@@ -51,6 +51,9 @@
       "path": "../money-account-controller/tsconfig.build.json"
     },
     {
+      "path": "../multichain-transactions-controller/tsconfig.build.json"
+    },
+    {
       "path": "../transaction-pay-controller/tsconfig.build.json"
     },
     {

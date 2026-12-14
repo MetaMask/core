@@ -19,15 +19,11 @@ export type NeoBankServiceGetAutorampAction = {
 };
 
 /**
- * Fetches autoramp accounts, following MoonPay `cursor` pages until the
- * list is complete.
+ * Fetches the caller's autoramp accounts, following MoonPay `cursor` pages
+ * until the list is complete. neobank-proxy scopes the list to the caller's
+ * customer from the verified JWT. Each request uses MoonPay's maximum
+ * `page_size`.
  *
- * Pass `customerId` to scope the list to one MoonPay customer. Omitting it
- * asks the proxy for the partner-wide list. Each request uses MoonPay's
- * maximum `page_size`.
- *
- * @param params - Optional filters.
- * @param params.customerId - MoonPay customer id.
  * @returns Remote snapshots for every page.
  */
 export type NeoBankServiceGetAutorampsAction = {
@@ -153,20 +149,18 @@ export type NeoBankServiceAttachAutorampQuoteAction = {
 };
 
 /**
- * Fetches a customer by partner external id via neobank-proxy
- * `GET /neobank/customers/{external_id}/external`.
+ * Fetches the caller's customer via neobank-proxy `GET /neobank/customers/me`,
+ * where the proxy resolves the caller from the verified JWT `sub`.
  *
- * @param externalId - Partner-assigned external customer id.
  * @returns Parsed proxy JSON response.
  */
-export type NeoBankServiceGetCustomerByExternalIdAction = {
-  type: `NeoBankService:getCustomerByExternalId`;
-  handler: NeoBankService['getCustomerByExternalId'];
+export type NeoBankServiceGetCustomerAction = {
+  type: `NeoBankService:getCustomer`;
+  handler: NeoBankService['getCustomer'];
 };
 
 /**
- * Resolves Iron's internal customer id via neobank-proxy customer lookup,
- * using the MetaMask canonical profile id as the partner `external_id`.
+ * Resolves Iron's internal customer id via neobank-proxy `GET /neobank/customers/me`.
  *
  * @returns Iron's internal customer id.
  */
@@ -176,17 +170,12 @@ export type NeoBankServiceGetMoonpayCustomerIdAction = {
 };
 
 /**
- * Lists the customer's bank-link microdeposits via neobank-proxy
- * `GET /neobank/customers/{customer_id}/microdeposits` (MoonPay
+ * Lists the caller's bank-link microdeposits via neobank-proxy
+ * `GET /neobank/customers/me/microdeposits` (MoonPay
  * `GET /api/customers/{id}/microdeposits`).
  *
- * The customer id is resolved through {@link getMoonpayCustomerId} at most
- * once per service instance; concurrent callers share the in-flight lookup
- * and a failed lookup is retried by the next call. A 404 (from the customer
- * lookup or the list) means there is no customer or no deposits yet and
- * resolves `[]`. Any other non-2xx response throws an {@link HttpError}. The
- * customer lookup is a single attempt: it does not go through the retry
- * policy.
+ * A 404 means there is no customer or no deposits yet and resolves `[]`.
+ * Any other non-2xx response throws an {@link HttpError}.
  *
  * @returns MoonPay microdeposits, unmodified.
  */
@@ -196,13 +185,12 @@ export type NeoBankServiceGetMicrodepositsAction = {
 };
 
 /**
- * Reads the customer's rail abilities via neobank-proxy
- * `GET /neobank/customers/{customer_id}/abilities` (MoonPay
+ * Reads the caller's rail abilities via neobank-proxy
+ * `GET /neobank/customers/me/abilities` (MoonPay
  * `GET /api/customers/{id}/abilities`).
  *
  * MoonPay rejects an autoramp create with a 422 when the rail it needs is not
- * `Active`, even for an `Active` customer. The customer id is resolved the
- * same way as in {@link getMicrodeposits}. Any non-2xx response, including a
+ * `Active`, even for an `Active` customer. Any non-2xx response, including a
  * 404 when there is no customer yet, throws an {@link HttpError}.
  *
  * @returns MoonPay customer abilities, unmodified.
@@ -214,10 +202,9 @@ export type NeoBankServiceGetCustomerAbilitiesAction = {
 
 /**
  * Checks whether a Monad Money Account address is already registered for the
- * given Iron customer.
+ * caller's Iron customer.
  *
- * @param params - Customer id and address to check.
- * @param params.customerId - Iron / MoonPay customer UUID.
+ * @param params - Address to check.
  * @param params.address - Money Account address.
  * @returns Active, disabled, or absent registration status.
  */
@@ -252,7 +239,7 @@ export type NeoBankServiceMethodActions =
   | NeoBankServiceCreateAutorampAction
   | NeoBankServiceGetAutorampQuoteForAutorampAction
   | NeoBankServiceAttachAutorampQuoteAction
-  | NeoBankServiceGetCustomerByExternalIdAction
+  | NeoBankServiceGetCustomerAction
   | NeoBankServiceGetMoonpayCustomerIdAction
   | NeoBankServiceGetMicrodepositsAction
   | NeoBankServiceGetCustomerAbilitiesAction

@@ -25,3 +25,19 @@ export function consentRecordsFromAcceptedList(
     )
     .map(({ key, version }) => ({ key, version }));
 }
+
+/**
+ * Whether recording session disclaimers failed because those document
+ * versions were already consented for the session (`409 Conflict`).
+ *
+ * @param error - The caught error.
+ * @returns `true` when the error is an HTTP 409.
+ */
+export function isConsentConflictError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    typeof (error as { httpStatus?: unknown }).httpStatus === 'number' &&
+    (error as { httpStatus: number }).httpStatus === 409
+  );
+}

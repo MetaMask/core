@@ -59,8 +59,15 @@ function macdPreset(colors: IndicatorColors | undefined): StudyPreset {
     overrides: {
       'MACD.color': palette.macd,
       'Signal.color': palette.signal,
+      // v30.1.0 MACD histogram palette has 4 slots driven by its colorer:
+      //   0 = above zero & rising,  1 = above zero & falling,
+      //   2 = below zero & rising,  3 = below zero & falling.
+      // Previously only 0/1 were set, so "above zero & falling" bars were
+      // painted with the negative color and 2/3 kept TV defaults.
       'Histogram.color.0': palette.histogramPositive,
-      'Histogram.color.1': palette.histogramNegative,
+      'Histogram.color.1': palette.histogramPositive,
+      'Histogram.color.2': palette.histogramNegative,
+      'Histogram.color.3': palette.histogramNegative,
     },
     paneTarget: 'sub',
   };
@@ -70,7 +77,9 @@ function rsiPreset(colors: IndicatorColors | undefined): StudyPreset {
   const palette = colors?.RSI ?? {};
   return {
     studyName: 'Relative Strength Index',
-    inputs: { in_0: 14 },
+    // v30.1.0 RSI input id is `length` (not positional `in_0`, which TV
+    // silently ignores).
+    inputs: { length: 14 },
     overrides: {
       'Plot.color': palette.plot,
       'hlines background.visible': false,
@@ -86,17 +95,10 @@ function bolPreset(colors: IndicatorColors | undefined): StudyPreset {
     inputs: { in_0: 20, in_1: 2 },
     overrides: {
       'Upper.color': palette.upper,
-      'Basis.color': palette.basis,
+      // v30.1.0 BB middle plot is titled "Median" (not "Basis").
+      'Median.color': palette.basis,
       'Lower.color': palette.lower,
     },
-  };
-}
-
-function ma200Preset(): StudyPreset {
-  return {
-    studyName: 'Moving Average',
-    inputs: { length: 200 },
-    overrides: {},
   };
 }
 
@@ -145,12 +147,11 @@ export function resolveStudyPreset(
       return rsiPreset(indicatorColors);
     case 'BOL':
       return bolPreset(indicatorColors);
-    case 'MA200':
-      return ma200Preset();
     case 'MA5':
     case 'MA10':
     case 'MA20':
     case 'MA50':
+    case 'MA200':
       return maVariantPreset(name, indicatorColors);
     default: {
       const preset = fallbackPreset(inputsOverride);
@@ -166,21 +167,26 @@ export function isSubPanePreset(preset: StudyPreset): boolean {
 
 /**
  * Creates the indicator study on the given chart, returning the studyId once
- * TradingView resolves the create promise.
+ * TradingView resolves the create promise. v30.1.0 `createStudy` resolves to
+ * `null` when the study could not be created — surface that as an error.
  *
  * @param chart - The active TradingView chart.
  * @param preset - The study preset describing name, inputs and overrides.
  * @returns A promise resolving to the created study id.
  */
-export function createIndicatorStudy(
+export async function createIndicatorStudy(
   chart: TVActiveChart,
   preset: StudyPreset,
 ): Promise<StudyId> {
-  return chart.createStudy(
+  const studyId = await chart.createStudy(
     preset.studyName,
     false,
     false,
     preset.inputs,
     preset.overrides,
   );
+  if (!studyId) {
+    throw new Error(`createStudy returned null for ${preset.studyName}`);
+  }
+  return studyId;
 }

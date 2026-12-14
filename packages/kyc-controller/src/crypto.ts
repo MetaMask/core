@@ -238,5 +238,5 @@ export async function decryptCredentials(
     );
   }
 
-  return aesGcmDecrypt(theirPublicKey, iv, ciphertext, ourPrivateKey);
+  return await aesGcmDecrypt(theirPublicKey, iv, ciphertext, ourPrivateKey);
 }

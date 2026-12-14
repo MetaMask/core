@@ -28,6 +28,9 @@
     },
     {
       "path": "../utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../eip-5792-middleware/tsconfig.lint.json"
     }
   ]
 }

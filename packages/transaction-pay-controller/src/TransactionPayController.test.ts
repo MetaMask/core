@@ -1,7 +1,7 @@
 /* eslint-disable no-new */
 
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -22,6 +22,7 @@ import type {
   TransactionPayControllerOptions,
   TransactionPaySourceAmount,
   TransactionPaymentToken,
+  TransactionPayRequiredToken,
   UpdateTransactionDataCallback,
 } from './types.js';
 import { getStrategyOrder } from './utils/feature-flags.js';
@@ -294,6 +295,36 @@ describe('TransactionPayController', () => {
         controller.state.transactionData[TRANSACTION_ID_MOCK]
           .isHyperliquidSource,
       ).toBe(true);
+    });
+
+    it('updates isTrueExactOutput in state', () => {
+      const controller = createController();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
+        config.isTrueExactOutput = true;
+      });
+
+      expect(
+        controller.state.transactionData[TRANSACTION_ID_MOCK].isTrueExactOutput,
+      ).toBe(true);
+    });
+
+    it('triggers a quotes update without a source amounts update when only isTrueExactOutput changes', () => {
+      const controller = createController();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, () => {
+        // no-op, just initializes
+      });
+
+      updateSourceAmountsMock.mockClear();
+      updateQuotesMock.mockClear();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
+        config.isTrueExactOutput = true;
+      });
+
+      expect(updateSourceAmountsMock).not.toHaveBeenCalled();
+      expect(updateQuotesMock).toHaveBeenCalledTimes(1);
     });
 
     it('updates paymentOverride in state', () => {
@@ -925,6 +956,24 @@ describe('TransactionPayController', () => {
       );
     });
 
+    it('routes a batch with a nested Lighter withdraw as a Lighter withdraw', () => {
+      createController();
+
+      messenger.call('TransactionPayController:getStrategy', {
+        id: TRANSACTION_ID_MOCK,
+        type: 'batch',
+        nestedTransactions: [{ type: 'perpsLighterWithdraw' }],
+      } as TransactionMeta);
+
+      expect(getStrategyOrderMock).toHaveBeenCalledWith(
+        messenger,
+        undefined,
+        undefined,
+        'perpsLighterWithdraw',
+        undefined,
+      );
+    });
+
     it('passes no payment token route args into feature flag fallback for a non-EVM payment token', async () => {
       const controller = createController();
 
@@ -951,6 +1000,118 @@ describe('TransactionPayController', () => {
         undefined,
         undefined,
       );
+    });
+
+    it('keeps the strategy order when isTrueExactOutput is set', async () => {
+      getStrategyOrderMock.mockReturnValue([
+        TransactionPayStrategy.Server,
+        TransactionPayStrategy.Relay,
+      ]);
+
+      const controller = createController();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
+        config.isTrueExactOutput = true;
+      });
+
+      const { getStrategies } = updateQuotesMock.mock.calls[0][0];
+
+      expect(getStrategies(TRANSACTION_META_MOCK)).toStrictEqual([
+        TransactionPayStrategy.Server,
+        TransactionPayStrategy.Relay,
+      ]);
+    });
+
+    it.each([
+      'lighter:mainnet/perps:usdc',
+      'hyperliq:mainnet/perps:usdc',
+    ] as const)(
+      'returns the server strategy for a post-quote transfer to the %s balance',
+      (assetId) => {
+        const controller = createController();
+
+        controller.updatePaymentToken({
+          transactionId: TRANSACTION_ID_MOCK,
+          assetId,
+        });
+
+        const { updateTransactionData } =
+          updatePaymentTokenMock.mock.calls[0][1];
+
+        updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+          data.isPostQuote = true;
+          data.paymentToken = {
+            ...NON_EVM_PAYMENT_TOKEN_MOCK,
+            assetId,
+          };
+        });
+
+        expect(
+          messenger.call(
+            'TransactionPayController:getStrategy',
+            TRANSACTION_META_MOCK,
+          ),
+        ).toBe(TransactionPayStrategy.Server);
+        expect(getStrategyOrderMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      'lighter:mainnet/perps:usdc',
+      'hyperliq:mainnet/perps:usdc',
+    ] as const)(
+      'returns the server strategy for a payment from the %s balance',
+      (assetId) => {
+        const controller = createController();
+
+        controller.updatePaymentToken({
+          transactionId: TRANSACTION_ID_MOCK,
+          assetId,
+        });
+
+        const { updateTransactionData } =
+          updatePaymentTokenMock.mock.calls[0][1];
+
+        updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+          data.paymentToken = { ...NON_EVM_PAYMENT_TOKEN_MOCK, assetId };
+        });
+
+        expect(
+          messenger.call(
+            'TransactionPayController:getStrategy',
+            TRANSACTION_META_MOCK,
+          ),
+        ).toBe(TransactionPayStrategy.Server);
+        expect(getStrategyOrderMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('returns the server strategy for a non-EVM required token', () => {
+      const controller = createController();
+
+      controller.updatePaymentToken({
+        transactionId: TRANSACTION_ID_MOCK,
+        assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+      });
+
+      const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.tokens = [
+          {
+            assetId:
+              'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501' as CaipAssetType,
+          } as TransactionPayRequiredToken,
+        ];
+      });
+
+      expect(
+        messenger.call(
+          'TransactionPayController:getStrategy',
+          TRANSACTION_META_MOCK,
+        ),
+      ).toBe(TransactionPayStrategy.Server);
+      expect(getStrategyOrderMock).not.toHaveBeenCalled();
     });
 
     it('passes fiat payment method ID into getStrategyOrder', async () => {

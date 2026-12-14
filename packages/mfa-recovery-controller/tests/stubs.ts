@@ -37,15 +37,15 @@ import type {
   Mutation,
   MutationPayload,
   MutationReceipt,
-  PendingOperation,
-  PendingOperationEncryptor,
   PoPChallenge,
   RecoveryEscrowProvider,
   RecoveryIdentifierAuthProvider,
   RecoveryLockProvider,
+  RecoveryTrustedIdentifierStore,
   GetRecoverySecretResponse,
   RegisterPayload,
   SeedlessAuthData,
+  TrustedIdentifier,
   UpdateIdentifiersPayload,
   UpdateRecoverySecretPayload,
   WrappedSecret,
@@ -167,6 +167,29 @@ export class StubRecoveryLockProvider implements RecoveryLockProvider {
 }
 
 /**
+ * In-memory trusted identifier list.
+ */
+export class StubTrustedIdentifierStore implements RecoveryTrustedIdentifierStore {
+  trusted: TrustedIdentifier[];
+
+  constructor(trusted: TrustedIdentifier[] = []) {
+    this.trusted = trusted;
+  }
+
+  async get(): Promise<TrustedIdentifier[]> {
+    return this.trusted;
+  }
+
+  async add(entry: TrustedIdentifier): Promise<void> {
+    this.trusted.push(entry);
+  }
+
+  async remove(entry: TrustedIdentifier): Promise<void> {
+    this.trusted = this.trusted.filter((item) => item !== entry);
+  }
+}
+
+/**
  * In-memory identifier IdP used in tests.
  */
 export class StubIdentifierAuthProvider implements RecoveryIdentifierAuthProvider {
@@ -258,8 +281,8 @@ export class StubEscrowProvider implements RecoveryEscrowProvider {
   readonly wrapPublicKey: Uint8Array;
 
   /**
-   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey},
-   * matching cubist WRAP_KEY vs RECEIPT_KEY.
+   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey}:
+   * the wrap key is X25519 and the receipt key is Ed25519.
    */
   readonly receiptPublicKey: Uint8Array;
 
@@ -861,18 +884,6 @@ export class StubEscrowProvider implements RecoveryEscrowProvider {
     );
   }
 }
-
-/**
- * JSON round-trip encryptor for tests. Production uses wallet secure storage.
- */
-export const passthroughEncryptor: PendingOperationEncryptor = {
-  async encrypt(operation: PendingOperation): Promise<string> {
-    return JSON.stringify(operation);
-  },
-  async decrypt(ciphertext: string): Promise<PendingOperation> {
-    return JSON.parse(ciphertext) as PendingOperation;
-  },
-};
 
 /**
  * @param identifier - Identifier to canonicalize.
