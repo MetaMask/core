@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** `DelegationFrameworkContracts` requires `AllowedCalldataEnforcer` and `ERC20PeriodTransferEnforcer` ([#11782](https://github.com/MetaMask/core/pull/11782))
   - A `@metamask/delegation-deployments` entry already includes them.
-- Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `bytesToHex`, `concatBytes`, `Hex`, `hexToBytes`, `hexToNumber`, `isObject`, `isStrictHexString`, `numberToBytes` and `stringToBytes` from them ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `bytesToHex`, `concatBytes`, `Hex`, `hexToBytes`, `hexToNumber`, `isObject`, `isStrictHexString`, `numberToBytes` and `stringToBytes` from them ([#12168](https://github.com/MetaMask/core/pull/12168))
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
 - Bump `@metamask/delegation-core` from `^2.2.1` to `^3.0.0` ([#12004](https://github.com/MetaMask/core/pull/12004))
 
