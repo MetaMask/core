@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
-- Bump `@noble/ciphers` from `^1.3.0` to `^2.4.0` ([#0000](https://github.com/MetaMask/core/pull/0000))
-- Bump `@noble/ciphers` from `^1.3.0` to `^2.4.0` ([#12138](https://github.com/MetaMask/core/pull/12138))
+- Bump `@noble/ciphers` from `^1.3.0` to `^2.5.0` ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Bump `@noble/ciphers` from `^1.3.0` to `^2.5.0` ([#12138](https://github.com/MetaMask/core/pull/12138))
 
 ## [13.0.1]
 
