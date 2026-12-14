@@ -23,8 +23,8 @@ export const MAP_CAIP_CURRENCIES: {
   // EOS mainnet (chainId = aca376f2...)
   eos: 'eos:aca376f2/slip44:194',
 
-  // XRP mainnet
-  xrp: 'xrpl:mainnet/slip44:144',
+  // XRP mainnet (CAIP-2 reference `0`; see https://namespaces.chainagnostic.org/xrpl/caip2)
+  xrp: 'xrpl:0/slip44:144',
 
   // Stellar Lumens mainnet
   xlm: 'stellar:pubnet/slip44:148',
