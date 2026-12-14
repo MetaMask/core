@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `assert` from it ([#11796](https://github.com/MetaMask/core/pull/11796), [#PR](https://github.com/MetaMask/core/pull/PR))
+- Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `assert` from it ([#11796](https://github.com/MetaMask/core/pull/11796), [#12171](https://github.com/MetaMask/core/pull/12171))
 - **BREAKING:** `NotificationServicesController:sendPerpPlaceOrderNotification` now calls `PerpNotificationsService:createPerpOrderNotification` through the messenger ([#11972](https://github.com/MetaMask/core/pull/11972))
   - `NotificationServicesControllerMessenger` now requires the `PerpNotificationsService:createPerpOrderNotification` action. Create a `PerpNotificationsService` and delegate that action to the controller's messenger.
 - The perp order notification request is no longer retried, and it now shares one circuit breaker across calls instead of creating a new policy on each call ([#11972](https://github.com/MetaMask/core/pull/11972))
