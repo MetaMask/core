@@ -11157,7 +11157,7 @@ describe('RampsController', () => {
             destination: { token: 'mUSD', blockchain: 'Monad' },
           },
           requested: {
-            sourceCurrency: 'eur',
+            sourceCurrency: 'EUR',
             destination: { token: 'USDC', blockchain: 'Monad' },
           },
         });
@@ -12247,6 +12247,53 @@ describe('RampsController', () => {
           expect(controller.state.vbaCustomerAbilities).toBeNull();
         },
       );
+    });
+
+    it('refreshes the route again after a profile switch resets the session attempt', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const unknownRouteRow = {
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        };
+        const route = {
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+        controller.addAutoramp(unknownRouteRow);
+        handlers.getAutoramps.mockResolvedValue([]);
+
+        await controller.hydrateVbaOnboarding(route);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+
+        // The next session belongs to another profile, so it is discarded and
+        // the once-per-session route refresh is armed again.
+        handlers.readSessionStatus.mockReturnValue({
+          ...approvedSession,
+          externalUserId: 'previous-identity',
+        });
+        expect(
+          await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' }),
+        ).toStrictEqual(emptySnapshot());
+
+        // The next session belongs to the signed-in profile again.
+        handlers.readSessionStatus.mockReturnValue(approvedSession);
+        controller.addAutoramp(unknownRouteRow);
+        handlers.getAutoramps.mockResolvedValue([unknownRouteRow]);
+
+        expect(await controller.hydrateVbaOnboarding(route)).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('does not let a discarded profile leave the next approved session ready or signed', async () => {

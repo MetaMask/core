@@ -4190,7 +4190,9 @@ export class RampsController extends BaseController<
     const fiatCode = readCreateAutorampFiatCode(request);
     const walletAddress = readCreateAutorampWalletAddress(request);
     const requestedRoute = {
-      sourceCurrency: fiatCode ?? undefined,
+      // Uppercase like `readAutorampSourceCurrency`, so the conflict error's
+      // `requested` fiat compares directly with the stored `existing` fiat.
+      sourceCurrency: fiatCode?.toUpperCase(),
       destination:
         readAutorampDestination(request.destination_currency) ??
         (fiatCode ? getDefaultAutorampDestination(fiatCode) : undefined),
