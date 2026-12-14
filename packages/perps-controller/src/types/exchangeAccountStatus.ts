@@ -11,6 +11,11 @@ import type { PerpsProviderType } from './provider.js';
  * clears it on account switch, network change, and provider reset.
  */
 
+/** The selected wallet's venue registration and, when applicable, master index. */
+export type ExchangeAccountStatus =
+  | { registered: true; accountIndex?: number }
+  | { registered: false };
+
 /**
  * Per-venue account registration status.
  *
@@ -25,13 +30,11 @@ import type { PerpsProviderType } from './provider.js';
  */
 export type ExchangeAccountStatusState =
   | { status: 'loading'; accountAddress: string }
-  | {
+  | (ExchangeAccountStatus & {
       status: 'ready';
       accountAddress: string;
-      registered: boolean;
-      accountIndex?: number;
       updatedAt: number;
-    }
+    })
   | { status: 'error'; accountAddress: string; errorCode: PerpsErrorCode };
 
 /** Selects which registered venue to refresh for the selected wallet. */

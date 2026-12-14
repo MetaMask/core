@@ -10323,8 +10323,8 @@ export class PerpsController extends BaseController<
           : PERPS_ERROR_CODES.UNKNOWN_ERROR,
       };
     }
-    // A newer refresh or stream emission owns its own entry, including
-    // overlapping requests for the same wallet.
+    // Only a newer refresh or observation from this venue can take over
+    // this entry, including overlapping requests for the same wallet.
     if (!ownsRefresh()) {
       return { status: 'skipped' };
     }
@@ -10404,7 +10404,7 @@ export class PerpsController extends BaseController<
             : getCaipAccountAddress(accountId);
         const subscriptionParams: SubscribeAccountParams = {
           ...params,
-          callback: (account, aggregate) => {
+          callback: (account, aggregate, sourceProviderId) => {
             const selectedAddress =
               this.activeProviderInstance === nextProvider &&
               streamAddress !== undefined
@@ -10464,7 +10464,13 @@ export class PerpsController extends BaseController<
                   for (const [providerId, entry] of Object.entries(
                     account.providerStates,
                   )) {
-                    if (!entry) {
+                    // Other venues' entries are cached for the combined total;
+                    // they are not new observations of balance or registration.
+                    if (
+                      !entry ||
+                      (sourceProviderId !== undefined &&
+                        providerId !== sourceProviderId)
+                    ) {
                       continue;
                     }
                     if (entry.status === 'available') {
@@ -10505,10 +10511,16 @@ export class PerpsController extends BaseController<
                   // A null total may still contain pending venues. For the
                   // same wallet, only explicit unavailability clears them.
                   for (const providerId of aggregate.unavailableProviders) {
-                    delete state.perpsBalances[providerId];
+                    if (
+                      sourceProviderId === undefined ||
+                      providerId === sourceProviderId
+                    ) {
+                      delete state.perpsBalances[providerId];
+                    }
                   }
                 } else {
-                  const directVenue = nextProvider.protocolId;
+                  const directVenue =
+                    sourceProviderId ?? nextProvider.protocolId;
                   if (isPerpsProviderType(directVenue)) {
                     delete state.perpsBalances[directVenue];
                   }

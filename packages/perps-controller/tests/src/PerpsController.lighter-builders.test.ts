@@ -10,7 +10,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  LIGHTER_BRIDGE_CONFIG,
   LIGHTER_L1_USDC_ASSET_INDEX,
   LIGHTER_USDC_ASSET_ID,
   LIGHTER_USDC_ASSET_INDEX,
@@ -30,6 +29,7 @@ import type {
   PerpsProviderType,
   PerpsControllerState,
 } from '../../src/index.js';
+import { AggregatedPerpsProvider } from '../../src/providers/AggregatedPerpsProvider.js';
 import { LighterProvider } from '../../src/providers/LighterProvider.js';
 import {
   createDeferred,
@@ -109,7 +109,7 @@ const boot = async (overrides: {
   isTestnet?: boolean;
   withLighter?: boolean;
   lighterBehavior?: VenueBehavior;
-  active?: PerpsProvider;
+  hyperliquidBehavior?: VenueBehavior;
   state?: Partial<PerpsControllerState>;
 }): Promise<{
   controller: TestablePerpsController;
@@ -183,16 +183,20 @@ const boot = async (overrides: {
           totalBalance: '200',
           exchangeAccountStatus: undefined,
         }),
+        ...overrides.hyperliquidBehavior,
       }),
     );
   }
   const { activeProvider = 'hyperliquid' } = overrides;
   controller.testSetProviders(
     providers,
-    overrides.active ??
-      (activeProvider === 'aggregated'
-        ? undefined
-        : providers.get(activeProvider)),
+    activeProvider === 'aggregated'
+      ? new AggregatedPerpsProvider({
+          providers,
+          defaultProvider: 'hyperliquid',
+          infrastructure: createMockInfrastructure(),
+        })
+      : providers.get(activeProvider),
   );
   controller.testMarkInitialized();
   return {
@@ -263,52 +267,45 @@ describe('Lighter deposit builders', () => {
     });
   });
 
-  it('builds first deposits against the testnet contracts, never mainnet', async () => {
+  it('rejects deposit and withdrawal confirmation builders on unsupported testnet', async () => {
     const { controller } = await boot({ isTestnet: true });
-    const descriptor = controller.getDepositDescriptor({
-      providerId: 'lighter',
-      accountAddress: ADDRESS,
-      amountUsdc: '25',
-      accountExists: false,
-    });
-    const { chainId, usdcContract, bridgeContract } =
-      LIGHTER_BRIDGE_CONFIG.testnet;
-    expect(descriptor.chainId).toBe(chainId);
-    expect(descriptor.calls.map((call) => call.to)).toStrictEqual([
-      usdcContract,
-      bridgeContract,
-    ]);
-    expect(descriptor.calls[0]?.data).toContain(
-      bridgeContract.toLowerCase().slice(2),
-    );
-  });
-
-  it('uses only testnet collateral for withdrawals and existing-account deposits', async () => {
-    const { controller } = await boot({ isTestnet: true });
-    const { chainId, assetId, usdcContract } = LIGHTER_BRIDGE_CONFIG.testnet;
-    const request = { providerId: 'lighter', amountUsdc: '10' } as const;
-    expect(
-      controller.getDepositDescriptor({
-        ...request,
-        accountAddress: ADDRESS,
-        accountExists: true,
-      }),
-    ).toMatchObject({
-      chainId,
-      requiredAsset: { address: usdcContract, assetId },
-    });
-    expect(
-      controller.getWithdrawRequiredAsset({
-        ...request,
-        tokenAddress: usdcContract.toLowerCase(),
-      }),
-    ).toMatchObject({
-      chainId,
-      requiredAsset: { address: usdcContract, assetId },
-    });
+    const providerId = 'lighter';
+    const amountUsdc = '25';
+    const error = PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE;
+    for (const accountExists of [false, true]) {
+      expect(() =>
+        controller.getDepositDescriptor({
+          providerId,
+          accountAddress: ADDRESS,
+          amountUsdc,
+          accountExists,
+        }),
+      ).toThrow(error);
+    }
     expect(() =>
-      controller.getWithdrawRequiredAsset({ ...request, tokenAddress: USDC }),
-    ).toThrow(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
+      controller.getWithdrawRequiredAsset({
+        providerId,
+        amountUsdc,
+        tokenAddress: USDC,
+      }),
+    ).toThrow(error);
+    expect(() =>
+      controller.updateDepositAmount({
+        providerId,
+        amountUsdc,
+        nestedCalls: [],
+      }),
+    ).toThrow(error);
+    expect(() =>
+      controller.isDepositAccountCreation({ providerId, nestedCalls: [] }),
+    ).toThrow(error);
+    expect(() =>
+      controller.getMaxDepositAmount({
+        providerId,
+        availableBalance: '0x17d7840',
+        accountExists: false,
+      }),
+    ).toThrow(error);
   });
 
   it.each([false, true])(
@@ -776,22 +773,21 @@ describe('Confirmed venue balances and registration', () => {
       const subscribeToAccount = vi.fn<PerpsProvider['subscribeToAccount']>(
         () => (): void => undefined,
       );
-      const active = makeStubProvider('aggregated', { subscribeToAccount });
       const { controller } = await boot({
         activeProvider: 'aggregated',
-        active,
-        lighterBehavior: { getAccountState: () => balance.promise },
+        hyperliquidBehavior: {
+          subscribeToAccount: () => (): void => undefined,
+        },
+        lighterBehavior: {
+          getAccountState: () => balance.promise,
+          subscribeToAccount,
+        },
       });
       const refresh = controller.refreshRegisteredVenueBalances();
       const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
       const live = { ...lightAccountState, withdrawableBalance: '195' };
       const [{ callback: emitAccount }] = subscribeToAccount.mock.calls[0];
-      emitAccount({
-        ...live,
-        providerStates: {
-          lighter: { status: 'available', providerId: 'lighter', state: live },
-        },
-      });
+      emitAccount(live);
       expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
         '195',
       );
@@ -813,8 +809,10 @@ describe('Confirmed venue balances and registration', () => {
     const subscribeToAccount = vi.fn<PerpsProvider['subscribeToAccount']>(
       () => (): void => undefined,
     );
-    const active = makeStubProvider('hyperliquid', { subscribeToAccount });
-    const { controller } = await boot({ active, lighterBehavior: {} });
+    const { controller } = await boot({
+      hyperliquidBehavior: { subscribeToAccount },
+      lighterBehavior: {},
+    });
     await controller.refreshRegisteredVenueBalances();
     const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
     const [{ callback: emitAccount }] = subscribeToAccount.mock.calls[0];
@@ -834,7 +832,6 @@ describe('Confirmed venue balances and registration', () => {
     const subscribeToAccount = vi.fn<PerpsProvider['subscribeToAccount']>(
       () => (): void => undefined,
     );
-    const active = makeStubProvider('hyperliquid', { subscribeToAccount });
     const getAccountState = vi
       .fn<PerpsProvider['getAccountState']>()
       .mockResolvedValueOnce({
@@ -850,7 +847,7 @@ describe('Confirmed venue balances and registration', () => {
         withdrawableBalance: '35',
       });
     const { controller } = await boot({
-      active,
+      hyperliquidBehavior: { subscribeToAccount },
       lighterBehavior: { getAccountState },
     });
     await controller.refreshRegisteredVenueBalances();
@@ -906,6 +903,65 @@ describe('Confirmed venue balances and registration', () => {
       '95',
     );
   });
+
+  it.each([
+    { cached: 'available', observations: [lightAccountState] },
+    { cached: 'unavailable', observations: [lightAccountState, null] },
+  ])(
+    'publishes a Lighter refresh despite HyperLiquid ticks (cached Lighter: $cached)',
+    async ({ observations }) => {
+      const snapshot = createDeferred<AccountState>();
+      const subscribeHyperLiquid = vi.fn<PerpsProvider['subscribeToAccount']>(
+        () => (): void => undefined,
+      );
+      const subscribeLighter = vi.fn<PerpsProvider['subscribeToAccount']>(
+        () => (): void => undefined,
+      );
+      const getAccountState = vi.fn(() => snapshot.promise);
+      const { controller } = await boot({
+        activeProvider: 'aggregated',
+        hyperliquidBehavior: { subscribeToAccount: subscribeHyperLiquid },
+        lighterBehavior: {
+          getAccountState,
+          subscribeToAccount: subscribeLighter,
+        },
+      });
+      const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
+      const [{ callback: emitHyperLiquid }] =
+        subscribeHyperLiquid.mock.calls[0];
+      const [{ callback: emitLighter }] = subscribeLighter.mock.calls[0];
+      const hlAccount = {
+        ...lightAccountState,
+        exchangeAccountStatus: undefined,
+      };
+      emitHyperLiquid({ ...hlAccount, totalBalance: '200' });
+      for (const observation of observations) {
+        emitLighter(observation);
+      }
+
+      const refresh = controller.refreshVenueAccount({ providerId: 'lighter' });
+      await vi.waitFor(() => expect(getAccountState).toHaveBeenCalledTimes(1));
+      emitHyperLiquid({ ...hlAccount, totalBalance: '210' });
+      snapshot.resolve({
+        ...lightAccountState,
+        totalBalance: '125',
+        withdrawableBalance: '120',
+      });
+      expect(await refresh).toMatchObject({ status: 'ready', accountIndex: 5 });
+
+      // Another HyperLiquid observation must neither overwrite the fresh
+      // balance with cached data nor clear it based on cached unavailability.
+      emitHyperLiquid({ ...hlAccount, totalBalance: '220' });
+      expect(controller.state.perpsBalances.lighter).toMatchObject({
+        totalBalance: '125',
+        withdrawableBalance: '120',
+      });
+      expect(controller.state.perpsBalances.hyperliquid?.totalBalance).toBe(
+        '220',
+      );
+      unsubscribe();
+    },
+  );
 
   it('reports a refresh as skipped when the direct stream clears its balance while the read is pending', async () => {
     const snapshot = createDeferred<AccountState>();

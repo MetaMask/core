@@ -39,7 +39,6 @@
   "DisconnectResult",
   "EditOrderParams",
   "EstimateCrossLiquidationParams",
-  "ExchangeAccountStatus",
   "ExpectedScaleLadder",
   "FeeCalculationParams",
   "FeeCalculationResult",

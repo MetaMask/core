@@ -1369,6 +1369,38 @@ describe('PerpsController', () => {
       expect(controller.state.perpsBalances.lighter).toBeUndefined();
     });
 
+    it('clears a nonzero balance on null from the single-venue wrapper', () => {
+      markControllerAsInitialized();
+      const providers = new Map<PerpsProviderType, PerpsProvider>([
+        ['hyperliquid', mockProvider],
+      ]);
+      controller.testSetProviders(providers);
+      controller.testSetActiveProvider(
+        new AggregatedPerpsProvider({
+          providers,
+          defaultProvider: 'hyperliquid',
+          infrastructure: mockInfrastructure as never,
+        }),
+      );
+      controller.testUpdate((state) => {
+        state.activeProvider = 'aggregated';
+      });
+      const callback = vi.fn();
+      controller.subscribeToAccount({ callback });
+      const [{ callback: emitHyperLiquid }] =
+        mockProvider.subscribeToAccount.mock.calls[0];
+
+      emitHyperLiquid(accountState('100'));
+      expect(controller.state.perpsBalances.hyperliquid?.totalBalance).toBe(
+        '100',
+      );
+
+      emitHyperLiquid(null);
+      expect(controller.state.accountState).toBeNull();
+      expect(controller.state.perpsBalances.hyperliquid).toBeUndefined();
+      expect(callback).toHaveBeenLastCalledWith(null);
+    });
+
     it("keeps a not-yet-reported venue's persisted balance entry until that venue reports", () => {
       setupAggregatedMode();
       controller.subscribeToAccount({ callback: vi.fn() });

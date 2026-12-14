@@ -26,6 +26,7 @@ import type {
   UpdateDepositAmountParams,
   WithdrawRequiredAssetParams,
 } from './depositBuilders.js';
+import type { ExchangeAccountStatus } from './exchangeAccountStatus.js';
 import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   CandleData,
@@ -2603,11 +2604,15 @@ export type SubscribeAvailableToTradeParams = {
 };
 
 export type SubscribeAccountParams = {
-  /** Aggregated streams include completeness metadata even when account is null,
-   * so consumers can distinguish pending venues from unavailable ones. */
+  /**
+   * Multi-venue streams include completeness metadata even for null accounts.
+   * The aggregation wrapper also identifies the venue that triggered the
+   * delivery; other venues in the aggregate are cached, not newly observed.
+   */
   callback: (
     account: AccountState | null,
     aggregate?: AccountAggregateMetadata,
+    sourceProviderId?: PerpsProviderType,
   ) => void;
   /**
    * Receives a failure to open the stream or to read its first value. The
@@ -3936,11 +3941,6 @@ export type GetAccountSupportParams = {
 
 /** Selects the venue whose registration should be checked. */
 export type GetExchangeAccountStatusParams = { providerId: PerpsProviderType };
-
-/** The selected wallet's venue registration and, when applicable, master index. */
-export type ExchangeAccountStatus =
-  | { registered: true; accountIndex?: number }
-  | { registered: false };
 
 /**
  * Selects the provider route whose withdrawal destination should be resolved.
@@ -5465,6 +5465,7 @@ export type {
 } from './hyperliquid-types.js';
 
 export type {
+  ExchangeAccountStatus,
   ExchangeAccountStatusState,
   RefreshVenueAccountParams,
   RefreshVenueAccountResult,

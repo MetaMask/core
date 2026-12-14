@@ -518,8 +518,8 @@ export function computeLighterMinOrderSize(
 /**
  * L1 bridge facts per network, as reported live by
  * `GET /api/v1/layer1BasicInfo` (contract addresses) and the venue docs
- * (minimums). Mainnet settles against Ethereum L1; testnet runs on a
- * venue-hosted devnet L1 (chain id 123456), so its route is informational.
+ * (minimums). Mainnet settles against Ethereum L1. The testnet entry is
+ * historical devnet data, not a supported bridge deployment.
  */
 export const LIGHTER_BRIDGE_CONFIG = {
   mainnet: {
