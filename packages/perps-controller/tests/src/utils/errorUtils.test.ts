@@ -168,6 +168,33 @@ describe('errorUtils', () => {
       ).toBe(true);
     });
 
+    it('returns true for the browser Chromium fetch failure wording', () => {
+      expect(isDeviceNetworkError(new TypeError('Failed to fetch'))).toBe(true);
+    });
+
+    it('returns true for the browser Firefox fetch failure wording', () => {
+      expect(
+        isDeviceNetworkError(
+          new TypeError('NetworkError when attempting to fetch resource'),
+        ),
+      ).toBe(true);
+    });
+
+    it('returns true for the browser Safari fetch failure wording', () => {
+      expect(isDeviceNetworkError(new TypeError('Load failed'))).toBe(true);
+    });
+
+    it('returns false for app-level "Failed to fetch ..." errors', () => {
+      expect(
+        isDeviceNetworkError(new Error('Failed to fetch related tags')),
+      ).toBe(false);
+      expect(
+        isDeviceNetworkError(
+          new Error('Failed to fetch dynamically imported module'),
+        ),
+      ).toBe(false);
+    });
+
     it('returns true for a bare offline connectivity error', () => {
       expect(
         isDeviceNetworkError(

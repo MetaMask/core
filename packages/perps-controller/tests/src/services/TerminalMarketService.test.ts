@@ -2045,5 +2045,56 @@ describe('TerminalMarketService', () => {
         }),
       );
     });
+
+    it.each([
+      ['the Chromium wording', new TypeError('Failed to fetch')],
+      [
+        'the Firefox wording',
+        new TypeError('NetworkError when attempting to fetch resource'),
+      ],
+      ['the Safari wording', new TypeError('Load failed')],
+      ['the market fetch timeout', new Error('Terminal API fetch timed out')],
+      [
+        'the global snapshot timeout',
+        new Error('Terminal global snapshot timed out'),
+      ],
+    ])('downgrades %s to debug logging instead of Sentry', (_label, error) => {
+      service.logError(error, 'getMarkets');
+
+      expect(mockDeps.logger.error).not.toHaveBeenCalled();
+      expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+        expect.stringContaining('[Perps suppressed connection error]'),
+      );
+      expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+        expect.stringContaining('TerminalMarketService.getMarkets'),
+      );
+    });
+
+    it.each([
+      [
+        'a non-2xx response',
+        new Error('Terminal API returned 503: Service Unavailable'),
+      ],
+      [
+        'a non-array body',
+        new Error('Terminal API returned non-array body: object'),
+      ],
+      [
+        'a failed schema validation',
+        new Error('Terminal global snapshot failed schema validation'),
+      ],
+      [
+        'an incomplete snapshot',
+        new Error('Terminal global snapshot is incomplete'),
+      ],
+    ])('still reports %s to Sentry', (_label, error) => {
+      service.logError(error, 'getMarketDataWithPrices.globalSnapshot');
+
+      expect(mockDeps.logger.error).toHaveBeenCalledWith(
+        error,
+        expect.anything(),
+      );
+      expect(mockDeps.debugLogger.log).not.toHaveBeenCalled();
+    });
   });
 });

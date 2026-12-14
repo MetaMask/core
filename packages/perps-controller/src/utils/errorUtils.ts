@@ -201,15 +201,28 @@ const CRONET_CONNECTIVITY_PATTERN = new RegExp(
 );
 
 /**
+ * Browser fetch rejections at the network level, one wording per engine.
+ * Matched exactly so app-level errors such as "Failed to fetch related
+ * tags" (a non-OK HTTP response) or "Failed to fetch dynamically imported
+ * module" keep reaching Sentry.
+ */
+const BROWSER_FETCH_NETWORK_ERROR_PATTERNS: readonly RegExp[] = [
+  /^(?:TypeError: )?Failed to fetch$/u, // Chromium
+  /^(?:TypeError: )?NetworkError when attempting to fetch resource$/u, // Firefox
+  /^Load failed$/u, // Safari / WebKit
+];
+
+/**
  * Patterns that identify transient device-side connectivity failures rather
  * than application bugs. They surface differently across transports (Android
- * Cronet via nitro-fetch, React Native default fetch, iOS URLSession), so we
- * match the substrings each of them emits.
+ * Cronet via nitro-fetch, React Native default fetch, iOS URLSession, browser
+ * fetch), so we match the substrings each of them emits.
  */
 const DEVICE_NETWORK_ERROR_PATTERNS: readonly RegExp[] = [
   // Chromium/Cronet (Android nitro-fetch) connectivity codes. TLS codes are
   // excluded separately, before this list is consulted.
   CRONET_CONNECTIVITY_PATTERN,
+  ...BROWSER_FETCH_NETWORK_ERROR_PATTERNS,
   // React Native default fetch (OkHttp / iOS). Note: "Failed to fetch" is
   // browser-only phrasing and is deliberately not matched, because providers
   // throw app-level errors like "Failed to fetch related tags" for non-OK
@@ -236,8 +249,11 @@ const DEVICE_NETWORK_ERROR_PATTERNS: readonly RegExp[] = [
  * The SDK wraps transport failures in its own errors (for example
  * `HttpRequestError: Unknown HTTP request error: ...`) and keeps the
  * original failure as `cause`, so the failure is matched anywhere in the
- * `cause` chain. TLS/certificate failures are excluded so they remain
- * reportable even when an outer message also mentions connectivity.
+ * `cause` chain. Browser fetch rejections ("Failed to fetch", "Load
+ * failed", ...) are matched by their exact engine wordings so app-level
+ * "Failed to fetch ..." errors stay reportable. TLS/certificate failures
+ * are excluded so they remain reportable even when an outer message also
+ * mentions connectivity.
  *
  * Only `Error` messages are classified; other thrown values have no
  * meaningful message to match.

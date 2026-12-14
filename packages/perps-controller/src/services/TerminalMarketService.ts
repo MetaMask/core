@@ -24,6 +24,7 @@ import {
   TERMINAL_API_CONFIG,
 } from '../constants/perpsConfig.js';
 import { buildMarketNumericValues } from '../internal/marketNumericValues.js';
+import { hasErrorInCauseChain } from '../services/causeChain.js';
 import type {
   MarketInfo,
   PerpsGlobalSnapshotRequest,
@@ -33,7 +34,11 @@ import type {
   TerminalAssetMetadata,
 } from '../types/index.js';
 import { MarketCategory } from '../types/index.js';
-import { ensureError } from '../utils/errorUtils.js';
+import {
+  ensureError,
+  isAbortError,
+  isDeviceNetworkError,
+} from '../utils/errorUtils.js';
 import { formatChange } from '../utils/marketDataTransform.js';
 import {
   clonePerpsMarketData,
@@ -50,6 +55,32 @@ const MINIMUM_EPOCH_MILLISECONDS = Date.UTC(2000, 0, 1);
 const DECIMAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 const NON_NEGATIVE_DECIMAL_PATTERN = /^(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 const DEX_PATTERN = /^(?:main|[a-z0-9][a-z0-9-]*)$/u;
+
+/**
+ * Abort reasons this service passes to `controller.abort` when its fetch
+ * timeout elapses. `logError` classifies them like the other device-side
+ * network failures: both Terminal endpoints are best-effort metadata reads
+ * whose callers fall back to provider data, so a slow or unreachable
+ * Terminal API is not actionable in Sentry.
+ */
+const MARKET_FETCH_TIMEOUT_REASON = 'Terminal API fetch timed out';
+const SNAPSHOT_FETCH_TIMEOUT_REASON = 'Terminal global snapshot timed out';
+
+/**
+ * Whether an error is one of this service's own fetch timeouts, anywhere in
+ * its `cause` chain.
+ *
+ * @param error - The caught error.
+ * @returns True when the error is a Terminal fetch timeout.
+ */
+function isTerminalFetchTimeout(error: unknown): boolean {
+  return hasErrorInCauseChain(
+    error,
+    (current) =>
+      current.message === MARKET_FETCH_TIMEOUT_REASON ||
+      current.message === SNAPSHOT_FETCH_TIMEOUT_REASON,
+  );
+}
 
 const isTrend = (value: unknown): value is [number, string][] =>
   Array.isArray(value) &&
@@ -215,7 +246,7 @@ export class TerminalMarketService {
     const url = marketDataUrl;
     const controller = new AbortController();
     const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal API fetch timed out')),
+      () => controller.abort(new Error(MARKET_FETCH_TIMEOUT_REASON)),
       TERMINAL_API_CONFIG.FetchTimeoutMs,
     );
 
@@ -317,7 +348,7 @@ export class TerminalMarketService {
   ): Promise<PerpsGlobalSnapshotResult> {
     const controller = new AbortController();
     const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal global snapshot timed out')),
+      () => controller.abort(new Error(SNAPSHOT_FETCH_TIMEOUT_REASON)),
       TERMINAL_API_CONFIG.FetchTimeoutMs,
     );
 
@@ -997,24 +1028,40 @@ export class TerminalMarketService {
   /**
    * Log a Terminal API error to Sentry without surfacing it to the user.
    *
+   * Device-side network failures (the browser's fetch rejections, offline
+   * and DNS-class errors, connection resets), expected aborts and this
+   * service's own fetch timeouts are downgraded to the debug logger: both
+   * Terminal endpoints are best-effort metadata reads whose callers fall
+   * back to provider data, so these are environment conditions rather than
+   * actionable defects. Real API failures (non-2xx responses, schema
+   * validation problems) still reach Sentry.
+   *
    * @param error - The caught error.
    * @param method - The calling method name for context.
    */
   logError(error: unknown, method: string): void {
-    this.#deps.logger.error(
-      ensureError(error, `TerminalMarketService.${method}`),
-      {
-        tags: { feature: PERPS_CONSTANTS.FeatureName, source: 'terminal-api' },
-        context: {
-          name: `TerminalMarketService.${method}`,
-          data: {
-            url: method.includes('globalSnapshot')
-              ? this.#deps.terminalApi?.globalSnapshotUrl
-              : (this.#deps.terminalApi?.marketDataUrl ??
-                this.#deps.terminalApiUrl),
-          },
+    const ensuredError = ensureError(error, `TerminalMarketService.${method}`);
+    if (
+      isDeviceNetworkError(error) ||
+      isAbortError(error) ||
+      isTerminalFetchTimeout(error)
+    ) {
+      this.#deps.debugLogger.log(
+        `[Perps suppressed connection error] TerminalMarketService.${method}: ${ensuredError.message}`,
+      );
+      return;
+    }
+    this.#deps.logger.error(ensuredError, {
+      tags: { feature: PERPS_CONSTANTS.FeatureName, source: 'terminal-api' },
+      context: {
+        name: `TerminalMarketService.${method}`,
+        data: {
+          url: method.includes('globalSnapshot')
+            ? this.#deps.terminalApi?.globalSnapshotUrl
+            : (this.#deps.terminalApi?.marketDataUrl ??
+              this.#deps.terminalApiUrl),
         },
       },
-    );
+    });
   }
 }
