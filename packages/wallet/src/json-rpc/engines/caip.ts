@@ -63,7 +63,8 @@ export function createCaipEngine({
         Parameters<typeof createMethodMiddleware>[0]['messenger']
       >,
       hooks: {
-        getCapabilities: rpcOptions?.getCapabilities ??
+        getCapabilities:
+          rpcOptions?.getCapabilities ??
           (async (): Promise<Record<Hex, Record<string, Json>>> => ({})),
       },
     }),
