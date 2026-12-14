@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
   - Transaction types (`TypedTransaction`, `TypedTxData`, etc.) now come from `@ethereumjs/tx` v10. Consumers must upgrade `@ethereumjs/tx` and `@ethereumjs/common` to v10 and migrate to its renamed API (e.g. `createTx` in place of `TransactionFactory.fromTxData`).
+  - Breaking changes in `@ethereumjs/tx` (5.4.0 to 10.1.3):
+    - 6.0.0-alpha.1: tx classes were renamed (`FeeMarketEIP1559Transaction` to `FeeMarket1559Tx`, `AccessListEIP2930Transaction` to `AccessList2930Tx`, `BlobEIP4844Transaction` to `Blob4844Tx`). Static constructors are now standalone functions, e.g. `TransactionFactory.fromTxData` to `createTx` and `TransactionFactory.fromSerializedData` to `createTxFromRLP`. `getBaseFee()` is now `getIntrinsicGas()` and `getDataFee()` is now `getDataGas()`. The default hardfork changed from Shanghai to Cancun.
+    - 10.0.0: `BaseTransaction` was removed, as were the `AccessListJSON` and `AuthorizationListJSON` properties (use `accessListBytesToJSON` and `authorizationListBytesToJSON`). `EOACode7702Transaction` was renamed to `EOACode7702Tx`. `ecsign` takes an `ecSignOpts` object instead of a plain `chainId`.
+    - 10.1.x: Node.js 18 is no longer supported. The EIP-7825 transaction gas limit cap is now validated.
+  - Breaking changes in `@ethereumjs/common` (4.4.0 to 10.1.3):
+    - 5.0.0-alpha.1: `Common.custom` is now `createCustomCommon`. The chain is passed as a config object (`Mainnet`) instead of the `Chain` enum, and `chainId` in chain configs is a string instead of a `BigInt`. The `customChains` option and `ttd` logic were removed, and the default hardfork changed from Shanghai to Cancun. Parameters are read without topics, e.g. `common.param('ecAddGas')`.
+    - 10.0.0: `common.events` now uses `eventemitter3` instead of the Node.js `EventEmitter`. Goerli support was removed.
 - Bump `@types/lodash` from `^4.17.27` to `^4.17.28` ([#11843](https://github.com/MetaMask/core/pull/11843))
 
 ## [12.1.0]

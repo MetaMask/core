@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Bump `@metamask/eth-hd-keyring` from `^16.0.1` to `^17.0.0`, `@metamask/eth-simple-keyring` from `^13.0.4` to `^14.0.0` and `@metamask/keyring-sdk` from `^4.3.1` to `^5.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
   - These releases use `@ethereumjs/tx` v10, so consumers must upgrade `@ethereumjs/common` and `@ethereumjs/tx` to v10.
+  - Breaking changes in `@ethereumjs/tx` (5.4.0 to 10.1.3):
+    - 6.0.0-alpha.1: tx classes were renamed (`FeeMarketEIP1559Transaction` to `FeeMarket1559Tx`, `AccessListEIP2930Transaction` to `AccessList2930Tx`, `BlobEIP4844Transaction` to `Blob4844Tx`). Static constructors are now standalone functions, e.g. `TransactionFactory.fromTxData` to `createTx` and `TransactionFactory.fromSerializedData` to `createTxFromRLP`. `getBaseFee()` is now `getIntrinsicGas()` and `getDataFee()` is now `getDataGas()`. The default hardfork changed from Shanghai to Cancun.
+    - 10.0.0: `BaseTransaction` was removed, as were the `AccessListJSON` and `AuthorizationListJSON` properties (use `accessListBytesToJSON` and `authorizationListBytesToJSON`). `EOACode7702Transaction` was renamed to `EOACode7702Tx`. `ecsign` takes an `ecSignOpts` object instead of a plain `chainId`.
+    - 10.1.x: Node.js 18 is no longer supported. The EIP-7825 transaction gas limit cap is now validated.
+  - Breaking changes in `@ethereumjs/common` (4.4.0 to 10.1.3):
+    - 5.0.0-alpha.1: `Common.custom` is now `createCustomCommon`. The chain is passed as a config object (`Mainnet`) instead of the `Chain` enum, and `chainId` in chain configs is a string instead of a `BigInt`. The `customChains` option and `ttd` logic were removed, and the default hardfork changed from Shanghai to Cancun. Parameters are read without topics, e.g. `common.param('ecAddGas')`.
+    - 10.0.0: `common.events` now uses `eventemitter3` instead of the Node.js `EventEmitter`. Goerli support was removed.
 - Bump `@metamask/keyring-sdk` from `^4.3.0` to `^4.3.1` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
