@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 /** The default `maxMessageAge` of the whitelist config: five minutes. */
 export const DEFAULT_MAX_MESSAGE_AGE = 5 * 60 * 1000;
