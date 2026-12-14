@@ -2,10 +2,19 @@
   "extends": "../../tsconfig.packages.json",
   "references": [
     {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../error-utils"
+    },
+    {
       "path": "../eth-json-rpc-provider"
     },
     {
       "path": "../json-rpc-engine"
+    },
+    {
+      "path": "../type-utils"
     },
     {
       "path": "../utils"

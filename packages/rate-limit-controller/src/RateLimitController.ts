@@ -5,7 +5,7 @@ import type {
 } from '@metamask/base-controller';
 import type { Messenger, ActionConstraint } from '@metamask/messenger';
 import { rpcErrors } from '@metamask/rpc-errors';
-import { getKnownPropertyNames } from '@metamask/utils';
+import { getKnownPropertyNames } from '@metamask/type-utils';
 
 /**
  * A rate-limited API endpoint.

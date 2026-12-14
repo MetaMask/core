@@ -1,6 +1,7 @@
-import { Json, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 
-import { JsonRpcMiddleware } from './JsonRpcEngine.js';
+import type { JsonRpcMiddleware } from './JsonRpcEngine.js';
 
 /**
  * Create a middleware function that adds `origin` to the request object.

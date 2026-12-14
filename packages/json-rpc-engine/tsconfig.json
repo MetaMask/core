@@ -12,6 +12,9 @@
       "path": "../messenger"
     },
     {
+      "path": "../type-utils"
+    },
+    {
       "path": "../utils"
     }
   ],

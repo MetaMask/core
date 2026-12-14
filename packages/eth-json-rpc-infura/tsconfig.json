@@ -12,6 +12,9 @@
       "path": "../json-rpc-engine"
     },
     {
+      "path": "../type-utils"
+    },
+    {
       "path": "../utils"
     }
   ],

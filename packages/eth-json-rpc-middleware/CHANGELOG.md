@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Add `@metamask/byte-utils` as a dependency, and import byte and hex helpers from it instead of `@metamask/utils` ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Add `@metamask/type-utils` as a dependency, and import type and assertion helpers from it instead of `@metamask/utils` ([#PR](https://github.com/MetaMask/core/pull/PR))
 - Bump `@metamask/eth-block-tracker` from `^16.0.0` to `^16.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/eth-json-rpc-provider` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))

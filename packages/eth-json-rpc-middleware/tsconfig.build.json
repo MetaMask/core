@@ -6,10 +6,16 @@
   },
   "references": [
     {
+      "path": "../byte-utils/tsconfig.build.json"
+    },
+    {
       "path": "../eth-block-tracker/tsconfig.build.json"
     },
     {
       "path": "../eth-json-rpc-provider/tsconfig.build.json"
+    },
+    {
+      "path": "../eth-sig-util/tsconfig.build.json"
     },
     {
       "path": "../json-rpc-engine/tsconfig.build.json"
@@ -18,10 +24,10 @@
       "path": "../message-manager/tsconfig.build.json"
     },
     {
-      "path": "../utils/tsconfig.build.json"
+      "path": "../type-utils/tsconfig.build.json"
     },
     {
-      "path": "../eth-sig-util/tsconfig.build.json"
+      "path": "../utils/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"],

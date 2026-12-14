@@ -2,10 +2,16 @@
   "extends": "../../tsconfig.packages.json",
   "references": [
     {
+      "path": "../byte-utils"
+    },
+    {
       "path": "../eth-block-tracker"
     },
     {
       "path": "../eth-json-rpc-provider"
+    },
+    {
+      "path": "../eth-sig-util"
     },
     {
       "path": "../json-rpc-engine"
@@ -14,10 +20,10 @@
       "path": "../message-manager"
     },
     {
-      "path": "../utils"
+      "path": "../type-utils"
     },
     {
-      "path": "../eth-sig-util"
+      "path": "../utils"
     }
   ],
   "include": ["../../types", "./src", "./test"]

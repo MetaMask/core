@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Add `@metamask/byte-utils` as a dependency, and import byte and hex helpers from it instead of `@metamask/utils` ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Add `@metamask/error-utils` as a dependency, and import error helpers from it instead of `@metamask/utils` ([#PR](https://github.com/MetaMask/core/pull/PR))
+
 ## [16.1.0]
 
 ### Added

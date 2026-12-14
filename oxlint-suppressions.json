@@ -2538,11 +2538,6 @@
       "count": 2
     }
   },
-  "packages/eth-json-rpc-middleware/src/block-tracker-inspector.test.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "packages/eth-json-rpc-middleware/src/block-tracker-inspector.ts": {
     "typescript/return-await": {
       "count": 1
@@ -3110,9 +3105,6 @@
     "no-throw-literal": {
       "count": 1
     },
-    "typescript/consistent-type-imports": {
-      "count": 3
-    },
     "vitest/no-conditional-in-test": {
       "count": 2
     }
@@ -3125,11 +3117,6 @@
   "packages/json-rpc-engine/src/createOriginMiddleware.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
-    }
-  },
-  "packages/json-rpc-engine/src/createOriginMiddleware.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 2
     }
   },
   "packages/json-rpc-engine/src/mergeMiddleware.test.ts": {
