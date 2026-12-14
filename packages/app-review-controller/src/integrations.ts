@@ -224,7 +224,7 @@ export function subscribeAppReviewIntegrations({
 
   messenger.subscribe(
     'RampsController:orderStatusChanged',
-    ({ order }: { order: RampsOrder }) => {
+    ({ order }: { order: RampsOrder; previousStatus: string }) => {
       const normalizedOrderType = order.orderType?.toUpperCase();
       let orderType: 'BUY' | 'SELL' | undefined;
       if (normalizedOrderType === 'BUY' || normalizedOrderType === 'DEPOSIT') {

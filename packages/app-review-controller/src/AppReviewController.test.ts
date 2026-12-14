@@ -1,5 +1,11 @@
+import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { MockAnyNamespace } from '@metamask/messenger';
+import {
+  TransactionStatus,
+  TransactionType,
+} from '@metamask/transaction-controller';
+import type { TransactionMeta } from '@metamask/transaction-controller';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -134,6 +140,40 @@ describe('AppReviewController', () => {
         hasRated: false,
       });
       expect(stateA).not.toBe(stateB);
+    });
+  });
+
+  describe('constructor event subscriptions', () => {
+    it('records triggers and blockers from delegated messenger events', () => {
+      const { controller, rootMessenger } = createController();
+
+      rootMessenger.publish('TransactionController:transactionStatusUpdated', {
+        transactionMeta: {
+          id: 'wired-tx-1',
+          origin: ORIGIN_METAMASK,
+          type: TransactionType.simpleSend,
+          status: TransactionStatus.confirmed,
+        } as TransactionMeta,
+      });
+
+      expect(controller.state.successCount).toBe(1);
+      expect(controller.state.pendingTrigger?.trigger).toBe(
+        AppReviewTrigger.SendConfirmed,
+      );
+
+      rootMessenger.publish('TransactionController:transactionStatusUpdated', {
+        transactionMeta: {
+          id: 'wired-tx-2',
+          origin: ORIGIN_METAMASK,
+          type: TransactionType.simpleSend,
+          status: TransactionStatus.failed,
+        } as TransactionMeta,
+      });
+
+      expect(controller.state.pendingTrigger).toBeNull();
+      expect(
+        controller.state.blockerExpiries[AppReviewBlocker.TransactionFailed],
+      ).toBeGreaterThan(currentTime);
     });
   });
 

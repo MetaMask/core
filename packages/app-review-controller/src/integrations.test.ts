@@ -3,6 +3,7 @@ import type { BridgeStatusControllerState } from '@metamask/bridge-status-contro
 import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { MockAnyNamespace } from '@metamask/messenger';
+import { RampsOrderStatus } from '@metamask/ramps-controller';
 import type { RampsOrder } from '@metamask/ramps-controller';
 import {
   TransactionStatus,
@@ -10,6 +11,7 @@ import {
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import { AppReviewBlocker, AppReviewTrigger } from './constants.js';
 import {
@@ -19,6 +21,7 @@ import {
   handleTransactionFailedOrDropped,
   subscribeAppReviewIntegrations,
 } from './integrations.js';
+import type { AppReviewIntegrationActions } from './integrations.js';
 import { APP_REVIEW_CONTROLLER_NAME } from './types.js';
 import type {
   AppReviewControllerActions,
@@ -28,12 +31,12 @@ import type {
 } from './types.js';
 
 function createActions(): {
-  recordTrigger: ReturnType<typeof vi.fn>;
-  recordBlocker: ReturnType<typeof vi.fn>;
-} {
+  recordTrigger: Mock<AppReviewIntegrationActions['recordTrigger']>;
+  recordBlocker: Mock<AppReviewIntegrationActions['recordBlocker']>;
+} & AppReviewIntegrationActions {
   return {
-    recordTrigger: vi.fn(),
-    recordBlocker: vi.fn(),
+    recordTrigger: vi.fn<AppReviewIntegrationActions['recordTrigger']>(),
+    recordBlocker: vi.fn<AppReviewIntegrationActions['recordBlocker']>(),
   };
 }
 
@@ -194,6 +197,10 @@ describe('app-review integrations', () => {
         actions,
       );
       handleBridgeStatusUpdate(
+        { id: 'bridge-3', status: StatusTypes.PENDING },
+        actions,
+      );
+      handleBridgeStatusUpdate(
         { id: '', status: StatusTypes.COMPLETE },
         actions,
       );
@@ -205,6 +212,8 @@ describe('app-review integrations', () => {
       expect(actions.recordBlocker).toHaveBeenCalledWith(
         AppReviewBlocker.BridgeOrSwapFailure,
       );
+      expect(actions.recordTrigger).toHaveBeenCalledTimes(1);
+      expect(actions.recordBlocker).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -308,22 +317,99 @@ describe('app-review integrations', () => {
         order: {
           id: 'order-deposit-1',
           orderType: 'DEPOSIT',
-          status: 'COMPLETED',
+          status: RampsOrderStatus.Completed,
         } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          id: 'order-buy-1',
+          orderType: 'BUY',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
       });
       rootMessenger.publish('RampsController:orderStatusChanged', {
         order: {
           id: 'order-sell-1',
           orderType: 'SELL',
-          status: 'COMPLETED',
+          status: RampsOrderStatus.Completed,
         } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          orderType: 'BUY',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          id: 'order-unknown-1',
+          orderType: 'UNKNOWN',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
       });
 
       expect(actions.recordTrigger).toHaveBeenCalledWith({
         trigger: AppReviewTrigger.BuyCompleted,
         dedupeKey: 'ramps:order-deposit-1',
       });
-      expect(actions.recordTrigger).toHaveBeenCalledTimes(3);
+      expect(actions.recordTrigger).toHaveBeenCalledWith({
+        trigger: AppReviewTrigger.BuyCompleted,
+        dedupeKey: 'ramps:order-buy-1',
+      });
+      expect(actions.recordTrigger).toHaveBeenCalledWith({
+        trigger: AppReviewTrigger.BuyCompleted,
+        dedupeKey: 'ramps:order-unknown-1',
+      });
+      expect(actions.recordTrigger).toHaveBeenCalledTimes(5);
+    });
+
+    it('covers bridge fallback branches for missing txHistory and txMetaId', () => {
+      const { rootMessenger, messenger } = createIntegrationMessenger();
+      const actions = createActions();
+
+      subscribeAppReviewIntegrations({ messenger, actions });
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        {} as BridgeStatusControllerState,
+        [],
+      );
+
+      const pendingWithoutTxMetaId = {
+        txHistory: {
+          'bridge-fallback-id': {
+            status: { status: StatusTypes.PENDING },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+      const completedWithoutTxMetaId = {
+        txHistory: {
+          'bridge-fallback-id': {
+            status: { status: StatusTypes.COMPLETE },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        pendingWithoutTxMetaId,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedWithoutTxMetaId,
+        [],
+      );
+
+      expect(actions.recordTrigger).toHaveBeenCalledWith({
+        trigger: AppReviewTrigger.BridgeCompleted,
+        dedupeKey: 'bridge:bridge-fallback-id',
+      });
     });
 
     it('ignores pre-existing terminal bridge entries on first stateChange after restart', () => {
