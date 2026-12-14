@@ -58,7 +58,7 @@
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/eth-hd-keyring": "^16.0.1",
     "@metamask/eth-sig-util": "^11.0.0",
-    "@metamask/eth-simple-keyring": "^13.0.4",
+    "@metamask/eth-simple-keyring": "^14.0.0",
     "@metamask/keyring-api": "^24.4.0",
     "@metamask/keyring-internal-api": "^12.2.0",
     "@metamask/keyring-sdk": "^4.3.1",
