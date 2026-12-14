@@ -1,6 +1,6 @@
 import {
   LEANSPHINCS_VERIFIER,
-  MLDSA44_VERIFIER,
+  MLDSA65_VERIFIER,
   SLHDSA_VERIFIER,
   getProtocolVerifierGas,
 } from '@ethereumjs/tx-v10';
@@ -8,7 +8,7 @@ import { add0x, bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
-import type { FrameProof } from './frame.js';
+import type { FrameProof } from './eip8141.js';
 
 /** EIP-8141 protocol verifier of a post-quantum signature algorithm. */
 type PQVerifier = {
@@ -31,31 +31,40 @@ type PQVerifier = {
  * algorithm in the PQ account factory and the PQ EIP-7702 DeleGator.
  */
 const PQ_ALGORITHM_IDS_BY_KEYRING_TYPE: Record<string, number> = {
-  'ML-DSA-44 Keyring': 1,
+  'ML-DSA-65 Keyring': 1,
   'leanSPHINCS Keyring': 2,
   'SLH-DSA-SHA2-128s Keyring': 3,
 };
 
 /** Protocol verifiers of the post-quantum algorithms, keyed by keyring type. */
 const PQ_VERIFIERS_BY_KEYRING_TYPE: Record<string, PQVerifier> = {
-  'ML-DSA-44 Keyring': {
+  'ML-DSA-65 Keyring': {
     isKeyHashed: true,
     isPublicKeyInProof: true,
-    signatureLength: 2420,
-    verifier: MLDSA44_VERIFIER as Hex,
+    signatureLength: 3309,
+    verifier: MLDSA65_VERIFIER,
   },
   'leanSPHINCS Keyring': {
     isKeyHashed: true,
     isPublicKeyInProof: true,
     signatureLength: 5646,
-    verifier: LEANSPHINCS_VERIFIER as Hex,
+    verifier: LEANSPHINCS_VERIFIER,
   },
   'SLH-DSA-SHA2-128s Keyring': {
     isKeyHashed: false,
     isPublicKeyInProof: false,
     signatureLength: 7856,
-    verifier: SLHDSA_VERIFIER as Hex,
+    verifier: SLHDSA_VERIFIER,
   },
+};
+
+/**
+ * Monad FLEX_AUTH scheme IDs of the post-quantum algorithms of Monad native
+ * accounts, keyed by the type of the keyring holding their keys.
+ */
+const MONAD_SCHEME_IDS_BY_KEYRING_TYPE: Record<string, number> = {
+  'ML-DSA-65 Monad Keyring': 1,
+  'SLH-DSA-SHA2-128s Monad Keyring': 2,
 };
 
 /** Warm access charge of the verifier at PROOF frame entry. */
@@ -64,7 +73,7 @@ const PROOF_FRAME_ACCESS_GAS = 100;
 /**
  * Get the on-chain ID of the post-quantum signature algorithm of a keyring.
  *
- * @param keyringType - Keyring type, e.g. `ML-DSA-44 Keyring`.
+ * @param keyringType - Keyring type, e.g. `ML-DSA-65 Keyring`.
  * @returns Algorithm ID.
  * @throws If the keyring type is unsupported.
  */
@@ -99,6 +108,47 @@ export function getPQKeyringType(id: number): string | undefined {
  */
 export function isPQKeyringType(keyringType: string): boolean {
   return keyringType in PQ_ALGORITHM_IDS_BY_KEYRING_TYPE;
+}
+
+/**
+ * Get the Monad FLEX_AUTH scheme ID of a keyring's keys.
+ *
+ * @param keyringType - Keyring type.
+ * @returns Scheme ID, or undefined if not a Monad post-quantum keyring.
+ */
+export function getMonadSchemeId(keyringType: string): number | undefined {
+  return MONAD_SCHEME_IDS_BY_KEYRING_TYPE[keyringType];
+}
+
+/**
+ * Whether a keyring holds the keys of Monad native post-quantum accounts.
+ *
+ * @param keyringType - Keyring type.
+ * @returns True if the keyring type is a Monad post-quantum keyring.
+ */
+export function isMonadPQKeyringType(keyringType: string): boolean {
+  return keyringType in MONAD_SCHEME_IDS_BY_KEYRING_TYPE;
+}
+
+/**
+ * Get the protocol verifier gas of a post-quantum keyring's algorithm, also
+ * charged by its Base precompile.
+ *
+ * @param keyringType - Keyring type.
+ * @returns Gas.
+ */
+export function getPQVerifierGas(keyringType: string): number {
+  return getProtocolVerifierGas(getVerifier(keyringType).verifier) ?? 0;
+}
+
+/**
+ * Get the signature length of a post-quantum keyring's algorithm.
+ *
+ * @param keyringType - Keyring type.
+ * @returns Signature length in bytes.
+ */
+export function getPQSignatureLength(keyringType: string): number {
+  return getVerifier(keyringType).signatureLength;
 }
 
 /**
@@ -159,9 +209,7 @@ export function getPQProof({
  * @returns Gas limit.
  */
 export function getPQProofFrameGas(keyringType: string): number {
-  const { verifier } = getVerifier(keyringType);
-
-  return (getProtocolVerifierGas(verifier) ?? 0) + PROOF_FRAME_ACCESS_GAS;
+  return getPQVerifierGas(keyringType) + PROOF_FRAME_ACCESS_GAS;
 }
 
 /**

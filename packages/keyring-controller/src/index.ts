@@ -14,9 +14,8 @@ export type {
   KeyringControllerRemoveAccountAction,
   KeyringControllerSignMessageAction,
   KeyringControllerSignEip7702AuthorizationAction,
-  KeyringControllerGetFramePublicKeyAction,
-  KeyringControllerLinkFrameAccountAction,
-  KeyringControllerSignFrameTransactionHashAction,
+  KeyringControllerGetSigningPublicKeyAction,
+  KeyringControllerSignTransactionHashAction,
   KeyringControllerSignPersonalMessageAction,
   KeyringControllerSignTransactionAction,
   KeyringControllerSignTypedMessageAction,
@@ -41,7 +40,7 @@ export type {
 } from './KeyringController-method-action-types.js';
 export type * from './types.js';
 export * from './lean-sphincs-keyring/index.js';
-export * from './ml-dsa-44-keyring/index.js';
+export * from './ml-dsa-65-keyring/index.js';
 export * from './slh-dsa-keyring/index.js';
 export { deriveErc8499KeySeed, deriveErc8499Root } from './erc-8499.js';
 export type { Erc8499KeySeedOptions } from './erc-8499.js';

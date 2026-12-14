@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionControllerMessenger } from '../TransactionController.js';
 import type { TransactionMeta } from '../types.js';
-import { buildFrameTransaction, signFrameTransaction } from './frame.js';
-import { getPQ7702Account } from './pq-7702-account.js';
+import { buildFrameTransaction, signFrameTransaction } from './eip8141.js';
+import { getPQ7702Account } from './metamask-sca.js';
 import { rpcRequest } from './provider.js';
 
 vi.mock('./provider.js');
@@ -20,7 +20,7 @@ const PUBLIC_KEY_MOCK: Hex = `0x${'12'.repeat(36)}`;
 const SIGNATURE_MOCK: Hex = `0x${'ab'.repeat(5646)}`;
 
 describe('Frame utils', () => {
-  const account = getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE);
+  const account = getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE, CHAIN_ID_MOCK);
 
   describe('buildFrameTransaction', () => {
     it('places PROOF frames with placeholder proofs before the validation frames', () => {
@@ -55,7 +55,7 @@ describe('Frame utils', () => {
     beforeEach(() => {
       vi.mocked(rpcRequest).mockResolvedValue('0x1');
       call.mockImplementation(async (action: string) =>
-        action === 'KeyringController:getFramePublicKey'
+        action === 'KeyringController:getSigningPublicKey'
           ? PUBLIC_KEY_MOCK
           : SIGNATURE_MOCK,
       );
@@ -98,7 +98,7 @@ describe('Frame utils', () => {
       );
       expect(bytesToHex(signed.hash())).toBe(hash);
       expect(call).toHaveBeenCalledWith(
-        'KeyringController:signFrameTransactionHash',
+        'KeyringController:signTransactionHash',
         { from: FROM_MOCK, hash: bytesToHex(signed.sigHash()) },
       );
     });

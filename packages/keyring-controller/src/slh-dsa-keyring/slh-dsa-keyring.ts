@@ -1,10 +1,13 @@
 import { slh_dsa_sha2_128s as slhDsaSha2128s } from '@noble/post-quantum/slh-dsa.js';
 
 import type { PQSignatureAlgorithm } from '../pq-keyring/index.js';
-import { PQKeyring } from '../pq-keyring/index.js';
+import { PQKeyring, getMonadAccountAddress } from '../pq-keyring/index.js';
 
 /** SLH-DSA-SHA2-128s keyring type. */
 export const SLH_DSA_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Keyring';
+
+/** SLH-DSA-SHA2-128s keyring type of Monad native accounts. */
+export const SLH_DSA_MONAD_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Monad Keyring';
 
 /** SLH-DSA-SHA2-128s algorithm name. */
 export const SLH_DSA_NAME = 'SLH-DSA-SHA2-128s';
@@ -34,6 +37,29 @@ export class SLHDSAKeyring extends PQKeyring {
       algorithm: SLH_DSA_SHA2_128S,
       authenticator: SLH_DSA_AUTHENTICATOR,
       type: SLH_DSA_KEYRING_TYPE,
+    });
+  }
+}
+
+/** Monad FLEX_AUTH scheme ID of SLH-DSA-SHA2-128s. */
+export const SLH_DSA_MONAD_SCHEME_ID = 2;
+
+/**
+ * Post-quantum keyring using SLH-DSA-SHA2-128s for Monad native accounts,
+ * whose addresses commit to the FLEX_AUTH scheme and key.
+ */
+export class SLHDSAMonadKeyring extends PQKeyring {
+  static type = SLH_DSA_MONAD_KEYRING_TYPE;
+
+  constructor() {
+    super({
+      algorithm: SLH_DSA_SHA2_128S,
+      getAddress: (publicKey) =>
+        getMonadAccountAddress({
+          publicKey,
+          schemeId: SLH_DSA_MONAD_SCHEME_ID,
+        }),
+      type: SLH_DSA_MONAD_KEYRING_TYPE,
     });
   }
 }

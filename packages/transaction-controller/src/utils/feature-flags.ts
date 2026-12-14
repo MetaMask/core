@@ -3,10 +3,8 @@ import type { Hex } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
-import {
-  PQ_7702_ACCOUNT_CONFIG,
-  getPQ7702DelegatorAddress,
-} from './pq-7702-account.js';
+import { getPQ7702DelegatorAddress } from './metamask-sca.js';
+import { PQ_CHAINS } from './pq-chain.js';
 import { isValidSignature } from './signature.js';
 import { padHexToEvenLength } from './utils.js';
 
@@ -635,5 +633,7 @@ function getFeatureFlags(
  * @returns Chain IDs.
  */
 function getPQ7702Chains(): Hex[] {
-  return Object.keys(PQ_7702_ACCOUNT_CONFIG.delegatorAddresses) as Hex[];
+  return (Object.keys(PQ_CHAINS) as Hex[]).filter((chainId) =>
+    Boolean(getPQ7702DelegatorAddress(chainId)),
+  );
 }

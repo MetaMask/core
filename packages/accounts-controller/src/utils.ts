@@ -62,14 +62,20 @@ export function keyringTypeToName(keyringType: string): string {
     case KeyringTypes.mpc: {
       return 'MPC';
     }
-    case 'ML-DSA-44 Keyring': {
-      return 'ML-DSA-44';
+    case 'ML-DSA-65 Keyring': {
+      return 'ML-DSA-65';
     }
     case 'leanSPHINCS Keyring': {
       return 'leanSPHINCS';
     }
     case 'SLH-DSA-SHA2-128s Keyring': {
       return 'SLH-DSA';
+    }
+    case 'ML-DSA-65 Monad Keyring': {
+      return 'Monad ML-DSA-65';
+    }
+    case 'SLH-DSA-SHA2-128s Monad Keyring': {
+      return 'Monad SLH-DSA';
     }
     default: {
       throw new Error(`Unknown keyring ${keyringType}`);

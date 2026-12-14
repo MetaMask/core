@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 
-import type { AccessList } from '@ethereumjs/tx';
+import type { AccessList, TypedTxData } from '@ethereumjs/tx';
 import type { AccountsController } from '@metamask/accounts-controller';
 import type { GasFeeState } from '@metamask/gas-fee-controller';
 import type { NetworkClientId } from '@metamask/network-controller';
@@ -1590,6 +1590,80 @@ export type GasFeeFlow = {
    * @returns The gas fee flow response containing the gas fee estimates.
    */
   getGasFees: (request: GasFeeFlowRequest) => Promise<GasFeeFlowResponse>;
+};
+
+/** Key signing a transaction. */
+export type TransactionSigner = {
+  /**
+   * Whether the sender is an EOA, rather than an account of the keyring,
+   * such as an EOA that registered the keyring's key as its EIP-8130
+   * Keystore actor.
+   */
+  isEOA: boolean;
+
+  /**
+   * Type of the keyring signing the transaction, or undefined if the sender
+   * is not an account of the wallet's keyrings.
+   */
+  keyringType?: string;
+};
+
+/** Request to a transaction type strategy. */
+export type TransactionTypeStrategyRequest = {
+  /** The messenger instance. */
+  messenger: TransactionControllerMessenger;
+
+  /** Key signing the transaction. */
+  signer: TransactionSigner;
+
+  /** Transaction to sign. */
+  transactionMeta: TransactionMeta;
+};
+
+/** Result of a transaction type strategy. */
+export type TransactionTypeStrategyResult = {
+  /** Serialized signed transaction. */
+  rawTx: string;
+
+  /** Signed transaction data, whose signature is stored on the transaction. */
+  signedTxData?: TypedTxData;
+
+  /** Transaction params updated when signing, such as signed authorizations. */
+  txParams?: TransactionParams;
+};
+
+/**
+ * Encodes transactions of a transaction type, such as EIP-1559, EIP-7702,
+ * EIP-8141 frame, EIP-8430 or FLEX_AUTH transactions: it builds the
+ * transaction and its signature hash, has the signer's keyring sign the
+ * hash, and serializes the signed transaction. How the hash is signed, such
+ * as with an SRP or hardware key, is up to the keyring. Publishing is
+ * independent of the transaction type.
+ */
+export type TransactionTypeStrategy = {
+  /**
+   * Determine if the strategy encodes the specified transaction.
+   *
+   * @param request - Request.
+   * @param request.signer - Key signing the transaction.
+   * @param request.transactionMeta - Transaction.
+   * @returns Whether the strategy encodes the transaction.
+   */
+  matchesTransaction(request: {
+    signer: TransactionSigner;
+    transactionMeta: TransactionMeta;
+  }): boolean;
+
+  /**
+   * Build the transaction, have the signer's keyring sign it, and
+   * serialize it.
+   *
+   * @param request - Request.
+   * @returns Signed transaction.
+   */
+  signTransaction(
+    request: TransactionTypeStrategyRequest,
+  ): Promise<TransactionTypeStrategyResult>;
 };
 
 /** Request to a layer 1 gas fee flow to obtain layer 1 fee estimate. */

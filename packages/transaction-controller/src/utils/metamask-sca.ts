@@ -3,47 +3,17 @@ import { add0x, bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
-import { FrameFlags, FrameMode } from './frame.js';
-import type { FrameAccount } from './frame.js';
+import { FrameFlags, FrameMode } from './eip8141.js';
+import type { FrameAccount } from './eip8141.js';
 import { getPQClaimKey, getPQProof } from './pq-algorithm.js';
+import { PQ_CHAINS, PQTransactionType, getPQChain } from './pq-chain.js';
+import type { PQChain } from './pq-chain.js';
 
 /**
- * Deployment config of the PQ EIP-7702 account on the local devnet.
- *
- * Hardcoded for the PoC. In production these would be signed, per-chain
- * remote feature flags, like the EIP-7702 upgrade contracts.
+ * Config of the PQ EIP-7702 account on frame chains. Contract addresses are
+ * per chain, in {@link PQ_CHAINS}.
  */
 export const PQ_7702_ACCOUNT_CONFIG = {
-  /**
-   * EIP-8130 Keystore authenticators of the post-quantum algorithms, keyed by
-   * the type of the keyring holding their keys. Deployed with CREATE2, so
-   * equal on every chain.
-   */
-  authenticatorAddresses: {
-    'ML-DSA-44 Keyring': '0xf891819cEdF11cdedDAACB18651289E9a2e28739',
-    'leanSPHINCS Keyring': '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3',
-    'SLH-DSA-SHA2-128s Keyring': '0xc1B68904f30dfE493dc12BA660151eb08F7C833D',
-  } as Record<string, Hex>,
-
-  /**
-   * PQEIP7702StatelessDeleGator deployments, the delegation framework's
-   * EIP7702StatelessDeleGator extended with EIP-8130 Keystore validation of
-   * frame transactions, keyed by chain ID. Used for upgrades, and as the
-   * EIP-7851 self-delegate of accounts that disable ECDSA.
-   */
-  delegatorAddresses: {
-    '0x539': '0xfC06B0682304F296Ae04C1c255C3a734d55c1a45',
-  } as Record<Hex, Hex>,
-
-  /**
-   * Canonical EIP-8130 Keystore deployments, keyed by chain ID. Accounts
-   * DELEGATECALL its code, so their Keystore records are in their own
-   * storage.
-   */
-  keystoreAddresses: {
-    '0x539': '0x813012Bd8D971928475235BBac6F0488c4A100AC',
-  } as Record<Hex, Hex>,
-
   /**
    * Gas limits of the VERIFY frame, which DELEGATECALLs the Keystore code.
    * Part of the EIP-8141 mempool cap of the validation prefix.
@@ -147,10 +117,14 @@ export type PQ7702GetStorageAt = (address: Hex, slot: Hex) => Promise<Hex>;
  *
  * @param keyringType - Type of the keyring holding the key, which determines
  * the authenticator.
+ * @param chainId - Chain ID.
  * @returns Frame account.
  */
-export function getPQ7702Account(keyringType: string): FrameAccount {
-  const authenticator = getPQ7702AuthenticatorAddress(keyringType);
+export function getPQ7702Account(
+  keyringType: string,
+  chainId: Hex,
+): FrameAccount {
+  const authenticator = getPQ7702AuthenticatorAddress(keyringType, chainId);
 
   return {
     getProofs: ({ publicKey, signature }) => [
@@ -175,17 +149,24 @@ export function getPQ7702Account(keyringType: string): FrameAccount {
 }
 
 /**
- * Get the EIP-8130 Keystore authenticator of a post-quantum keyring's keys.
+ * Get the EIP-8130 Keystore authenticator of a post-quantum keyring's keys on
+ * a chain.
  *
  * @param keyringType - Keyring type.
+ * @param chainId - Chain ID.
  * @returns Authenticator address.
- * @throws If the keyring type is unsupported.
+ * @throws If the keyring type is unsupported on the chain.
  */
-export function getPQ7702AuthenticatorAddress(keyringType: string): Hex {
-  const address = PQ_7702_ACCOUNT_CONFIG.authenticatorAddresses[keyringType];
+export function getPQ7702AuthenticatorAddress(
+  keyringType: string,
+  chainId: Hex,
+): Hex {
+  const address = get7702Chain(chainId)?.authenticators[keyringType];
 
   if (!address) {
-    throw new Error(`Unsupported post-quantum keyring type: ${keyringType}`);
+    throw new Error(
+      `Unsupported post-quantum keyring type on ${chainId}: ${keyringType}`,
+    );
   }
 
   return address;
@@ -196,14 +177,28 @@ export function getPQ7702AuthenticatorAddress(keyringType: string): Hex {
  * authenticator.
  *
  * @param authenticator - Authenticator address.
+ * @param chainId - Chain ID. Defaults to searching every chain.
  * @returns Keyring type, or undefined if unsupported.
  */
 export function getPQ7702AuthenticatorKeyringType(
   authenticator: string,
+  chainId?: Hex,
 ): string | undefined {
-  return Object.entries(PQ_7702_ACCOUNT_CONFIG.authenticatorAddresses).find(
-    ([, address]) => address.toLowerCase() === authenticator.toLowerCase(),
-  )?.[0];
+  const chains = chainId
+    ? [get7702Chain(chainId)]
+    : Object.values(PQ_CHAINS).filter(is7702Chain);
+
+  for (const chain of chains) {
+    const keyringType = Object.entries(chain?.authenticators ?? {}).find(
+      ([, address]) => address.toLowerCase() === authenticator.toLowerCase(),
+    )?.[0];
+
+    if (keyringType) {
+      return keyringType;
+    }
+  }
+
+  return undefined;
 }
 
 /**
@@ -213,19 +208,19 @@ export function getPQ7702AuthenticatorKeyringType(
  * @returns Keystore address, if supported on the chain.
  */
 export function getPQ7702KeystoreAddress(chainId: Hex): Hex | undefined {
-  return PQ_7702_ACCOUNT_CONFIG.keystoreAddresses[chainId.toLowerCase() as Hex];
+  return get7702Chain(chainId)?.keystore;
 }
 
 /**
- * Get the PQ EIP-7702 DeleGator address used for upgrades on a chain.
+ * Get the EIP-7702 delegation target of upgrades registering post-quantum
+ * keys on a chain: the PQ EIP-7702 DeleGator on frame chains, and the
+ * standard EIP7702StatelessDeleGator on Base chains.
  *
  * @param chainId - Chain ID.
  * @returns Delegator address, if supported on the chain.
  */
 export function getPQ7702DelegatorAddress(chainId: Hex): Hex | undefined {
-  return PQ_7702_ACCOUNT_CONFIG.delegatorAddresses[
-    chainId.toLowerCase() as Hex
-  ];
+  return get7702Chain(chainId)?.delegator;
 }
 
 /**
@@ -242,8 +237,9 @@ export function isPQ7702Delegator(chainId: Hex, address: Hex): boolean {
 }
 
 /**
- * Get the authenticator of an account's post-quantum key, from the EIP-8130
- * Keystore actor config in the account's own storage.
+ * Get the authenticator of an account's post-quantum key, from its EIP-8130
+ * Keystore actor config, in the account's own storage on frame chains, and
+ * in the Keystore's on Base chains.
  *
  * @param request - Request.
  * @param request.account - Account.
@@ -264,7 +260,9 @@ export async function getPQ7702KeyAuthenticator({
   getStorageAt: PQ7702GetStorageAt;
   publicKey: Hex;
 }): Promise<Hex | undefined> {
-  if (!getPQ7702KeystoreAddress(chainId)) {
+  const storageAddress = getKeystoreStorageAddress(account, chainId);
+
+  if (!storageAddress) {
     return undefined;
   }
 
@@ -273,7 +271,7 @@ export async function getPQ7702KeyAuthenticator({
     bytesToHex(keccak256(hexToBytes(publicKey))),
   );
 
-  const config = parseWord(await getStorageAt(account, configSlot));
+  const config = parseWord(await getStorageAt(storageAddress, configSlot));
   const authenticator = config % 2n ** 160n;
 
   return authenticator === 0n
@@ -283,8 +281,8 @@ export async function getPQ7702KeyAuthenticator({
 
 /**
  * Get the next local-channel sequence of an account's EIP-8130 Keystore
- * changes, `localEpoch << 32 | localSequence`, from the Keystore account
- * state in the account's own storage.
+ * changes, `localEpoch << 32 | localSequence`, from its Keystore account
+ * state.
  *
  * @param request - Request.
  * @param request.account - Account.
@@ -302,12 +300,14 @@ export async function getPQ7702ChangeSequence({
   chainId: Hex;
   getStorageAt: PQ7702GetStorageAt;
 }): Promise<bigint> {
-  if (!getPQ7702KeystoreAddress(chainId)) {
+  const storageAddress = getKeystoreStorageAddress(account, chainId);
+
+  if (!storageAddress) {
     throw new Error(`EIP-8130 Keystore is not supported on ${chainId}`);
   }
 
   const stateSlot = getKeystoreStateSlot(account);
-  const state = parseWord(await getStorageAt(account, stateSlot));
+  const state = parseWord(await getStorageAt(storageAddress, stateSlot));
 
   // `localSequence` is bits 64 to 95, and `localEpoch` bits 96 to 127.
   return (state / 2n ** 64n) % 2n ** 64n;
@@ -330,10 +330,11 @@ export async function getPQ7702SupportedKeyringTypes({
   chainId: Hex;
   getCode: PQ7702GetCode;
 }): Promise<string[]> {
-  const keystore = getPQ7702KeystoreAddress(chainId);
-  const delegator = getPQ7702DelegatorAddress(chainId);
+  const chain = get7702Chain(chainId);
+  const keystore = chain?.keystore;
+  const delegator = chain?.delegator;
 
-  if (!keystore || !delegator) {
+  if (!chain || !keystore || !delegator) {
     return [];
   }
 
@@ -349,9 +350,7 @@ export async function getPQ7702SupportedKeyringTypes({
     return [];
   }
 
-  const authenticators = Object.entries(
-    PQ_7702_ACCOUNT_CONFIG.authenticatorAddresses,
-  );
+  const authenticators = Object.entries(chain.authenticators);
 
   const supported = await Promise.all(
     authenticators.map(([, address]) => hasCode(address)),
@@ -395,6 +394,7 @@ export function getPQ7702KeyRegistrationHash({
 }): Hex {
   const changes = getRegisterKeyChanges({
     account,
+    chainId,
     disableECDSA,
     keyringType,
     publicKey,
@@ -435,15 +435,23 @@ export function getPQ7702KeyRegistrationHash({
 
 /**
  * Get the call data registering a post-quantum key on an EOA, sent in the
- * EIP-7702 upgrade transaction to the EOA itself, from
- * {@link getPQ7702RegisterKeyRecipient}. The EIP-8130 Keystore
+ * EIP-7702 upgrade transaction to the recipient from
+ * {@link getPQ7702RegisterKeyRecipient}.
+ *
+ * On frame chains it is sent to the EOA itself: the EIP-8130 Keystore
  * `applySignedAccountChanges` call data is wrapped in a call of the
  * DeleGator's `applyKeystoreChanges`, or `registerAndDisableECDSA` when also
  * disabling ECDSA, which then runs EIP-7851 SETSELFDELEGATE. The DeleGator
  * DELEGATECALLs the Keystore code, so the changes apply to its own storage.
  *
+ * On Base chains it is the `applySignedAccountChanges` call data, sent to the
+ * Keystore, which records the changes in its own storage. Revoking the EOA's
+ * ECDSA actor sets its `REVOKE_DEFAULT_EOA` flag, so the node rejects its
+ * ECDSA transactions.
+ *
  * @param request - Request.
  * @param request.account - Account registering the key.
+ * @param request.chainId - Chain ID.
  * @param request.disableECDSA - Whether to also revoke the EOA's ECDSA actor,
  * and disable its ECDSA authority.
  * @param request.keyringType - Type of the keyring holding the key, which
@@ -456,6 +464,7 @@ export function getPQ7702KeyRegistrationHash({
  */
 export function getPQ7702RegisterKeyData({
   account,
+  chainId,
   disableECDSA = false,
   keyringType,
   publicKey,
@@ -463,6 +472,7 @@ export function getPQ7702RegisterKeyData({
   signature,
 }: {
   account: Hex;
+  chainId: Hex;
   disableECDSA?: boolean;
   keyringType: string;
   publicKey: Hex;
@@ -471,6 +481,7 @@ export function getPQ7702RegisterKeyData({
 }): Hex {
   const changes = getRegisterKeyChanges({
     account,
+    chainId,
     disableECDSA,
     keyringType,
     publicKey,
@@ -490,6 +501,10 @@ export function getPQ7702RegisterKeyData({
     remove0x(APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR) + remove0x(args),
   );
 
+  if (getPQChain(chainId)?.transactionType === PQTransactionType.EIP8430) {
+    return data;
+  }
+
   const selector = disableECDSA
     ? REGISTER_AND_DISABLE_ECDSA_SELECTOR
     : APPLY_KEYSTORE_CHANGES_SELECTOR;
@@ -501,8 +516,8 @@ export function getPQ7702RegisterKeyData({
 
 /**
  * Get the recipient of the EIP-7702 upgrade transaction registering a
- * post-quantum key: the EOA itself, so the DeleGator applies the Keystore
- * changes to its own storage.
+ * post-quantum key: the EOA itself on frame chains, so the DeleGator applies
+ * the Keystore changes to its own storage, and the Keystore on Base chains.
  *
  * @param request - Request.
  * @param request.chainId - Chain ID.
@@ -516,7 +531,15 @@ export function getPQ7702RegisterKeyRecipient({
   chainId: Hex;
   from: Hex;
 }): Hex | undefined {
-  return getPQ7702KeystoreAddress(chainId) ? from : undefined;
+  const chain = get7702Chain(chainId);
+
+  if (!chain?.keystore) {
+    return undefined;
+  }
+
+  return chain.transactionType === PQTransactionType.EIP8430
+    ? chain.keystore
+    : from;
 }
 
 /**
@@ -565,17 +588,18 @@ export function isPQ7702RegisterKeyData(data?: string): boolean {
 }
 
 /**
- * Whether call data registers a post-quantum key and disables ECDSA, with
- * the DeleGator's `registerAndDisableECDSA`.
+ * Whether call data registers a post-quantum key and disables ECDSA, by
+ * revoking the account's ECDSA Keystore actor.
  *
  * @param data - Call data.
  * @returns True if the data registers a post-quantum key and disables ECDSA.
  */
 export function isPQ7702DisableECDSAData(data?: string): boolean {
   return (
-    Boolean(
-      data?.toLowerCase().startsWith(REGISTER_AND_DISABLE_ECDSA_SELECTOR),
-    ) && isPQ7702RegisterKeyData(data)
+    isPQ7702RegisterKeyData(data) &&
+    (decodeChanges(data) ?? []).some(
+      ({ changeType }) => changeType === REVOKE_ACTOR,
+    )
   );
 }
 
@@ -584,6 +608,7 @@ export function isPQ7702DisableECDSAData(data?: string): boolean {
  *
  * @param request - Request.
  * @param request.account - Account.
+ * @param request.chainId - Chain ID.
  * @param request.disableECDSA - Whether to also revoke the account's ECDSA
  * actor.
  * @param request.keyringType - Keyring type, determining the authenticator.
@@ -592,11 +617,13 @@ export function isPQ7702DisableECDSAData(data?: string): boolean {
  */
 function getRegisterKeyChanges({
   account,
+  chainId,
   disableECDSA,
   keyringType,
   publicKey,
 }: {
   account: Hex;
+  chainId: Hex;
   disableECDSA: boolean;
   keyringType: string;
   publicKey: Hex;
@@ -605,7 +632,7 @@ function getRegisterKeyChanges({
     changeType: AUTHORIZE_ACTOR,
     payload: defaultAbiCoder.encode(AUTHORIZE_ACTOR_PAYLOAD_TYPES, [
       keccak256(hexToBytes(publicKey)),
-      [getPQ7702AuthenticatorAddress(keyringType), 0, 0],
+      [getPQ7702AuthenticatorAddress(keyringType, chainId), 0, 0],
       '0x',
     ]) as Hex,
   };
@@ -627,8 +654,58 @@ function getRegisterKeyChanges({
 }
 
 /**
- * Get the slot of an actor's EIP-8130 Keystore config in an account's own
- * storage, the first word of `_actors[actorId][account]`.
+ * Get the post-quantum support of a chain whose EOAs can register
+ * post-quantum keys with an EIP-7702 upgrade.
+ *
+ * @param chainId - Chain ID.
+ * @returns Post-quantum support, if the chain supports such upgrades.
+ */
+function get7702Chain(chainId: Hex): PQChain | undefined {
+  const chain = getPQChain(chainId);
+  return chain && is7702Chain(chain) ? chain : undefined;
+}
+
+/**
+ * Whether EOAs of a chain can register post-quantum keys with an EIP-7702
+ * upgrade.
+ *
+ * @param chain - Post-quantum support of the chain.
+ * @returns True on frame and Base chains.
+ */
+function is7702Chain(chain: PQChain): boolean {
+  return (
+    chain.transactionType === PQTransactionType.EIP8141 ||
+    chain.transactionType === PQTransactionType.EIP8430
+  );
+}
+
+/**
+ * Get the address whose storage holds an account's EIP-8130 Keystore
+ * records: the account itself on frame chains, which DELEGATECALL the
+ * Keystore code, and the Keystore on Base chains.
+ *
+ * @param account - Account.
+ * @param chainId - Chain ID.
+ * @returns Address, if supported on the chain.
+ */
+function getKeystoreStorageAddress(
+  account: Hex,
+  chainId: Hex,
+): Hex | undefined {
+  const chain = get7702Chain(chainId);
+
+  if (!chain?.keystore) {
+    return undefined;
+  }
+
+  return chain.transactionType === PQTransactionType.EIP8430
+    ? chain.keystore
+    : account;
+}
+
+/**
+ * Get the slot of an actor's EIP-8130 Keystore config in the storage holding
+ * an account's records, the first word of `_actors[actorId][account]`.
  *
  * @param account - Account.
  * @param actorId - Actor ID.
@@ -642,7 +719,8 @@ function getKeystoreConfigSlot(account: Hex, actorId: Hex): Hex {
 }
 
 /**
- * Get the slot of an account's EIP-8130 Keystore state in its own storage,
+ * Get the slot of an account's EIP-8130 Keystore state in the storage holding
+ * its records,
  * `_accountState[account]`.
  *
  * @param account - Account.
@@ -680,8 +758,9 @@ function parseWord(value: Hex | undefined): bigint {
 }
 
 /**
- * Decode the Keystore changes of `applyKeystoreChanges` or
- * `registerAndDisableECDSA` call data.
+ * Decode the Keystore changes of `applyKeystoreChanges`,
+ * `registerAndDisableECDSA` or Keystore `applySignedAccountChanges` call
+ * data.
  *
  * @param data - Call data.
  * @returns Changes, or undefined if the data is not such a call.
@@ -693,15 +772,21 @@ function decodeChanges(data?: string): AccountChange[] | undefined {
     if (
       !data ||
       (selector !== APPLY_KEYSTORE_CHANGES_SELECTOR &&
-        selector !== REGISTER_AND_DISABLE_ECDSA_SELECTOR)
+        selector !== REGISTER_AND_DISABLE_ECDSA_SELECTOR &&
+        selector !== APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR)
     ) {
       return undefined;
     }
 
-    const [keystoreData] = defaultAbiCoder.decode(
-      ['bytes'],
-      add0x(remove0x(data).slice(8)),
-    ) as [string];
+    const keystoreData =
+      selector === APPLY_SIGNED_ACCOUNT_CHANGES_SELECTOR
+        ? data
+        : (
+            defaultAbiCoder.decode(
+              ['bytes'],
+              add0x(remove0x(data).slice(8)),
+            ) as [string]
+          )[0];
 
     if (
       !keystoreData

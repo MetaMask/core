@@ -24,7 +24,7 @@ import type {
 import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english';
 import { bytesToHex, hexToBytes, isValidHexAddress } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
-import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
+import { ml_dsa65 as mlDsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { Mutex } from 'async-mutex';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mocked } from 'vitest';
@@ -63,9 +63,9 @@ import {
   keyringBuilderFactory,
 } from './KeyringController.js';
 import {
-  MLDSA44Keyring,
-  ML_DSA_44_KEYRING_TYPE,
-} from './ml-dsa-44-keyring/index.js';
+  MLDSA65Keyring,
+  ML_DSA_65_KEYRING_TYPE,
+} from './ml-dsa-65-keyring/index.js';
 
 type AllKeyringControllerActions = MessengerActions<KeyringControllerMessenger>;
 
@@ -2225,7 +2225,7 @@ describe('KeyringController', () => {
       '0x1111111111111111111111111111111111111111111111111111111111111111';
 
     /**
-     * Run a callback with a controller containing one ML-DSA-44 account.
+     * Run a callback with a controller containing one ML-DSA-65 account.
      *
      * @param fn - Callback.
      * @returns Callback result.
@@ -2240,15 +2240,15 @@ describe('KeyringController', () => {
       await withController(
         {
           keyringBuilders: [
-            Object.assign(() => new MLDSA44Keyring(), {
-              type: ML_DSA_44_KEYRING_TYPE,
+            Object.assign(() => new MLDSA65Keyring(), {
+              type: ML_DSA_65_KEYRING_TYPE,
             }),
           ],
         },
         async ({ controller, initialState }) => {
-          await controller.addNewKeyring(ML_DSA_44_KEYRING_TYPE);
+          await controller.addNewKeyring(ML_DSA_65_KEYRING_TYPE);
           await controller.withKeyring(
-            { type: ML_DSA_44_KEYRING_TYPE },
+            { type: ML_DSA_65_KEYRING_TYPE },
             async ({ keyring }) => await keyring.addAccounts(1),
           );
 
@@ -2263,32 +2263,39 @@ describe('KeyringController', () => {
     const importedPrivateKey =
       '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318';
 
-    describe('getFramePublicKey', () => {
-      it('returns the public key from the keyring', async () => {
+    describe('getSigningPublicKey', () => {
+      it('returns the public key of an account of the keyring', async () => {
         await withPQAccount(async ({ controller, pqAddress }) => {
-          const publicKey = await controller.getFramePublicKey({
-            from: pqAddress,
+          const publicKey = await controller.getSigningPublicKey({
+            from: pqAddress.toUpperCase(),
+            keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
-          expect(hexToBytes(publicKey)).toHaveLength(1312);
+          expect(hexToBytes(publicKey)).toHaveLength(1952);
         });
       });
 
-      it('returns the public key of an account before it is linked', async () => {
-        await withPQAccount(async ({ controller, hdAddress }) => {
-          const publicKey = await controller.getFramePublicKey({
+      it('returns the public key the keyring derives for an HD account', async () => {
+        await withPQAccount(async ({ controller, hdAddress, pqAddress }) => {
+          const publicKey = await controller.getSigningPublicKey({
             from: hdAddress,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
+            keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
-          await controller.linkFrameAccount({
-            from: hdAddress,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
-          });
+          const expected = await controller.withKeyring(
+            { type: ML_DSA_65_KEYRING_TYPE },
+            async ({ keyring }) =>
+              await (keyring as unknown as MLDSA65Keyring).getSigningPublicKey(
+                hdAddress as Hex,
+              ),
+          );
 
-          expect(hexToBytes(publicKey)).toHaveLength(1312);
-          expect(await controller.getFramePublicKey({ from: hdAddress })).toBe(
-            publicKey,
+          expect(publicKey).toBe(expected);
+          expect(publicKey).not.toBe(
+            await controller.getSigningPublicKey({
+              from: pqAddress,
+              keyringType: ML_DSA_65_KEYRING_TYPE,
+            }),
           );
         });
       });
@@ -2304,30 +2311,29 @@ describe('KeyringController', () => {
           );
           await controller.removeAccount(removed);
 
-          const publicKey = await controller.getFramePublicKey({
+          const publicKey = await controller.getSigningPublicKey({
             from: address,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
+            keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
           const expected = await controller.withKeyring(
-            { type: ML_DSA_44_KEYRING_TYPE },
+            { type: ML_DSA_65_KEYRING_TYPE },
             async ({ keyring }) =>
-              await (keyring as unknown as MLDSA44Keyring).getLinkedPublicKey({
-                entropySource: controller.state.keyrings[0].metadata.id,
-                index: 2,
-              }),
+              await (keyring as unknown as MLDSA65Keyring).getSigningPublicKey(
+                address,
+              ),
           );
 
           expect(publicKey).toBe(expected);
         });
       });
 
-      it('throws if the keyring type is missing', async () => {
+      it('throws if no keyring has the type', async () => {
         await withController(async ({ controller, initialState }) => {
           await expect(
-            controller.getFramePublicKey({
+            controller.getSigningPublicKey({
               from: initialState.keyrings[0].accounts[0],
-              keyringType: ML_DSA_44_KEYRING_TYPE,
+              keyringType: ML_DSA_65_KEYRING_TYPE,
             }),
           ).rejects.toThrow(KeyringControllerErrorMessage.KeyringNotFound);
         });
@@ -2341,18 +2347,17 @@ describe('KeyringController', () => {
             async ({ keyring }) => await keyring.getAccounts(),
           );
 
-          const publicKey = await controller.getFramePublicKey({
+          const publicKey = await controller.getSigningPublicKey({
             from: address,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
+            keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
           const expected = await controller.withKeyring(
-            { type: ML_DSA_44_KEYRING_TYPE },
+            { type: ML_DSA_65_KEYRING_TYPE },
             async ({ keyring }) =>
-              await (keyring as unknown as MLDSA44Keyring).getLinkedPublicKey({
-                entropySource: id,
-                index: 0,
-              }),
+              await (keyring as unknown as MLDSA65Keyring).getSigningPublicKey(
+                address,
+              ),
           );
 
           expect(publicKey).toBe(expected);
@@ -2361,14 +2366,17 @@ describe('KeyringController', () => {
 
       it('derives the same keys again after unlocking', async () => {
         await withPQAccount(async ({ controller, hdAddress, pqAddress }) => {
-          await controller.linkFrameAccount({
-            from: hdAddress,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
-          });
-          const publicKeys = [
-            await controller.getFramePublicKey({ from: pqAddress }),
-            await controller.getFramePublicKey({ from: hdAddress }),
+          const getPublicKeys = async (): Promise<Hex[]> => [
+            await controller.getSigningPublicKey({
+              from: pqAddress,
+              keyringType: ML_DSA_65_KEYRING_TYPE,
+            }),
+            await controller.getSigningPublicKey({
+              from: hdAddress,
+              keyringType: ML_DSA_65_KEYRING_TYPE,
+            }),
           ];
+          const publicKeys = await getPublicKeys();
 
           await controller.setLocked();
           await controller.submitPassword(password);
@@ -2376,14 +2384,11 @@ describe('KeyringController', () => {
           expect(controller.state.keyrings[1].accounts).toStrictEqual([
             pqAddress,
           ]);
-          expect([
-            await controller.getFramePublicKey({ from: pqAddress }),
-            await controller.getFramePublicKey({ from: hdAddress }),
-          ]).toStrictEqual(publicKeys);
+          expect(await getPublicKeys()).toStrictEqual(publicKeys);
         });
       });
 
-      it('throws if the account is not of an SRP', async () => {
+      it('throws if the account is neither of the keyring nor of an SRP', async () => {
         await withPQAccount(async ({ controller }) => {
           const address = await controller.importAccountWithStrategy(
             AccountImportStrategy.privateKey,
@@ -2391,66 +2396,62 @@ describe('KeyringController', () => {
           );
 
           await expect(
-            controller.getFramePublicKey({
+            controller.getSigningPublicKey({
               from: address,
-              keyringType: ML_DSA_44_KEYRING_TYPE,
+              keyringType: ML_DSA_65_KEYRING_TYPE,
             }),
-          ).rejects.toThrow('Only accounts of an SRP can be linked');
+          ).rejects.toThrow(`PQ account not found: ${address}`);
         });
       });
 
-      it('throws if the keyring does not support it', async () => {
-        await withController(async ({ controller }) => {
-          const address = await controller.importAccountWithStrategy(
+      it('throws if the keyring does not support it for its accounts', async () => {
+        await withController(async ({ controller, initialState }) => {
+          await expect(
+            controller.getSigningPublicKey({
+              from: initialState.keyrings[0].accounts[0],
+              keyringType: KeyringTypes.hd,
+            }),
+          ).rejects.toThrow(
+            KeyringControllerErrorMessage.UnsupportedGetSigningPublicKey,
+          );
+        });
+      });
+
+      it('throws if the keyring does not support it for HD accounts', async () => {
+        await withController(async ({ controller, initialState }) => {
+          await controller.importAccountWithStrategy(
             AccountImportStrategy.privateKey,
             [importedPrivateKey],
           );
 
           await expect(
-            controller.getFramePublicKey({
-              from: address,
+            controller.getSigningPublicKey({
+              from: initialState.keyrings[0].accounts[0],
+              keyringType: KeyringTypes.simple,
             }),
           ).rejects.toThrow(
-            KeyringControllerErrorMessage.UnsupportedGetFramePublicKey,
+            KeyringControllerErrorMessage.UnsupportedGetSigningPublicKey,
           );
         });
       });
     });
 
-    describe('linkFrameAccount', () => {
-      it('adds the account to the keyring frame accounts in state', async () => {
-        await withPQAccount(async ({ controller, hdAddress, pqAddress }) => {
-          await controller.linkFrameAccount({
-            from: hdAddress,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
-          });
-
-          expect(controller.state.keyrings[0]).not.toHaveProperty(
-            'frameAccounts',
-          );
-          expect(controller.state.keyrings[1]).toMatchObject({
-            accounts: [pqAddress],
-            frameAccounts: [hdAddress],
-            type: ML_DSA_44_KEYRING_TYPE,
-          });
-        });
-      });
-    });
-
-    describe('signFrameTransactionHash', () => {
-      it('signs the hash with the keyring', async () => {
+    describe('signTransactionHash', () => {
+      it('signs the hash for an account of the keyring', async () => {
         await withPQAccount(async ({ controller, pqAddress }) => {
-          const publicKey = await controller.getFramePublicKey({
+          const publicKey = await controller.getSigningPublicKey({
             from: pqAddress,
+            keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
-          const signature = await controller.signFrameTransactionHash({
+          const signature = await controller.signTransactionHash({
             from: pqAddress,
             hash,
+            keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
           expect(
-            mlDsa44.verify(
+            mlDsa65.verify(
               hexToBytes(signature),
               hexToBytes(hash),
               hexToBytes(publicKey),
@@ -2459,47 +2460,22 @@ describe('KeyringController', () => {
         });
       });
 
-      it('signs the hash with the keyring an account is linked to', async () => {
+      it('signs the hash with the key the keyring derives for an HD account', async () => {
         await withPQAccount(async ({ controller, hdAddress }) => {
-          await controller.linkFrameAccount({
-            from: hdAddress,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
-          });
-          const publicKey = await controller.getFramePublicKey({
-            from: hdAddress,
-          });
-
-          const signature = await controller.signFrameTransactionHash({
+          const signature = await controller.signTransactionHash({
             from: hdAddress,
             hash,
+            keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
           expect(
-            mlDsa44.verify(
-              hexToBytes(signature),
-              hexToBytes(hash),
-              hexToBytes(publicKey),
-            ),
-          ).toBe(true);
-        });
-      });
-
-      it('signs the hash with the key of an account before it is linked', async () => {
-        await withPQAccount(async ({ controller, hdAddress }) => {
-          const signature = await controller.signFrameTransactionHash({
-            from: hdAddress,
-            hash,
-            keyringType: ML_DSA_44_KEYRING_TYPE,
-          });
-
-          expect(
-            mlDsa44.verify(
+            mlDsa65.verify(
               hexToBytes(signature),
               hexToBytes(hash),
               hexToBytes(
-                await controller.getFramePublicKey({
+                await controller.getSigningPublicKey({
                   from: hdAddress,
-                  keyringType: ML_DSA_44_KEYRING_TYPE,
+                  keyringType: ML_DSA_65_KEYRING_TYPE,
                 }),
               ),
             ),
@@ -2507,15 +2483,64 @@ describe('KeyringController', () => {
         });
       });
 
-      it('throws if the keyring does not support it', async () => {
+      it('throws if the account is neither of the keyring nor of an SRP', async () => {
+        await withPQAccount(async ({ controller }) => {
+          const address = await controller.importAccountWithStrategy(
+            AccountImportStrategy.privateKey,
+            [importedPrivateKey],
+          );
+
+          await expect(
+            controller.signTransactionHash({
+              from: address,
+              hash,
+              keyringType: ML_DSA_65_KEYRING_TYPE,
+            }),
+          ).rejects.toThrow(`PQ account not found: ${address}`);
+        });
+      });
+
+      it('throws if no keyring has the type', async () => {
         await withController(async ({ controller, initialState }) => {
           await expect(
-            controller.signFrameTransactionHash({
+            controller.signTransactionHash({
               from: initialState.keyrings[0].accounts[0],
               hash,
+              keyringType: ML_DSA_65_KEYRING_TYPE,
+            }),
+          ).rejects.toThrow(KeyringControllerErrorMessage.KeyringNotFound);
+        });
+      });
+
+      it('throws if the keyring does not support it for its accounts', async () => {
+        await withController(async ({ controller, initialState }) => {
+          await expect(
+            controller.signTransactionHash({
+              from: initialState.keyrings[0].accounts[0],
+              hash,
+              keyringType: KeyringTypes.hd,
             }),
           ).rejects.toThrow(
-            KeyringControllerErrorMessage.UnsupportedSignFrameTransactionHash,
+            KeyringControllerErrorMessage.UnsupportedSignTransactionHash,
+          );
+        });
+      });
+
+      it('throws if the keyring does not support it for HD accounts', async () => {
+        await withController(async ({ controller, initialState }) => {
+          await controller.importAccountWithStrategy(
+            AccountImportStrategy.privateKey,
+            [importedPrivateKey],
+          );
+
+          await expect(
+            controller.signTransactionHash({
+              from: initialState.keyrings[0].accounts[0],
+              hash,
+              keyringType: KeyringTypes.simple,
+            }),
+          ).rejects.toThrow(
+            KeyringControllerErrorMessage.UnsupportedSignTransactionHash,
           );
         });
       });

@@ -13,6 +13,7 @@ import { TransactionStatus } from '../types.js';
 import { signAuthorizationList } from '../utils/eip7702.js';
 import { checkGasFeeTokenBeforePublish } from '../utils/gas-fee-tokens.js';
 import { prepareTransaction, serializeTransaction } from '../utils/prepare.js';
+import { getTransactionSigner } from '../utils/transaction-signer.js';
 import {
   abortTransactionSigning,
   signTransaction,
@@ -23,8 +24,8 @@ import {
 vi.mock('../utils/prepare.js');
 vi.mock('../utils/provider.js');
 vi.mock('../utils/eip7702.js');
-vi.mock('../utils/frame-account.js');
-vi.mock('../utils/frame.js');
+vi.mock('../utils/transaction-signer.js');
+vi.mock('../utils/eip8141.js');
 vi.mock('../utils/gas-fee-tokens.js');
 
 // ---------------------------------------------------------------------------
@@ -80,6 +81,10 @@ function buildSignMocks(): ReturnType<typeof buildLifecycleMocks> & {
   vi.mocked(serializeTransaction).mockReturnValue(RAW_TX_MOCK);
   vi.mocked(signAuthorizationList).mockResolvedValue(undefined);
   vi.mocked(checkGasFeeTokenBeforePublish).mockResolvedValue(undefined);
+  vi.mocked(getTransactionSigner).mockResolvedValue({
+    isEOA: true,
+    keyringType: 'HD Key Tree',
+  });
 
   const keyringSign = vi.fn().mockResolvedValue(SIGNED_TX_MOCK);
   mocks.messengerCall.mockImplementation(keyringSign);
@@ -319,7 +324,7 @@ describe('signTransactionMeta', () => {
     );
   });
 
-  it('persists rawTx after serialization', async () => {
+  it('persists rawTx and the signature after signing', async () => {
     const { request } = buildSignMocks();
 
     await signTransactionMeta(
@@ -331,8 +336,13 @@ describe('signTransactionMeta', () => {
     expect(
       vi.mocked(request.dependencies.updateTransaction),
     ).toHaveBeenCalledWith(
-      expect.objectContaining({ rawTx: RAW_TX_MOCK }),
-      expect.stringContaining('RawTransaction added'),
+      expect.objectContaining({
+        r: '0x1',
+        rawTx: RAW_TX_MOCK,
+        s: '0x2',
+        v: '0x1b',
+      }),
+      expect.stringContaining('Transaction signed'),
     );
   });
 
@@ -348,8 +358,9 @@ describe('signTransactionMeta', () => {
     expect(result).toBe(RAW_TX_MOCK);
   });
 
-  it('applies signed authorization list when signAuthorizationList returns a list', async () => {
-    const { request } = buildSignMocks();
+  it('persists the signed authorization list of EIP-7702 transactions', async () => {
+    const { request, setTransaction } = buildSignMocks();
+    const authorizationList = [{ address: '0xabc' as const }];
     const signedList = [
       {
         address: '0xabc',
@@ -361,6 +372,12 @@ describe('signTransactionMeta', () => {
       },
     ];
 
+    setTransaction(
+      buildTransactionMeta({
+        txParams: { authorizationList, from: FROM_MOCK },
+      }),
+    );
+
     vi.mocked(signAuthorizationList).mockResolvedValue(
       signedList as Awaited<ReturnType<typeof signAuthorizationList>>,
     );
@@ -371,35 +388,45 @@ describe('signTransactionMeta', () => {
       request.transactionMeta,
     );
 
-    // updateTransactionInternal is called to write the signed list.
+    expect(vi.mocked(signAuthorizationList)).toHaveBeenCalledWith(
+      expect.objectContaining({ authorizationList }),
+    );
+    expect(vi.mocked(prepareTransaction)).toHaveBeenCalledWith(
+      CHAIN_ID_MOCK,
+      expect.objectContaining({ authorizationList: signedList }),
+    );
     expect(
-      vi.mocked(request.dependencies.updateTransactionInternal),
+      vi.mocked(request.dependencies.updateTransaction),
     ).toHaveBeenCalledWith(
-      expect.objectContaining({ transactionId: TRANSACTION_ID_MOCK }),
-      expect.any(Function),
+      expect.objectContaining({
+        txParams: expect.objectContaining({ authorizationList: signedList }),
+      }),
+      expect.stringContaining('Transaction signed'),
     );
   });
 
-  it('does NOT call updateTransactionInternal for auth list when signAuthorizationList returns undefined', async () => {
-    const { request } = buildSignMocks();
-    vi.mocked(signAuthorizationList).mockResolvedValue(undefined);
+  it('signs with the strategy of the signer', async () => {
+    const { request, messengerCall } = buildSignMocks();
 
-    vi.mocked(request.constructorOptions.hooks.beforeSign)?.mockResolvedValue(
-      {},
-    );
-    const updateTransactionInternalMock = vi.mocked(
-      request.dependencies.updateTransactionInternal,
-    );
-    updateTransactionInternalMock.mockClear();
+    vi.mocked(getTransactionSigner).mockResolvedValue({
+      isEOA: false,
+      keyringType: 'ML-DSA-65 Monad Keyring',
+    });
 
-    await signTransactionMeta(
-      request.constructorOptions,
-      request.dependencies,
-      request.transactionMeta,
-    );
+    expect(
+      await signTransactionMeta(
+        request.constructorOptions,
+        request.dependencies,
+        request.transactionMeta,
+      ),
+    ).toBe(RAW_TX_MOCK);
 
-    // There is no auth list, so updateTransactionInternal is not called.
-    expect(updateTransactionInternalMock).not.toHaveBeenCalled();
+    // Monad accounts are not signed by the Monad strategy off Monad chains.
+    expect(messengerCall).toHaveBeenCalledWith(
+      'KeyringController:signTransaction',
+      expect.anything(),
+      FROM_MOCK,
+    );
   });
 
   it('rejects when keyring signing rejects', async () => {

@@ -156,16 +156,19 @@ export function buildFrameTransaction(
  *
  * @param request - Request.
  * @param request.account - Frame account implementation of the sender.
+ * @param request.keyringType - Type of the keyring holding the key.
  * @param request.messenger - Controller messenger.
  * @param request.transactionMeta - Transaction to sign.
  * @returns Raw transaction and its hash.
  */
 export async function signFrameTransaction({
   account,
+  keyringType,
   messenger,
   transactionMeta,
 }: {
   account: FrameAccount;
+  keyringType: string;
   messenger: TransactionControllerMessenger;
   transactionMeta: TransactionMeta;
 }): Promise<{ hash: Hex; rawTx: Hex }> {
@@ -182,8 +185,8 @@ export async function signFrameTransaction({
   const maxFeePerGas = BigInt(txParams.maxFeePerGas ?? txParams.gasPrice ?? 0);
 
   const publicKey = await messenger.call(
-    'KeyringController:getFramePublicKey',
-    { from },
+    'KeyringController:getSigningPublicKey',
+    { from, keyringType },
   );
 
   const unsigned = buildFrameTransaction({
@@ -205,8 +208,8 @@ export async function signFrameTransaction({
   });
 
   const signature = await messenger.call(
-    'KeyringController:signFrameTransactionHash',
-    { from, hash: bytesToHex(unsigned.sigHash()) },
+    'KeyringController:signTransactionHash',
+    { from, hash: bytesToHex(unsigned.sigHash()), keyringType },
   );
 
   const signed = unsigned.withProofs(

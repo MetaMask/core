@@ -1,9 +1,5 @@
 import type { TypedTransaction, TypedTxData } from '@ethereumjs/tx';
-import {
-  isValidPrivate,
-  getBinarySize,
-  publicToAddress,
-} from '@ethereumjs/util';
+import { isValidPrivate, getBinarySize } from '@ethereumjs/util';
 import { BaseController } from '@metamask/base-controller';
 import type * as encryptorUtils from '@metamask/browser-passworder';
 import { HdKeyring } from '@metamask/eth-hd-keyring';
@@ -51,9 +47,8 @@ import { KeyringControllerError } from './errors.js';
 import type { KeyringControllerMethodActions } from './KeyringController-method-action-types.js';
 import type {
   Eip7702AuthorizationParams,
-  FrameLinkedAccountKey,
-  FrameTransactionHashParams,
-  FrameTransactionKeyring,
+  TransactionHashParams,
+  TransactionHashKeyring,
   Credentials,
   PersonalMessageParams,
   TypedMessageParams,
@@ -102,15 +97,11 @@ const importers = walletModule.thirdparty;
 
 const name = 'KeyringController';
 
-/** Addresses past the last account searched for the BIP-44 index of an account. */
-const HD_INDEX_SEARCH_GAP = 20;
-
 const MESSENGER_EXPOSED_METHODS = [
   'signMessage',
   'signEip7702Authorization',
-  'getFramePublicKey',
-  'linkFrameAccount',
-  'signFrameTransactionHash',
+  'getSigningPublicKey',
+  'signTransactionHash',
   'signPersonalMessage',
   'signTransaction',
   'signTypedMessage',
@@ -284,11 +275,6 @@ export type KeyringObject = {
    */
   accounts: string[];
   /**
-   * Accounts of other keyrings whose EIP-8141 frame transactions the keyring
-   * signs, if it supports linked accounts.
-   */
-  frameAccounts?: string[];
-  /**
    * Keyring type.
    */
   type: string;
@@ -315,14 +301,6 @@ export type KeyringMetadata = {
 /**
  * A keyring entry, including the keyring instance (+ v2 instance) and its metadata.
  */
-type LinkableFrameKeyring = FrameTransactionKeyring &
-  Required<
-    Pick<
-      FrameTransactionKeyring,
-      'getLinkedPublicKey' | 'linkAccount' | 'signLinkedHash'
-    >
-  >;
-
 export type KeyringEntry = {
   /**
    * The keyring instance.
@@ -784,37 +762,14 @@ async function displayForKeyring({
   metadata,
 }: KeyringEntry): Promise<KeyringObject> {
   const accounts = await keyring.getAccounts();
-  const frameAccounts = await (
-    keyring as FrameTransactionKeyring
-  ).getLinkedAccounts?.();
 
   return {
     type: keyring.type,
     // Cast to `string[]` here is safe here because `accounts` has no nullish
     // values, and `normalize` returns `string` unless given a nullish value
     accounts: accounts.map(normalize) as string[],
-    ...(frameAccounts && {
-      frameAccounts: frameAccounts.map(normalize) as string[],
-    }),
     metadata,
   };
-}
-
-/**
- * Check if a keyring can link accounts of other keyrings to sign their frame
- * transactions.
- *
- * @param keyring - Keyring.
- * @returns Whether the keyring supports linked accounts.
- */
-function isLinkableFrameKeyring(
-  keyring: FrameTransactionKeyring,
-): keyring is LinkableFrameKeyring {
-  return (
-    typeof keyring.getLinkedPublicKey === 'function' &&
-    typeof keyring.linkAccount === 'function' &&
-    typeof keyring.signLinkedHash === 'function'
-  );
 }
 
 /**
@@ -1651,187 +1606,71 @@ export class KeyringController<
   }
 
   /**
-   * Get the public key that verifies an account's EIP-8141 frame transaction
-   * signatures.
-   *
-   * The account's keyring, or the keyring it is linked to, provides the key.
-   * Given a keyring type, returns instead the key that keyring would use for
-   * the account once linked, such as to preview an EIP-7702 upgrade.
+   * Get the public key that verifies an account's transaction signatures,
+   * for transaction types whose signature hash the caller builds.
    *
    * @param params - Parameters.
    * @param params.from - Account address.
-   * @param params.keyringType - Type of the keyring to link the account to.
+   * @param params.keyringType - Type of the keyring that provides the key.
    * @returns Promise resolving to the public key.
-   * @throws Will throw UnsupportedGetFramePublicKey if the keyring does not support frame transactions.
+   * @throws Will throw UnsupportedGetSigningPublicKey if the keyring does not support signing transaction hashes.
    */
-  async getFramePublicKey({
-    from,
-    keyringType,
-  }: {
-    from: string;
-    keyringType?: string;
-  }): Promise<Hex> {
-    const address = ethNormalize(from) as Hex;
-
-    if (keyringType) {
-      const { key, keyring } = await this.#getLinkTarget(address, keyringType);
-
-      return await keyring.getLinkedPublicKey(key);
-    }
-
-    const keyring = await this.#getFrameKeyringForAccount(address);
-
-    if (!keyring.getFramePublicKey) {
-      throw new KeyringControllerError(
-        KeyringControllerErrorMessage.UnsupportedGetFramePublicKey,
-      );
-    }
-
-    return await keyring.getFramePublicKey(address);
-  }
-
-  /**
-   * Link an HD account of an SRP to a keyring, so that keyring signs
-   * its EIP-8141 frame transactions, such as once the account is upgraded
-   * with EIP-7702 to validate the keyring's signatures. Unlinks the account
-   * from any other keyring.
-   *
-   * @param params - Parameters.
-   * @param params.from - Account address.
-   * @param params.keyringType - Type of the keyring to link the account to.
-   * @returns Promise resolving when the account is linked.
-   */
-  async linkFrameAccount({
+  async getSigningPublicKey({
     from,
     keyringType,
   }: {
     from: string;
     keyringType: string;
-  }): Promise<void> {
-    this.#assertIsUnlocked();
-    const address = ethNormalize(from) as Hex;
+  }): Promise<Hex> {
+    const keyring = this.#getTransactionHashKeyring(keyringType);
 
-    await this.#withTransaction({ type: 'wallet' }, async () => {
-      const { key, keyring } = await this.#getLinkTarget(address, keyringType);
+    if (!keyring.getSigningPublicKey) {
+      throw new KeyringControllerError(
+        KeyringControllerErrorMessage.UnsupportedGetSigningPublicKey,
+      );
+    }
 
-      for (const { keyring: other } of this.#keyrings) {
-        (other as FrameTransactionKeyring).unlinkAccount?.(address);
-      }
-
-      await keyring.linkAccount(address, key);
-    });
+    return await keyring.getSigningPublicKey(ethNormalize(from) as Hex);
   }
 
   /**
-   * Signs an EIP-8141 frame transaction signature hash by calling down into
-   * the account's keyring, or the keyring it is linked to. With a keyring
-   * type, signs with the key an SRP's HD account uses once linked to
-   * that keyring, whether or not it is linked.
+   * Signs a transaction signature hash with the keyring of the given type.
    *
-   * @param params - FrameTransactionHashParams object to sign.
+   * @param params - TransactionHashParams object to sign.
    * @returns Promise resolving to the signature.
-   * @throws Will throw UnsupportedSignFrameTransactionHash if the keyring does not support frame transactions.
+   * @throws Will throw UnsupportedSignTransactionHash if the keyring does not support signing transaction hashes.
    */
-  async signFrameTransactionHash(
-    params: FrameTransactionHashParams,
-  ): Promise<Hex> {
-    const address = ethNormalize(params.from) as Hex;
+  async signTransactionHash(params: TransactionHashParams): Promise<Hex> {
+    const keyring = this.#getTransactionHashKeyring(params.keyringType);
 
-    if (params.keyringType) {
-      const { key, keyring } = await this.#getLinkTarget(
-        address,
-        params.keyringType,
-      );
-
-      return await keyring.signLinkedHash(key, params.hash);
-    }
-
-    const keyring = await this.#getFrameKeyringForAccount(address);
-
-    if (!keyring.signFrameTransactionHash) {
+    if (!keyring.signTransactionHash) {
       throw new KeyringControllerError(
-        KeyringControllerErrorMessage.UnsupportedSignFrameTransactionHash,
+        KeyringControllerErrorMessage.UnsupportedSignTransactionHash,
       );
     }
 
-    return await keyring.signFrameTransactionHash(address, params.hash);
-  }
-
-  async #getFrameKeyringForAccount(
-    address: Hex,
-  ): Promise<FrameTransactionKeyring> {
-    this.#assertIsUnlocked();
-
-    for (const { keyring } of this.#keyrings) {
-      const frameKeyring = keyring as unknown as FrameTransactionKeyring;
-      const linkedAccounts = await frameKeyring.getLinkedAccounts?.();
-
-      if (linkedAccounts?.some((linked) => linked.toLowerCase() === address)) {
-        return frameKeyring;
-      }
-    }
-
-    return (await this.getKeyringForAccount(
-      address,
-    )) as FrameTransactionKeyring;
-  }
-
-  async #getLinkTarget(
-    address: Hex,
-    keyringType: string,
-  ): Promise<{ key: FrameLinkedAccountKey; keyring: LinkableFrameKeyring }> {
-    this.#assertIsUnlocked();
-
-    const keyring = this.#getLinkableFrameKeyring(keyringType);
-
-    for (const {
-      keyring: legacyKeyring,
-      keyringV2,
-      metadata,
-    } of this.#keyrings) {
-      const root = getSRPKeyring(keyringV2)?.root;
-      const accounts = await legacyKeyring.getAccounts();
-
-      if (!root || !accounts.includes(address)) {
-        continue;
-      }
-
-      // Not the account position, which changes when an account is removed.
-      for (
-        let index = 0;
-        index < accounts.length + HD_INDEX_SEARCH_GAP;
-        index++
-      ) {
-        const { publicKey } = root.deriveChild(index);
-
-        if (
-          publicKey &&
-          bytesToHex(publicToAddress(publicKey, true)) === address
-        ) {
-          return { key: { entropySource: metadata.id, index }, keyring };
-        }
-      }
-    }
-
-    throw new KeyringControllerError(
-      'KeyringController - Only accounts of an SRP can be linked to a frame transaction keyring.',
+    return await keyring.signTransactionHash(
+      ethNormalize(params.from) as Hex,
+      params.hash,
     );
   }
 
-  #getLinkableFrameKeyring(keyringType: string): LinkableFrameKeyring {
+  /**
+   * Get the keyring of a type that signs transaction hashes.
+   *
+   * @param keyringType - Keyring type.
+   * @returns The keyring.
+   */
+  #getTransactionHashKeyring(keyringType: string): TransactionHashKeyring {
+    this.#assertIsUnlocked();
+
     const keyring = this.getKeyringsByType(keyringType)[0] as
-      | FrameTransactionKeyring
+      | (EthKeyring & TransactionHashKeyring)
       | undefined;
 
     if (!keyring) {
       throw new KeyringControllerError(
         KeyringControllerErrorMessage.KeyringNotFound,
-      );
-    }
-
-    if (!isLinkableFrameKeyring(keyring)) {
-      throw new KeyringControllerError(
-        KeyringControllerErrorMessage.UnsupportedGetFramePublicKey,
       );
     }
 
@@ -2647,7 +2486,8 @@ export class KeyringController<
   >({
     v2,
     selector,
-  }: // Use distinct union tags to ensure proper type narrowing of the selector object.
+  }:
+    // Use distinct union tags to ensure proper type narrowing of the selector object.
     | {
         v2: false;
         selector: KeyringSelector<SelectedKeyring>;
@@ -3253,7 +3093,7 @@ export class KeyringController<
     const keyring = keyringBuilder();
 
     // Before deserializing, as accounts are derived from the roots.
-    this.#addFrameKeyringRoots(keyring);
+    this.#addKeyringRoots(keyring);
 
     if (data) {
       // @ts-expect-error Enforce data type after updating clients
@@ -3288,47 +3128,53 @@ export class KeyringController<
       keyringV2 = keyringBuilderV2(keyring, keyringMetadata);
     }
 
-    this.#addSRPFrameKeyringRoots(keyringV2, keyringMetadata);
+    this.#addSRPKeyringRoots(keyringV2, keyringMetadata);
 
     return { keyring, keyringV2, metadata: keyringMetadata };
   }
 
   /**
-   * Add to a frame transaction keyring the root secrets of all SRPs, which
-   * are derived again on every unlock rather than stored.
+   * Add all SRPs to a keyring, if it derives keys from them. They are added
+   * again on every unlock rather than stored.
    *
    * @param keyring - Keyring.
    */
-  #addFrameKeyringRoots(keyring: EthKeyring): void {
-    const frameKeyring = keyring as FrameTransactionKeyring;
+  #addKeyringRoots(keyring: EthKeyring): void {
+    const hashKeyring = keyring as TransactionHashKeyring;
 
     for (const { keyringV2, metadata } of this.#keyrings) {
-      const seed = getSRPKeyring(keyringV2)?.seed;
+      const srpKeyring = getSRPKeyring(keyringV2);
 
-      if (seed) {
-        frameKeyring.addRoot?.(metadata.id, seed);
+      if (srpKeyring?.seed && srpKeyring.root) {
+        hashKeyring.addRoot?.(metadata.id, srpKeyring.seed, srpKeyring.root);
       }
     }
   }
 
   /**
-   * Add the root secret of an SRP to all frame transaction keyrings.
+   * Add an SRP to all keyrings that derive keys from it.
    *
    * @param keyringV2 - Keyring, ignored if not of an SRP.
    * @param metadata - Metadata of the keyring.
    */
-  #addSRPFrameKeyringRoots(
+  #addSRPKeyringRoots(
     keyringV2: KeyringV2 | undefined,
     metadata: KeyringMetadata,
   ): void {
-    const seed = getSRPKeyring(keyringV2)?.seed;
+    const srpKeyring = getSRPKeyring(keyringV2);
+    const seed = srpKeyring?.seed;
+    const root = srpKeyring?.root;
 
-    if (!seed) {
+    if (!seed || !root) {
       return;
     }
 
     for (const entry of this.#keyrings) {
-      (entry.keyring as FrameTransactionKeyring).addRoot?.(metadata.id, seed);
+      (entry.keyring as TransactionHashKeyring).addRoot?.(
+        metadata.id,
+        seed,
+        root,
+      );
     }
   }
 

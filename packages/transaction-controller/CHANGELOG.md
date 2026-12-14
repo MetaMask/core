@@ -17,16 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Support permanently disabling the EOA's ECDSA authority (EIP-7851) in the upgrade, with a `disableECDSA` option on `getPQ7702RegisterKeyData` and an `isPQ7702DisableECDSAData` utility.
   - Treat ECDSA-disabled `0xef0101` delegations as delegations.
   - Add `isECDSAForced` to `TransactionMeta` to sign as a standard transaction instead, and an `isPQ7702Delegator` utility.
-  - Support ML-DSA-44 and leanSPHINCS keys, from the `ML-DSA-44 Keyring` and `leanSPHINCS Keyring`: send transactions of their accounts as frame transactions, and of EOAs linked to them in the `KeyringController` state, after checking the registered key's algorithm matches the keyring.
+  - Support ML-DSA-65 and leanSPHINCS keys, from the `ML-DSA-65 Keyring` and `leanSPHINCS Keyring`: send transactions of their accounts as frame transactions, and of EOAs whose Keystore actor is their key, after checking the registered key's algorithm matches the keyring.
   - Remove `getPQAccountAddress`; the PQ keyrings now derive their account addresses.
   - Disable ECDSA by wrapping the key registration in a call of the DeleGator's `registerAndDisableECDSA`, which runs EIP-7851 SETSELFDELEGATE.
   - Add `keyringType` option to `getPQ7702RegisterKeyData`, and `getPQ7702Key`, `getPQ7702RegisterKeyKeyringType`, `getPQAccount`, `getPQAlgorithmId` and `getPQKeyringType` utilities.
-  - Register keys as actors in the canonical EIP-8130 Keystore with the ML-DSA-44, leanSPHINCS and SLH-DSA authenticators instead of on the DeleGator: `getPQ7702RegisterKeyData` now encodes an ECDSA-signed `applySignedAccountChanges` batch, optionally revoking the EOA's ECDSA actor, and `getPQ7702KeyRegistrationHash` returns its digest.
+  - Register keys as actors in the canonical EIP-8130 Keystore with the ML-DSA-65, leanSPHINCS and SLH-DSA authenticators instead of on the DeleGator: `getPQ7702RegisterKeyData` now encodes an ECDSA-signed `applySignedAccountChanges` batch, optionally revoking the EOA's ECDSA actor, and `getPQ7702KeyRegistrationHash` returns its digest.
   - Prove post-quantum signatures with EIP-8141 PROOF frames and the algorithm's protocol verifier, with the VERIFY frame passing the authenticator and claim key to `validateFrame`; replace `FrameAccount.getSignatures` with `getProofs`, and set the frame transaction's `maxFee` from `maxFeePerGas` and its max gas.
   - Create PQ accounts with the deterministic deployer, from init code writing the key's EIP-8130 Keystore records into the account's own storage as its only actor, with an ERC-1167 proxy to the PQ EIP-7702 DeleGator as their code, so they validate like upgraded EOAs; add a `chainId` to `FrameAccount.getValidationFrames` requests.
   - Replace `PQ_7702_ACCOUNT` and `getPQ7702Key` with `getPQ7702Account` and `getPQ7702KeyAuthenticator`, and add `getPQ7702AuthenticatorAddress`, `getPQ7702AuthenticatorKeyringType`, `getPQ7702ChangeSequence`, `getPQ7702KeystoreAddress`, `getPQ7702RegisterKeyRecipient` and `getPQ7702SupportedKeyringTypes` utilities.
   - Keep Keystore records in the account's own storage, with the DeleGator DELEGATECALLing the Keystore code: send key registrations to the account itself, wrapped in the DeleGator's `applyKeystoreChanges` or `registerAndDisableECDSA`, read them with `eth_getStorageAt`, and fit the deploy, PROOF and VERIFY frames in the EIP-8141 validation gas cap of 100k.
-  - Prove leanSPHINCS keys as EIP-8141 now specifies, like ML-DSA-44: the claim key is `keccak256(pk)` and the proof `pk || signature`, with the devnet's new leanSPHINCS authenticator.
+  - Prove leanSPHINCS keys as EIP-8141 now specifies, like ML-DSA-65: the claim key is `keccak256(pk)` and the proof `pk || signature`, with the devnet's new leanSPHINCS authenticator.
+  - Sign transactions with a strategy per transaction type, with `TransactionSigner` and `TransactionTypeStrategy` types: EIP-8141 frame transactions on frame chains, EIP-8430 transactions of type `0x79` on Base PQ chains, `0x40` FLEX_AUTH transactions of Monad keyring accounts on Monad PQ chains, then EIP-7702 and standard transactions. Strategies encode the transaction and have the signer's keyring sign its hash.
+  - Configure post-quantum chains by chain ID, with the frame devnet, Base PQ devnet (`0x509d889`) and Monad PQ devnet (`0x4eaf`).
+  - Detect the keyring whose key is an EOA's Keystore actor when signing, by reading the Keystore, instead of from linked accounts in the `KeyringController` state, and pass its `keyringType` to `KeyringController:getSigningPublicKey` and `KeyringController:signTransactionHash`.
+  - Throw when signing for accounts of post-quantum keyrings on chains without their accounts.
 
 ### Changed
 

@@ -173,9 +173,33 @@ export {
   isPQ7702Delegator,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
-} from './utils/pq-7702-account.js';
+} from './utils/metamask-sca.js';
 export type {
   PQ7702GetCode,
   PQ7702GetStorageAt,
-} from './utils/pq-7702-account.js';
-export { getPQAlgorithmId, getPQKeyringType } from './utils/pq-algorithm.js';
+} from './utils/metamask-sca.js';
+export {
+  getMonadSchemeId,
+  getPQAlgorithmId,
+  getPQKeyringType,
+  isMonadPQKeyringType,
+  isPQKeyringType,
+} from './utils/pq-algorithm.js';
+export {
+  PQ_CHAINS,
+  PQTransactionType,
+  getPQChain,
+  getPQTransactionType,
+} from './utils/pq-chain.js';
+export type { PQChain } from './utils/pq-chain.js';
+export {
+  getEIP8430TransactionSigningHash,
+  serializeEIP8430Transaction,
+} from './utils/eip8430.js';
+export type { EIP8430Call, EIP8430Transaction } from './utils/eip8430.js';
+export {
+  getFlexAuthSender,
+  getFlexAuthTransactionSigningHash,
+  serializeFlexAuthTransaction,
+} from './utils/flex-auth.js';
+export type { FlexAuth, FlexAuthTransaction } from './utils/flex-auth.js';

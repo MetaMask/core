@@ -8,8 +8,9 @@ const DEFAULT_SEED_LENGTH = 32;
 const KEY_TYPE_DEFINER = 'metamask.io';
 
 /**
- * Use of a key, so the keys of PQ accounts and of linked HD accounts are
- * independent and cannot be linked on-chain.
+ * Use of a key, so the keys of PQ accounts and of HD accounts of an SRP are
+ * independent and cannot be linked on-chain. `linked` is the role of HD
+ * account keys, its name kept for derivation stability.
  */
 export type PQKeyRole = 'account' | 'linked';
 

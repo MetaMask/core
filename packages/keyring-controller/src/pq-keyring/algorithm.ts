@@ -14,7 +14,7 @@ export type PQSignatureAlgorithm = {
    */
   keyType: string;
 
-  /** Algorithm name, e.g. `ML-DSA-44`, identifying it across controllers. */
+  /** Algorithm name, e.g. `ML-DSA-65`, identifying it across controllers. */
   name: string;
 
   /** Length of the key generation seed in bytes. Defaults to 32. */

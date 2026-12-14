@@ -4,7 +4,7 @@ import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 import { describe, expect, it, vi } from 'vitest';
 
-import { FrameFlags, FrameMode } from './frame.js';
+import { FrameFlags, FrameMode } from './eip8141.js';
 import {
   getPQ7702Account,
   getPQ7702ChangeSequence,
@@ -16,14 +16,14 @@ import {
   getPQ7702SupportedKeyringTypes,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
-} from './pq-7702-account.js';
+} from './metamask-sca.js';
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const KEYSTORE_MOCK = '0x813012Bd8D971928475235BBac6F0488c4A100AC';
 const LEAN_SPHINCS_AUTHENTICATOR = '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
-const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
-const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
+const ML_DSA_65_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
+const ML_DSA_65_KEYRING_TYPE = 'ML-DSA-65 Keyring';
 const SLH_DSA_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Keyring';
 const DIGEST_MOCK =
   '0x41f846e3e8d16697ec62b21c2cd8eb4226c975c1718c029fcb42ba77364e8ceb';
@@ -34,7 +34,7 @@ const CLAIM_KEY_MOCK = bytesToHex(keccak256(hexToBytes(PUBLIC_KEY_MOCK)));
 describe('PQ EIP-7702 account utils', () => {
   it('validates with a VERIFY frame calling validateFrame on the sender', () => {
     expect(
-      getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE).getValidationFrames({
+      getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE, '0x539').getValidationFrames({
         chainId: '0x539',
         isDeployed: true,
         publicKey: PUBLIC_KEY_MOCK,
@@ -52,7 +52,7 @@ describe('PQ EIP-7702 account utils', () => {
   });
 
   it('proves the key with the protocol verifier of its algorithm', () => {
-    const account = getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE);
+    const account = getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE, '0x539');
 
     expect(
       account.getProofs({ publicKey: PUBLIC_KEY_MOCK, signature: '0xabcd' }),
@@ -72,6 +72,7 @@ describe('PQ EIP-7702 account utils', () => {
   it('wraps the Keystore changes registering a key in applyKeystoreChanges', () => {
     const data = getPQ7702RegisterKeyData({
       account: FROM_MOCK,
+      chainId: '0x539',
       keyringType: LEAN_SPHINCS_KEYRING_TYPE,
       publicKey: '0x1234',
       sequence: 0n,
@@ -93,8 +94,9 @@ describe('PQ EIP-7702 account utils', () => {
   it('wraps the Keystore changes revoking ECDSA in registerAndDisableECDSA', () => {
     const data = getPQ7702RegisterKeyData({
       account: FROM_MOCK,
+      chainId: '0x539',
       disableECDSA: true,
-      keyringType: ML_DSA_44_KEYRING_TYPE,
+      keyringType: ML_DSA_65_KEYRING_TYPE,
       publicKey: '0x1234',
       sequence: 0n,
       signature: SIGNATURE_MOCK,
@@ -102,7 +104,7 @@ describe('PQ EIP-7702 account utils', () => {
 
     expect(data.startsWith('0x38e73522')).toBe(true);
     expect(data).toContain('20c4a62c');
-    expect(getPQ7702RegisterKeyKeyringType(data)).toBe(ML_DSA_44_KEYRING_TYPE);
+    expect(getPQ7702RegisterKeyKeyringType(data)).toBe(ML_DSA_65_KEYRING_TYPE);
     expect(isPQ7702RegisterKeyData(data)).toBe(true);
     expect(isPQ7702DisableECDSAData(data)).toBe(true);
   });
@@ -110,6 +112,7 @@ describe('PQ EIP-7702 account utils', () => {
   it('does not match other call data', () => {
     const data = getPQ7702RegisterKeyData({
       account: FROM_MOCK,
+      chainId: '0x539',
       keyringType: LEAN_SPHINCS_KEYRING_TYPE,
       publicKey: '0x1234',
       sequence: 0n,
@@ -118,8 +121,8 @@ describe('PQ EIP-7702 account utils', () => {
 
     expect(getPQ7702RegisterKeyKeyringType('0x12345678')).toBeUndefined();
     expect(getPQ7702RegisterKeyKeyringType('0x20c4a62c1234')).toBeUndefined();
-    // Unwrapped Keystore changes, which must apply to the account's storage.
-    expect(isPQ7702RegisterKeyData(`0x${data.slice(138)}`)).toBe(false);
+    // Unwrapped Keystore changes, as sent to the Keystore on Base chains.
+    expect(isPQ7702RegisterKeyData(`0x${data.slice(138)}`)).toBe(true);
     expect(isPQ7702RegisterKeyData('0x12345678')).toBe(false);
     expect(isPQ7702RegisterKeyData(undefined)).toBe(false);
     expect(isPQ7702DisableECDSAData(undefined)).toBe(false);
@@ -207,7 +210,7 @@ describe('PQ EIP-7702 account utils', () => {
   });
 
   it('gets the keyring types whose contracts are deployed', async () => {
-    // Keystore, DeleGator, then the ML-DSA-44, leanSPHINCS and SLH-DSA
+    // Keystore, DeleGator, then the ML-DSA-65, leanSPHINCS and SLH-DSA
     // authenticators.
     const getCode = vi
       .fn()
@@ -220,7 +223,7 @@ describe('PQ EIP-7702 account utils', () => {
     expect(
       await getPQ7702SupportedKeyringTypes({ chainId: '0x539', getCode }),
     ).toStrictEqual([LEAN_SPHINCS_KEYRING_TYPE, SLH_DSA_KEYRING_TYPE]);
-    expect(getCode).toHaveBeenCalledWith(ML_DSA_44_AUTHENTICATOR);
+    expect(getCode).toHaveBeenCalledWith(ML_DSA_65_AUTHENTICATOR);
     expect(
       await getPQ7702SupportedKeyringTypes({ chainId: '0x1', getCode }),
     ).toStrictEqual([]);

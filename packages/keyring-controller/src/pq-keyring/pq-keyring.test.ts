@@ -1,7 +1,8 @@
+import { publicToAddress } from '@ethereumjs/util';
 import { bytesToHex, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
-import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
+import { ml_dsa65 as mlDsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { slh_dsa_sha2_128s as slhDsaSha2128s } from '@noble/post-quantum/slh-dsa.js';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
@@ -11,9 +12,9 @@ import {
   LeanSPHINCSKeyring,
 } from '../lean-sphincs-keyring/index.js';
 import {
-  ML_DSA_44_KEYRING_TYPE,
-  MLDSA44Keyring,
-} from '../ml-dsa-44-keyring/index.js';
+  ML_DSA_65_KEYRING_TYPE,
+  MLDSA65Keyring,
+} from '../ml-dsa-65-keyring/index.js';
 import {
   SLH_DSA_KEYRING_TYPE,
   SLHDSAKeyring,
@@ -26,7 +27,7 @@ import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring } from './pq-keyring.js';
 
 const LEAN_SPHINCS_AUTHENTICATOR = '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3';
-const ML_DSA_44_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
+const ML_DSA_65_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
 const SLH_DSA_AUTHENTICATOR = '0xc1B68904f30dfE493dc12BA660151eb08F7C833D';
 
 const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
@@ -39,16 +40,29 @@ const ENTROPY_SOURCE_MOCK = 'entropy-source-1';
 const SEED_MOCK = new Uint8Array(64).fill(7);
 
 /**
- * Build a linked key reference.
+ * Get the public key of an HD account of the mock SRP.
  *
  * @param index - BIP-44 address index.
- * @returns Linked key reference.
+ * @returns Uncompressed public key, without its prefix.
  */
-function linkedKey(index: number): {
-  entropySource: string;
-  index: number;
-} {
-  return { entropySource: ENTROPY_SOURCE_MOCK, index };
+function getHDPublicKey(index: number): Uint8Array {
+  return new Uint8Array(64).fill(index + 1);
+}
+
+const ACCOUNTS_ROOT_MOCK = {
+  deriveChild: (index: number): { publicKey: Uint8Array } => ({
+    publicKey: getHDPublicKey(index),
+  }),
+};
+
+/**
+ * Get the address of an HD account of the mock SRP.
+ *
+ * @param index - BIP-44 address index.
+ * @returns Address.
+ */
+function hdAddress(index: number): Hex {
+  return bytesToHex(publicToAddress(getHDPublicKey(index)));
 }
 
 /**
@@ -95,18 +109,18 @@ async function withRoot<Keyring extends PQKeyring>(
   keyring: Keyring,
   state: Record<string, unknown> = {},
 ): Promise<Keyring> {
-  keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK);
+  keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK, ACCOUNTS_ROOT_MOCK);
   await keyring.deserialize(state);
   return keyring;
 }
 
 /**
- * Create an ML-DSA-44 keyring with the mock root.
+ * Create an ML-DSA-65 keyring with the mock root.
  *
  * @returns Keyring.
  */
 async function createKeyring(): Promise<PQKeyring> {
-  return await withRoot(new MLDSA44Keyring());
+  return await withRoot(new MLDSA65Keyring());
 }
 
 describe('getPQAccountAddress', () => {
@@ -138,7 +152,7 @@ describe('getPQAccountAddress', () => {
   it('depends on the authenticator', () => {
     expect(
       getPQAccountAddress({
-        authenticator: ML_DSA_44_AUTHENTICATOR,
+        authenticator: ML_DSA_65_AUTHENTICATOR,
         publicKey: '0x123456',
       }),
     ).not.toBe(
@@ -152,8 +166,8 @@ describe('getPQAccountAddress', () => {
 
 describe('PQKeyring', () => {
   it('has the keyring types', () => {
-    expect(MLDSA44Keyring.type).toBe(ML_DSA_44_KEYRING_TYPE);
-    expect(new MLDSA44Keyring().type).toBe(ML_DSA_44_KEYRING_TYPE);
+    expect(MLDSA65Keyring.type).toBe(ML_DSA_65_KEYRING_TYPE);
+    expect(new MLDSA65Keyring().type).toBe(ML_DSA_65_KEYRING_TYPE);
     expect(LeanSPHINCSKeyring.type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
     expect(new LeanSPHINCSKeyring({ loadWasm }).type).toBe(
       LEAN_SPHINCS_KEYRING_TYPE,
@@ -175,8 +189,12 @@ describe('PQKeyring', () => {
 
   it('derives different accounts from different roots', async () => {
     const first = await createKeyring();
-    const second = new MLDSA44Keyring();
-    second.addRoot(ENTROPY_SOURCE_MOCK, new Uint8Array(64).fill(8));
+    const second = new MLDSA65Keyring();
+    second.addRoot(
+      ENTROPY_SOURCE_MOCK,
+      new Uint8Array(64).fill(8),
+      ACCOUNTS_ROOT_MOCK,
+    );
 
     expect(await first.addAccounts(1)).not.toStrictEqual(
       await second.addAccounts(1),
@@ -193,20 +211,33 @@ describe('PQKeyring', () => {
     expect(await keyring.getAccounts()).toStrictEqual([second, first]);
   });
 
-  it('restores accounts and linked accounts from serialized state', async () => {
+  it('restores accounts from serialized state', async () => {
     const keyring = await createKeyring();
     const accounts = await keyring.addAccounts(2);
-    await keyring.linkAccount(ADDRESS_MOCK, linkedKey(3));
 
     const restored = await createKeyring();
     await restored.deserialize(await keyring.serialize());
 
     expect(await restored.getAccounts()).toStrictEqual(accounts);
-    expect(await restored.getLinkedAccounts()).toStrictEqual([ADDRESS_MOCK]);
     expect(await restored.serialize()).toStrictEqual({
       accounts: [accountKey(0), accountKey(1)],
+    });
+  });
+
+  it('ignores linked accounts of older serialized state', async () => {
+    const keyring = await createKeyring();
+    await keyring.deserialize({
+      accounts: [accountKey(0)],
       linkedAccounts: [{ ...accountKey(3), address: ADDRESS_MOCK }],
     });
+
+    expect(await keyring.getAccounts()).toHaveLength(1);
+    expect(await keyring.serialize()).toStrictEqual({
+      accounts: [accountKey(0)],
+    });
+    await expect(keyring.getSigningPublicKey(ADDRESS_MOCK)).rejects.toThrow(
+      `PQ account not found: ${ADDRESS_MOCK}`,
+    );
   });
 
   it('uses independent keys per algorithm', async () => {
@@ -222,12 +253,9 @@ describe('PQKeyring', () => {
   it('signs with leanSPHINCS', async () => {
     const keyring = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
     const [address] = await keyring.addAccounts(1);
-    const publicKey = await keyring.getFramePublicKey(address);
+    const publicKey = await keyring.getSigningPublicKey(address);
 
-    const signature = await keyring.signFrameTransactionHash(
-      address,
-      HASH_MOCK,
-    );
+    const signature = await keyring.signTransactionHash(address, HASH_MOCK);
 
     expect(hexToBytes(publicKey)).toHaveLength(36);
     expect(hexToBytes(signature)).toHaveLength(5646);
@@ -242,12 +270,9 @@ describe('PQKeyring', () => {
   it('signs with SLH-DSA-SHA2-128s', async () => {
     const keyring = await withRoot(new SLHDSAKeyring());
     const [address] = await keyring.addAccounts(1);
-    const publicKey = await keyring.getFramePublicKey(address);
+    const publicKey = await keyring.getSigningPublicKey(address);
 
-    const signature = await keyring.signFrameTransactionHash(
-      address,
-      HASH_MOCK,
-    );
+    const signature = await keyring.signTransactionHash(address, HASH_MOCK);
 
     expect(
       slhDsaSha2128s.verify(
@@ -264,74 +289,47 @@ describe('PQKeyring', () => {
     ).toBe(address);
   });
 
-  it('signs for linked accounts with independent keys', async () => {
+  it('signs for HD accounts with keys independent of its accounts', async () => {
     const keyring = await createKeyring();
     const [address] = await keyring.addAccounts(1);
-    const linkedPublicKey = await keyring.getLinkedPublicKey(linkedKey(0));
+    const hdPublicKey = await keyring.getSigningPublicKey(hdAddress(0));
 
-    await keyring.linkAccount(ADDRESS_MOCK.toUpperCase() as Hex, linkedKey(0));
-
-    const signature = await keyring.signFrameTransactionHash(
-      ADDRESS_MOCK,
+    const signature = await keyring.signTransactionHash(
+      hdAddress(0),
       HASH_MOCK,
     );
 
     expect(await keyring.getAccounts()).toStrictEqual([address]);
-    expect(await keyring.getFramePublicKey(ADDRESS_MOCK)).toBe(linkedPublicKey);
-    expect(linkedPublicKey).not.toBe(await keyring.getFramePublicKey(address));
+    expect(hdPublicKey).not.toBe(await keyring.getSigningPublicKey(address));
     expect(
-      mlDsa44.verify(
+      mlDsa65.verify(
         hexToBytes(signature),
         hexToBytes(HASH_MOCK),
-        hexToBytes(linkedPublicKey),
+        hexToBytes(hdPublicKey),
       ),
     ).toBe(true);
   });
 
-  it('signs with the key of a linked account before it is linked', async () => {
+  it('only signs transaction hashes for its own accounts and HD accounts of its SRPs', async () => {
     const keyring = await createKeyring();
 
-    const signature = await keyring.signLinkedHash(linkedKey(1), HASH_MOCK);
-
-    expect(
-      mlDsa44.verify(
-        hexToBytes(signature),
-        hexToBytes(HASH_MOCK),
-        hexToBytes(await keyring.getLinkedPublicKey(linkedKey(1))),
-      ),
-    ).toBe(true);
-  });
-
-  it('relinks and unlinks accounts', async () => {
-    const keyring = await createKeyring();
-    await keyring.linkAccount(ADDRESS_MOCK, linkedKey(0));
-    await keyring.linkAccount(ADDRESS_MOCK, linkedKey(1));
-
-    expect(await keyring.getFramePublicKey(ADDRESS_MOCK)).toBe(
-      await keyring.getLinkedPublicKey(linkedKey(1)),
-    );
-
-    keyring.unlinkAccount(ADDRESS_MOCK);
-
-    expect(await keyring.getLinkedAccounts()).toStrictEqual([]);
-    await expect(keyring.getFramePublicKey(ADDRESS_MOCK)).rejects.toThrow(
-      `PQ account not found: ${ADDRESS_MOCK}`,
-    );
+    await expect(
+      keyring.signTransactionHash(ADDRESS_MOCK, HASH_MOCK),
+    ).rejects.toThrow(`PQ account not found: ${ADDRESS_MOCK}`);
   });
 
   it('serializes to empty state without a root', async () => {
-    const keyring = new MLDSA44Keyring();
+    const keyring = new MLDSA65Keyring();
     await keyring.deserialize();
 
     expect(await keyring.serialize()).toStrictEqual({
       accounts: [],
-      linkedAccounts: [],
     });
     expect(await keyring.getAccounts()).toStrictEqual([]);
   });
 
   it('drops the keys of pre-ERC-8499 serialized state', async () => {
-    const keyring = new MLDSA44Keyring();
+    const keyring = new MLDSA65Keyring();
     await keyring.deserialize({
       accounts: [0],
       linkedAccounts: [{ address: ADDRESS_MOCK, hdIndex: 0 }],
@@ -339,7 +337,6 @@ describe('PQKeyring', () => {
     });
 
     expect(await keyring.getAccounts()).toStrictEqual([]);
-    expect(await keyring.getLinkedAccounts()).toStrictEqual([]);
   });
 
   it('ignores invalid serialized state', async () => {
@@ -348,31 +345,26 @@ describe('PQKeyring', () => {
 
     expect(await keyring.serialize()).toStrictEqual({
       accounts: [],
-      linkedAccounts: [],
     });
   });
 
   it('throws when adding accounts without a root', async () => {
-    const keyring = new MLDSA44Keyring();
+    const keyring = new MLDSA65Keyring();
 
     await expect(keyring.addAccounts(1)).rejects.toThrow(
       'PQ keyring has no root; add one from an SRP',
     );
   });
 
-  it('throws for a linked key of an SRP without a root', async () => {
-    const keyring = await createKeyring();
-
-    await expect(
-      keyring.getLinkedPublicKey({ entropySource: 'other', index: 0 }),
-    ).rejects.toThrow('PQ keyring has no root for SRP: other');
-  });
-
   it('adds a root once per SRP', async () => {
-    const keyring = new MLDSA44Keyring();
+    const keyring = new MLDSA65Keyring();
 
-    keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK);
-    keyring.addRoot(ENTROPY_SOURCE_MOCK, new Uint8Array(64).fill(8));
+    keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK, ACCOUNTS_ROOT_MOCK);
+    keyring.addRoot(
+      ENTROPY_SOURCE_MOCK,
+      new Uint8Array(64).fill(8),
+      ACCOUNTS_ROOT_MOCK,
+    );
 
     expect(keyring.hasRoot(ENTROPY_SOURCE_MOCK)).toBe(true);
     expect(keyring.hasRoot('other')).toBe(false);
@@ -392,16 +384,16 @@ describe('PQKeyring', () => {
   it('derives ERC-8499 stateless key seeds', async () => {
     const keyring = new PQKeyring({
       algorithm: SEED_ALGORITHM_MOCK,
-      authenticator: ML_DSA_44_AUTHENTICATOR,
+      authenticator: ML_DSA_65_AUTHENTICATOR,
       type: 'Test Keyring',
     });
-    keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK);
+    keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK, ACCOUNTS_ROOT_MOCK);
     const [address] = await keyring.addAccounts(1);
 
-    expect(await keyring.getFramePublicKey(address)).toBe(
+    expect(await keyring.getSigningPublicKey(address)).toBe(
       '0xad713076be8e59a056be73b4a6354774024e4bc2ba678dda4f43bc3ab162fc55',
     );
-    expect(await keyring.getLinkedPublicKey(linkedKey(3))).toBe(
+    expect(await keyring.getSigningPublicKey(hdAddress(3))).toBe(
       '0x78c0129b388522b95c303535660335e9ded53fbbe017824f4ceb6463454e7398',
     );
   });
@@ -410,12 +402,12 @@ describe('PQKeyring', () => {
     const keyring = await createKeyring();
     const [address] = await keyring.addAccounts(1);
 
-    const publicKey = await keyring.getFramePublicKey(address);
+    const publicKey = await keyring.getSigningPublicKey(address);
 
-    expect(hexToBytes(publicKey)).toHaveLength(1312);
+    expect(hexToBytes(publicKey)).toHaveLength(1952);
     expect(
       getPQAccountAddress({
-        authenticator: ML_DSA_44_AUTHENTICATOR,
+        authenticator: ML_DSA_65_AUTHENTICATOR,
         publicKey,
       }),
     ).toBe(address);
@@ -424,15 +416,12 @@ describe('PQKeyring', () => {
   it('signs a hash that verifies with the public key', async () => {
     const keyring = await createKeyring();
     const [address] = await keyring.addAccounts(1);
-    const publicKey = await keyring.getFramePublicKey(address);
+    const publicKey = await keyring.getSigningPublicKey(address);
 
-    const signature = await keyring.signFrameTransactionHash(
-      address,
-      HASH_MOCK,
-    );
+    const signature = await keyring.signTransactionHash(address, HASH_MOCK);
 
     expect(
-      mlDsa44.verify(
+      mlDsa65.verify(
         hexToBytes(signature),
         hexToBytes(HASH_MOCK),
         hexToBytes(publicKey),
@@ -453,7 +442,7 @@ describe('PQKeyring', () => {
 
     const keyring = new PQKeyring({
       algorithm,
-      authenticator: ML_DSA_44_AUTHENTICATOR,
+      authenticator: ML_DSA_65_AUTHENTICATOR,
       type: 'Test Keyring',
     });
     await withRoot(keyring, { accounts: [accountKey(0)] });
@@ -463,21 +452,19 @@ describe('PQKeyring', () => {
     expect(keyring.type).toBe('Test Keyring');
     expect(address).toBe(
       getPQAccountAddress({
-        authenticator: ML_DSA_44_AUTHENTICATOR,
+        authenticator: ML_DSA_65_AUTHENTICATOR,
         publicKey: '0x01',
       }),
     );
-    expect(await keyring.getFramePublicKey(address)).toBe('0x01');
-    expect(await keyring.signFrameTransactionHash(address, '0x03')).toBe(
-      '0x0203',
-    );
+    expect(await keyring.getSigningPublicKey(address)).toBe('0x01');
+    expect(await keyring.signTransactionHash(address, '0x03')).toBe('0x0203');
   });
 
   it('throws for an unknown account', async () => {
     const keyring = await createKeyring();
 
     await expect(
-      keyring.signFrameTransactionHash(
+      keyring.signTransactionHash(
         '0x0000000000000000000000000000000000000001',
         HASH_MOCK,
       ),

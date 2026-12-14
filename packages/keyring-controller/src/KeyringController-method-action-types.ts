@@ -241,53 +241,38 @@ export type KeyringControllerSignEip7702AuthorizationAction = {
 };
 
 /**
- * Get the public key that verifies an account's EIP-8141 frame transaction
- * signatures.
+ * Get the public key that verifies an account's transaction signatures,
+ * for transaction types whose signature hash the caller builds.
  *
- * The account's keyring, or the keyring it is linked to, provides the key.
- * Given a keyring type, returns instead the key that keyring would use for
- * the account once linked, such as to preview an EIP-7702 upgrade.
+ * The keyring of the given type provides the key, either for one of its
+ * own accounts or, for an HD account of an SRP, the key it derives for
+ * that account, such as for an EOA that registered it as its EIP-8130
+ * Keystore actor with an EIP-7702 upgrade.
  *
  * @param params - Parameters.
  * @param params.from - Account address.
- * @param params.keyringType - Type of the keyring to link the account to.
+ * @param params.keyringType - Type of the keyring that provides the key.
  * @returns Promise resolving to the public key.
- * @throws Will throw UnsupportedGetFramePublicKey if the keyring does not support frame transactions.
+ * @throws Will throw UnsupportedGetSigningPublicKey if the keyring does not support signing transaction hashes.
  */
-export type KeyringControllerGetFramePublicKeyAction = {
-  type: `KeyringController:getFramePublicKey`;
-  handler: KeyringController['getFramePublicKey'];
+export type KeyringControllerGetSigningPublicKeyAction = {
+  type: `KeyringController:getSigningPublicKey`;
+  handler: KeyringController['getSigningPublicKey'];
 };
 
 /**
- * Link an HD account of an SRP to a keyring, so that keyring signs
- * its EIP-8141 frame transactions, such as once the account is upgraded
- * with EIP-7702 to validate the keyring's signatures. Unlinks the account
- * from any other keyring.
+ * Signs a transaction signature hash with the keyring of the given type,
+ * either for one of its own accounts or, for an HD account of an SRP, with
+ * the key it derives for that account, such as for an EOA that registered
+ * it as its EIP-8130 Keystore actor with an EIP-7702 upgrade.
  *
- * @param params - Parameters.
- * @param params.from - Account address.
- * @param params.keyringType - Type of the keyring to link the account to.
- * @returns Promise resolving when the account is linked.
- */
-export type KeyringControllerLinkFrameAccountAction = {
-  type: `KeyringController:linkFrameAccount`;
-  handler: KeyringController['linkFrameAccount'];
-};
-
-/**
- * Signs an EIP-8141 frame transaction signature hash by calling down into
- * the account's keyring, or the keyring it is linked to. With a keyring
- * type, signs with the key an SRP's HD account uses once linked to
- * that keyring, whether or not it is linked.
- *
- * @param params - FrameTransactionHashParams object to sign.
+ * @param params - TransactionHashParams object to sign.
  * @returns Promise resolving to the signature.
- * @throws Will throw UnsupportedSignFrameTransactionHash if the keyring does not support frame transactions.
+ * @throws Will throw UnsupportedSignTransactionHash if the keyring does not support signing transaction hashes.
  */
-export type KeyringControllerSignFrameTransactionHashAction = {
-  type: `KeyringController:signFrameTransactionHash`;
-  handler: KeyringController['signFrameTransactionHash'];
+export type KeyringControllerSignTransactionHashAction = {
+  type: `KeyringController:signTransactionHash`;
+  handler: KeyringController['signTransactionHash'];
 };
 
 /**
@@ -600,9 +585,8 @@ export type KeyringControllerMethodActions =
   | KeyringControllerSetLockedAction
   | KeyringControllerSignMessageAction
   | KeyringControllerSignEip7702AuthorizationAction
-  | KeyringControllerGetFramePublicKeyAction
-  | KeyringControllerLinkFrameAccountAction
-  | KeyringControllerSignFrameTransactionHashAction
+  | KeyringControllerGetSigningPublicKeyAction
+  | KeyringControllerSignTransactionHashAction
   | KeyringControllerSignPersonalMessageAction
   | KeyringControllerSignTypedMessageAction
   | KeyringControllerSignTransactionAction

@@ -1,12 +1,10 @@
+import { publicToAddress } from '@ethereumjs/util';
 import type { Keyring } from '@metamask/keyring-utils';
 import { bytesToHex, hexToBytes, isObject } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 
 import { deriveErc8499Root } from '../erc-8499.js';
-import type {
-  FrameLinkedAccountKey,
-  FrameTransactionKeyring,
-} from '../types.js';
+import type { SRPAccountsRoot, TransactionHashKeyring } from '../types.js';
 import { getPQAccountAddress } from './account-address.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 import { derivePQKeyPair, getPQKeyType } from './derivation.js';
@@ -15,15 +13,25 @@ import type { PQKeyRole } from './derivation.js';
 /** Version of new keys. A later version rotates the key of an account. */
 const KEY_VERSION = 0;
 
+/** Number of HD account indices of an SRP searched for an address. */
+const HD_INDEX_SEARCH_LIMIT = 100;
+
 export type PQKeyringOptions = {
   /** Signature algorithm. */
   algorithm: PQSignatureAlgorithm;
 
   /**
    * EIP-8130 Keystore authenticator of the algorithm, committed to by account
-   * addresses.
+   * addresses derived with the default address derivation.
    */
-  authenticator: Hex;
+  authenticator?: Hex;
+
+  /**
+   * Derive the address of an account from its public key. Defaults to the
+   * address of the frame chain account created by the deterministic deployer
+   * with the key as its only EIP-8130 Keystore actor.
+   */
+  getAddress?: (publicKey: Hex) => Hex;
 
   /** Keyring type. */
   type: string;
@@ -35,8 +43,8 @@ export type PQKeyringKey = {
   entropySource: string;
 
   /**
-   * ERC-8499 account. For a linked account, its BIP-44 address index in the
-   * SRP's HD keyring.
+   * ERC-8499 account. For an HD account of an SRP, its BIP-44 address index
+   * in the SRP's HD keyring.
    */
   index: number;
 
@@ -44,23 +52,18 @@ export type PQKeyringKey = {
   version: number;
 };
 
-/** An account of another keyring whose frame transactions the keyring signs. */
-export type PQKeyringLinkedAccount = PQKeyringKey & {
-  /** Account address. */
-  address: Hex;
-};
-
 type PQKeyringRoot = {
   entropySource: string;
+
+  /** HD key of the SRP's BIP-44 account path, to find its HD accounts. */
+  accountsRoot: SRPAccountsRoot;
+
   root: Uint8Array;
 };
 
 export type PQKeyringState = {
   /** Keys of the derived accounts. */
   accounts: PQKeyringKey[];
-
-  /** Linked accounts. */
-  linkedAccounts: PQKeyringLinkedAccount[];
 };
 
 type PQAccount = PQKeyPair &
@@ -69,7 +72,7 @@ type PQAccount = PQKeyPair &
   };
 
 /**
- * Experimental post-quantum keyring for EIP-8141 frame transaction accounts,
+ * Experimental post-quantum keyring for post-quantum accounts,
  * using one signature algorithm.
  *
  * Keys are derived from the SRP's BIP-39 seed with ERC-8499: each SRP has a
@@ -79,28 +82,42 @@ type PQAccount = PQKeyPair &
  * PQ accounts are deterministic, so re-adding a removed account restores the
  * same address. Removed indices are reused.
  *
- * The keyring also signs the frame transactions of linked accounts, such as
- * HD accounts upgraded with EIP-7702 to an account validating post-quantum
- * signatures. An HD account uses the key of its BIP-44 address index, under a
- * key type separate from PQ accounts. Linked accounts are not returned by
- * `getAccounts`.
+ * The keyring also signs for the HD accounts (EOAs) of its SRPs, such as an
+ * EOA that registered the keyring's key as its EIP-8130 Keystore actor with
+ * an EIP-7702 upgrade. It finds the BIP-44 address index of an EOA itself,
+ * and uses the key of that index, under a key type separate from PQ
+ * accounts. HD accounts are not returned by `getAccounts`.
  */
-export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
+export class PQKeyring implements Keyring, Required<TransactionHashKeyring> {
   readonly type: string;
 
   readonly #algorithm: PQSignatureAlgorithm;
 
-  readonly #authenticator: Hex;
+  readonly #getAddress: (publicKey: Hex) => Hex;
 
   #accounts: PQAccount[] = [];
 
-  #linkedAccounts: PQKeyringLinkedAccount[] = [];
+  /** Keys of the HD accounts found, by address. */
+  readonly #hdAccountKeys = new Map<Hex, PQKeyringKey>();
 
   readonly #roots: PQKeyringRoot[] = [];
 
-  constructor({ algorithm, authenticator, type }: PQKeyringOptions) {
+  constructor({
+    algorithm,
+    authenticator,
+    getAddress,
+    type,
+  }: PQKeyringOptions) {
     this.#algorithm = algorithm;
-    this.#authenticator = authenticator;
+    this.#getAddress =
+      getAddress ??
+      ((publicKey): Hex => {
+        if (!authenticator) {
+          throw new Error('PQ keyring has no authenticator');
+        }
+
+        return getPQAccountAddress({ authenticator, publicKey });
+      });
     this.type = type;
   }
 
@@ -111,12 +128,12 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
         index,
         version,
       })),
-      linkedAccounts: this.#linkedAccounts.map((account) => ({ ...account })),
     };
   }
 
   async deserialize(state: Json = {}): Promise<void> {
-    const { accounts = [], linkedAccounts = [] } = (
+    // Ignores `linkedAccounts` of older state, as accounts are no longer linked.
+    const { accounts = [] } = (
       isObject(state) ? state : {}
     ) as Partial<PQKeyringState>;
 
@@ -124,10 +141,6 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     const isKey = (key: unknown): key is PQKeyringKey =>
       isObject(key) && typeof key.entropySource === 'string';
 
-    this.#linkedAccounts = linkedAccounts.filter(isKey).map((account) => ({
-      ...account,
-      address: account.address.toLowerCase() as Hex,
-    }));
     this.#accounts = await Promise.all(
       accounts.filter(isKey).map(async (key) => await this.#createAccount(key)),
     );
@@ -138,13 +151,23 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
    *
    * @param entropySource - ID of the SRP (entropy source).
    * @param bip39Seed - BIP-39 seed of the SRP.
+   * @param accountsRoot - HD key of the SRP's BIP-44 account path, to find
+   * its HD accounts.
    */
-  addRoot(entropySource: string, bip39Seed: Uint8Array): void {
+  addRoot(
+    entropySource: string,
+    bip39Seed: Uint8Array,
+    accountsRoot: SRPAccountsRoot,
+  ): void {
     if (this.hasRoot(entropySource)) {
       return;
     }
 
-    this.#roots.push({ entropySource, root: deriveErc8499Root(bip39Seed) });
+    this.#roots.push({
+      accountsRoot,
+      entropySource,
+      root: deriveErc8499Root(bip39Seed),
+    });
   }
 
   /**
@@ -185,84 +208,25 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
   }
 
   /**
-   * Get the linked accounts.
-   *
-   * @returns Addresses of the linked accounts.
-   */
-  async getLinkedAccounts(): Promise<Hex[]> {
-    return this.#linkedAccounts.map((account) => account.address);
-  }
-
-  /**
-   * Get the public key an HD account uses once linked, whether or not it is
-   * linked.
-   *
-   * @param key - SRP and BIP-44 address index of the HD account.
-   * @returns Public key.
-   */
-  async getLinkedPublicKey(key: FrameLinkedAccountKey): Promise<Hex> {
-    return bytesToHex(
-      (await this.#getLinkedKeyPair(this.#getLinkedKey(key))).publicKey,
-    );
-  }
-
-  /**
-   * Sign a hash with the key an HD account uses once linked, whether or not
-   * it is linked, such as to prove possession of the key when registering it.
-   *
-   * @param key - SRP and BIP-44 address index of the HD account.
-   * @param hash - 32-byte hash.
-   * @returns Signature.
-   */
-  async signLinkedHash(key: FrameLinkedAccountKey, hash: Hex): Promise<Hex> {
-    const { secretKey } = await this.#getLinkedKeyPair(this.#getLinkedKey(key));
-
-    return bytesToHex(await this.#algorithm.sign(hexToBytes(hash), secretKey));
-  }
-
-  /**
-   * Link an HD account, so the keyring signs its frame transactions.
-   *
-   * @param address - Account address.
-   * @param key - SRP and BIP-44 address index of the HD account.
-   */
-  async linkAccount(address: Hex, key: FrameLinkedAccountKey): Promise<void> {
-    this.unlinkAccount(address);
-    this.#linkedAccounts.push({
-      ...this.#getLinkedKey(key),
-      address: address.toLowerCase() as Hex,
-    });
-  }
-
-  /**
-   * Unlink an account.
-   *
-   * @param address - Account address.
-   */
-  unlinkAccount(address: Hex): void {
-    this.#linkedAccounts = this.#linkedAccounts.filter(
-      (account) => account.address !== address.toLowerCase(),
-    );
-  }
-
-  /**
-   * Get the public key of an account or linked account.
+   * Get the public key of an account, either one of the keyring's own or an
+   * HD account of one of its SRPs.
    *
    * @param address - Account address.
    * @returns Public key.
    */
-  async getFramePublicKey(address: Hex): Promise<Hex> {
+  async getSigningPublicKey(address: Hex): Promise<Hex> {
     return bytesToHex((await this.#getKeyPair(address)).publicKey);
   }
 
   /**
-   * Sign an EIP-8141 frame transaction signature hash.
+   * Sign a transaction signature hash for an account, either one of the
+   * keyring's own or an HD account of one of its SRPs.
    *
-   * @param address - Account or linked account address.
+   * @param address - Account address.
    * @param hash - 32-byte signature hash.
    * @returns Signature.
    */
-  async signFrameTransactionHash(address: Hex, hash: Hex): Promise<Hex> {
+  async signTransactionHash(address: Hex, hash: Hex): Promise<Hex> {
     const { secretKey } = await this.#getKeyPair(address);
 
     return bytesToHex(await this.#algorithm.sign(hexToBytes(hash), secretKey));
@@ -274,10 +238,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     return {
       ...keyPair,
       ...key,
-      address: getPQAccountAddress({
-        authenticator: this.#authenticator,
-        publicKey: bytesToHex(keyPair.publicKey),
-      }),
+      address: this.#getAddress(bytesToHex(keyPair.publicKey)),
     };
   }
 
@@ -303,23 +264,40 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
       return account;
     }
 
-    const linkedAccount = this.#linkedAccounts.find(
-      (candidate) => candidate.address === normalizedAddress,
-    );
+    const hdAccountKey = this.#getHDAccountKey(normalizedAddress as Hex);
 
-    if (!linkedAccount) {
+    if (!hdAccountKey) {
       throw new Error(`PQ account not found: ${address}`);
     }
 
-    return await this.#getLinkedKeyPair(linkedAccount);
+    // The `linked` role name is kept for derivation stability, as changing it
+    // would change the derived keys.
+    return await this.#deriveKeyPair(hdAccountKey, 'linked');
   }
 
-  #getLinkedKey({ entropySource, index }: FrameLinkedAccountKey): PQKeyringKey {
-    return { entropySource, index, version: KEY_VERSION };
-  }
+  #getHDAccountKey(address: Hex): PQKeyringKey | undefined {
+    const cached = this.#hdAccountKeys.get(address);
 
-  async #getLinkedKeyPair(key: PQKeyringKey): Promise<PQKeyPair> {
-    return await this.#deriveKeyPair(key, 'linked');
+    if (cached) {
+      return cached;
+    }
+
+    for (const { accountsRoot, entropySource } of this.#roots) {
+      for (let index = 0; index < HD_INDEX_SEARCH_LIMIT; index++) {
+        const { publicKey } = accountsRoot.deriveChild(index);
+
+        if (
+          publicKey &&
+          bytesToHex(publicToAddress(publicKey, true)) === address
+        ) {
+          const key = { entropySource, index, version: KEY_VERSION };
+          this.#hdAccountKeys.set(address, key);
+          return key;
+        }
+      }
+    }
+
+    return undefined;
   }
 
   #getNextIndex(entropySource: string): number {

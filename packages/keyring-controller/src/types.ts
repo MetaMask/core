@@ -34,100 +34,61 @@ export type Eip7702AuthorizationParams = {
 } & AbstractMessageParams;
 
 /**
- * FrameTransactionHashParams
+ * TransactionHashParams
  *
- * Represents the parameters for EIP-8141 frame transaction hash signing requests.
+ * Represents the parameters for transaction hash signing requests, for
+ * transaction types whose signature hash the caller builds.
  *
- * hash - The 32-byte frame transaction signature hash
- * keyringType? - Sign with the key an SRP's HD account uses once linked
- * to a keyring of this type, whether or not it is linked
+ * hash - The 32-byte transaction signature hash
+ * keyringType - Type of the keyring that signs
  */
-export type FrameTransactionHashParams = {
+export type TransactionHashParams = {
   hash: Hex;
-  keyringType?: string;
+  keyringType: string;
 } & AbstractMessageParams;
 
 /**
- * Optional keyring methods to sign EIP-8141 frame transactions.
- *
- * The keyring only signs the frame transaction signature hash; building and
- * encoding the transaction is the responsibility of the caller.
+ * HD key of the BIP-44 account path of an SRP, which derives the SRP's HD
+ * accounts by address index.
  */
-/** HD account whose frame transactions a keyring can sign once linked. */
-export type FrameLinkedAccountKey = {
-  /** ID of the account's SRP (entropy source). */
-  entropySource: string;
-
-  /** BIP-44 address index of the account. */
-  index: number;
+export type SRPAccountsRoot = {
+  deriveChild(index: number): { publicKey?: Uint8Array | null };
 };
 
-export type FrameTransactionKeyring = {
+export type TransactionHashKeyring = {
   /**
-   * Add the root secret of an SRP that linked accounts are derived from, if
-   * missing.
+   * Add an SRP the keyring derives keys from, including the keys of the
+   * SRP's HD accounts, if missing.
    *
    * @param entropySource - ID of the SRP (entropy source).
    * @param bip39Seed - BIP-39 seed of the SRP.
+   * @param accountsRoot - HD key of the SRP's BIP-44 account path, to find
+   * its HD accounts.
    */
-  addRoot?(entropySource: string, bip39Seed: Uint8Array): void;
+  addRoot?(
+    entropySource: string,
+    bip39Seed: Uint8Array,
+    accountsRoot: SRPAccountsRoot,
+  ): void;
 
   /**
-   * Get the public key that verifies the account's frame transaction signatures.
-   *
-   * @param address - Account or linked account address.
-   * @returns Public key.
-   */
-  getFramePublicKey?(address: Hex): Promise<Hex>;
-
-  /**
-   * Get the accounts of other keyrings linked to this keyring, whose frame
-   * transactions it signs.
-   *
-   * @returns Linked account addresses.
-   */
-  getLinkedAccounts?(): Promise<Hex[]>;
-
-  /**
-   * Get the public key an HD account uses once linked.
-   *
-   * @param key - SRP and BIP-44 address index of the account.
-   * @returns Public key.
-   */
-  getLinkedPublicKey?(key: FrameLinkedAccountKey): Promise<Hex>;
-
-  /**
-   * Link an HD account.
+   * Get the public key that verifies the transaction signatures of an
+   * account, either one of the keyring's own or an HD account of its SRPs.
    *
    * @param address - Account address.
-   * @param key - SRP and BIP-44 address index of the account.
+   * @returns Public key.
    */
-  linkAccount?(address: Hex, key: FrameLinkedAccountKey): Promise<void>;
+  getSigningPublicKey?(address: Hex): Promise<Hex>;
 
   /**
-   * Sign a hash with the key an HD account uses once linked.
+   * Sign a transaction signature hash for an account, either one of the
+   * keyring's own or an HD account of its SRPs, with the keyring's algorithm.
    *
-   * @param key - SRP and BIP-44 address index of the account.
-   * @param hash - 32-byte hash.
-   * @returns Signature.
-   */
-  signLinkedHash?(key: FrameLinkedAccountKey, hash: Hex): Promise<Hex>;
-
-  /**
-   * Sign an EIP-8141 frame transaction signature hash.
-   *
-   * @param address - Account or linked account address.
+   * @param address - Account address.
    * @param hash - 32-byte signature hash.
    * @returns Signature.
    */
-  signFrameTransactionHash?(address: Hex, hash: Hex): Promise<Hex>;
-
-  /**
-   * Unlink an account, if linked.
-   *
-   * @param address - Account address.
-   */
-  unlinkAccount?(address: Hex): void;
+  signTransactionHash?(address: Hex, hash: Hex): Promise<Hex>;
 };
 
 /**

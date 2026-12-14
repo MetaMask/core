@@ -1,16 +1,17 @@
 import type { TypedTxData } from '@ethereumjs/tx';
 import { add0x } from '@metamask/utils';
-import { cloneDeep, merge } from 'lodash-es';
+import { cloneDeep } from 'lodash-es';
 
 import { createModuleLogger, lifecycleLogger } from '../logger.js';
-import type { TransactionMeta } from '../types.js';
+import type {
+  TransactionMeta,
+  TransactionTypeStrategyResult,
+} from '../types.js';
 import { TransactionStatus } from '../types.js';
-import { signAuthorizationList } from '../utils/eip7702.js';
-import { getFrameAccount } from '../utils/frame-account.js';
-import { signFrameTransaction } from '../utils/frame.js';
 import { checkGasFeeTokenBeforePublish } from '../utils/gas-fee-tokens.js';
-import { prepareTransaction, serializeTransaction } from '../utils/prepare.js';
 import { getTransaction, getTransactionOrThrow } from '../utils/state.js';
+import { getTransactionSigner } from '../utils/transaction-signer.js';
+import { getTransactionTypeStrategy } from '../utils/transaction-type-strategy.js';
 import { startTransactionApproval } from './state.js';
 import type {
   TransactionConstructorOptions,
@@ -57,7 +58,8 @@ export async function signTransaction(
 }
 
 /**
- * Apply signing hooks and authorization data, sign, and persist the raw transaction.
+ * Apply signing hooks, sign with the strategy of the transaction's type, and
+ * persist the raw transaction.
  * Also used when signing transactions in a batch.
  *
  * @param constructorOptions - Hooks configured on the controller.
@@ -110,73 +112,30 @@ export async function signTransactionMeta(
 
   transactionMeta = getTransactionOrThrow(getState(), transactionId);
 
-  const { chainId, isExternalSign, txParams } = transactionMeta;
+  const { isExternalSign, txParams } = transactionMeta;
 
   if (isExternalSign) {
     log('Skipping sign as signed externally');
     return undefined;
   }
 
-  const { authorizationList, from } = txParams;
+  const signer = await getTransactionSigner({ messenger, transactionMeta });
 
-  const signedAuthorizationList = await signAuthorizationList({
-    authorizationList,
-    messenger,
-    transactionMeta,
-  });
-
-  if (signedAuthorizationList) {
-    updateTransactionInternal({ transactionId }, (txMeta) => {
-      txMeta.txParams.authorizationList = signedAuthorizationList;
-    });
-  }
-
-  const finalTransactionMeta = getTransactionOrThrow(getState(), transactionId);
-  const { txParams: finalTxParams } = finalTransactionMeta;
-
-  const frameAccount = await getFrameAccount({
-    messenger,
-    transactionMeta: finalTransactionMeta,
-  });
-
-  if (frameAccount) {
-    startTransactionApproval(dependencies, transactionId);
-    log('Signing frame transaction', finalTxParams);
-
-    const { rawTx } = await signFrameTransaction({
-      account: frameAccount,
-      messenger,
-      transactionMeta: finalTransactionMeta,
-    });
-
-    const signedTransactionMeta = {
-      ...cloneDeep(finalTransactionMeta),
-      rawTx,
-      status: TransactionStatus.signed as const,
-    };
-
-    persistTransaction(
-      signedTransactionMeta,
-      'TransactionController#approveTransaction - frame transaction signed',
-    );
-
-    messenger.publish('TransactionController:transactionStatusUpdated', {
-      transactionMeta: signedTransactionMeta,
-    });
-
-    return rawTx;
-  }
-  const unsignedEthTx = prepareTransaction(chainId, finalTxParams);
+  const strategy = getTransactionTypeStrategy({ signer, transactionMeta });
 
   startTransactionApproval(dependencies, transactionId);
-  log('Signing transaction', finalTxParams);
+  log('Signing transaction', { signer, strategy: strategy.constructor.name });
 
   const abortCallbacks = getSignAbortCallbacks(dependencies);
 
-  const signedTxData = await new Promise<TypedTxData>((resolve, reject) => {
+  const {
+    rawTx,
+    signedTxData,
+    txParams: signedTxParams,
+  } = await new Promise<TransactionTypeStrategyResult>((resolve, reject) => {
     // eslint-disable-next-line promise/catch-or-return
-    messenger
-      .call('KeyringController:signTransaction', unsignedEthTx, from)
+    strategy
+      .signTransaction({ messenger, signer, transactionMeta })
       .then(resolve, reject);
 
     abortCallbacks.set(transactionId, () =>
@@ -186,28 +145,23 @@ export async function signTransactionMeta(
 
   abortCallbacks.delete(transactionId);
 
-  const transactionMetaWithRsv = {
-    ...updateTransactionMetaRSV(finalTransactionMeta, signedTxData),
+  const signedTransactionMeta = {
+    ...(signedTxData
+      ? updateTransactionMetaRSV(transactionMeta, signedTxData)
+      : cloneDeep(transactionMeta)),
+    rawTx,
     status: TransactionStatus.signed as const,
-    txParams: finalTxParams,
+    txParams: signedTxParams ?? txParams,
   };
 
   persistTransaction(
-    transactionMetaWithRsv,
+    signedTransactionMeta,
     'TransactionController#approveTransaction - Transaction signed',
   );
 
   messenger.publish('TransactionController:transactionStatusUpdated', {
-    transactionMeta: transactionMetaWithRsv,
+    transactionMeta: signedTransactionMeta,
   });
-
-  const rawTx = serializeTransaction(chainId, signedTxData);
-  const transactionMetaWithRawTx = merge({}, transactionMetaWithRsv, { rawTx });
-
-  persistTransaction(
-    transactionMetaWithRawTx,
-    'TransactionController#approveTransaction - RawTransaction added',
-  );
 
   return rawTx;
 }

@@ -57,14 +57,20 @@ export function getAccountWalletNameFromKeyringType(
     case KeyringType.WatchOnly: {
       return 'Watch-only accounts';
     }
-    case 'ML-DSA-44 Keyring': {
-      return 'Post-Quantum (ML-DSA-44)';
+    case 'ML-DSA-65 Keyring': {
+      return 'Post-Quantum (ML-DSA-65)';
     }
     case 'leanSPHINCS Keyring': {
       return 'Post-Quantum (leanSPHINCS)';
     }
     case 'SLH-DSA-SHA2-128s Keyring': {
       return 'Post-Quantum (SLH-DSA)';
+    }
+    case 'ML-DSA-65 Monad Keyring': {
+      return 'Post-Quantum (Monad ML-DSA-65)';
+    }
+    case 'SLH-DSA-SHA2-128s Monad Keyring': {
+      return 'Post-Quantum (Monad SLH-DSA)';
     }
     // ------------------------------------------------------------------------
     default: {
@@ -121,14 +127,20 @@ export function getAccountGroupPrefixFromKeyringType(
       return 'Watch-only Account';
     }
     // ------------------------------------------------------------------------
-    case 'ML-DSA-44 Keyring': {
-      return 'ML-DSA-44 Account';
+    case 'ML-DSA-65 Keyring': {
+      return 'ML-DSA-65 Account';
     }
     case 'leanSPHINCS Keyring': {
       return 'leanSPHINCS Account';
     }
     case 'SLH-DSA-SHA2-128s Keyring': {
       return 'SLH-DSA Account';
+    }
+    case 'ML-DSA-65 Monad Keyring': {
+      return 'Monad ML-DSA-65 Account';
+    }
+    case 'SLH-DSA-SHA2-128s Monad Keyring': {
+      return 'Monad SLH-DSA Account';
     }
     default: {
       return 'Unknown Account';

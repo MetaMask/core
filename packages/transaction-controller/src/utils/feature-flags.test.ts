@@ -37,6 +37,7 @@ const ADDRESS_MOCK = '0x1234567890abcdef1234567890abcdef12345678' as Hex;
 const ADDRESS_2_MOCK = '0xabcdef1234567890abcdef1234567890abcdef12' as Hex;
 const PUBLIC_KEY_MOCK = '0x321' as Hex;
 const PQ_7702_CHAIN_ID_MOCK = '0x539' as Hex;
+const BASE_PQ_CHAIN_ID_MOCK = '0x509d889' as Hex;
 /** PQ EIP-7702 DeleGator. */
 const PQ_7702_DELEGATORS_MOCK = ['0xfC06B0682304F296Ae04C1c255C3a734d55c1a45'];
 const SIGNATURE_MOCK = '0xcba' as Hex;
@@ -129,6 +130,7 @@ describe('Feature Flags Utils', () => {
         CHAIN_ID_MOCK,
         CHAIN_ID_2_MOCK,
         PQ_7702_CHAIN_ID_MOCK,
+        BASE_PQ_CHAIN_ID_MOCK,
       ]);
     });
 
@@ -136,6 +138,7 @@ describe('Feature Flags Utils', () => {
       mockFeatureFlags({});
       expect(getEIP7702SupportedChains(controllerMessenger)).toStrictEqual([
         PQ_7702_CHAIN_ID_MOCK,
+        BASE_PQ_CHAIN_ID_MOCK,
       ]);
     });
   });

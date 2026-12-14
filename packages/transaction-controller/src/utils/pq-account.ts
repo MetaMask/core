@@ -3,14 +3,14 @@ import { add0x, bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
-import { FrameFlags, FrameMode } from './frame.js';
-import type { FrameAccount } from './frame.js';
+import { FrameFlags, FrameMode } from './eip8141.js';
+import type { FrameAccount } from './eip8141.js';
 import {
   PQ_7702_ACCOUNT_CONFIG,
   getPQ7702Account,
   getPQ7702AuthenticatorAddress,
   getPQ7702DelegatorAddress,
-} from './pq-7702-account.js';
+} from './metamask-sca.js';
 import { getPQProofFrameGas } from './pq-algorithm.js';
 
 /**
@@ -62,10 +62,11 @@ const MAX_VERIFY_GAS = 100_000;
  *
  * @param keyringType - Type of the keyring holding the key, which determines
  * the authenticator.
+ * @param chainId - Chain ID.
  * @returns Frame account.
  */
-export function getPQAccount(keyringType: string): FrameAccount {
-  const account = getPQ7702Account(keyringType);
+export function getPQAccount(keyringType: string, chainId: Hex): FrameAccount {
+  const account = getPQ7702Account(keyringType, chainId);
   const verifyGas = PQ_7702_ACCOUNT_CONFIG.verifyFrameGas.execution;
   const deployGas =
     MAX_VERIFY_GAS - getPQProofFrameGas(keyringType) - verifyGas;
@@ -73,7 +74,7 @@ export function getPQAccount(keyringType: string): FrameAccount {
   return {
     getProofs: account.getProofs,
 
-    getValidationFrames: ({ chainId, isDeployed, publicKey }) => {
+    getValidationFrames: ({ isDeployed, publicKey }) => {
       const [verifyFrame] = account.getValidationFrames({
         chainId,
         isDeployed,
@@ -94,7 +95,9 @@ export function getPQAccount(keyringType: string): FrameAccount {
         {
           data: add0x(
             '00'.repeat(32) +
-              remove0x(getInitCode({ delegator, keyringType, publicKey })),
+              remove0x(
+                getInitCode({ chainId, delegator, keyringType, publicKey }),
+              ),
           ),
           gasLimit: deployGas,
           flags: FrameFlags.None,
@@ -113,16 +116,19 @@ export function getPQAccount(keyringType: string): FrameAccount {
  * Get the init code creating the account of a key.
  *
  * @param request - Request.
+ * @param request.chainId - Chain ID.
  * @param request.delegator - PQ EIP-7702 DeleGator, the proxy implementation.
  * @param request.keyringType - Type of the keyring holding the key.
  * @param request.publicKey - Public key, whose keccak256 hash is the actor ID.
  * @returns Init code.
  */
 function getInitCode({
+  chainId,
   delegator,
   keyringType,
   publicKey,
 }: {
+  chainId: Hex;
   delegator: Hex;
   keyringType: string;
   publicKey: Hex;
@@ -134,7 +140,7 @@ function getInitCode({
           ['address', 'address', 'bytes32'],
           [
             delegator,
-            getPQ7702AuthenticatorAddress(keyringType),
+            getPQ7702AuthenticatorAddress(keyringType, chainId),
             bytesToHex(keccak256(hexToBytes(publicKey))),
           ],
         ),
