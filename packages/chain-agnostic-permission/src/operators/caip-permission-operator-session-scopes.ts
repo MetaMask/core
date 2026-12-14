@@ -133,10 +133,7 @@ const getNormalizedScopesObject = (
  * @returns A NormalizedScopesObject.
  */
 export const getSessionScopes = (
-  caip25CaveatValue: Pick<
-    Caip25CaveatValue,
-    'requiredScopes' | 'optionalScopes'
-  >,
+  caip25CaveatValue: Caip25CaveatValue,
   messenger: Messenger<string, GetSessionScopesActions>,
 ) => {
   const getNonEvmSupportedMethods = (scope: CaipChainId): string[] =>

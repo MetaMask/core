@@ -73,6 +73,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -96,6 +97,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -121,6 +123,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -140,6 +143,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -165,6 +169,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -184,6 +189,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -207,6 +213,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -238,6 +245,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           optionalScopes: {},
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -269,6 +277,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           optionalScopes: {},
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -298,6 +307,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           optionalScopes: {},
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
@@ -337,6 +347,7 @@ describe('CAIP-25 session scopes adapters', () => {
             },
           },
           sessionProperties: {},
+          isMultichainOrigin: false,
         },
         messenger,
       );
