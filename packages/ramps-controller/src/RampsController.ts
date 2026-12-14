@@ -1710,11 +1710,12 @@ export class RampsController extends BaseController<
   >();
 
   /**
-   * Whether this session already listed autoramps to learn the fiat and
-   * destination of a stored route, so an unknown route does not cost a GET on
-   * every hydration. Reset when the VBA state is cleared for another profile.
+   * Wallets this session already listed autoramps for, to learn the fiat and
+   * destination of their stored routes, so an unknown route does not cost a
+   * GET on every hydration. Keyed by wallet because hydration is per wallet,
+   * and cleared when the VBA state is cleared for another profile.
    */
-  #autorampRouteRefreshAttempted = false;
+  readonly #autorampRouteRefreshAttempted = new Set<string>();
 
   /**
    * In-flight `refreshAutorampTransactions` calls, keyed by autoramp id.
@@ -4275,7 +4276,11 @@ export class RampsController extends BaseController<
           throw new AutorampDestinationConflictError({
             existingAutorampId: conflicting.id,
             existing: {
-              sourceCurrency: conflicting.sourceCurrency,
+              // The rails fallback settled the decision, so report it too
+              // rather than calling a known fiat unknown.
+              sourceCurrency:
+                conflicting.sourceCurrency ??
+                conflicting.depositRailsSummary?.currency,
               destination: conflicting.destination,
             },
             requested: requestedRoute,
@@ -4550,7 +4555,7 @@ export class RampsController extends BaseController<
    * this lists autoramps once even without `refreshAutoramps`, so rows
    * persisted before the cursor carried the route can learn it. A failed or
    * still-unsettled fetch falls back to the stored answer, and the list is not
-   * fetched again for it in this session.
+   * fetched again for that wallet in this session.
    *
    * It does not sign, post a self-hosted address, create an autoramp, or start
    * KYC polling.
@@ -4608,11 +4613,9 @@ export class RampsController extends BaseController<
     try {
       return await hydrationPromise;
     } finally {
-      if (
-        this.#vbaOnboardingHydrations.get(hydrationKey) === hydrationPromise
-      ) {
-        this.#vbaOnboardingHydrations.delete(hydrationKey);
-      }
+      // A re-entrant call with this key returned above without setting, so the
+      // entry is this run's promise.
+      this.#vbaOnboardingHydrations.delete(hydrationKey);
     }
   }
 
@@ -4637,7 +4640,7 @@ export class RampsController extends BaseController<
     // is keyed by profile.
     if (session && !(await this.#isVbaSessionOwnedByCurrentProfile(session))) {
       this.messenger.call('KycController:clearState');
-      this.#autorampRouteRefreshAttempted = false;
+      this.#autorampRouteRefreshAttempted.clear();
       this.update((state) => {
         state.moneyAccountWalletRegistrations = [];
         state.autoramps = [];
@@ -4705,14 +4708,15 @@ export class RampsController extends BaseController<
     // session keeps a remote that never names the route from costing a GET on
     // every hydration. The fetch is opportunistic, so a failure falls through
     // to the stored answer rather than downgrading a usable route.
+    const attemptedWallet = walletAddress.trim().toLowerCase();
     if (
       !refreshAutoramps &&
-      !this.#autorampRouteRefreshAttempted &&
+      !this.#autorampRouteRefreshAttempted.has(attemptedWallet) &&
       this.#isStoredRouteUnsettled(walletAddress, sourceCurrency, destination)
     ) {
       // Record the attempt before the fetch: a failing endpoint, or another
       // route's hydration starting meanwhile, must not fetch again here.
-      this.#autorampRouteRefreshAttempted = true;
+      this.#autorampRouteRefreshAttempted.add(attemptedWallet);
       try {
         await this.#replaceAutorampCursorFromList();
       } catch {
@@ -4930,7 +4934,6 @@ export class RampsController extends BaseController<
       }
       state.vbaAutorampListFetchedAt = Date.now();
     });
-    this.#autorampRouteRefreshAttempted = true;
   }
 
   /**

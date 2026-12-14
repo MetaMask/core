@@ -11302,6 +11302,49 @@ describe('RampsController', () => {
       });
     });
 
+    it('names the fiat a conflict settled on from the deposit rails', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl-rails-only',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            depositRailsSummary: { currency: 'brl', ready: true },
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const error = await controller
+          .createAutoramp(buildAutorampRequest('0xabc', 'EUR'))
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(AutorampDestinationConflictError);
+        expect(error).toMatchObject({
+          existing: {
+            sourceCurrency: 'brl',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        });
+        expect((error as Error).message).toContain('BRL to mUSD on Monad');
+      });
+    });
+
     it('throws the generic 409 error when the create body names no wallet', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
@@ -12922,6 +12965,62 @@ describe('RampsController', () => {
         );
 
         expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('fetches the route list once per wallet', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const row = (
+          id: string,
+          walletAddress: string,
+        ): {
+          id: string;
+          customerId: string;
+          walletAddress: string;
+          status: AutorampStatus;
+        } => ({
+          id,
+          customerId: 'customer-1',
+          walletAddress,
+          status: AutorampStatus.Approved,
+        });
+        const firstRow = row('autoramp-1', '0xAbC');
+        const secondRow = row('autoramp-2', '0xDeF');
+        controller.addAutoramp(firstRow);
+        controller.addAutoramp(secondRow);
+        handlers.getAutoramps.mockResolvedValue([firstRow, secondRow]);
+        const route = {
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            ...route,
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xdef',
+            ...route,
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(2);
       });
     });
 
