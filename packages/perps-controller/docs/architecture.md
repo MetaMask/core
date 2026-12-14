@@ -27,7 +27,7 @@ graph TD
     LTS --> LTAPI[LIGHTER_ENDPOINTS]
 ```
 
-Code: `src/PerpsController.ts` `PerpsController`; `src/types/index.ts` `PerpsProvider`, `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
+Code: `src/PerpsController.ts` `PerpsController`; `src/types/index.ts` `PerpsProvider`; `src/types/platform.ts` `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
 
 ## What the controller owns
 
@@ -168,7 +168,7 @@ With snapshots configured, a missing or expired slice of a registered venue inva
 | `subscription`          | no       | `getPerpsBenefits`, optional `registerTradingAddress`                                                  |
 | `accountSigner`         | no       | Main-account signer for clients without a `KeyringController`                                          |
 
-Code: `src/types/index.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`, `MarketDataFormatters`; `src/PerpsController.ts` `PerpsControllerOptions`.
+Code: `src/types/platform.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`, `MarketDataFormatters`; `src/PerpsController.ts` `PerpsControllerOptions`.
 
 ## Messenger surface
 
