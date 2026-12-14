@@ -13,7 +13,6 @@ import { MultichainNetwork } from '@metamask/multichain-transactions-controller'
 import { invalidParams } from '@metamask/permission-controller';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
 import type {
-  CaipAccountId,
   Hex,
   Json,
   JsonRpcRequest,
@@ -34,14 +33,17 @@ vi.mock('@metamask/rpc-errors', async (importOriginal) => ({
 
 vi.mock(
   import('@metamask/chain-agnostic-permission'),
-  async (importOriginal) => ({
-    ...(await importOriginal()),
-    validateAndNormalizeScopes: vi.fn(),
-    bucketScopes: vi.fn(),
-    getSessionScopes: vi.fn(),
-    getSessionProperties: vi.fn(),
-    getSupportedScopeObjects: vi.fn(),
-  }),
+  async (importOriginal) => {
+    const original = await importOriginal();
+    return {
+      ...original,
+      validateAndNormalizeScopes: vi.fn(original.validateAndNormalizeScopes),
+      bucketScopes: vi.fn(original.bucketScopes),
+      getSessionScopes: vi.fn(original.getSessionScopes),
+      getSessionProperties: vi.fn(original.getSessionProperties),
+      getSupportedScopeObjects: vi.fn(original.getSupportedScopeObjects),
+    };
+  },
 );
 const MockChainAgnosticPermission = vi.mocked(ChainAgnosticPermission);
 
@@ -114,9 +116,6 @@ const createMockedHandler = () => {
     sessionProperties?: Record<string, Json>;
   }>;
   const getNonEvmAccountAddresses = vi.fn().mockReturnValue([]);
-  const sortAccountIdsByLastSelected = vi.fn(
-    (accounts: CaipAccountId[]) => accounts,
-  );
   const getCapabilities = vi.fn().mockResolvedValue({});
 
   const messenger = new Messenger<string, WalletCreateSessionActions>({
@@ -163,7 +162,7 @@ const createMockedHandler = () => {
       response,
       next,
       end,
-      { sortAccountIdsByLastSelected, getCapabilities },
+      { getCapabilities },
       messenger,
     );
 
@@ -178,7 +177,6 @@ const createMockedHandler = () => {
     getNonEvmSupportedMethods,
     isNonEvmScopeSupported,
     getNonEvmAccountAddresses,
-    sortAccountIdsByLastSelected,
     getCapabilities,
     handler,
   };
@@ -650,64 +648,47 @@ describe('wallet_createSession', () => {
     });
   });
 
-  it('uses the routing service to resolve non-EVM scope support and methods', async () => {
+  it('grants non-EVM scopes using the supported methods and scope support from the routing service', async () => {
+    MockChainAgnosticPermission.validateAndNormalizeScopes.mockRestore();
+    MockChainAgnosticPermission.getSupportedScopeObjects.mockRestore();
+    MockChainAgnosticPermission.bucketScopes.mockRestore();
+    MockChainAgnosticPermission.getSessionScopes.mockRestore();
     const {
       handler,
       response,
+      requestPermissions,
       getNonEvmSupportedMethods,
       isNonEvmScopeSupported,
-      requestPermissions,
+      getNonEvmAccountAddresses,
     } = createMockedHandler();
+    const account = `${MultichainNetwork.Solana}:EEivRh9T4GTLEJprEaKQyjSQzW13JRb5D7jSpvPQ8296`;
     getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
     isNonEvmScopeSupported.mockReturnValue(true);
+    getNonEvmAccountAddresses.mockReturnValue([account]);
     requestPermissions.mockImplementation(
       async (_subject: unknown, permissions: Record<string, unknown>) => [
         permissions,
       ],
     );
 
-    MockChainAgnosticPermission.getSessionScopes.mockImplementation(
-      (caveatValue, hooks) => {
-        const sessionScopes: NormalizedScopesObject = {};
-        for (const scope of Object.keys(
-          caveatValue.requiredScopes,
-        ) as (keyof NormalizedScopesObject)[]) {
-          sessionScopes[scope] = {
-            methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
+    await handler({
+      ...baseRequest,
+      params: {
+        requiredScopes: {
+          [MultichainNetwork.Solana]: {
+            methods: ['signAndSendTransaction'],
             notifications: [],
-            accounts: [],
-          };
-        }
-        return sessionScopes;
+            accounts: [account],
+          },
+        },
       },
-    );
-
-    MockChainAgnosticPermission.bucketScopes.mockImplementation(
-      (_scopes, hooks) => {
-        const supportedScopes: NormalizedScopesObject = {};
-        // oxlint-disable-next-line vitest/no-conditional-in-test
-        if (hooks.isNonEvmScopeSupported(MultichainNetwork.Solana)) {
-          supportedScopes[MultichainNetwork.Solana] = {
-            methods: [],
-            notifications: [],
-            accounts: [],
-          };
-        }
-        return {
-          supportedScopes,
-          supportableScopes: {},
-          unsupportableScopes: {},
-        };
-      },
-    );
-
-    await handler(baseRequest);
+    });
 
     expect(response.result.sessionScopes).toStrictEqual({
       [MultichainNetwork.Solana]: {
         methods: ['signAndSendTransaction'],
         notifications: [],
-        accounts: [],
+        accounts: [account],
       },
     });
   });

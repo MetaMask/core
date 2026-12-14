@@ -22,7 +22,8 @@ const createMockedHandler = () => {
   const next = vi.fn();
   const end = vi.fn();
   const getNonEvmSupportedMethods = vi.fn();
-  const sortAccountIdsByLastSelected = vi.fn((accounts) => accounts);
+  const getAccountContextByAddress = vi.fn();
+  const getAccountGroupObject = vi.fn();
   const getCapabilities = vi.fn().mockResolvedValue({});
   const getCaveatForOrigin = vi.fn().mockReturnValue({
     value: {
@@ -59,6 +60,16 @@ const createMockedHandler = () => {
     getNonEvmSupportedMethods,
   );
 
+  messenger.registerActionHandler(
+    'AccountTreeController:getAccountContextByAddress',
+    getAccountContextByAddress,
+  );
+
+  messenger.registerActionHandler(
+    'AccountTreeController:getAccountGroupObject',
+    getAccountGroupObject,
+  );
+
   const response = {
     result: {
       sessionScopes: {},
@@ -74,10 +85,7 @@ const createMockedHandler = () => {
       response,
       next,
       end,
-      {
-        sortAccountIdsByLastSelected,
-        getCapabilities,
-      },
+      { getCapabilities },
       messenger,
     );
 
@@ -87,7 +95,8 @@ const createMockedHandler = () => {
     end,
     getCaveatForOrigin,
     getNonEvmSupportedMethods,
-    sortAccountIdsByLastSelected,
+    getAccountContextByAddress,
+    getAccountGroupObject,
     getCapabilities,
     handler,
   };
@@ -215,18 +224,39 @@ describe('wallet_getSession', () => {
     });
   });
 
-  it('resolves non-EVM supported methods through the routing service', async () => {
-    const { handler, response, getNonEvmSupportedMethods } =
-      createMockedHandler();
+  it('returns non-EVM session scopes with methods from the routing service and accounts sorted by last selected', async () => {
+    const {
+      handler,
+      response,
+      getCaveatForOrigin,
+      getNonEvmSupportedMethods,
+      getAccountContextByAddress,
+      getAccountGroupObject,
+    } = createMockedHandler();
+    vi.mocked(chainAgnosticPermissionModule.getSessionScopes).mockRestore();
+
+    const olderAddress = 'EEivRh9T4GTLEJprEaKQyjSQzW13JRb5D7jSpvPQ8296';
+    const newerAddress = '7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV';
+    const olderAccount = `${MultichainNetwork.Solana}:${olderAddress}`;
+    const newerAccount = `${MultichainNetwork.Solana}:${newerAddress}`;
+    getCaveatForOrigin.mockReturnValue({
+      value: {
+        requiredScopes: {},
+        optionalScopes: {
+          [MultichainNetwork.Solana]: {
+            accounts: [olderAccount, newerAccount],
+          },
+        },
+      },
+    });
     getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
-    vi.spyOn(
-      chainAgnosticPermissionModule,
-      'getSessionScopes',
-    ).mockImplementation((_caveatValue, hooks) => ({
-      [MultichainNetwork.Solana]: {
-        methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
-        notifications: [],
-        accounts: [],
+    getAccountContextByAddress.mockImplementation((address: string) => ({
+      walletId: 'entropy:wallet',
+      groupId: address,
+    }));
+    getAccountGroupObject.mockImplementation((groupId: string) => ({
+      metadata: {
+        lastSelected: { [olderAddress]: 1, [newerAddress]: 2 }[groupId],
       },
     }));
 
@@ -236,11 +266,8 @@ describe('wallet_getSession', () => {
       [MultichainNetwork.Solana]: {
         methods: ['signAndSendTransaction'],
         notifications: [],
-        accounts: [],
+        accounts: [newerAccount, olderAccount],
       },
     });
-    expect(getNonEvmSupportedMethods).toHaveBeenCalledWith(
-      MultichainNetwork.Solana,
-    );
   });
 });

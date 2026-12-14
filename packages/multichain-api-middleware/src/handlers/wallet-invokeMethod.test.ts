@@ -58,7 +58,8 @@ const createMockedHandler = () => {
     .fn()
     .mockReturnValue('selectedNetworkClientId');
   const getNonEvmSupportedMethods = vi.fn().mockReturnValue([]);
-  const sortAccountIdsByLastSelected = vi.fn((accounts) => accounts);
+  const getAccountContextByAddress = vi.fn();
+  const getAccountGroupObject = vi.fn();
   const handleNonEvmRequestForOrigin = vi.fn().mockResolvedValue(null);
 
   const messenger = new Messenger<string, WalletInvokeMethodActions>({
@@ -89,6 +90,16 @@ const createMockedHandler = () => {
   );
 
   messenger.registerActionHandler(
+    'AccountTreeController:getAccountContextByAddress',
+    getAccountContextByAddress,
+  );
+
+  messenger.registerActionHandler(
+    'AccountTreeController:getAccountGroupObject',
+    getAccountGroupObject,
+  );
+
+  messenger.registerActionHandler(
     'MultichainRoutingService:handleRequest',
     handleNonEvmRequestForOrigin,
   );
@@ -100,7 +111,7 @@ const createMockedHandler = () => {
       response,
       next,
       end,
-      { sortAccountIdsByLastSelected },
+      undefined as never,
       messenger,
     );
 
@@ -112,7 +123,7 @@ const createMockedHandler = () => {
     findNetworkClientIdByChainId,
     getSelectedNetworkClientId,
     getNonEvmSupportedMethods,
-    sortAccountIdsByLastSelected,
+    messenger,
     handleNonEvmRequestForOrigin,
     handler,
   };
@@ -180,7 +191,7 @@ describe('wallet_invokeMethod', () => {
 
   it('gets the session scopes from the CAIP-25 caveat value', async () => {
     const request = createMockedRequest();
-    const { handler, sortAccountIdsByLastSelected } = createMockedHandler();
+    const { handler, messenger } = createMockedHandler();
     await handler(request);
     expect(chainAgnosticPermissionModule.getSessionScopes).toHaveBeenCalledWith(
       {
@@ -202,10 +213,7 @@ describe('wallet_invokeMethod', () => {
         },
         isMultichainOrigin: true,
       },
-      {
-        getNonEvmSupportedMethods: expect.any(Function),
-        sortAccountIdsByLastSelected,
-      },
+      messenger,
     );
   });
 
@@ -431,24 +439,21 @@ describe('wallet_invokeMethod', () => {
     const request = createMockedRequest();
     const {
       handler,
+      getCaveatForOrigin,
       getNonEvmSupportedMethods,
       handleNonEvmRequestForOrigin,
       response,
       end,
     } = createMockedHandler();
+    vi.mocked(chainAgnosticPermissionModule.getSessionScopes).mockRestore();
+    getCaveatForOrigin.mockReturnValue({
+      value: {
+        requiredScopes: {},
+        optionalScopes: { [MultichainNetwork.Solana]: { accounts: [] } },
+      },
+    });
     getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
     handleNonEvmRequestForOrigin.mockResolvedValue('0x00');
-
-    vi.spyOn(
-      chainAgnosticPermissionModule,
-      'getSessionScopes',
-    ).mockImplementation((_caveatValue, hooks) => ({
-      [MultichainNetwork.Solana]: {
-        methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
-        notifications: [],
-        accounts: [],
-      },
-    }));
 
     await handler({
       ...request,
@@ -468,18 +473,16 @@ describe('wallet_invokeMethod', () => {
 
   it('rejects non-EVM methods that the routing service does not support', async () => {
     const request = createMockedRequest();
-    const { handler, getNonEvmSupportedMethods, end } = createMockedHandler();
-    getNonEvmSupportedMethods.mockReturnValue([]);
-    vi.spyOn(
-      chainAgnosticPermissionModule,
-      'getSessionScopes',
-    ).mockImplementation((_caveatValue, hooks) => ({
-      [MultichainNetwork.Solana]: {
-        methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
-        notifications: [],
-        accounts: [],
+    const { handler, getCaveatForOrigin, getNonEvmSupportedMethods, end } =
+      createMockedHandler();
+    vi.mocked(chainAgnosticPermissionModule.getSessionScopes).mockRestore();
+    getCaveatForOrigin.mockReturnValue({
+      value: {
+        requiredScopes: {},
+        optionalScopes: { [MultichainNetwork.Solana]: { accounts: [] } },
       },
-    }));
+    });
+    getNonEvmSupportedMethods.mockReturnValue([]);
 
     await handler({
       ...request,

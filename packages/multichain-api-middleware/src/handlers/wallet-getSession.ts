@@ -1,4 +1,7 @@
-import type { NormalizedScopesObject } from '@metamask/chain-agnostic-permission';
+import type {
+  GetSessionScopesActions,
+  NormalizedScopesObject,
+} from '@metamask/chain-agnostic-permission';
 import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
@@ -12,7 +15,6 @@ import type {
 } from '@metamask/json-rpc-engine';
 import type { Messenger } from '@metamask/messenger';
 import type { PermissionControllerGetCaveatAction } from '@metamask/permission-controller';
-import type { MultichainRoutingServiceGetSupportedMethodsAction } from '@metamask/snaps-controllers';
 import type {
   Json,
   JsonRpcParams,
@@ -20,23 +22,18 @@ import type {
   PendingJsonRpcResponse,
 } from '@metamask/utils';
 
-import type {
-  Caip25Caveat,
-  GetCapabilitiesHook,
-  SortAccountIdsByLastSelectedHook,
-} from './types.js';
+import type { Caip25Caveat, GetCapabilitiesHook } from './types.js';
 
 type WalletGetSessionResult = {
   sessionScopes: NormalizedScopesObject;
   sessionProperties: Record<string, Json>;
 };
 
-export type WalletGetSessionHooks = SortAccountIdsByLastSelectedHook &
-  GetCapabilitiesHook;
+export type WalletGetSessionHooks = GetCapabilitiesHook;
 
 export type WalletGetSessionActions =
   | PermissionControllerGetCaveatAction
-  | MultichainRoutingServiceGetSupportedMethodsAction;
+  | GetSessionScopesActions;
 
 /**
  * Handler for the `wallet_getSession` RPC method as specified by [CAIP-312](https://chainagnostic.org/CAIPs/caip-312).
@@ -49,7 +46,6 @@ export type WalletGetSessionActions =
  * @param _next - The next middleware function. Unused.
  * @param end - The end function.
  * @param hooks - The hooks object.
- * @param hooks.sortAccountIdsByLastSelected - A function that accepts an array of CaipAccountId and returns an array of CaipAccountId sorted by corresponding last selected account in the wallet.
  * @param hooks.getCapabilities - A function that returns the capabilities for a given address.
  * @param messenger - The messenger.
  * @returns Nothing.
@@ -75,11 +71,7 @@ async function handleWalletGetSession(
   }
 
   response.result = {
-    sessionScopes: getSessionScopes(caveat.value, {
-      getNonEvmSupportedMethods: (scope) =>
-        messenger.call('MultichainRoutingService:getSupportedMethods', scope),
-      sortAccountIdsByLastSelected: hooks.sortAccountIdsByLastSelected,
-    }),
+    sessionScopes: getSessionScopes(caveat.value, messenger),
     sessionProperties: await getSessionProperties(caveat.value, {
       getCapabilities: hooks.getCapabilities,
     }),
@@ -98,11 +90,12 @@ export type WalletGetSessionHandler = MethodHandler<
 export const walletGetSessionHandler = {
   implementation: handleWalletGetSession,
   hookNames: {
-    sortAccountIdsByLastSelected: true,
     getCapabilities: true,
   },
   actionNames: [
     'PermissionController:getCaveat',
     'MultichainRoutingService:getSupportedMethods',
+    'AccountTreeController:getAccountContextByAddress',
+    'AccountTreeController:getAccountGroupObject',
   ],
 } satisfies WalletGetSessionHandler;

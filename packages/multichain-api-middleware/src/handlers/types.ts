@@ -3,7 +3,7 @@ import {
   Caip25CaveatValue,
 } from '@metamask/chain-agnostic-permission';
 import type { Caveat } from '@metamask/permission-controller';
-import type { CaipAccountId, Hex, Json } from '@metamask/utils';
+import type { Hex, Json } from '@metamask/utils';
 
 /**
  * Multichain API notifications currently supported by/known to the wallet.
@@ -14,10 +14,6 @@ export enum MultichainApiNotifications {
 }
 
 export type Caip25Caveat = Caveat<typeof Caip25CaveatType, Caip25CaveatValue>;
-
-export type SortAccountIdsByLastSelectedHook = {
-  sortAccountIdsByLastSelected: (accounts: CaipAccountId[]) => CaipAccountId[];
-};
 
 export type GetCapabilitiesHook = {
   getCapabilities: (params: {

@@ -1,4 +1,7 @@
-import type { ExternalScopeString } from '@metamask/chain-agnostic-permission';
+import type {
+  ExternalScopeString,
+  GetSessionScopesActions,
+} from '@metamask/chain-agnostic-permission';
 import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
@@ -18,10 +21,7 @@ import type {
 } from '@metamask/network-controller';
 import type { PermissionControllerGetCaveatAction } from '@metamask/permission-controller';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
-import type {
-  MultichainRoutingServiceGetSupportedMethodsAction,
-  MultichainRoutingServiceHandleRequestAction,
-} from '@metamask/snaps-controllers';
+import type { MultichainRoutingServiceHandleRequestAction } from '@metamask/snaps-controllers';
 import { isObject, KnownCaipNamespace, numberToHex } from '@metamask/utils';
 import type {
   CaipChainId,
@@ -30,10 +30,7 @@ import type {
   PendingJsonRpcResponse,
 } from '@metamask/utils';
 
-import type {
-  Caip25Caveat,
-  SortAccountIdsByLastSelectedHook,
-} from './types.js';
+import type { Caip25Caveat } from './types.js';
 
 export type WalletInvokeMethodParams = {
   scope: ExternalScopeString;
@@ -45,14 +42,12 @@ export type WalletInvokeMethodRequest =
     origin: string;
   };
 
-export type WalletInvokeMethodHooks = SortAccountIdsByLastSelectedHook;
-
 export type WalletInvokeMethodActions =
   | PermissionControllerGetCaveatAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetStateAction
-  | MultichainRoutingServiceGetSupportedMethodsAction
-  | MultichainRoutingServiceHandleRequestAction;
+  | MultichainRoutingServiceHandleRequestAction
+  | GetSessionScopesActions;
 
 /**
  * Handler for the `wallet_invokeMethod` RPC method as specified by [CAIP-27](https://chainagnostic.org/CAIPs/caip-27).
@@ -63,8 +58,7 @@ export type WalletInvokeMethodActions =
  * @param response - The response object. Unused.
  * @param next - The next middleware function.
  * @param end - The end function.
- * @param hooks - The hooks object.
- * @param hooks.sortAccountIdsByLastSelected - A function that sorts accounts by their last selected order.
+ * @param _hooks - The hooks object. Unused.
  * @param messenger - The messenger.
  * @returns Nothing.
  */
@@ -73,7 +67,7 @@ async function handleWalletInvokeMethod(
   response: PendingJsonRpcResponse<Json>,
   next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
-  hooks: WalletInvokeMethodHooks,
+  _hooks: never,
   messenger: Messenger<string, WalletInvokeMethodActions>,
 ) {
   if (!isObject(request.params)) {
@@ -93,14 +87,7 @@ async function handleWalletInvokeMethod(
     return end(providerErrors.unauthorized());
   }
 
-  const scopeObject = getSessionScopes(caveat.value, {
-    getNonEvmSupportedMethods: (supportedScope) =>
-      messenger.call(
-        'MultichainRoutingService:getSupportedMethods',
-        supportedScope,
-      ),
-    sortAccountIdsByLastSelected: hooks.sortAccountIdsByLastSelected,
-  })[scope];
+  const scopeObject = getSessionScopes(caveat.value, messenger)[scope];
 
   if (!scopeObject?.methods?.includes(wrappedRequest.method)) {
     return end(providerErrors.unauthorized());
@@ -169,7 +156,7 @@ async function handleWalletInvokeMethod(
 }
 
 export type WalletInvokeMethodHandler = MethodHandler<
-  WalletInvokeMethodHooks,
+  never,
   WalletInvokeMethodActions,
   WalletInvokeMethodParams,
   Json,
@@ -178,14 +165,13 @@ export type WalletInvokeMethodHandler = MethodHandler<
 
 export const walletInvokeMethodHandler = {
   implementation: handleWalletInvokeMethod,
-  hookNames: {
-    sortAccountIdsByLastSelected: true,
-  },
   actionNames: [
     'PermissionController:getCaveat',
     'NetworkController:findNetworkClientIdByChainId',
     'NetworkController:getState',
     'MultichainRoutingService:getSupportedMethods',
     'MultichainRoutingService:handleRequest',
+    'AccountTreeController:getAccountContextByAddress',
+    'AccountTreeController:getAccountGroupObject',
   ],
 } satisfies WalletInvokeMethodHandler;

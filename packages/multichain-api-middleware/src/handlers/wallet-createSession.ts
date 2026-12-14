@@ -18,6 +18,7 @@ import {
 } from '@metamask/chain-agnostic-permission';
 import type {
   Caip25Authorization,
+  GetSessionScopesActions,
   NormalizedScopesObject,
   Caip25CaveatValue,
 } from '@metamask/chain-agnostic-permission';
@@ -34,7 +35,6 @@ import type { PermissionControllerRequestPermissionsAction } from '@metamask/per
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
 import type {
   MultichainRoutingServiceGetSupportedAccountsAction,
-  MultichainRoutingServiceGetSupportedMethodsAction,
   MultichainRoutingServiceIsSupportedScopeAction,
 } from '@metamask/snaps-controllers';
 import {
@@ -51,22 +51,18 @@ import type {
   PendingJsonRpcResponse,
 } from '@metamask/utils';
 
-import type {
-  GetCapabilitiesHook,
-  SortAccountIdsByLastSelectedHook,
-} from './types.js';
+import type { GetCapabilitiesHook } from './types.js';
 
 const SOLANA_CAIP_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 
-export type WalletCreateSessionHooks = SortAccountIdsByLastSelectedHook &
-  GetCapabilitiesHook;
+export type WalletCreateSessionHooks = GetCapabilitiesHook;
 
 export type WalletCreateSessionActions =
   | AccountsControllerListAccountsAction
   | AnalyticsControllerTrackEventAction
   | NetworkControllerGetNetworkConfigurationByChainIdAction
   | PermissionControllerRequestPermissionsAction
-  | MultichainRoutingServiceGetSupportedMethodsAction
+  | GetSessionScopesActions
   | MultichainRoutingServiceIsSupportedScopeAction
   | MultichainRoutingServiceGetSupportedAccountsAction;
 
@@ -93,7 +89,6 @@ type Result = {
  * @param _next - The next middleware function.
  * @param end - The end function.
  * @param hooks - The hooks object.
- * @param hooks.sortAccountIdsByLastSelected - A function that accepts an array of CaipAccountId and returns an array of CaipAccountId sorted by last selected.
  * @param hooks.getCapabilities - A function that returns the capabilities for a given address.
  * @param messenger - The messenger.
  * @returns A promise with wallet_createSession handler
@@ -282,10 +277,10 @@ async function handleWalletCreateSession(
       throw rpcErrors.internal();
     }
 
-    const sessionScopes = getSessionScopes(approvedCaip25CaveatValue, {
-      getNonEvmSupportedMethods,
-      sortAccountIdsByLastSelected: hooks.sortAccountIdsByLastSelected,
-    });
+    const sessionScopes = getSessionScopes(
+      approvedCaip25CaveatValue,
+      messenger,
+    );
 
     const approvedSessionProperties = await getSessionProperties(
       approvedCaip25CaveatValue,
@@ -329,7 +324,6 @@ export type WalletCreateSessionHandler = MethodHandler<
 export const walletCreateSessionHandler = {
   implementation: handleWalletCreateSession,
   hookNames: {
-    sortAccountIdsByLastSelected: true,
     getCapabilities: true,
   },
   actionNames: [
@@ -340,5 +334,7 @@ export const walletCreateSessionHandler = {
     'MultichainRoutingService:getSupportedMethods',
     'MultichainRoutingService:isSupportedScope',
     'MultichainRoutingService:getSupportedAccounts',
+    'AccountTreeController:getAccountContextByAddress',
+    'AccountTreeController:getAccountGroupObject',
   ],
 } satisfies WalletCreateSessionHandler;

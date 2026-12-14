@@ -6,7 +6,6 @@ import { methodHandlers } from './index.js';
 import type { MethodHandlerHooks } from './index.js';
 
 const makeMockHooks = (): MethodHandlerHooks => ({
-  sortAccountIdsByLastSelected: (accounts) => accounts,
   getCapabilities: () => Promise.resolve({}),
 });
 
