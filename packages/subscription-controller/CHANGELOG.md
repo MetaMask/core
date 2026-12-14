@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional `requireTrial` to `StartSubscriptionWithDelegationRequest`. Defaults to `false` (no trial requirement). When `true`, `SubscriptionDelegationService:startSubscriptionWithDelegation` rejects with `SubscriptionDelegationServiceErrorMessage.TrialEligibilityChanged` before account upgrade or signing if a trial is not available.
+
 ### Changed
 
 - Bump `@metamask/delegation-deployments` from `^1.4.0` to `^2.1.0` ([#12073](https://github.com/MetaMask/core/pull/12073))
