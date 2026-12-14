@@ -23,6 +23,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/storage-service` from `^2.0.0` to `^2.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
+### Removed
+
+- **BREAKING:** Remove the legacy fungible-asset controllers, which are superseded by `AssetsController` from `@metamask/assets-controller` ([#11959](https://github.com/MetaMask/core/pull/11959))
+  - Removed `AccountTrackerController`, `CurrencyRateController`, `MultichainAssetsRatesController`, `MultichainBalancesController`, `TokenBalancesController`, `TokenDetectionController`, `TokenListController`, `TokenRatesController` and `TokensController`.
+  - Removed their messenger, action, event and options types, including `CurrencyRateMessenger`, `CurrencyRateStateChange`, `GetTokenListState`, `TokenListStateChange`, `MultichainAssetsRatesControllerStateChange` and `MultichainBalancesControllerStateChange`.
+  - Removed `TokenListService`, `buildTokenListMap`, `getDefaultTokenRatesControllerState` and `getDefaultMultichainAssetsRatesControllerState`.
+  - The state types of these controllers are still exported, so clients can keep building these shapes from `AssetsController` data: `AccountInformation`, `AccountTrackerControllerState`, `AccountTrackerControllerGetStateAction`, `ContractExchangeRates`, `ContractMarketData`, `CurrencyRateState`, `CurrencyRateControllerGetStateAction`, `MarketDataDetails`, `MultichainAssetsRatesControllerState`, `MultichainBalancesControllerState`, `Token`, `TokenBalancesControllerState`, `TokenListMap`, `TokenListState`, `TokenListToken`, `TokenRatesControllerState` and `TokensControllerState`.
+  - `CurrencyRateControllerActions` is still exported, but is now an alias of `CurrencyRateControllerGetStateAction` only.
+- **BREAKING:** Remove `calculateBalanceForAllWallets`, `calculateBalanceChangeForAccountGroup`, and the `WalletBalance` and `AllWalletsBalance` types ([#11959](https://github.com/MetaMask/core/pull/11959))
+  - Use `calculateBalanceForAllWallets` and `calculateBalanceChangeForAccountGroup` from `@metamask/assets-controller` instead.
+- **BREAKING:** Remove the `createFormatters`, `getKeyByValue`, `isTokenDetectionSupportedForNetwork`, `SINGLE_CALL_BALANCES_ADDRESS_BY_CHAINID` and `SUPPORTED_CHAIN_IDS` exports ([#11959](https://github.com/MetaMask/core/pull/11959))
+- Remove the dependencies `@metamask/contract-metadata`, `@metamask/eth-query`, `@metamask/multichain-account-service`, `@metamask/network-enablement-controller`, `@metamask/profile-sync-controller`, `@metamask/storage-service`, `@tanstack/query-core` and `bitcoin-address-validation` ([#11959](https://github.com/MetaMask/core/pull/11959))
+
 ## [113.3.6]
 
 ### Changed
