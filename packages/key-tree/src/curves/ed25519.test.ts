@@ -12,11 +12,11 @@ import {
 } from './ed25519.js';
 
 describe('ed25519', () => {
-  it('exports a frozen curve object', () => {
-    expect(Object.isFrozen(curve)).toBe(true);
-  });
-
   describe('curve', () => {
+    it('is frozen', () => {
+      expect(Object.isFrozen(curve)).toBe(true);
+    });
+
     it('has the curve parameters', () => {
       // This is unused for derivation, but to keep the coverage and TypeScript happy, there's
       // a simple test here that asserts the value of `curve.n`.
