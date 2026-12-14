@@ -22,13 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `LighterClientService.getSystemConfig`: the venue's integrator fee caps, which size approvals and bound the signed fees.
 - Add the `scopeToChangedQuote` option to `processBboData`: publish only a quote that differs from the one in the price cache, and notify only that symbol's subscribers. Without it, every frame publishes and notifies all subscribers as before. ([#12061](https://github.com/MetaMask/core/pull/12061))
 
-### Changed
-
-- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
-- Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
-- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
-- Bump `@metamask/subscription-controller` from `^18.0.0` to `^19.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
-
 ### Fixed
 
 - Notify only the ticking symbol's price subscribers on a Hyperliquid best bid and offer tick, and only when it changes the published quote. Each tick used to redeliver every subscribed price. ([#12061](https://github.com/MetaMask/core/pull/12061))
