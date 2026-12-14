@@ -14,7 +14,8 @@
  */
 
 import { encode } from '@metamask/abi-utils';
-import { bytesToHex, type Hex } from '@metamask/utils';
+import { bytesToHex } from '@metamask/utils';
+import type { Hex } from '@metamask/utils';
 
 import {
   ERC20_APPROVE_SELECTOR,
@@ -32,25 +33,19 @@ import type {
   LighterDepositDescriptor,
   LighterEvmCall,
   LighterNestedCall,
-  LighterRequiredAsset,
   LighterWithdrawRequiredAssetDescriptor,
 } from '../../types/lighterDepositBuilders.js';
 
 export { LIGHTER_FIRST_DEPOSIT_CAP_PERCENT };
 
 /** ZkLighter L1 bridge contract the deposit calls target (Ethereum mainnet). */
-const L1_BRIDGE_CONTRACT =
-  LIGHTER_BRIDGE_CONFIG.mainnet.bridgeContract as Hex;
+const L1_BRIDGE_CONTRACT = LIGHTER_BRIDGE_CONFIG.mainnet.bridgeContract as Hex;
 
 /** Canonical Ethereum mainnet USDC contract. */
-const MAINNET_USDC_CONTRACT =
-  LIGHTER_BRIDGE_CONFIG.mainnet.usdcContract as Hex;
+const MAINNET_USDC_CONTRACT = LIGHTER_BRIDGE_CONFIG.mainnet.usdcContract as Hex;
 
 /** Chain the L1 bridge settles on (Ethereum mainnet, CAIP-2). */
 const L1_CHAIN_ID = LIGHTER_BRIDGE_CONFIG.mainnet.chainId;
-
-const DEPOSIT_FUNCTION_SIGNATURE = 'deposit(address,uint16,uint8,uint256)';
-const APPROVE_FUNCTION_SIGNATURE = 'approve(address,uint256)';
 
 /**
  * Encode the ZkLighter L1 `deposit(address,uint16,uint8,uint256)` calldata.
@@ -67,10 +62,14 @@ export function encodeLighterL1Deposit(
 ): Hex {
   const encoded = encode(
     ['address', 'uint16', 'uint8', 'uint256'],
-    [accountAddress, LIGHTER_L1_USDC_ASSET_INDEX, LIGHTER_PERPS_ROUTE_TYPE, amountBaseUnits],
+    [
+      accountAddress,
+      LIGHTER_L1_USDC_ASSET_INDEX,
+      LIGHTER_PERPS_ROUTE_TYPE,
+      amountBaseUnits,
+    ],
   );
-  return (LIGHTER_L1_DEPOSIT_SELECTOR +
-    bytesToHex(encoded).slice(2)) as Hex;
+  return `${LIGHTER_L1_DEPOSIT_SELECTOR}${bytesToHex(encoded).slice(2)}` as Hex;
 }
 
 /**
@@ -84,7 +83,7 @@ export function encodeLighterL1Approve(amountBaseUnits: string): Hex {
     ['address', 'uint256'],
     [L1_BRIDGE_CONTRACT, amountBaseUnits],
   );
-  return (ERC20_APPROVE_SELECTOR + bytesToHex(encoded).slice(2)) as Hex;
+  return `${ERC20_APPROVE_SELECTOR}${bytesToHex(encoded).slice(2)}` as Hex;
 }
 
 /**
@@ -115,7 +114,7 @@ export function parseLighterUsdcBaseUnits(amountUsdc: string): string | null {
  * @returns Hex-quantity string.
  */
 function amountToHex(baseUnits: string): Hex {
-  return ('0x' + BigInt(baseUnits).toString(16)) as Hex;
+  return `0x${BigInt(baseUnits).toString(16)}`;
 }
 
 /**

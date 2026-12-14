@@ -4741,14 +4741,8 @@
     "no-useless-return": {
       "count": 3
     },
-    "typescript/consistent-type-imports": {
-      "count": 3
-    },
     "typescript/no-unsafe-argument": {
       "count": 2
-    },
-    "typescript/return-await": {
-      "count": 46
     }
   },
   "packages/perps-controller/src/providers/AggregatedPerpsProvider.ts": {
@@ -4784,7 +4778,7 @@
       "count": 1
     },
     "typescript/return-await": {
-      "count": 19
+      "count": 1
     }
   },
   "packages/perps-controller/src/selectors.ts": {
@@ -5091,9 +5085,6 @@
     }
   },
   "packages/perps-controller/tests/src/providers/LighterProvider.chase.test.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "vitest/no-conditional-in-test": {
       "count": 292
     }

@@ -13,14 +13,14 @@ import type { PerpsErrorDetails } from '../errors.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { LighterProvider } from '../providers/LighterProvider.js';
 import type { HyperLiquidMarginTier } from '../utils/hyperLiquidPositionPreview.js';
+import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
+import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   LighterDepositAmountUpdateResult,
   LighterDepositDescriptor,
   LighterNestedCall,
   LighterWithdrawRequiredAssetDescriptor,
 } from './lighterDepositBuilders.js';
-import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
-import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   CandleData,
   OrderDirection,
@@ -5470,9 +5470,7 @@ export type {
   SpotMetaResponse,
 } from './hyperliquid-types.js';
 
-export type {
-  ExchangeAccountStatusState,
-} from './exchangeAccountStatus.js';
+export type { ExchangeAccountStatusState } from './exchangeAccountStatus.js';
 
 export type {
   LighterCalldataUpdate,

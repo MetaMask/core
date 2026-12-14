@@ -12,7 +12,7 @@ import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from '../../../src/providers/AggregatedPerpsProvider.js';
 import { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
 import type { LighterChaseRecord } from '../../../src/services/LighterChaseService.js';
-import { LighterClientService } from '../../../src/services/LighterClientService.js';
+import type { LighterClientService } from '../../../src/services/LighterClientService.js';
 import type {
   GetChaseOrderOwnershipParams,
   OrderParams,
@@ -899,9 +899,11 @@ describe('Lighter bounded Chase provider probe', () => {
         // controller's confirmed-balance refresh (a background venue read
         // triggered by the account/network change above) is not part of
         // what these assertions isolate, so suspend it for this window.
-        (controller as unknown as {
-          refreshRegisteredVenueBalances: () => Promise<void>;
-        }).refreshRegisteredVenueBalances = async () => undefined;
+        (
+          controller as unknown as {
+            refreshRegisteredVenueBalances: () => Promise<void>;
+          }
+        ).refreshRegisteredVenueBalances = async (): Promise<void> => undefined;
         try {
           const before = boundaries(restarted, deps);
           const snapshot = await controller.getChaseOrderOwnership(
@@ -1069,9 +1071,11 @@ describe('Lighter bounded Chase provider probe', () => {
         // controller's confirmed-balance refresh (a background venue read
         // triggered by the account/network changes fenced here) is not part
         // of what these assertions isolate, so suspend it for this window.
-        (controller as unknown as {
-          refreshRegisteredVenueBalances: () => Promise<void>;
-        }).refreshRegisteredVenueBalances = async () => undefined;
+        (
+          controller as unknown as {
+            refreshRegisteredVenueBalances: () => Promise<void>;
+          }
+        ).refreshRegisteredVenueBalances = async (): Promise<void> => undefined;
         const entered = createDeferred<void>();
         const pending = createDeferred<void>();
         const read = vi
