@@ -32,6 +32,7 @@ import type { PerpsControllerState } from '../../src/PerpsController.js';
 import { PERPS_ERROR_CODES } from '../../src/perpsErrorCodes.js';
 import { HyperLiquidProvider } from '../../src/providers/HyperLiquidProvider.js';
 import type {
+  AccountState,
   PerpsProvider,
   PerpsPlatformDependencies,
   PerpsProviderType,
@@ -1847,6 +1848,49 @@ describe('PerpsController', () => {
 
       expect(replacementProvider.disconnect).toHaveBeenCalledTimes(1);
       expect(controller.testGetInitialized()).toBe(false);
+    });
+
+    it('clears and repopulates the same wallet registration after a network toggle', async () => {
+      await controller.init();
+      await vi.waitFor(() =>
+        expect(
+          controller.state.exchangeAccountStatuses?.hyperliquid,
+        ).toMatchObject({ status: 'ready' }),
+      );
+      const oldAddress =
+        controller.state.exchangeAccountStatuses?.hyperliquid?.accountAddress;
+      const newSnapshot = createDeferred<AccountState>();
+      mockMarketDataServiceInstance.getAccountState.mockReturnValueOnce(
+        newSnapshot.promise,
+      );
+
+      expect(await controller.toggleTestnet()).toMatchObject({ success: true });
+      expect(controller.state.perpsBalances.hyperliquid).toBeUndefined();
+      expect(
+        controller.state.exchangeAccountStatuses?.hyperliquid,
+      ).toStrictEqual({ status: 'loading', accountAddress: oldAddress });
+
+      newSnapshot.resolve({
+        spendableBalance: '20',
+        withdrawableBalance: '20',
+        totalBalance: '20',
+        marginUsed: '0',
+        unrealizedPnl: '0',
+        returnOnEquity: '0',
+        exchangeAccountStatus: { registered: true, accountIndex: 8 },
+      });
+      await vi.waitFor(() =>
+        expect(
+          controller.state.exchangeAccountStatuses?.hyperliquid,
+        ).toMatchObject({
+          status: 'ready',
+          accountAddress: oldAddress,
+          accountIndex: 8,
+        }),
+      );
+      expect(
+        controller.state.perpsBalances.hyperliquid.withdrawableBalance,
+      ).toBe('20');
     });
 
     it('clears per-venue balances when the provider selection changes', async () => {

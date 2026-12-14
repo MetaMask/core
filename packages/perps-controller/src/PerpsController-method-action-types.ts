@@ -103,6 +103,16 @@ export type PerpsControllerGetExchangeAccountStatusAction = {
 };
 
 /**
+ * Refresh the registration entry after a deposit settles or a read fails.
+ *
+ * @param params - Explicit provider route.
+ */
+export type PerpsControllerRefreshExchangeAccountStatusAction = {
+  type: `PerpsController:refreshExchangeAccountStatus`;
+  handler: PerpsController['refreshExchangeAccountStatus'];
+};
+
+/**
  * Report the venue a withdrawal will sign on, using the same provider
  * resolution and the same refusal as `withdraw`.
  *
@@ -613,52 +623,58 @@ export type PerpsControllerSubmitLighterTransferAction = {
 };
 
 /**
- * Build the pure Lighter L1 deposit descriptor for a USDC deposit,
- * whichever provider is active, as long as Lighter is registered.
+ * Build the calls and collateral descriptor for a deposit.
  *
- * @param params - The deposit request.
- * @returns The descriptor the client submits.
- * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
  */
-export type PerpsControllerGetLighterDepositDescriptorAction = {
-  type: `PerpsController:getLighterDepositDescriptor`;
-  handler: PerpsController['getLighterDepositDescriptor'];
+export type PerpsControllerGetDepositDescriptorAction = {
+  type: `PerpsController:getDepositDescriptor`;
+  handler: PerpsController['getDepositDescriptor'];
 };
 
 /**
- * Build the pure required-asset descriptor for a Lighter USDC withdrawal.
+ * Build the collateral descriptor for a withdrawal.
  *
- * @param params - The withdrawal request.
- * @returns The descriptor the client uses to reserve the source asset.
- * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
  */
-export type PerpsControllerGetLighterWithdrawRequiredAssetAction = {
-  type: `PerpsController:getLighterWithdrawRequiredAsset`;
-  handler: PerpsController['getLighterWithdrawRequiredAsset'];
+export type PerpsControllerGetWithdrawRequiredAssetAction = {
+  type: `PerpsController:getWithdrawRequiredAsset`;
+  handler: PerpsController['getWithdrawRequiredAsset'];
 };
 
 /**
- * Re-encode a Lighter deposit confirmation's calldata for a new amount.
+ * Update a deposit confirmation for a new amount.
  *
- * @param params - The confirmation state and the new amount.
- * @returns Whether Lighter handling applied and the indexed updates.
- * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
  */
-export type PerpsControllerUpdateLighterDepositAmountAction = {
-  type: `PerpsController:updateLighterDepositAmount`;
-  handler: PerpsController['updateLighterDepositAmount'];
+export type PerpsControllerUpdateDepositAmountAction = {
+  type: `PerpsController:updateDepositAmount`;
+  handler: PerpsController['updateDepositAmount'];
 };
 
 /**
- * Whether a confirmation's nested calls create a new Lighter account.
+ * Check whether a confirmation creates a venue account.
  *
- * @param params - The confirmation's nested calls.
- * @returns Whether the calls carry Lighter's L1 deposit selector.
- * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
  */
-export type PerpsControllerIsLighterDepositCallAction = {
-  type: `PerpsController:isLighterDepositCall`;
-  handler: PerpsController['isLighterDepositCall'];
+export type PerpsControllerIsDepositAccountCreationAction = {
+  type: `PerpsController:isDepositAccountCreation`;
+  handler: PerpsController['isDepositAccountCreation'];
+};
+
+/**
+ * Calculate the maximum deposit for the available collateral.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerGetMaxDepositAmountAction = {
+  type: `PerpsController:getMaxDepositAmount`;
+  handler: PerpsController['getMaxDepositAmount'];
 };
 
 /**
@@ -2076,6 +2092,7 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetActiveProviderAction
   | PerpsControllerGetAccountSupportAction
   | PerpsControllerGetExchangeAccountStatusAction
+  | PerpsControllerRefreshExchangeAccountStatusAction
   | PerpsControllerResolveWithdrawalRouteAction
   | PerpsControllerGetActiveProviderOrNullAction
   | PerpsControllerGetOrderCapabilitiesAction
@@ -2113,10 +2130,11 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetWithdrawalProgressAction
   | PerpsControllerWithdrawAction
   | PerpsControllerSubmitLighterTransferAction
-  | PerpsControllerGetLighterDepositDescriptorAction
-  | PerpsControllerGetLighterWithdrawRequiredAssetAction
-  | PerpsControllerUpdateLighterDepositAmountAction
-  | PerpsControllerIsLighterDepositCallAction
+  | PerpsControllerGetDepositDescriptorAction
+  | PerpsControllerGetWithdrawRequiredAssetAction
+  | PerpsControllerUpdateDepositAmountAction
+  | PerpsControllerIsDepositAccountCreationAction
+  | PerpsControllerGetMaxDepositAmountAction
   | PerpsControllerGetPositionsAction
   | PerpsControllerGetOrderFillsAction
   | PerpsControllerGetPendingManualRecoveriesAction

@@ -173,6 +173,8 @@ Code: `src/types/index.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`,
 ## Messenger surface
 
 - Method actions named `PerpsController:<method>` are generated into `PerpsController-method-action-types.ts` from `MESSENGER_EXPOSED_METHODS`, plus `PerpsController:getState`. Handlers are registered on the first `init()`, not in the constructor.
+- `getDepositDescriptor`, `getWithdrawRequiredAsset`, `updateDepositAmount`, `isDepositAccountCreation` and `getMaxDepositAmount` synchronously route to the named registered provider without initializing a connection. Clients submit on the descriptor's `chainId`, discard confirmations when account or network changes, and block submission on a matched edit with an `errorCode`. Use the amount returned by a successful edit for the required asset so the displayed and encoded amounts agree. A venue without the requested capability returns `PROVIDER_NOT_FOUND`.
+- `getExchangeAccountStatus` remains a read-only registration lookup. `refreshExchangeAccountStatus` republishes it in state on explicit retry or after a deposit settles.
 - 3 own events: `stateChange`, `stateChanged` and `chaseOrderMaxDistanceReached`.
 - 16 allowed external actions and 3 allowed external events (`RemoteFeatureFlagController:stateChange`, `AccountsController:selectedAccountChange`, `AccountTreeController:selectedAccountGroupChange`).
 
@@ -186,6 +188,10 @@ Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `ME
 | `cachedUserDataByProvider` (state, not persisted)   | Positions, orders, `accountState`, address | `providerId:network`                                             | Kept on disconnect. Read TTL 60 s unless `skipTTL`. Reads return null when the stored address is not the selected EVM account; HyperLiquid entries also need the current HIP-3 version and DEX list. |
 | Standalone `HyperLiquidProvider`                    | Provider for reads before `init()`         | one instance                                                     | Recreated when `isTestnet` or `hip3ConfigVersion` changes; retired on init, `toggleTestnet`, `disconnect` and `stopMarketDataPreload`                                                                |
 | `TradingReadinessCache`                             | Signing state and in-flight locks          | `network:userAddress`; locks `operationType:network:userAddress` | Global singleton; clear methods exist but nothing in the package calls them                                                                                                                          |
+
+`perpsBalances` contains the last confirmed observation for each venue. Initial and wallet-change REST reads seed balances even in direct mode; account streams update the venues they cover. A failed seed does not clear a newer stream result. Restored balances are not proof of ownership and are cleared before a fresh selection is seeded.
+
+`exchangeAccountStatuses` is a non-persisted per-venue map scoped to the selected wallet and network. It is seeded from the same account snapshots when they report registration, and refreshed by account stream snapshots that carry registration. Read it through controller state subscriptions; missing or `loading` is not a confirmed unregistered account. Map `errorCode` to client copy and offer an explicit retry rather than polling. Existing persisted state and typed fixtures can omit the new key; `getDefaultPerpsControllerState()` supplies an empty map.
 
 `HyperLiquidProvider.disconnect()` clears the fee cache, referral and builder-fee checks, `#cachedMetaByDex`, `#cachedSpotMeta` and DEX discovery. It keeps `#maxLeverageCache` (TTL) and `#cachedMarketDataWithPrices` (last known-good markets). `#symbolToAssetId` is rebuilt on init.
 
@@ -208,8 +214,9 @@ Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `ME
 
 ### Account and network change
 
-- Account change deletes nothing. The address guard makes the old entry unreadable and the user preload refreshes it under the same key. Registered rewards trading addresses are reset and the new address registers.
-- A network toggle does not clear caches; mainnet and testnet use different keys.
+- Account changes clear the live `accountState`, `perpsBalances` and `exchangeAccountStatuses`, not the keyed preload caches. The address guard makes the old cached user entry unreadable. Registered rewards trading addresses are reset and the new wallet registers.
+- Network and active provider changes clear the venue balances and registration statuses, then seed them after provider initialization. Network toggles retain caches keyed by network. An explicit deselection clears live state and starts no read.
+- The seed runs once per selected-wallet change or initialization, with at most one existing `Perps Get Account State` trace per registered venue (normally one or two per switch, zero on deselect). It does not retry or start a subscription. The optional user preload may separately read the active route to fill the positions, orders and account cache. Lighter registration comes from the same snapshot; a venue implementing registration without reporting it in its snapshot uses its provider lookup.
 
 Code: `src/PerpsController.ts` `cachedMarketDataByProvider`, `cachedUserDataByProvider`, `getCachedMarketDataForActiveProvider`, `getCachedUserDataForActiveProvider`, `#isUserCacheIdentityCurrent`, `#getOrCreateStandaloneProvider`, `startMarketDataPreload`, `#performMarketDataPreload`, `#performUserDataPreload`, `#hydrateCacheFromDiskSync`; `src/utils/perpsDiskPersistence.ts` `hydrateFromDiskSync`; `src/services/TradingReadinessCache.ts`; `src/providers/HyperLiquidProvider.ts` `disconnect`.
 

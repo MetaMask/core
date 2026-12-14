@@ -1,3 +1,5 @@
+import type { PerpsErrorCode } from '../perpsErrorCodes.js';
+
 /**
  * Per-venue exchange account registration status stored in controller state.
  *
@@ -11,11 +13,11 @@
 /**
  * Per-venue account registration status.
  *
- * - `loading`: a read is in flight (or the venue is still initializing).
+ * - `loading`: a read for this wallet is in flight.
  * - `ready`: the venue answered; `registered` distinguishes a confirmed
  *   unregistered account from a confirmed registration, and `accountIndex`
  *   is present when the venue reported one.
- * - `error`: the read failed; `error` carries the failure message.
+ * - `error`: the read failed; `errorCode` is mapped to client copy.
  *
  * Every branch carries the `accountAddress` the read was issued for, so
  * clients can drop entries belonging to another wallet.
@@ -29,4 +31,4 @@ export type ExchangeAccountStatusState =
       accountIndex?: number;
       updatedAt: number;
     }
-  | { status: 'error'; accountAddress: string; error: string };
+  | { status: 'error'; accountAddress: string; errorCode: PerpsErrorCode };

@@ -168,6 +168,18 @@ import type {
 import { LighterWalletService } from '../services/LighterWalletService.js';
 import { MarketChangeDetector } from '../services/MarketChangeDetector.js';
 import type {
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+} from '../types/depositBuilders.js';
+import type {
   ScaleOrderGroup,
   GetScalePriceLadderParams,
   PerpsScalePriceLadder,
@@ -313,12 +325,6 @@ import type {
   LighterWsMarketStat,
   LighterWsMarketStatsMessage,
 } from '../types/lighter-types.js';
-import type {
-  LighterDepositAmountUpdateResult,
-  LighterDepositDescriptor,
-  LighterNestedCall,
-  LighterWithdrawRequiredAssetDescriptor,
-} from '../types/lighterDepositBuilders.js';
 import { getCaipAccountAddress } from '../utils/accountUtils.js';
 import {
   batchRouteRefusal,
@@ -420,6 +426,7 @@ import { quantizeBuilderFeeTenthsBps } from '../utils/subscriptionFeeWaiver.js';
 import {
   buildLighterDepositDescriptor,
   buildLighterWithdrawRequiredAsset,
+  getLighterMaxDepositAmount,
   isLighterDepositAccountCreation,
   updateLighterDepositAmount,
 } from './lighter/depositBuilders.js';
@@ -3306,58 +3313,75 @@ export class LighterProvider implements PerpsProvider {
   }
 
   /**
-   * Build the pure L1 deposit descriptor for a Lighter USDC deposit.
+   * Build the calls and collateral descriptor for a deposit.
    *
-   * @param params - The deposit request.
-   * @returns The descriptor the client submits.
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
    */
-  async getDepositDescriptor(params: {
-    accountAddress: string;
-    amountUsdc: string;
-    accountExists: boolean;
-  }): Promise<LighterDepositDescriptor> {
-    return buildLighterDepositDescriptor(params);
+  getDepositDescriptor(
+    params: DepositDescriptorParams,
+  ): PerpsDepositDescriptor {
+    return buildLighterDepositDescriptor(
+      params,
+      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
+    );
   }
 
   /**
-   * Build the pure required-asset descriptor for a Lighter USDC withdrawal.
+   * Build the collateral descriptor for a withdrawal.
    *
-   * @param params - The withdrawal request.
-   * @returns The descriptor the client uses to reserve the source asset.
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
    */
-  async getWithdrawRequiredAsset(params: {
-    tokenAddress: string;
-    amountUsdc: string;
-  }): Promise<LighterWithdrawRequiredAssetDescriptor> {
-    return buildLighterWithdrawRequiredAsset({
-      amountUsdc: params.amountUsdc,
-    });
+  getWithdrawRequiredAsset(
+    params: WithdrawRequiredAssetParams,
+  ): PerpsWithdrawRequiredAssetDescriptor {
+    return buildLighterWithdrawRequiredAsset(
+      params,
+      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
+    );
   }
 
   /**
-   * Re-encode a Lighter deposit confirmation's calldata for a new amount.
+   * Update a deposit confirmation for a new amount.
    *
-   * @param params - The confirmation state and the new amount.
-   * @returns Whether Lighter handling applied and the indexed updates.
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
    */
-  async updateDepositAmount(params: {
-    accountAddress?: string;
-    amountUsdc: string;
-    nestedCalls: readonly LighterNestedCall[];
-  }): Promise<LighterDepositAmountUpdateResult> {
-    return updateLighterDepositAmount(params);
+  updateDepositAmount(
+    params: UpdateDepositAmountParams,
+  ): PerpsDepositAmountUpdateResult {
+    return updateLighterDepositAmount(
+      params,
+      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
+    );
   }
 
   /**
-   * Whether nested calls create a new Lighter account (L1 deposit).
+   * Check whether a confirmation creates a venue account.
    *
-   * @param params - The confirmation's nested calls.
-   * @returns Whether the calls carry Lighter's L1 deposit selector.
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
    */
-  async isDepositAccountCreation(params: {
-    nestedCalls: readonly LighterNestedCall[];
-  }): Promise<{ isDepositAccountCreation: boolean }> {
-    return isLighterDepositAccountCreation(params);
+  isDepositAccountCreation(
+    params: IsDepositAccountCreationParams,
+  ): IsDepositAccountCreationResult {
+    return isLighterDepositAccountCreation(
+      params,
+      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
+    );
+  }
+
+  /**
+   * Calculate the maximum deposit for the available collateral.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getMaxDepositAmount(
+    params: GetMaxDepositAmountParams,
+  ): GetMaxDepositAmountResult {
+    return getLighterMaxDepositAmount(params);
   }
 
   /**
@@ -3540,13 +3564,13 @@ export class LighterProvider implements PerpsProvider {
       this.#assertSession(generation);
       // A missing configured index can still have local recovery records.
       if (error instanceof LighterApiError && error.code === 21100) {
-        return await absent();
+        return absent();
       }
       throw error;
     }
     this.#assertSession(generation);
     if (account === undefined) {
-      return await absent();
+      return absent();
     }
     this.#assertAccountOwnership(account);
     // Kind guard, not a tier check: `account_type` is the account kind.
@@ -3989,8 +4013,7 @@ export class LighterProvider implements PerpsProvider {
   ): Promise<void> =>
     await this.#withLedgerLock(
       accountIndex,
-      async () =>
-        await this.#resolveNonceLedgerLocked(accountIndex, apiKeyIndex),
+      async () => this.#resolveNonceLedgerLocked(accountIndex, apiKeyIndex),
       apiKeyIndex,
     );
 
@@ -4366,9 +4389,8 @@ export class LighterProvider implements PerpsProvider {
     this.#assertSession(generation);
     const inventory = await this.#resolveRecoveryInventory(generation);
     const rows = await Promise.all(
-      inventory.accounts.map(
-        async (accountIndex) =>
-          await this.#listPendingManualRecoveries(accountIndex, generation),
+      inventory.accounts.map(async (accountIndex) =>
+        this.#listPendingManualRecoveries(accountIndex, generation),
       ),
     );
     this.#assertSession(generation);
@@ -4593,13 +4615,12 @@ export class LighterProvider implements PerpsProvider {
     this.#assertSession(generation);
     const inventory = await this.#resolveRecoveryInventory(generation);
     const rows = await Promise.all(
-      inventory.accounts.map(
-        async (accountIndex) =>
-          await this.#listRecoveredDispatches(
-            accountIndex,
-            generation,
-            inventory.canReconcile,
-          ),
+      inventory.accounts.map(async (accountIndex) =>
+        this.#listRecoveredDispatches(
+          accountIndex,
+          generation,
+          inventory.canReconcile,
+        ),
       ),
     );
     this.#assertSession(generation);
@@ -4668,9 +4689,8 @@ export class LighterProvider implements PerpsProvider {
     const inventory = await this.#resolveRecoveryInventory(generation);
     if (!inventory.canReconcile) {
       const rows = await Promise.all(
-        inventory.accounts.map(
-          async (index) =>
-            await this.#listRecoveredDispatches(index, generation, false),
+        inventory.accounts.map(async (index) =>
+          this.#listRecoveredDispatches(index, generation, false),
         ),
       );
       this.#assertSession(generation);
@@ -4983,7 +5003,7 @@ export class LighterProvider implements PerpsProvider {
   ): Promise<{ token: string; apiKeyIndex: number; publicKey: string }> => {
     const address = this.#boundAddress;
     const bridge = this.#rawSignerBridge();
-    return await withProcessMutex(
+    return withProcessMutex(
       bridgeMutexKey(this.#rawSignerBridge()),
       async () => {
         this.#assertSession(generation);
@@ -8441,7 +8461,7 @@ export class LighterProvider implements PerpsProvider {
           expiresAt: cancelIdentity.expiresAt,
           owner: journalEntry.operationId,
           beforeDispatch: async () =>
-            await this.#assertRecoverySource(journalEntry, context.generation),
+            this.#assertRecoverySource(journalEntry, context.generation),
         },
       );
     };
@@ -10501,7 +10521,7 @@ export class LighterProvider implements PerpsProvider {
   ): Promise<Result> =>
     await this.#withVenueWriteLock(
       accountIndex,
-      async (nextNonce, submit) => await operation(await nextNonce(), submit),
+      async (nextNonce, submit) => operation(await nextNonce(), submit),
       generationAtIntent,
     );
 
@@ -11296,9 +11316,8 @@ export class LighterProvider implements PerpsProvider {
     this.#assertSession(generation);
     const inventory = await this.#resolveRecoveryInventory(generation);
     const groups = await Promise.all(
-      inventory.accounts.map(
-        async (account) =>
-          await this.#readScaleGroups(this.#scaleKey(account), account),
+      inventory.accounts.map(async (account) =>
+        this.#readScaleGroups(this.#scaleKey(account), account),
       ),
     );
     this.#assertSession(generation);
@@ -12284,7 +12303,7 @@ export class LighterProvider implements PerpsProvider {
                   await this.#writeScaleGroup(key, group, generation);
                 },
                 afterAccepted: async () =>
-                  await this.#recordScaleCancellationAcknowledgement(
+                  this.#recordScaleCancellationAcknowledgement(
                     key,
                     group,
                     rung,
@@ -13193,9 +13212,8 @@ export class LighterProvider implements PerpsProvider {
     this.#assertSession(generation);
     const inventory = await this.#resolveRecoveryInventory(generation);
     const groups = await Promise.all(
-      inventory.accounts.map(
-        async (accountIndex) =>
-          await this.#readAttachedGroups(this.#attachedKey(accountIndex)),
+      inventory.accounts.map(async (accountIndex) =>
+        this.#readAttachedGroups(this.#attachedKey(accountIndex)),
       ),
     );
     this.#assertSession(generation);
@@ -13946,7 +13964,7 @@ export class LighterProvider implements PerpsProvider {
     let attachedGroup: LighterAttachedGroup | undefined;
     let attachedGroupPersisted = false;
     if (params.orderType === 'scale') {
-      return await this.#placeScaleOrder(params, inheritedGeneration);
+      return this.#placeScaleOrder(params, inheritedGeneration);
     }
     try {
       if (params.orderType === 'chase' && this.#chaseTestnetProbe) {
@@ -17650,8 +17668,7 @@ export class LighterProvider implements PerpsProvider {
       if (successor?.state === 'settled') {
         await withProcessMutex(
           `lighterVenueWrite:${this.#isTestnet ? 'testnet' : 'mainnet'}:${accountIndex}`,
-          async () =>
-            await this.#finalizeRecoverySuccessor(successor, generation),
+          async () => this.#finalizeRecoverySuccessor(successor, generation),
         );
         this.#assertSession(generation);
         return { success: true };
@@ -18011,7 +18028,7 @@ export class LighterProvider implements PerpsProvider {
         ? await withProcessMutex(
             `lighterVenueWrite:${this.#isTestnet ? 'testnet' : 'mainnet'}:${accountIndex}`,
             async () =>
-              await this.#getRecoveryReadToken(
+              this.#getRecoveryReadToken(
                 accountIndex,
                 generationAtIntent,
                 this.#readyApiKeyIndex ?? undefined,
@@ -19124,13 +19141,13 @@ export class LighterProvider implements PerpsProvider {
                       beforeDispatch:
                         sourceRecovery && !partialIntent
                           ? async (): Promise<void> =>
-                              await this.#assertRecoverySource(
+                              this.#assertRecoverySource(
                                 journal,
                                 generationAtIntent,
                               )
                           : assertLiveExpected,
                       onNotDispatched: async (): Promise<void> =>
-                        await discardUnsentAttempt(cancelAttempt),
+                        discardUnsentAttempt(cancelAttempt),
                     }
                   : {}),
               },
@@ -19374,7 +19391,7 @@ export class LighterProvider implements PerpsProvider {
                       }
                     },
                     onNotDispatched: async (): Promise<void> =>
-                      await discardUnsentAttempt(createAttempt),
+                      discardUnsentAttempt(createAttempt),
                   },
                 );
 

@@ -1,0 +1,90 @@
+import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+
+import type { PerpsErrorCode } from '../perpsErrorCodes.js';
+import type { PerpsProviderType } from './index.js';
+
+type ProviderRoute = { providerId: PerpsProviderType };
+
+/** A call the client submits on the descriptor's EVM chain. */
+export type PerpsEvmCall = {
+  to: Hex;
+  data: Hex;
+  value: Hex;
+};
+
+/** ERC-20 collateral the confirmation must reserve. */
+export type PerpsRequiredAsset = {
+  address: Hex;
+  /** Required amount as a hex quantity in the token's smallest unit. */
+  amount: Hex;
+  standard: 'erc20';
+};
+
+/** Instructions to create or fund a venue account. */
+export type PerpsDepositDescriptor =
+  | {
+      kind: 'accountCreation';
+      chainId: CaipChainId;
+      calls: readonly [PerpsEvmCall, ...PerpsEvmCall[]];
+      requiredAsset: PerpsRequiredAsset;
+    }
+  | {
+      kind: 'existingAccount';
+      chainId: CaipChainId;
+      calls: readonly [];
+      requiredAsset: PerpsRequiredAsset & { assetId: CaipAssetType };
+    };
+
+/** Collateral source for a venue withdrawal. */
+export type PerpsWithdrawRequiredAssetDescriptor = {
+  chainId: CaipChainId;
+  requiredAsset: PerpsRequiredAsset & { assetId: CaipAssetType };
+};
+
+/** An indexed replacement for calldata in the original confirmation. */
+export type PerpsCalldataUpdate = {
+  nestedTransactionIndex: number;
+  transactionData: Hex;
+};
+
+/** A matched error must block confirmation; only an unmatched call may use another updater. */
+export type PerpsDepositAmountUpdateResult =
+  | { matched: false }
+  | { matched: true; errorCode: PerpsErrorCode }
+  | { matched: true; amount: Hex; updates: PerpsCalldataUpdate[] };
+
+export type DepositDescriptorParams = ProviderRoute & {
+  accountAddress: string;
+  amountUsdc: string;
+  accountExists: boolean;
+};
+
+export type WithdrawRequiredAssetParams = ProviderRoute & {
+  tokenAddress: string;
+  amountUsdc: string;
+};
+
+export type UpdateDepositAmountParams = ProviderRoute & {
+  accountAddress?: string;
+  amountUsdc: string;
+  nestedCalls: readonly PerpsEvmCall[];
+};
+
+export type IsDepositAccountCreationParams = ProviderRoute & {
+  nestedCalls: readonly PerpsEvmCall[];
+};
+
+export type GetMaxDepositAmountParams = ProviderRoute & {
+  /** Available collateral in the token's smallest unit, as a hex quantity. */
+  availableBalance: Hex;
+  accountExists: boolean;
+};
+
+export type IsDepositAccountCreationResult = {
+  isDepositAccountCreation: boolean;
+};
+
+export type GetMaxDepositAmountResult = {
+  /** Maximum deposit in the token's smallest unit, as a hex quantity. */
+  amount: Hex;
+};

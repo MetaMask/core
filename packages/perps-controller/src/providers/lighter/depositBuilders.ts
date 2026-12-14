@@ -1,291 +1,320 @@
-/**
- * Pure Lighter L1 deposit and withdraw protocol builders.
- *
- * All Lighter L1 protocol data construction lives here, owned by the Lighter
- * provider. The functions are pure: no network, WebSocket, or WASM signer
- * dependency. `PerpsController` forwards the provider's descriptors to
- * clients, which compose them with MetaMask transaction lifecycle concerns
- * (`TransactionType`, EIP-7702 batching, `networkClientId`, `origin`,
- * `ApprovalController` replacement).
- *
- * ABI encoding uses `@metamask/abi-utils` (following the existing ERC-20
- * transfer encoding in `utils/transferData.ts`); `viem` is never imported in
- * runtime source code.
- */
-
-import { encode } from '@metamask/abi-utils';
-import { bytesToHex } from '@metamask/utils';
+import { decode, encode } from '@metamask/abi-utils';
+import { bytesToHex, isHexAddress } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import {
   ERC20_APPROVE_SELECTOR,
-  LIGHTER_BRIDGE_CONFIG,
   LIGHTER_FIRST_DEPOSIT_CAP_PERCENT,
   LIGHTER_L1_DEPOSIT_SELECTOR,
   LIGHTER_L1_USDC_ASSET_INDEX,
   LIGHTER_PERPS_ROUTE_TYPE,
-  LIGHTER_USDC_ASSET_ID,
   LIGHTER_USDC_DECIMALS,
 } from '../../constants/lighterConfig.js';
+import type { LIGHTER_BRIDGE_CONFIG } from '../../constants/lighterConfig.js';
+import { PERPS_ERROR_CODES } from '../../perpsErrorCodes.js';
 import type {
-  LighterCalldataUpdate,
-  LighterDepositAmountUpdateResult,
-  LighterDepositDescriptor,
-  LighterEvmCall,
-  LighterNestedCall,
-  LighterWithdrawRequiredAssetDescriptor,
-} from '../../types/lighterDepositBuilders.js';
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsEvmCall,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+} from '../../types/depositBuilders.js';
 
-export { LIGHTER_FIRST_DEPOSIT_CAP_PERCENT };
+type BridgeConfig =
+  (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG];
 
-/** ZkLighter L1 bridge contract the deposit calls target (Ethereum mainnet). */
-const L1_BRIDGE_CONTRACT = LIGHTER_BRIDGE_CONFIG.mainnet.bridgeContract as Hex;
-
-/** Canonical Ethereum mainnet USDC contract. */
-const MAINNET_USDC_CONTRACT = LIGHTER_BRIDGE_CONFIG.mainnet.usdcContract as Hex;
-
-/** Chain the L1 bridge settles on (Ethereum mainnet, CAIP-2). */
-const L1_CHAIN_ID = LIGHTER_BRIDGE_CONFIG.mainnet.chainId;
-
-/**
- * Encode the ZkLighter L1 `deposit(address,uint16,uint8,uint256)` calldata.
- * The L1 asset index (`3`) and perps route type (`0`) are distinct from the
- * L2 collateral index; encoding the L2 index here reverts on L1.
- *
- * @param accountAddress - Deposit recipient (the selected wallet).
- * @param amountBaseUnits - USDC amount in base units.
- * @returns Full calldata including the `0x8a857083` selector.
- */
-export function encodeLighterL1Deposit(
-  accountAddress: string,
-  amountBaseUnits: string,
-): Hex {
-  const encoded = encode(
-    ['address', 'uint16', 'uint8', 'uint256'],
-    [
-      accountAddress,
-      LIGHTER_L1_USDC_ASSET_INDEX,
-      LIGHTER_PERPS_ROUTE_TYPE,
-      amountBaseUnits,
-    ],
-  );
-  return `${LIGHTER_L1_DEPOSIT_SELECTOR}${bytesToHex(encoded).slice(2)}` as Hex;
-}
+const APPROVE_TYPES = ['address', 'uint256'] as const;
+const DEPOSIT_TYPES = ['address', 'uint16', 'uint8', 'uint256'] as const;
+const UINT256_LIMIT = 2n ** 256n;
+const PERCENT_DENOMINATOR = 100n;
 
 /**
- * Encode an ERC-20 `approve(address,uint256)` calldata for the L1 bridge.
+ * Parse and floor a USDC amount to the precision of the L1 collateral token.
  *
- * @param amountBaseUnits - USDC allowance in base units.
- * @returns Full calldata including the `0x095ea7b3` selector.
+ * @param amount - The decimal amount in USDC.
+ * @returns Base units, or null if the amount cannot be encoded.
  */
-export function encodeLighterL1Approve(amountBaseUnits: string): Hex {
-  const encoded = encode(
-    ['address', 'uint256'],
-    [L1_BRIDGE_CONTRACT, amountBaseUnits],
-  );
-  return `${ERC20_APPROVE_SELECTOR}${bytesToHex(encoded).slice(2)}` as Hex;
-}
-
-/**
- * Parse a human-readable USDC amount into base units, flooring extra
- * decimals. Invalid, negative, or non-numeric input returns `null` instead
- * of throwing, so transient user input never crashes an amount screen.
- *
- * @param amountUsdc - Human-readable USDC amount (for example `'12.5'`).
- * @returns Base-unit decimal string, or `null` when unparseable.
- */
-export function parseLighterUsdcBaseUnits(amountUsdc: string): string | null {
-  const trimmed = amountUsdc.trim();
+function parseUsdc(amount: string): bigint | null {
+  const trimmed = amount.trim();
   if (!/^\d+(\.\d+)?$/u.test(trimmed)) {
     return null;
   }
   const [whole, fraction = ''] = trimmed.split('.');
-  const flooredFraction = fraction
-    .slice(0, LIGHTER_USDC_DECIMALS)
-    .padEnd(LIGHTER_USDC_DECIMALS, '0');
-  const baseUnits = `${whole}${flooredFraction}`.replace(/^0+(?=\d)/u, '');
-  return baseUnits === '' ? '0' : baseUnits;
+  const baseUnits = BigInt(
+    `${whole}${fraction.slice(0, LIGHTER_USDC_DECIMALS).padEnd(LIGHTER_USDC_DECIMALS, '0')}`,
+  );
+  return baseUnits < UINT256_LIMIT ? baseUnits : null;
 }
 
 /**
- * Convert a base-unit decimal string to `0x` hex.
- *
- * @param baseUnits - Decimal string of base units.
- * @returns Hex-quantity string.
+ * @param units - Integer amount in the token's smallest unit.
+ * @returns An EVM quantity.
  */
-function amountToHex(baseUnits: string): Hex {
-  return `0x${BigInt(baseUnits).toString(16)}`;
+function toQuantity(units: bigint): Hex {
+  return `0x${units.toString(16)}`;
 }
 
 /**
- * Whether the call targets the ZkLighter L1 deposit function.
- *
- * @param data - Calldata to inspect.
- * @returns True when the calldata begins with Lighter's L1 deposit selector.
+ * @param bridge - Bridge allowed to spend this USDC.
+ * @param amount - USDC allowance in base units.
+ * @returns Encoded ERC-20 approval.
  */
-export function isLighterL1DepositData(data: string): boolean {
+function encodeApprove(bridge: Hex, amount: bigint): Hex {
+  return `${ERC20_APPROVE_SELECTOR}${bytesToHex(encode(APPROVE_TYPES, [bridge, amount])).slice(2)}`;
+}
+
+/**
+ * @param recipient - Wallet to credit.
+ * @param amount - Deposit amount in base units.
+ * @returns Encoded L1 Perps USDC deposit.
+ */
+function encodeDeposit(recipient: Hex, amount: bigint): Hex {
+  return `${LIGHTER_L1_DEPOSIT_SELECTOR}${bytesToHex(encode(DEPOSIT_TYPES, [recipient, LIGHTER_L1_USDC_ASSET_INDEX, LIGHTER_PERPS_ROUTE_TYPE, amount])).slice(2)}`;
+}
+
+/**
+ * @param call - Call from the confirmation.
+ * @param config - Bridge for the routed network.
+ * @returns Whether this is a call to that bridge's deposit function.
+ */
+function isBridgeDeposit(call: PerpsEvmCall, config: BridgeConfig): boolean {
   return (
-    typeof data === 'string' &&
-    data.toLowerCase().startsWith(LIGHTER_L1_DEPOSIT_SELECTOR)
+    call.to.toLowerCase() === config.bridgeContract.toLowerCase() &&
+    call.data.toLowerCase().startsWith(LIGHTER_L1_DEPOSIT_SELECTOR)
   );
 }
 
 /**
- * Build the deposit descriptor for a Lighter USDC deposit.
- *
- * @param params - The deposit request. `accountExists: false` returns the
- * `[approve, deposit]` account-creation pair; `true` returns an empty call
- * list and the required asset tagged with Lighter's CAIP-19 perps USDC
- * asset identifier.
- * @returns The pure descriptor the client submits.
- * @throws When the amount is not a valid non-negative human-readable USDC
- * value.
+ * @param call - Call from the confirmation.
+ * @param config - Bridge for the routed network.
+ * @returns Whether this approves the bridge to spend the routed USDC.
  */
-export function buildLighterDepositDescriptor(params: {
-  accountAddress: string;
-  amountUsdc: string;
-  accountExists: boolean;
-}): LighterDepositDescriptor {
-  const { accountAddress, accountExists } = params;
-  const baseUnits = parseLighterUsdcBaseUnits(params.amountUsdc);
-  if (baseUnits === null) {
-    throw new Error(`Invalid Lighter deposit amount: ${params.amountUsdc}`);
+function isBridgeApproval(call: PerpsEvmCall, config: BridgeConfig): boolean {
+  if (
+    call.to.toLowerCase() !== config.usdcContract.toLowerCase() ||
+    !call.data.toLowerCase().startsWith(ERC20_APPROVE_SELECTOR)
+  ) {
+    return false;
   }
-  const amountHex = amountToHex(baseUnits);
-  if (accountExists) {
+  try {
+    const [spender, allowance] = decode(
+      APPROVE_TYPES,
+      `0x${call.data.slice(ERC20_APPROVE_SELECTOR.length)}`,
+    );
+    // Compare the full encoding so malformed or noncanonical calls are not rewritten.
+    return (
+      spender.toLowerCase() === config.bridgeContract.toLowerCase() &&
+      encodeApprove(config.bridgeContract, allowance).toLowerCase() ===
+        call.data.toLowerCase()
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param params - Deposit request.
+ * @param config - Bridge for the routed network.
+ * @returns Calls and collateral needed for the deposit confirmation.
+ */
+export function buildLighterDepositDescriptor(
+  params: DepositDescriptorParams,
+  config: BridgeConfig,
+): PerpsDepositDescriptor {
+  const amount = parseUsdc(params.amountUsdc);
+  if (amount === null) {
+    throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
+  }
+  const recipient = params.accountAddress.toLowerCase();
+  if (!isHexAddress(recipient)) {
+    throw new Error(PERPS_ERROR_CODES.INVALID_ADDRESS_FORMAT);
+  }
+  const { chainId, usdcContract, bridgeContract, assetId } = config;
+  const requiredAsset = {
+    address: usdcContract,
+    amount: toQuantity(amount),
+    standard: 'erc20',
+  } as const;
+  if (params.accountExists) {
     return {
       kind: 'existingAccount',
-      chainId: L1_CHAIN_ID,
+      chainId,
       calls: [],
-      requiredAsset: {
-        address: MAINNET_USDC_CONTRACT,
-        amount: amountHex,
-        standard: 'erc20',
-        assetId: LIGHTER_USDC_ASSET_ID,
-      },
+      requiredAsset: { ...requiredAsset, assetId },
     };
   }
-  const approve: LighterEvmCall = {
-    to: MAINNET_USDC_CONTRACT,
-    data: encodeLighterL1Approve(baseUnits),
-    value: '0x0',
-  };
-  const deposit: LighterEvmCall = {
-    to: L1_BRIDGE_CONTRACT,
-    data: encodeLighterL1Deposit(accountAddress, baseUnits),
-    value: '0x0',
-  };
   return {
     kind: 'accountCreation',
-    chainId: L1_CHAIN_ID,
-    calls: [approve, deposit],
-    requiredAsset: {
-      address: MAINNET_USDC_CONTRACT,
-      amount: amountHex,
-      standard: 'erc20',
-    },
+    chainId,
+    calls: [
+      {
+        to: usdcContract,
+        data: encodeApprove(bridgeContract, amount),
+        value: '0x0',
+      },
+      {
+        to: bridgeContract,
+        data: encodeDeposit(recipient, amount),
+        value: '0x0',
+      },
+    ],
+    requiredAsset,
   };
 }
 
 /**
- * Build the required-asset descriptor for a Lighter USDC withdrawal: Pay
- * treats the Lighter perps USDC balance as the source asset.
- *
- * @param params - The withdrawal request.
- * @returns The pure descriptor the client uses to reserve the asset.
- * @throws When the amount is not a valid non-negative human-readable USDC
- * value.
+ * @param params - Withdrawal request.
+ * @param config - Bridge for the routed network.
+ * @returns The venue collateral the client reserves for the withdrawal.
  */
-export function buildLighterWithdrawRequiredAsset(params: {
-  amountUsdc: string;
-}): LighterWithdrawRequiredAssetDescriptor {
-  const baseUnits = parseLighterUsdcBaseUnits(params.amountUsdc);
-  if (baseUnits === null) {
-    throw new Error(`Invalid Lighter withdraw amount: ${params.amountUsdc}`);
+export function buildLighterWithdrawRequiredAsset(
+  params: WithdrawRequiredAssetParams,
+  config: BridgeConfig,
+): PerpsWithdrawRequiredAssetDescriptor {
+  if (params.tokenAddress.toLowerCase() !== config.usdcContract.toLowerCase()) {
+    throw new Error(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
+  }
+  const amount = parseUsdc(params.amountUsdc);
+  if (amount === null) {
+    throw new Error(PERPS_ERROR_CODES.WITHDRAW_AMOUNT_POSITIVE);
   }
   return {
-    chainId: L1_CHAIN_ID,
+    chainId: config.chainId,
     requiredAsset: {
-      address: MAINNET_USDC_CONTRACT,
-      amount: amountToHex(baseUnits),
+      address: config.usdcContract,
+      amount: toQuantity(amount),
       standard: 'erc20',
-      assetId: LIGHTER_USDC_ASSET_ID,
+      assetId: config.assetId,
     },
   };
 }
 
 /**
- * Re-encode a Lighter deposit confirmation's calldata for a new amount.
- *
- * Recognizes the confirmation by its nested calls carrying Lighter's L1
- * `deposit` selector. Both the `approve` (when present) and the `deposit`
- * call are rewritten at their original indices. A confirmation with no calls
- * (existing-account deposit) matches with an empty update list — only the
- * required asset changes. A non-Lighter confirmation, or one missing a valid
- * sender address, does not match so the generic token-transfer updater can
- * run instead. An invalid amount matches with an empty update list and never
- * throws.
- *
- * @param params - The confirmation state: sender address, the nested calls,
- * and the new human-readable USDC amount.
- * @returns Whether Lighter handling applied and the indexed calldata updates.
+ * @param params - Available collateral and registration status.
+ * @returns Maximum deposit in base units, rounded down.
  */
-export function updateLighterDepositAmount(params: {
-  accountAddress?: string;
-  amountUsdc: string;
-  nestedCalls: readonly LighterNestedCall[];
-}): LighterDepositAmountUpdateResult {
-  const sender = params.accountAddress?.toLowerCase();
-  if (!sender || !/^0x[0-9a-f]{40}$/u.test(sender)) {
-    return { matched: false };
-  }
-  const depositIndex = params.nestedCalls.findIndex((call) =>
-    isLighterL1DepositData(call.data),
-  );
-  if (depositIndex === -1) {
-    // An existing-account deposit confirmation carries no calldata at all:
-    // there is nothing to rewrite, only the required asset amount changes.
-    // A non-Lighter confirmation has calls but no Lighter deposit call.
-    if (params.nestedCalls.length === 0) {
-      return { matched: true, updates: [] };
-    }
-    return { matched: false };
-  }
-  const baseUnits = parseLighterUsdcBaseUnits(params.amountUsdc);
-  if (baseUnits === null) {
-    return { matched: true, updates: [] };
-  }
-  const updates: LighterCalldataUpdate[] = [];
-  const approveIndex = params.nestedCalls.findIndex((call) =>
-    call.data.toLowerCase().startsWith(ERC20_APPROVE_SELECTOR),
-  );
-  if (approveIndex !== -1) {
-    updates.push({
-      nestedTransactionIndex: approveIndex,
-      transactionData: encodeLighterL1Approve(baseUnits),
-    });
-  }
-  updates.push({
-    nestedTransactionIndex: depositIndex,
-    transactionData: encodeLighterL1Deposit(sender, baseUnits),
-  });
-  return { matched: true, updates };
+export function getLighterMaxDepositAmount(
+  params: GetMaxDepositAmountParams,
+): GetMaxDepositAmountResult {
+  const available = BigInt(params.availableBalance);
+  return {
+    amount: toQuantity(
+      params.accountExists
+        ? available
+        : (available * BigInt(LIGHTER_FIRST_DEPOSIT_CAP_PERCENT)) /
+            PERCENT_DENOMINATOR,
+    ),
+  };
 }
 
 /**
- * Whether a confirmation's nested calls create a new Lighter account (an L1
- * deposit call), so clients can apply first-deposit rules without hardcoding
- * the selector.
+ * Re-encode only the routed deposit and its preceding USDC approval. Do not
+ * silently reuse old calldata when the input or matched confirmation is invalid.
  *
- * @param params - The confirmation's nested calls.
- * @returns Whether the calls carry a Lighter L1 deposit.
+ * @param params - Confirmation calls, wallet, and the new USDC amount.
+ * @param config - Bridge for the routed network.
+ * @returns Indexed calldata changes or a result that explains why none apply.
  */
-export function isLighterDepositAccountCreation(params: {
-  nestedCalls: readonly LighterNestedCall[];
-}): { isDepositAccountCreation: boolean } {
+export function updateLighterDepositAmount(
+  params: UpdateDepositAmountParams,
+  config: BridgeConfig,
+): PerpsDepositAmountUpdateResult {
+  const { nestedCalls, accountAddress } = params;
+  const depositIndex = nestedCalls.findIndex((call) =>
+    isBridgeDeposit(call, config),
+  );
+  if (depositIndex === -1 && nestedCalls.length !== 0) {
+    return { matched: false };
+  }
+  const sender = accountAddress?.toLowerCase();
+  if (!isHexAddress(sender)) {
+    return {
+      matched: true,
+      errorCode: PERPS_ERROR_CODES.INVALID_ADDRESS_FORMAT,
+    };
+  }
+  const amount = parseUsdc(params.amountUsdc);
+  if (amount === null) {
+    return {
+      matched: true,
+      errorCode: PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID,
+    };
+  }
+  if (depositIndex === -1) {
+    return { matched: true, amount: toQuantity(amount), updates: [] }; // Existing-account deposit has no calls.
+  }
+
+  const invalid = {
+    matched: true,
+    errorCode: PERPS_ERROR_CODES.DEPOSIT_INVALID_CALLDATA,
+  } as const;
+  if (
+    nestedCalls.some(
+      (call, index) => index > depositIndex && isBridgeDeposit(call, config),
+    )
+  ) {
+    return invalid;
+  }
+  const deposit = nestedCalls[depositIndex];
+  try {
+    const [decodedRecipient, asset, route, oldAmount] = decode(
+      DEPOSIT_TYPES,
+      `0x${deposit.data.slice(LIGHTER_L1_DEPOSIT_SELECTOR.length)}`,
+    );
+    const recipient = decodedRecipient.toLowerCase();
+    if (
+      !isHexAddress(recipient) ||
+      recipient !== sender ||
+      asset !== BigInt(LIGHTER_L1_USDC_ASSET_INDEX) ||
+      route !== BigInt(LIGHTER_PERPS_ROUTE_TYPE) ||
+      encodeDeposit(recipient, oldAmount).toLowerCase() !==
+        deposit.data.toLowerCase()
+    ) {
+      return invalid;
+    }
+    const approvals = nestedCalls
+      .map((call, index) => (isBridgeApproval(call, config) ? index : -1))
+      .filter((index) => index !== -1);
+    if (approvals.length > 1 || (approvals[0] ?? -1) > depositIndex) {
+      return invalid;
+    }
+    return {
+      matched: true,
+      amount: toQuantity(amount),
+      updates: [
+        ...approvals.map((index) => ({
+          nestedTransactionIndex: index,
+          transactionData: encodeApprove(config.bridgeContract, amount),
+        })),
+        {
+          nestedTransactionIndex: depositIndex,
+          transactionData: encodeDeposit(recipient, amount),
+        },
+      ],
+    };
+  } catch {
+    return invalid;
+  }
+}
+
+/**
+ * @param params - Confirmation calls.
+ * @param config - Bridge for the routed network.
+ * @returns Whether the confirmation calls the routed L1 deposit function.
+ */
+export function isLighterDepositAccountCreation(
+  params: IsDepositAccountCreationParams,
+  config: BridgeConfig,
+): IsDepositAccountCreationResult {
   return {
     isDepositAccountCreation: params.nestedCalls.some((call) =>
-      isLighterL1DepositData(call.data),
+      isBridgeDeposit(call, config),
     ),
   };
 }

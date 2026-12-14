@@ -14,13 +14,19 @@ import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { LighterProvider } from '../providers/LighterProvider.js';
 import type { HyperLiquidMarginTier } from '../utils/hyperLiquidPositionPreview.js';
 import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
-import type { LighterSignerBridge } from './lighter-types.js';
 import type {
-  LighterDepositAmountUpdateResult,
-  LighterDepositDescriptor,
-  LighterNestedCall,
-  LighterWithdrawRequiredAssetDescriptor,
-} from './lighterDepositBuilders.js';
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+} from './depositBuilders.js';
+import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   CandleData,
   OrderDirection,
@@ -3981,39 +3987,30 @@ export type PerpsProvider = {
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus>;
 
-  /**
-   * Build the venue's pure deposit descriptor (calls + required asset).
-   * Optional: only venues with L1 deposit calldata implement it.
-   */
-  getDepositDescriptor?(params: {
-    accountAddress: string;
-    amountUsdc: string;
-    accountExists: boolean;
-  }): Promise<LighterDepositDescriptor>;
+  /** Build the calls and collateral descriptor for a deposit. Optional. */
+  getDepositDescriptor?(
+    params: DepositDescriptorParams,
+  ): PerpsDepositDescriptor;
 
-  /**
-   * Build the venue's pure withdraw required-asset descriptor. Optional.
-   */
-  getWithdrawRequiredAsset?(params: {
-    tokenAddress: string;
-    amountUsdc: string;
-  }): Promise<LighterWithdrawRequiredAssetDescriptor>;
+  /** Build the collateral descriptor for a withdrawal. Optional. */
+  getWithdrawRequiredAsset?(
+    params: WithdrawRequiredAssetParams,
+  ): PerpsWithdrawRequiredAssetDescriptor;
 
-  /**
-   * Re-encode a deposit confirmation's calldata for a new amount. Optional.
-   */
-  updateDepositAmount?(params: {
-    accountAddress?: string;
-    amountUsdc: string;
-    nestedCalls: readonly LighterNestedCall[];
-  }): Promise<LighterDepositAmountUpdateResult>;
+  /** Update a deposit confirmation for a new amount. Optional. */
+  updateDepositAmount?(
+    params: UpdateDepositAmountParams,
+  ): PerpsDepositAmountUpdateResult;
 
-  /**
-   * Whether the nested calls create a new venue account. Optional.
-   */
-  isDepositAccountCreation?(params: {
-    nestedCalls: readonly LighterNestedCall[];
-  }): Promise<{ isDepositAccountCreation: boolean }>;
+  /** Check whether a confirmation creates a venue account. Optional. */
+  isDepositAccountCreation?(
+    params: IsDepositAccountCreationParams,
+  ): IsDepositAccountCreationResult;
+
+  /** Calculate the maximum deposit for the available collateral. Optional. */
+  getMaxDepositAmount?(
+    params: GetMaxDepositAmountParams,
+  ): GetMaxDepositAmountResult;
 
   /**
    * Return order capabilities for the provider/market route. Providers may
@@ -5473,11 +5470,17 @@ export type {
 export type { ExchangeAccountStatusState } from './exchangeAccountStatus.js';
 
 export type {
-  LighterCalldataUpdate,
-  LighterDepositAmountUpdateResult,
-  LighterDepositDescriptor,
-  LighterEvmCall,
-  LighterNestedCall,
-  LighterRequiredAsset,
-  LighterWithdrawRequiredAssetDescriptor,
-} from './lighterDepositBuilders.js';
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+  PerpsCalldataUpdate,
+  PerpsEvmCall,
+  PerpsRequiredAsset,
+} from './depositBuilders.js';

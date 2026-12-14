@@ -6,6 +6,8 @@
  * (https://apidocs.lighter.xyz) and lighter-python `endpoint_profiles.py`.
  */
 
+import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+
 import type {
   LighterEndpoints,
   LighterNetwork,
@@ -102,8 +104,7 @@ export const LIGHTER_PERPS_ROUTE_TYPE = 0;
 export const LIGHTER_USDC_DECIMALS = 6;
 
 /**
- * Share of the wallet's confirmed balance a first Lighter deposit may move
- * (percent). The venue caps a first deposit at 90% of the source balance.
+ * Share of the wallet's confirmed source balance available in a first-deposit confirmation (percent).
  */
 export const LIGHTER_FIRST_DEPOSIT_CAP_PERCENT = 90;
 
@@ -529,6 +530,7 @@ export const LIGHTER_BRIDGE_CONFIG = {
   mainnet: {
     /** CAIP-2 chain the bridge contract lives on (Ethereum mainnet). */
     chainId: 'eip155:1',
+    assetId: LIGHTER_USDC_ASSET_ID,
     /** ZkLighter L1 contract (deposits via `deposit`, selector 0x8a857083). */
     bridgeContract: '0x3B4D794a66304F130a4Db8F2551B0070dfCf5ca7',
     /** Canonical Ethereum USDC. */
@@ -539,12 +541,23 @@ export const LIGHTER_BRIDGE_CONFIG = {
   },
   testnet: {
     chainId: 'eip155:123456',
+    assetId: 'lighter:testnet/perps:usdc',
     bridgeContract: '0xe034801BC49cCDC79FB683022dA0591C86077261',
     usdcContract: '0x57382a12EC72eBb1e717b7BB76c78CdDAfE3A396',
     minDepositUsdc: '1',
     minWithdrawUsdc: '1',
   },
-} as const;
+} as const satisfies Record<
+  LighterNetwork,
+  {
+    chainId: CaipChainId;
+    assetId: CaipAssetType;
+    bridgeContract: Hex;
+    usdcContract: Hex;
+    minDepositUsdc: string;
+    minWithdrawUsdc: string;
+  }
+>;
 
 /** UpdateLeverage margin-mode codes (types/txtypes constants). */
 export const LIGHTER_MARGIN_MODE_CROSS = 0;
