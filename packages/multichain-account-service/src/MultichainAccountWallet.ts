@@ -1014,7 +1014,7 @@ export class MultichainAccountWallet<
 
     // We need to run a post-alignment since non-EVM accounts have not
     // been created yet.
-    if (!waitForAllProvidersToFinishCreatingAccounts) {
+    if (!waitForAllProvidersToFinishCreatingAccounts && otherProviders.length) {
       const originalGroups = new Map(
         groups.map((group) => [group.groupIndex, group]),
       );
