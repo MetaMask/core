@@ -1,4 +1,4 @@
-import { bytesToHex, hexToBytes, stringToBytes } from '@metamask/utils';
+import { bytesToHex, hexToBytes, stringToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import { hkdfSha256, hkdfSha384, hkdfSha512 } from './hkdf.js';
