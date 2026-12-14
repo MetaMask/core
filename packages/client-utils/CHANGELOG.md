@@ -9,10 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.6.0]
 
-### Uncategorized
-
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-
 ### Added
 
 - Add venue attribution in `data.providerId` (typed as `ActivityPerpsProviderId`) for locally recorded Perps deposits and withdrawals. ([#11986](https://github.com/MetaMask/core/pull/11986))
