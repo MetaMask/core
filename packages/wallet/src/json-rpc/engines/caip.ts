@@ -31,6 +31,18 @@ const CAIP_API_UNSUPPORTED_METHODS = new Set([
   'eth_accounts',
 ]);
 
+/**
+ * Creates the engine serving the CAIP/Multichain API for a connection.
+ *
+ * @param options - The engine options.
+ * @param options.messenger - The root messenger of the wallet.
+ * @param options.origin - The origin of the connecting subject.
+ * @param options.subjectType - The type of the connecting subject.
+ * @param options.rpcOptions - Optional configuration for the engine, such as
+ * injected engines.
+ * @returns The engine, and a function that destroys it along with any injected
+ * engines.
+ */
 export function createCaipEngine({
   messenger,
   origin,

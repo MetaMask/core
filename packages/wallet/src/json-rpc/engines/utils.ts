@@ -3,7 +3,7 @@ import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { JsonRpcEngineV2 } from '@metamask/json-rpc-engine/v2';
 import type { JsonRpcRequest } from '@metamask/utils';
 
-import type { InjectedEngine } from '../types.js';
+import type { AnyJsonRpcEngine } from '../types.js';
 
 /**
  * Inject an engine onto a legacy engine, as a middleware.
@@ -13,7 +13,7 @@ import type { InjectedEngine } from '../types.js';
  */
 export function injectEngine(
   engine: JsonRpcEngine,
-  injectedEngine?: InjectedEngine,
+  injectedEngine?: AnyJsonRpcEngine,
 ): void {
   if (!injectedEngine) {
     return;

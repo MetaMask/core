@@ -26,6 +26,21 @@ export type ConnectProviderRpcOptions = {
   rpcOptions?: RpcOptions;
 };
 
+/**
+ * Connects a provider stream to the wallet's JSON-RPC engines. The stream is
+ * multiplexed into an EIP-1193 channel and a CAIP/Multichain channel, each
+ * served by its own engine. The engines are destroyed when their channel
+ * closes or when the consumer calls the destroy function.
+ *
+ * @param options - The connection options.
+ * @param options.messenger - The root messenger of the wallet.
+ * @param options.origin - The origin of the connecting subject.
+ * @param options.subjectType - The type of the connecting subject.
+ * @param options.stream - The duplex stream to the connecting subject.
+ * @param options.rpcOptions - Optional configuration for the engines, such as
+ * injected engines.
+ * @returns The created engines and functions to destroy them.
+ */
 export function connectProviderRpc(options: ConnectProviderRpcOptions): {
   eip1193Engine: JsonRpcEngine;
   caipEngine: JsonRpcEngine;

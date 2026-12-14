@@ -13,7 +13,7 @@ export type MiddlewareContextValues = {
   scope?: string;
 };
 
-export type DefaultApiMiddlewareContext =
+export type DefaultMiddlewareContext =
   MiddlewareContext<MiddlewareContextValues>;
 
 /**
@@ -22,22 +22,21 @@ export type DefaultApiMiddlewareContext =
 export type WalletMiddleware = JsonRpcMiddleware<
   JsonRpcRequest,
   Json,
-  DefaultApiMiddlewareContext
+  DefaultMiddlewareContext
 >;
 
 /**
  * A v2 engine that can be injected into the wallet's JSON-RPC engines.
  */
-export type WalletEngineV2 = JsonRpcEngineV2<
+export type WalletEngine = JsonRpcEngineV2<
   JsonRpcRequest,
-  DefaultApiMiddlewareContext
+  DefaultMiddlewareContext
 >;
 
 /**
- * An engine that can be injected into the wallet's JSON-RPC engines, either a
- * legacy (v1) or a v2 engine.
+ * A utility type for supporting both a v1 and a v2 engine.
  */
-export type InjectedEngine = JsonRpcEngine | WalletEngineV2;
+export type AnyJsonRpcEngine = JsonRpcEngine | WalletEngine;
 
 /**
  * Describes a single connection for which engines are being created.
@@ -68,13 +67,13 @@ export type InjectedEngines = {
    * An engine that runs before the permission check, and so sees requests that
    * may be rejected as unauthorized.
    */
-  prePermissions?: InjectedEngine;
+  prePermissions?: AnyJsonRpcEngine;
 
   /**
    * An engine that runs after the permission check, and so only sees permitted
    * requests.
    */
-  postPermissions?: InjectedEngine;
+  postPermissions?: AnyJsonRpcEngine;
 };
 
 export type GetCapabilities = (params: {

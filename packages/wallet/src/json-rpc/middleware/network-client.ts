@@ -3,7 +3,7 @@ import type { Messenger } from '@metamask/messenger';
 import type { NetworkControllerGetNetworkClientByIdAction } from '@metamask/network-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
-import type { DefaultApiMiddlewareContext } from '../types.js';
+import type { DefaultMiddlewareContext } from '../types.js';
 
 /**
  * Creates a middleware that forwards the request to the network client identified by `networkClientId` in the request context.
@@ -13,7 +13,7 @@ import type { DefaultApiMiddlewareContext } from '../types.js';
  */
 export function createNetworkClientMiddleware(
   messenger: Messenger<string, NetworkControllerGetNetworkClientByIdAction>,
-): JsonRpcMiddleware<JsonRpcRequest, Json, DefaultApiMiddlewareContext> {
+): JsonRpcMiddleware<JsonRpcRequest, Json, DefaultMiddlewareContext> {
   return async ({ request, context }) => {
     const { provider } = messenger.call(
       'NetworkController:getNetworkClientById',

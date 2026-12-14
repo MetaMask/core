@@ -22,6 +22,18 @@ export type CreateJsonRpcEngineOptions = Pick<
   'messenger' | 'origin' | 'subjectType' | 'rpcOptions'
 >;
 
+/**
+ * Creates the engine serving the EIP-1193 API for a connection.
+ *
+ * @param options - The engine options.
+ * @param options.messenger - The root messenger of the wallet.
+ * @param options.origin - The origin of the connecting subject.
+ * @param options.subjectType - The type of the connecting subject.
+ * @param options.rpcOptions - Optional configuration for the engine, such as
+ * injected engines.
+ * @returns The engine, and a function that destroys it along with any injected
+ * engines.
+ */
 export function createEip1193Engine({
   messenger,
   origin,
