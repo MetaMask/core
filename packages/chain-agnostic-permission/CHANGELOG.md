@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** `getSessionScopes` now takes a `Messenger` as its second argument instead of a hooks object ([#11888](https://github.com/MetaMask/core/pull/11888))
+  - The `getNonEvmSupportedMethods` hook is replaced by the `MultichainRoutingService:getSupportedMethods` action.
+  - Accounts in each scope are now always sorted by last selected, using the `AccountTreeController:getAccountContextByAddress` and `AccountTreeController:getAccountGroupObject` actions. The `sortAccountIdsByLastSelected` hook is removed.
+  - The messenger type is exported as `GetSessionScopesActions`.
+- Add `@metamask/account-tree-controller` and `@metamask/messenger` as dependencies ([#11888](https://github.com/MetaMask/core/pull/11888))
+
 ## [3.1.0]
 
 ### Changed

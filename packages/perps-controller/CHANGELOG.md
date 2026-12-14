@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add optional `address` parameter to `GetExchangeAccountStatusParams` so `getExchangeAccountStatus` and `LighterProvider` can check registration for a specific account, reusing the session cache and configured account index when the address matches the bound session account and querying directly when it differs. ([#12071](https://github.com/MetaMask/core/pull/12071))
+- Add optional `level` and `fingerprint` fields to the `PerpsLogger` error options, letting callers report at a lower severity and group related reports away from the default stack-trace grouping; consumers that do not forward the fields keep their existing behaviour. ([#12105](https://github.com/MetaMask/core/pull/12105))
+
+### Changed
+
+- Match abort errors anywhere in an error's `cause` chain: `isAbortError` now also returns true when the original abort rides as the `cause` of an SDK transport error (for example an `HttpRequestError` wrapping "Request aborted"), not only when the abort is the caught error itself. ([#12105](https://github.com/MetaMask/core/pull/12105))
+
+### Fixed
+
+- Stop reporting device-side network failures to Sentry from Perps connection-error reporting: DNS resolution failures, offline devices, connection resets/closes and request timeouts — including iOS `NSURLErrorDomain` codes, Android Cronet connectivity codes, and the Hyperliquid SDK's `HttpRequestError` wrappers around them — are downgraded to debug logging by the HyperLiquid subscription service and by the Perps controller's `PerpsConnectionManager`-tagged error reporting, while order, position and other reporting is unchanged. TLS/certificate failures and genuine Hyperliquid API errors remain reportable. ([#12105](https://github.com/MetaMask/core/pull/12105))
+- Report device-side network failures of the Terminal API market fetches to Sentry as warnings in a separate group: the browser fetch rejections (`TypeError: Failed to fetch`, `NetworkError when attempting to fetch resource`, `Load failed`), expected aborts and `TerminalMarketService`'s own fetch timeouts carry the `terminal_error_class` tag (`network_unreachable` / `timeout` / `abort`) and a `['perps', 'terminal-api', <method>, <class>]` fingerprint, and are rate-limited to once per service instance per method and error class. Real API failures — non-2xx responses and response-schema validation problems — still report at error severity with the default grouping. ([#12105](https://github.com/MetaMask/core/pull/12105))
 
 ## [29.1.1]
 

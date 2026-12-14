@@ -273,7 +273,11 @@ import type {
   PerpsErrorTags,
   PerpsLoggerOptions,
 } from './utils/errorContext.js';
-import { ensureError } from './utils/errorUtils.js';
+import {
+  ensureError,
+  isAbortError,
+  isDeviceNetworkError,
+} from './utils/errorUtils.js';
 import { parseAssetName } from './utils/hyperLiquidAdapter.js';
 import { captureScaleOrderParams } from './utils/lighterScaleOrders.js';
 import {
@@ -2378,10 +2382,30 @@ export class PerpsController extends BaseController<
   /**
    * Log an error using injected infrastructure logger
    *
+   * Device-side network failures (DNS resolution, offline devices, connection
+   * resets/closes, request timeouts) and expected aborts are downgraded to
+   * the debug logger instead of Sentry, but only for connection-error
+   * reporting (`component: PerpsConnectionManager`): they reflect the user's
+   * environment rather than a defect, and reporting them pollutes the
+   * connection-error budget. Order, position and other reporting keeps every
+   * failure, so an ambiguous submission outcome stays visible.
+   *
    * @param error - The error that occurred.
    * @param options - The configuration options.
    */
   #logError(error: Error, options?: PerpsLoggerOptions): void {
+    if (
+      options?.tags?.component === PERPS_ERROR_COMPONENT.ConnectionManager &&
+      (isDeviceNetworkError(error) || isAbortError(error))
+    ) {
+      const method = options?.context?.data?.method;
+      this.#debugLog(
+        '[Perps suppressed connection error]',
+        typeof method === 'string' ? method : 'unknown',
+        error.message,
+      );
+      return;
+    }
     this.#options.infrastructure.logger.error(error, options);
   }
 
