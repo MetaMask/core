@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 /**
  * Configuration required to perform the Money Account upgrade sequence.

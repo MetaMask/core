@@ -1,9 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import type {
   AssociateAddressResponse,
   CreateAddressChallengeParams,
 } from '@metamask/chomp-api-service';
-import type { Hex } from '@metamask/utils';
-import { bytesToHex, hasProperty, stringToBytes } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 
 import { TerminalUpgradeError } from '../errors.js';
 import { equalsIgnoreCase } from './delegation-matchers.js';
