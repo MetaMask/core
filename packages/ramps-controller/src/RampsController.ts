@@ -4189,21 +4189,22 @@ export class RampsController extends BaseController<
     const customerId = await this.resolveAutorampCustomerId();
     const fiatCode = readCreateAutorampFiatCode(request);
     const walletAddress = readCreateAutorampWalletAddress(request);
+    // Uppercase like `readAutorampSourceCurrency`, so the conflict error's
+    // `requested` fiat compares directly with the stored `existing` fiat.
+    const destination =
+      readAutorampDestination(request.destination_currency) ??
+      (fiatCode ? getDefaultAutorampDestination(fiatCode) : undefined);
     const requestedRoute = {
-      // Uppercase like `readAutorampSourceCurrency`, so the conflict error's
-      // `requested` fiat compares directly with the stored `existing` fiat.
       sourceCurrency: fiatCode?.toUpperCase(),
-      destination:
-        readAutorampDestination(request.destination_currency) ??
-        (fiatCode ? getDefaultAutorampDestination(fiatCode) : undefined),
+      destination,
     };
     const requestOptions =
-      fiatCode && walletAddress
+      fiatCode && walletAddress && destination
         ? {
             ...options,
             idempotencyKey: buildAutorampIdempotencyKey(
               fiatCode,
-              requestedRoute.destination,
+              destination,
               customerId,
               walletAddress,
               this.#terminalAutorampIdsForRoute(
@@ -4707,12 +4708,11 @@ export class RampsController extends BaseController<
     if (
       !refreshAutoramps &&
       !this.#autorampRouteRefreshAttempted &&
-      this.#settleStoredAutorampRoute(
-        walletAddress,
-        sourceCurrency,
-        destination,
-      ) === 'unknown'
+      this.#isStoredRouteUnsettled(walletAddress, sourceCurrency, destination)
     ) {
+      // Record the attempt before the fetch: a failing endpoint, or another
+      // route's hydration starting meanwhile, must not fetch again here.
+      this.#autorampRouteRefreshAttempted = true;
       try {
         await this.#replaceAutorampCursorFromList();
       } catch {
@@ -4832,30 +4832,26 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * How far the open routes for a wallet settle a requested route:
-   *
-   * - `confirmed`: an open route names every requested field and serves the
-   *   request, so no list fetch can change the answer.
-   * - `unknown`: no open route confirms the request, and one leaves a requested
-   *   field unknown, so a list fetch may settle it.
-   * - `none`: the caller named no route, or nothing stored could be settled.
+   * Whether a list fetch could tell the caller something its cursor cannot: no
+   * open route confirms the requested route, and one leaves a requested field
+   * unknown. A route that already confirms the request settles it, so a fetch
+   * would only cost a request.
    *
    * @param walletAddress - Destination wallet address.
    * @param sourceCurrency - Requested source fiat, when the caller named one.
    * @param destination - Requested destination token and chain, when named.
-   * @returns Whether a stored route confirms the request, could be settled by a
-   * fetch, or neither.
+   * @returns Whether a fetch could settle a requested field.
    */
-  #settleStoredAutorampRoute(
+  #isStoredRouteUnsettled(
     walletAddress: string,
     sourceCurrency: string | undefined,
     destination: AutorampDestination | undefined,
-  ): 'confirmed' | 'unknown' | 'none' {
+  ): boolean {
     if (!sourceCurrency && !destination) {
-      return 'none';
+      return false;
     }
     const normalized = walletAddress.trim().toLowerCase();
-    let unknown = false;
+    let unsettled = false;
     for (const autoramp of this.state.autoramps) {
       if (
         autoramp.walletAddress.toLowerCase() !== normalized ||
@@ -4871,16 +4867,16 @@ export class RampsController extends BaseController<
         (!destination || storedDestination) &&
         autorampRouteMatches(autoramp, { sourceCurrency, destination })
       ) {
-        return 'confirmed';
+        return false;
       }
       if (
         (sourceCurrency && !storedFiat) ||
         (destination && !storedDestination)
       ) {
-        unknown = true;
+        unsettled = true;
       }
     }
-    return unknown ? 'unknown' : 'none';
+    return unsettled;
   }
 
   /**

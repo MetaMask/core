@@ -12851,7 +12851,7 @@ describe('RampsController', () => {
       });
     });
 
-    it('answers from the stored route when the one-shot route refresh fails', async () => {
+    it('answers from the stored route when the one-shot route refresh fails once', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         const handlers = registerKycHandlers(rootMessenger);
         controller.addAutoramp({
@@ -12863,20 +12863,24 @@ describe('RampsController', () => {
         handlers.getAutoramps.mockRejectedValue(
           new Error('autoramp lookup failed'),
         );
+        const params = {
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
 
-        expect(
-          await controller.hydrateVbaOnboarding({
-            walletAddress: '0xabc',
-            sourceCurrency: 'EUR',
-            destination: { token: 'USDC', blockchain: 'Monad' },
-          }),
-        ).toStrictEqual(
-          factsSnapshot({
-            kycStatus: 'approved',
-            autorampStatus: 'ready',
-          }),
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          expected,
+        );
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          expected,
         );
 
+        // The failed fetch is not retried in this session.
         expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
         expect(controller.state.vbaAutorampListFetchedAt).toBeNull();
       });
@@ -12951,6 +12955,47 @@ describe('RampsController', () => {
         );
 
         expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('fetches the route list once when two unknown-route hydrations overlap', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const unknownRouteRow = {
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        };
+        controller.addAutoramp(unknownRouteRow);
+        let releaseList: (rows: unknown[]) => void = () => undefined;
+        const list = new Promise<unknown[]>((resolve) => {
+          releaseList = resolve;
+        });
+        handlers.getAutoramps.mockReturnValue(list);
+
+        const eur = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        const brl = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'BRL',
+          destination: { token: 'mUSD', blockchain: 'Monad' },
+        });
+        releaseList([unknownRouteRow]);
+
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
+        expect(await Promise.all([eur, brl])).toStrictEqual([
+          expected,
+          expected,
+        ]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
       });
     });
 
