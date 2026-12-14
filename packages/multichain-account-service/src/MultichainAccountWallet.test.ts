@@ -1070,6 +1070,31 @@ describe('MultichainAccountWallet', () => {
       expect(replacement.isAligned()).toBe(false);
     });
 
+    it('does not start deferred alignment when no provider becomes ready', async () => {
+      const { wallet, providers, messenger } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const [, solProvider] = providers;
+      solProvider.ensureReady.mockRejectedValueOnce(
+        new Error('Snap platform not ready'),
+      );
+      const statusChanged = vi.fn();
+      messenger.subscribe(
+        'MultichainAccountService:walletStatusChange',
+        statusChanged,
+      );
+
+      await wallet.createMultichainAccountGroups({ to: 0 });
+      await waitForOtherProvidersToHaveBeenCalled([solProvider]);
+
+      expect(solProvider.ensureReady).toHaveBeenCalledTimes(1);
+      expect(solProvider.createAccounts).not.toHaveBeenCalled();
+      expect(statusChanged).not.toHaveBeenCalledWith(
+        wallet.id,
+        'in-progress:alignment',
+      );
+    });
+
     it('skips a provider that fails ensureReady but still aligns the others', async () => {
       // EVM + two non-EVM providers; SOL fails ensureReady, BTC succeeds.
       const { wallet, providers } = setup({
