@@ -1,7 +1,7 @@
 import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
 
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
-import type { PerpsProviderType } from './index.js';
+import type { PerpsProviderType } from './provider.js';
 
 type ProviderRoute = { providerId: PerpsProviderType };
 

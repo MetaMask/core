@@ -24,7 +24,6 @@ import {
 } from '../../src/index.js';
 import type {
   AccountState,
-  ExchangeAccountStatus,
   PerpsEvmCall,
   PerpsActiveProviderMode,
   PerpsProvider,
@@ -311,6 +310,61 @@ describe('Lighter deposit builders', () => {
       controller.getWithdrawRequiredAsset({ ...request, tokenAddress: USDC }),
     ).toThrow(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
   });
+
+  it.each([false, true])(
+    'enforces the 1 USDC minimum for deposit builds and edits (account exists: %s)',
+    async (accountExists) => {
+      const { controller } = await boot({});
+      const request = {
+        providerId: 'lighter',
+        accountAddress: ADDRESS,
+        accountExists,
+      } as const;
+      const descriptor = controller.getDepositDescriptor({
+        ...request,
+        amountUsdc: '1',
+      });
+      expect(descriptor.requiredAsset.amount).toBe('0xf4240');
+      for (const amountUsdc of ['0', '0.999999']) {
+        expect(() =>
+          controller.getDepositDescriptor({ ...request, amountUsdc }),
+        ).toThrow(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
+        expect(
+          controller.updateDepositAmount({
+            providerId: 'lighter',
+            accountAddress: ADDRESS,
+            amountUsdc,
+            nestedCalls: descriptor.calls,
+          }),
+        ).toStrictEqual({
+          matched: true,
+          errorCode: PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID,
+        });
+      }
+      expect(
+        controller.updateDepositAmount({
+          providerId: 'lighter',
+          accountAddress: ADDRESS,
+          amountUsdc: '1',
+          nestedCalls: descriptor.calls,
+        }),
+      ).toMatchObject({ matched: true, amount: '0xf4240' });
+    },
+  );
+
+  it.each(['0x', '0xzz', `0x1${'0'.repeat(64)}`] as const)(
+    'rejects invalid max-deposit balance %s with a stable error code',
+    async (availableBalance) => {
+      const { controller } = await boot({});
+      expect(() =>
+        controller.getMaxDepositAmount({
+          providerId: 'lighter',
+          availableBalance,
+          accountExists: false,
+        }),
+      ).toThrow(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
+    },
+  );
 
   it('floors the first-deposit cap in base units and leaves existing accounts uncapped', async () => {
     const { controller } = await boot({});
@@ -630,7 +684,7 @@ describe('Confirmed venue balances and registration', () => {
         withdrawableBalance: '95',
         lastUpdated: expect.any(Number),
       });
-      expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+      expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
         status: 'ready',
         registered: true,
         accountIndex: 5,
@@ -655,7 +709,7 @@ describe('Confirmed venue balances and registration', () => {
     expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
       '0',
     );
-    expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+    expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
       status: 'ready',
       registered: false,
     });
@@ -670,7 +724,7 @@ describe('Confirmed venue balances and registration', () => {
     await failed.controller.refreshRegisteredVenueBalances();
     expect(failed.controller.state.perpsBalances.lighter).toBeUndefined();
     expect(
-      failed.controller.state.exchangeAccountStatuses?.lighter,
+      failed.controller.state.exchangeAccountStatuses.lighter,
     ).toStrictEqual({
       status: 'error',
       accountAddress: createMockEvmAccount().address,
@@ -722,7 +776,7 @@ describe('Confirmed venue balances and registration', () => {
       expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
         '195',
       );
-      expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+      expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
         status: 'ready',
         registered: true,
         accountIndex: 5,
@@ -752,6 +806,75 @@ describe('Confirmed venue balances and registration', () => {
     unsubscribe();
   });
 
+  it('refreshes the inactive Lighter balance after deposits and withdrawals settle in direct HyperLiquid mode', async () => {
+    const subscribeToAccount = vi.fn<PerpsProvider['subscribeToAccount']>(
+      () => (): void => undefined,
+    );
+    const active = makeStubProvider('hyperliquid', { subscribeToAccount });
+    const getAccountState = vi
+      .fn<PerpsProvider['getAccountState']>()
+      .mockResolvedValueOnce({
+        ...lightAccountState,
+        totalBalance: '0',
+        withdrawableBalance: '0',
+        exchangeAccountStatus: { registered: false },
+      })
+      .mockResolvedValueOnce(lightAccountState)
+      .mockResolvedValueOnce({
+        ...lightAccountState,
+        totalBalance: '40',
+        withdrawableBalance: '35',
+      });
+    const { controller } = await boot({
+      active,
+      lighterBehavior: { getAccountState },
+    });
+    await controller.refreshRegisteredVenueBalances();
+    const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
+    const [{ callback: emitAccount }] = subscribeToAccount.mock.calls[0];
+    emitAccount({
+      ...lightAccountState,
+      providerId: 'hyperliquid',
+      withdrawableBalance: '20',
+    });
+    expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
+      '0',
+    );
+
+    await controller.refreshExchangeAccountStatus({ providerId: 'lighter' });
+    expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
+      status: 'ready',
+      registered: true,
+      accountIndex: 5,
+    });
+    expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
+      '95',
+    );
+
+    await controller.refreshExchangeAccountStatus({ providerId: 'lighter' });
+    expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
+      '35',
+    );
+    expect(controller.state.perpsBalances.hyperliquid.withdrawableBalance).toBe(
+      '20',
+    );
+    expect(getAccountState).toHaveBeenCalledTimes(3);
+    unsubscribe();
+  });
+
+  it('rejects an explicit refresh with no wallet selected without reading the venue', async () => {
+    const getAccountState = vi.fn<PerpsProvider['getAccountState']>();
+    const { controller, selectWallet } = await boot({
+      lighterBehavior: { getAccountState },
+    });
+    selectWallet(null);
+    await expect(
+      controller.refreshExchangeAccountStatus({ providerId: 'lighter' }),
+    ).rejects.toThrow(PERPS_ERROR_CODES.NO_ACCOUNT_SELECTED);
+    expect(controller.state.exchangeAccountStatuses).toStrictEqual({});
+    expect(getAccountState).not.toHaveBeenCalled();
+  });
+
   it('replaces the previous wallet state from the new wallet read without an explicit query', async () => {
     const wallet = createDeferred<AccountState>();
     const getAccountState = vi
@@ -762,13 +885,13 @@ describe('Confirmed venue balances and registration', () => {
       lighterBehavior: { getAccountState },
     });
     await controller.refreshRegisteredVenueBalances();
-    expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+    expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
       status: 'ready',
       accountIndex: 5,
     });
     selectWallet(OTHER_ADDRESS);
     expect(controller.state.perpsBalances.lighter).toBeUndefined();
-    expect(controller.state.exchangeAccountStatuses?.lighter).toStrictEqual({
+    expect(controller.state.exchangeAccountStatuses.lighter).toStrictEqual({
       status: 'loading',
       accountAddress: OTHER_ADDRESS,
     });
@@ -777,7 +900,7 @@ describe('Confirmed venue balances and registration', () => {
       exchangeAccountStatus: { registered: true, accountIndex: 8 },
     });
     await vi.waitFor(() =>
-      expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+      expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
         status: 'ready',
         accountAddress: OTHER_ADDRESS,
         accountIndex: 8,
@@ -790,54 +913,89 @@ describe('Confirmed venue balances and registration', () => {
     expect(getAccountState).toHaveBeenCalledTimes(2);
   });
 
-  it('does not let an interrupted registration read overwrite the new wallet', async () => {
-    const status = createDeferred<ExchangeAccountStatus>();
+  it('does not let an interrupted venue snapshot overwrite the new wallet', async () => {
+    const snapshot = createDeferred<AccountState>();
+    const getAccountState = vi
+      .fn<PerpsProvider['getAccountState']>()
+      .mockReturnValueOnce(snapshot.promise)
+      .mockResolvedValueOnce(lightAccountState);
     const { controller, selectWallet } = await boot({
-      lighterBehavior: { getExchangeAccountStatus: () => status.promise },
+      lighterBehavior: { getAccountState },
     });
     const pending = controller.refreshExchangeAccountStatus({
       providerId: 'lighter',
     });
+    await vi.waitFor(() => expect(getAccountState).toHaveBeenCalledTimes(1));
     selectWallet(OTHER_ADDRESS);
     await vi.waitFor(() =>
-      expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+      expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
         status: 'ready',
         accountAddress: OTHER_ADDRESS,
       }),
     );
-    status.resolve({ registered: false });
+    snapshot.resolve({
+      ...lightAccountState,
+      withdrawableBalance: '0',
+      exchangeAccountStatus: { registered: false },
+    });
     await pending;
-    expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+    expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
       status: 'ready',
       registered: true,
       accountAddress: OTHER_ADDRESS,
     });
+    expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
+      '95',
+    );
   });
 
-  it('commits only the latest issued refresh for a venue', async () => {
-    const first = createDeferred<ExchangeAccountStatus>();
-    const getExchangeAccountStatus = vi
-      .fn<NonNullable<PerpsProvider['getExchangeAccountStatus']>>()
+  it('commits only the latest issued venue snapshot even if the older read finishes first', async () => {
+    const first = createDeferred<AccountState>();
+    const latest = createDeferred<AccountState>();
+    const getAccountState = vi
+      .fn<PerpsProvider['getAccountState']>()
       .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce({ registered: true, accountIndex: 6 });
-    const { controller } = await boot({
-      lighterBehavior: { getExchangeAccountStatus },
-    });
+      .mockReturnValueOnce(latest.promise);
+    const { controller } = await boot({ lighterBehavior: { getAccountState } });
     const pending = controller.refreshExchangeAccountStatus({
       providerId: 'lighter',
     });
-    await controller.refreshExchangeAccountStatus({ providerId: 'lighter' });
-    first.reject(new Error('old failed read'));
+    await vi.waitFor(() => expect(getAccountState).toHaveBeenCalledTimes(1));
+    const current = controller.refreshExchangeAccountStatus({
+      providerId: 'lighter',
+    });
+    first.resolve({
+      ...lightAccountState,
+      withdrawableBalance: '0',
+      exchangeAccountStatus: { registered: false },
+    });
     await pending;
-    expect(controller.state.exchangeAccountStatuses?.lighter).toMatchObject({
+    expect(controller.state.perpsBalances.lighter).toBeUndefined();
+    expect(controller.state.exchangeAccountStatuses.lighter?.status).toBe(
+      'loading',
+    );
+
+    latest.resolve({
+      ...lightAccountState,
+      exchangeAccountStatus: { registered: true, accountIndex: 6 },
+    });
+    await current;
+    expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
       status: 'ready',
       accountIndex: 6,
     });
+    expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
+      '95',
+    );
   });
 
   it('uses the provider error code without storing its diagnostic message', async () => {
     const { controller } = await boot({
       lighterBehavior: {
+        getAccountState: async () => ({
+          ...lightAccountState,
+          exchangeAccountStatus: undefined,
+        }),
         getExchangeAccountStatus: async () => {
           throw new PerpsControllerError(
             PERPS_ERROR_CODES.CONNECTION_TIMEOUT,
@@ -847,7 +1005,7 @@ describe('Confirmed venue balances and registration', () => {
       },
     });
     await controller.refreshExchangeAccountStatus({ providerId: 'lighter' });
-    expect(controller.state.exchangeAccountStatuses?.lighter).toStrictEqual({
+    expect(controller.state.exchangeAccountStatuses.lighter).toStrictEqual({
       status: 'error',
       accountAddress: createMockEvmAccount().address,
       errorCode: PERPS_ERROR_CODES.CONNECTION_TIMEOUT,

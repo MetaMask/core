@@ -3312,6 +3312,10 @@ export class LighterProvider implements PerpsProvider {
       : { registered: true, accountIndex };
   }
 
+  get #bridgeConfig(): (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG] {
+    return LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'];
+  }
+
   /**
    * Build the calls and collateral descriptor for a deposit.
    *
@@ -3321,10 +3325,7 @@ export class LighterProvider implements PerpsProvider {
   getDepositDescriptor(
     params: DepositDescriptorParams,
   ): PerpsDepositDescriptor {
-    return buildLighterDepositDescriptor(
-      params,
-      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
-    );
+    return buildLighterDepositDescriptor(params, this.#bridgeConfig);
   }
 
   /**
@@ -3336,10 +3337,7 @@ export class LighterProvider implements PerpsProvider {
   getWithdrawRequiredAsset(
     params: WithdrawRequiredAssetParams,
   ): PerpsWithdrawRequiredAssetDescriptor {
-    return buildLighterWithdrawRequiredAsset(
-      params,
-      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
-    );
+    return buildLighterWithdrawRequiredAsset(params, this.#bridgeConfig);
   }
 
   /**
@@ -3351,10 +3349,7 @@ export class LighterProvider implements PerpsProvider {
   updateDepositAmount(
     params: UpdateDepositAmountParams,
   ): PerpsDepositAmountUpdateResult {
-    return updateLighterDepositAmount(
-      params,
-      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
-    );
+    return updateLighterDepositAmount(params, this.#bridgeConfig);
   }
 
   /**
@@ -3366,10 +3361,7 @@ export class LighterProvider implements PerpsProvider {
   isDepositAccountCreation(
     params: IsDepositAccountCreationParams,
   ): IsDepositAccountCreationResult {
-    return isLighterDepositAccountCreation(
-      params,
-      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'],
-    );
+    return isLighterDepositAccountCreation(params, this.#bridgeConfig);
   }
 
   /**
@@ -19988,10 +19980,7 @@ export class LighterProvider implements PerpsProvider {
       // Enforce the advertised route minimum: getWithdrawalRoutes reports
       // minWithdrawUsdc, and signing below it would either burn a nonce on
       // a venue rejection or strand dust.
-      const minWithdraw = parseFloat(
-        LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet']
-          .minWithdrawUsdc,
-      );
+      const minWithdraw = parseFloat(this.#bridgeConfig.minWithdrawUsdc);
       if (amount < minWithdraw) {
         return {
           success: false,
@@ -21072,10 +21061,7 @@ export class LighterProvider implements PerpsProvider {
       return { isValid: false, error: 'Withdrawal amount must be positive' };
     }
     // Advertised route-minimum parity with withdraw.
-    const minWithdraw = parseFloat(
-      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet']
-        .minWithdrawUsdc,
-    );
+    const minWithdraw = parseFloat(this.#bridgeConfig.minWithdrawUsdc);
     if (amount < minWithdraw) {
       return {
         isValid: false,

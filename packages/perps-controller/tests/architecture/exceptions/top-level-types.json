@@ -149,7 +149,6 @@
   "PerpsProviderHealth",
   "PerpsProviderHealthReason",
   "PerpsProviderTradeConfigurations",
-  "PerpsProviderType",
   "PerpsReadOptions",
   "PerpsRecoveredDispatch",
   "PerpsRecoveryProtectionResult",

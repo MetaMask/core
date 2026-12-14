@@ -103,7 +103,8 @@ export type PerpsControllerGetExchangeAccountStatusAction = {
 };
 
 /**
- * Refresh the registration entry after a deposit settles or a read fails.
+ * Refresh the venue balance and registration after a deposit or withdrawal
+ * settles, or retry a failed snapshot read.
  *
  * @param params - Explicit provider route.
  */

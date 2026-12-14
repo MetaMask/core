@@ -1854,11 +1854,11 @@ describe('PerpsController', () => {
       await controller.init();
       await vi.waitFor(() =>
         expect(
-          controller.state.exchangeAccountStatuses?.hyperliquid,
+          controller.state.exchangeAccountStatuses.hyperliquid,
         ).toMatchObject({ status: 'ready' }),
       );
       const oldAddress =
-        controller.state.exchangeAccountStatuses?.hyperliquid?.accountAddress;
+        controller.state.exchangeAccountStatuses.hyperliquid?.accountAddress;
       const newSnapshot = createDeferred<AccountState>();
       mockMarketDataServiceInstance.getAccountState.mockReturnValueOnce(
         newSnapshot.promise,
@@ -1867,7 +1867,7 @@ describe('PerpsController', () => {
       expect(await controller.toggleTestnet()).toMatchObject({ success: true });
       expect(controller.state.perpsBalances.hyperliquid).toBeUndefined();
       expect(
-        controller.state.exchangeAccountStatuses?.hyperliquid,
+        controller.state.exchangeAccountStatuses.hyperliquid,
       ).toStrictEqual({ status: 'loading', accountAddress: oldAddress });
 
       newSnapshot.resolve({
@@ -1881,7 +1881,7 @@ describe('PerpsController', () => {
       });
       await vi.waitFor(() =>
         expect(
-          controller.state.exchangeAccountStatuses?.hyperliquid,
+          controller.state.exchangeAccountStatuses.hyperliquid,
         ).toMatchObject({
           status: 'ready',
           accountAddress: oldAddress,
@@ -1895,6 +1895,13 @@ describe('PerpsController', () => {
 
     it('clears per-venue balances when the provider selection changes', async () => {
       await controller.init();
+      await vi.waitFor(() =>
+        expect(controller.state.perpsBalances.hyperliquid).toBeDefined(),
+      );
+      const switchedSnapshot = createDeferred<AccountState>();
+      mockMarketDataServiceInstance.getAccountState.mockReturnValueOnce(
+        switchedSnapshot.promise,
+      );
       // Entries left by a previous aggregated session covering both venues.
       controller.testUpdate((state) => {
         state.perpsBalances.hyperliquid = {
@@ -1913,13 +1920,25 @@ describe('PerpsController', () => {
         controller.switchProvider('aggregated'),
       ).resolves.toStrictEqual({ success: true, providerId: 'aggregated' });
 
-      // The new selection streams different venues: the old entries must
-      // not keep looking live. The post-switch confirmed refresh may
-      // already have repopulated entries for the new route, but nothing
-      // carrying the previous session's stale observations may survive.
-      for (const entry of Object.values(controller.state.perpsBalances)) {
-        expect(entry.lastUpdated).not.toBe(1);
-      }
+      expect(controller.state.perpsBalances).toStrictEqual({});
+      switchedSnapshot.resolve({
+        totalBalance: '45',
+        spendableBalance: '40',
+        withdrawableBalance: '40',
+        unrealizedPnl: '5',
+        marginUsed: '0',
+        returnOnEquity: '0',
+      });
+      await vi.waitFor(() =>
+        expect(controller.state.perpsBalances).toStrictEqual({
+          hyperliquid: {
+            totalBalance: '45',
+            withdrawableBalance: '40',
+            unrealizedPnl: '5',
+            lastUpdated: expect.any(Number),
+          },
+        }),
+      );
     });
 
     it('disconnects the provider created by an in-flight provider switch', async () => {

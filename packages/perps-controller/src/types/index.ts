@@ -36,6 +36,9 @@ import type {
   TriggerDirection,
   TriggerOrderType,
 } from './perps-types.js';
+import type { PerpsProviderType } from './provider.js';
+
+export type { PerpsProviderType } from './provider.js';
 
 /**
  * Connection states for WebSocket management.
@@ -4491,12 +4494,6 @@ export type PerpsProvider = {
 // ============================================================================
 // Multi-Provider Aggregation Types (Phase 1)
 // ============================================================================
-
-/**
- * Provider identifier type for multi-provider support.
- * Add new providers here as they are implemented.
- */
-export type PerpsProviderType = 'hyperliquid' | 'lighter';
 
 /**
  * Active provider mode for PerpsController state.

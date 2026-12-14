@@ -653,7 +653,7 @@ export type PerpsControllerState = {
    * plain Redux selectors instead of driving imperative RPC lookups with
    * client-side retry loops.
    */
-  exchangeAccountStatuses?: Partial<
+  exchangeAccountStatuses: Partial<
     Record<PerpsProviderType, ExchangeAccountStatusState>
   >;
 
@@ -3685,10 +3685,9 @@ export class PerpsController extends BaseController<
         this.#handAccessToProviders();
 
         if (this.#hasUnverifiedAccountBalances) {
-          this.#setSelectedTradingAddress(this.#selectedTradingAddress);
-        } else {
-          this.#scheduleVenueSnapshotRefresh();
+          this.#clearSelectedWalletSnapshot();
         }
+        this.#scheduleVenueSnapshotRefresh();
 
         this.#debugLog('PerpsController: Providers initialized successfully', {
           providerCount: this.providers.size,
@@ -4357,24 +4356,21 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Refresh the registration entry after a deposit settles or a read fails.
+   * Refresh the venue balance and registration after a deposit or withdrawal
+   * settles, or retry a failed snapshot read.
    *
    * @param params - Explicit provider route.
    */
   async refreshExchangeAccountStatus(
     params: GetExchangeAccountStatusParams,
   ): Promise<void> {
+    const address = this.#reconcileSelectedTradingAddress();
+    if (!address) {
+      throw new Error(PERPS_ERROR_CODES.NO_ACCOUNT_SELECTED);
+    }
     const { providerId } = params;
     const provider = this.#selectRegisteredProvider(providerId);
-    const address = this.#selectedTradingAddress;
-    if (address) {
-      await this.#trackExchangeAccountStatus(
-        providerId,
-        address,
-        this.#getVenueSnapshotGuard(providerId, provider, address),
-        () => this.#readExchangeAccountStatus(provider, params),
-      );
-    }
+    await this.#refreshVenueAccountSnapshot(providerId, provider, address);
   }
 
   async #readExchangeAccountStatus(
@@ -4384,61 +4380,6 @@ export class PerpsController extends BaseController<
     return provider.getExchangeAccountStatus
       ? await provider.getExchangeAccountStatus(params)
       : { registered: true };
-  }
-
-  async #trackExchangeAccountStatus(
-    providerId: PerpsProviderType,
-    accountAddress: string,
-    isCurrent: () => boolean,
-    read: () => Promise<ExchangeAccountStatus | undefined>,
-  ): Promise<void> {
-    if (!isCurrent()) {
-      return;
-    }
-    const loading: ExchangeAccountStatusState = {
-      status: 'loading',
-      accountAddress,
-    };
-    this.update((state) => {
-      (state.exchangeAccountStatuses ??= {})[providerId] = loading;
-    });
-    let status: ExchangeAccountStatusState | undefined;
-    try {
-      const result = await read();
-      if (result) {
-        status = {
-          ...result,
-          status: 'ready',
-          accountAddress,
-          updatedAt: Date.now(),
-        };
-      }
-    } catch (error) {
-      let code = error instanceof Error ? error.message : undefined;
-      if (error instanceof PerpsControllerError) {
-        code = error.errorCode;
-      }
-      status = {
-        status: 'error',
-        accountAddress,
-        errorCode: isPerpsErrorCode(code)
-          ? code
-          : PERPS_ERROR_CODES.UNKNOWN_ERROR,
-      };
-    }
-    // A newer refresh or stream emission owns its own entry, including
-    // overlapping requests for the same wallet.
-    if (this.state.exchangeAccountStatuses?.[providerId] !== loading) {
-      return;
-    }
-    const next = isCurrent() ? status : undefined;
-    this.update((state) => {
-      if (next) {
-        (state.exchangeAccountStatuses ??= {})[providerId] = next;
-      } else {
-        delete state.exchangeAccountStatuses?.[providerId];
-      }
-    });
   }
 
   /**
@@ -10260,14 +10201,18 @@ export class PerpsController extends BaseController<
       this.#selectedAccountGeneration += 1;
     }
     if (walletChanged || this.#hasUnverifiedAccountBalances) {
-      this.#hasUnverifiedAccountBalances = false;
-      this.update((state) => {
-        state.accountState = null;
-        state.perpsBalances = {};
-        state.exchangeAccountStatuses = {};
-      });
+      this.#clearSelectedWalletSnapshot();
       this.#scheduleVenueSnapshotRefresh();
     }
+  }
+
+  #clearSelectedWalletSnapshot(): void {
+    this.#hasUnverifiedAccountBalances = false;
+    this.update((state) => {
+      state.accountState = null;
+      state.perpsBalances = {};
+      state.exchangeAccountStatuses = {};
+    });
   }
 
   #scheduleVenueSnapshotRefresh(): void {
@@ -10308,47 +10253,90 @@ export class PerpsController extends BaseController<
       return;
     }
     await Promise.all(
-      Array.from(this.providers, async ([providerId, provider]) => {
-        const isCurrent = this.#getVenueSnapshotGuard(
-          providerId,
-          provider,
-          address,
-        );
-        const previousBalance = this.state.perpsBalances[providerId];
-        await this.#trackExchangeAccountStatus(
-          providerId,
-          address,
-          isCurrent,
-          async () => {
-            const account = await this.getAccountState({
-              providerId,
-              throwOnUnavailable: true,
-            });
-            if (!isCurrent()) {
-              return;
-            }
-            // A stream write or removal supersedes the seed, even at the
-            // same clock tick. An unchanged entry is still safe to replace.
-            if (this.state.perpsBalances[providerId] === previousBalance) {
-              this.update((state) => {
-                state.perpsBalances[providerId] = {
-                  totalBalance: account.totalBalance,
-                  unrealizedPnl: account.unrealizedPnl,
-                  ...(account.withdrawableBalance === undefined
-                    ? {}
-                    : { withdrawableBalance: account.withdrawableBalance }),
-                  lastUpdated: Date.now(),
-                };
-              });
-            }
-            return (
-              account.exchangeAccountStatus ??
-              (await this.#readExchangeAccountStatus(provider, { providerId }))
-            );
-          },
-        );
-      }),
+      Array.from(this.providers, ([providerId, provider]) =>
+        this.#refreshVenueAccountSnapshot(providerId, provider, address),
+      ),
     );
+  }
+
+  async #refreshVenueAccountSnapshot(
+    providerId: PerpsProviderType,
+    provider: PerpsProvider,
+    accountAddress: string,
+  ): Promise<void> {
+    const isCurrent = this.#getVenueSnapshotGuard(
+      providerId,
+      provider,
+      accountAddress,
+    );
+    if (!isCurrent()) {
+      return;
+    }
+    const previousBalance = this.state.perpsBalances[providerId];
+    const loading: ExchangeAccountStatusState = {
+      status: 'loading',
+      accountAddress,
+    };
+    const ownsRefresh = (): boolean =>
+      this.state.exchangeAccountStatuses[providerId] === loading;
+    this.update((state) => {
+      state.exchangeAccountStatuses[providerId] = loading;
+    });
+    let status: ExchangeAccountStatusState | undefined;
+    try {
+      const account = await this.getAccountState({
+        providerId,
+        throwOnUnavailable: true,
+      });
+      if (isCurrent() && ownsRefresh()) {
+        // Keep a newer stream balance even if that stream didn't emit status.
+        if (this.state.perpsBalances[providerId] === previousBalance) {
+          this.update((state) => {
+            state.perpsBalances[providerId] = {
+              totalBalance: account.totalBalance,
+              unrealizedPnl: account.unrealizedPnl,
+              ...(account.withdrawableBalance === undefined
+                ? {}
+                : { withdrawableBalance: account.withdrawableBalance }),
+              lastUpdated: Date.now(),
+            };
+          });
+        }
+        const registration =
+          account.exchangeAccountStatus ??
+          (await this.#readExchangeAccountStatus(provider, { providerId }));
+        status = {
+          ...registration,
+          status: 'ready',
+          accountAddress,
+          updatedAt: Date.now(),
+        };
+      }
+    } catch (error) {
+      let code = error instanceof Error ? error.message : undefined;
+      if (error instanceof PerpsControllerError) {
+        code = error.errorCode;
+      }
+      status = {
+        status: 'error',
+        accountAddress,
+        errorCode: isPerpsErrorCode(code)
+          ? code
+          : PERPS_ERROR_CODES.UNKNOWN_ERROR,
+      };
+    }
+    // A newer refresh or stream emission owns its own entry, including
+    // overlapping requests for the same wallet.
+    if (ownsRefresh()) {
+      const next = isCurrent() ? status : undefined;
+      this.update((state) => {
+        if (next) {
+          state.exchangeAccountStatuses[providerId] = next;
+        } else {
+          delete state.exchangeAccountStatuses[providerId];
+        }
+      });
+    }
   }
 
   /**
@@ -10443,7 +10431,7 @@ export class PerpsController extends BaseController<
                     balance.exchangeAccountStatus &&
                     isPerpsProviderType(venueId)
                   ) {
-                    (state.exchangeAccountStatuses ??= {})[venueId] = {
+                    state.exchangeAccountStatuses[venueId] = {
                       ...balance.exchangeAccountStatus,
                       status: 'ready',
                       accountAddress: streamAddress,

@@ -104,11 +104,6 @@ export const LIGHTER_PERPS_ROUTE_TYPE = 0;
 export const LIGHTER_USDC_DECIMALS = 6;
 
 /**
- * Share of the wallet's confirmed source balance available in a first-deposit confirmation (percent).
- */
-export const LIGHTER_FIRST_DEPOSIT_CAP_PERCENT = 90;
-
-/**
  * CAIP-19 asset identifier of Lighter's perps USDC balance, as MetaMask Pay
  * treats it as a source asset for withdrawals and existing-account deposits.
  */

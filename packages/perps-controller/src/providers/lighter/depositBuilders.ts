@@ -4,7 +4,6 @@ import type { Hex } from '@metamask/utils';
 
 import {
   ERC20_APPROVE_SELECTOR,
-  LIGHTER_FIRST_DEPOSIT_CAP_PERCENT,
   LIGHTER_L1_DEPOSIT_SELECTOR,
   LIGHTER_L1_USDC_ASSET_INDEX,
   LIGHTER_PERPS_ROUTE_TYPE,
@@ -33,6 +32,7 @@ const APPROVE_TYPES = ['address', 'uint256'] as const;
 const DEPOSIT_TYPES = ['address', 'uint16', 'uint8', 'uint256'] as const;
 const UINT256_LIMIT = 2n ** 256n;
 const PERCENT_DENOMINATOR = 100n;
+const FIRST_DEPOSIT_CAP_PERCENT = 90n;
 
 /**
  * Parse and floor a USDC amount to the precision of the L1 collateral token.
@@ -50,6 +50,20 @@ function parseUsdc(amount: string): bigint | null {
     `${whole}${fraction.slice(0, LIGHTER_USDC_DECIMALS).padEnd(LIGHTER_USDC_DECIMALS, '0')}`,
   );
   return baseUnits < UINT256_LIMIT ? baseUnits : null;
+}
+
+/**
+ * @param amount - Decimal USDC amount supplied by the confirmation.
+ * @param config - Selected bridge's deposit policy.
+ * @returns Executable deposit amount in base units, or null below the minimum or on invalid input.
+ */
+function parseDepositAmount(
+  amount: string,
+  config: BridgeConfig,
+): bigint | null {
+  const units = parseUsdc(amount);
+  const minimum = parseUsdc(config.minDepositUsdc);
+  return units !== null && minimum !== null && units >= minimum ? units : null;
 }
 
 /**
@@ -127,7 +141,7 @@ export function buildLighterDepositDescriptor(
   params: DepositDescriptorParams,
   config: BridgeConfig,
 ): PerpsDepositDescriptor {
-  const amount = parseUsdc(params.amountUsdc);
+  const amount = parseDepositAmount(params.amountUsdc, config);
   if (amount === null) {
     throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
   }
@@ -202,13 +216,18 @@ export function buildLighterWithdrawRequiredAsset(
 export function getLighterMaxDepositAmount(
   params: GetMaxDepositAmountParams,
 ): GetMaxDepositAmountResult {
+  if (!/^0x[\da-f]+$/iu.test(params.availableBalance)) {
+    throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
+  }
   const available = BigInt(params.availableBalance);
+  if (available >= UINT256_LIMIT) {
+    throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
+  }
   return {
     amount: toQuantity(
       params.accountExists
         ? available
-        : (available * BigInt(LIGHTER_FIRST_DEPOSIT_CAP_PERCENT)) /
-            PERCENT_DENOMINATOR,
+        : (available * FIRST_DEPOSIT_CAP_PERCENT) / PERCENT_DENOMINATOR,
     ),
   };
 }
@@ -239,7 +258,7 @@ export function updateLighterDepositAmount(
       errorCode: PERPS_ERROR_CODES.INVALID_ADDRESS_FORMAT,
     };
   }
-  const amount = parseUsdc(params.amountUsdc);
+  const amount = parseDepositAmount(params.amountUsdc, config);
   if (amount === null) {
     return {
       matched: true,
