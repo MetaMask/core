@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Add `@metamask/byte-utils` as a dependency, and import byte and hex helpers from it instead of `@metamask/utils` ([#12166](https://github.com/MetaMask/core/pull/12166))
+- Replace `@metamask/utils` dependency with `@metamask/byte-utils`, importing byte and hex helpers from it ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796), [#12166](https://github.com/MetaMask/core/pull/12166))
 - Bump `@metamask/network-controller` from `^38.0.0` to `^38.0.2` ([#11447](https://github.com/MetaMask/core/pull/11447), [#12009](https://github.com/MetaMask/core/pull/12009))
 - Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
 
