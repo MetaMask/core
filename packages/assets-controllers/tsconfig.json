@@ -29,9 +29,6 @@
       "path": "../network-controller"
     },
     {
-      "path": "../network-enablement-controller"
-    },
-    {
       "path": "../messenger"
     },
     {
@@ -47,16 +44,7 @@
       "path": "../permission-controller"
     },
     {
-      "path": "../storage-service"
-    },
-    {
       "path": "../transaction-controller"
-    },
-    {
-      "path": "../multichain-account-service"
-    },
-    {
-      "path": "../profile-sync-controller"
     },
     {
       "path": "../remote-feature-flag-controller"

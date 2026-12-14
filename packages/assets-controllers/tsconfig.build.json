@@ -30,9 +30,6 @@
       "path": "../network-controller/tsconfig.build.json"
     },
     {
-      "path": "../network-enablement-controller/tsconfig.build.json"
-    },
-    {
       "path": "../messenger/tsconfig.build.json"
     },
     {
@@ -45,19 +42,10 @@
       "path": "../permission-controller/tsconfig.build.json"
     },
     {
-      "path": "../storage-service/tsconfig.build.json"
-    },
-    {
       "path": "../transaction-controller/tsconfig.build.json"
     },
     {
       "path": "../phishing-controller/tsconfig.build.json"
-    },
-    {
-      "path": "../multichain-account-service/tsconfig.build.json"
-    },
-    {
-      "path": "../profile-sync-controller/tsconfig.build.json"
     },
     {
       "path": "../remote-feature-flag-controller/tsconfig.build.json"
