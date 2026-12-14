@@ -1,4 +1,5 @@
 import type { EnvelopeKeys, KeyPair } from '@metamask/toprf-secure-backup';
+import { stringToBytes } from '@metamask/utils';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { bytesToNumberBE } from '@noble/curves/utils';
 import { hkdf } from '@noble/hashes/hkdf.js';
@@ -33,7 +34,7 @@ export function deriveTestEnvelopeKeys(seed: Uint8Array): EnvelopeKeys {
         sha256,
         seed,
         undefined,
-        new TextEncoder().encode('mm-envelope-v1/auth'),
+        stringToBytes('mm-envelope-v1/auth'),
         32,
       ),
     ),
@@ -41,7 +42,7 @@ export function deriveTestEnvelopeKeys(seed: Uint8Array): EnvelopeKeys {
       sha256,
       seed,
       undefined,
-      new TextEncoder().encode('mm-envelope-v1/wrap'),
+      stringToBytes('mm-envelope-v1/wrap'),
       32,
     ),
   };
