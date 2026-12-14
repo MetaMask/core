@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.packages.json",
   "references": [
     {
-      "path": "../utils"
+      "path": "../byte-utils"
     }
   ],
   "include": ["../../types", "./src"]
