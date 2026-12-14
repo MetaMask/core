@@ -4581,6 +4581,18 @@ export type AggregatedAccountState = {
 // ============================================================================
 
 /**
+ * Severity levels accepted by platform loggers, mirroring Sentry's severity
+ * scale. Consumers that do not forward the field keep their own default.
+ */
+export type PerpsErrorLevel =
+  | 'fatal'
+  | 'error'
+  | 'warning'
+  | 'log'
+  | 'info'
+  | 'debug';
+
+/**
  * Injectable logger interface for error reporting.
  * Allows core package to be platform-agnostic (mobile: Sentry, extension: different impl)
  */
@@ -4588,6 +4600,17 @@ export type PerpsLogger = {
   error(
     error: Error,
     options?: {
+      /**
+       * Severity the consumer's logger should report the error at. Omitted
+       * means the consumer's default (typically `error`); consumers that do
+       * not forward the field keep their existing behaviour.
+       */
+      level?: PerpsErrorLevel;
+      /**
+       * Sentry fingerprint for consumers that forward it, letting a caller
+       * group related reports away from the default stack-trace grouping.
+       */
+      fingerprint?: string[];
       tags?: Record<string, string | number>;
       context?: { name: string; data: Record<string, unknown> };
       extras?: Record<string, unknown>;

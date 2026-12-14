@@ -769,6 +769,234 @@ describe('LighterProvider', () => {
       await provider.disconnect();
     });
 
+    describe('position TP/SL from open orders', () => {
+      const btcPosition = {
+        market_id: 1,
+        symbol: 'BTC',
+        initial_margin_fraction: '5.00',
+        open_order_count: 1,
+        sign: 1,
+        position: '0.5',
+        avg_entry_price: '60000',
+        position_value: '30000',
+        unrealized_pnl: '100',
+        realized_pnl: '0',
+        liquidation_price: '40000',
+      };
+      const takeProfitRow = {
+        order_index: 777,
+        client_order_index: 2,
+        market_index: 1,
+        owner_account_index: 28,
+        initial_base_amount: '0',
+        remaining_base_amount: '0',
+        price: '69300',
+        trigger_price: '70000',
+        is_ask: true,
+        type: 'take-profit',
+        time_in_force: 'immediate-or-cancel',
+        reduce_only: 1,
+        status: 'open',
+        order_expiry: 0,
+        timestamp: 1700000000000,
+      };
+
+      const openStreams = async (): Promise<{
+        provider: ReturnType<typeof buildProvider>['provider'];
+        socket: FakeWebSocket;
+        positions: Mock;
+        orders: Mock;
+        stop: () => void;
+      }> => {
+        const { provider } = buildProvider({
+          webSocketCtor: fakeCtor,
+          registeredKey: '9c'.repeat(40),
+        });
+        const positions = vi.fn();
+        const orders = vi.fn();
+        const stopPositions = provider.subscribeToPositions({
+          callback: positions,
+        });
+        const stopOrders = provider.subscribeToOrders({ callback: orders });
+        await new Promise((resolveTick) => setImmediate(resolveTick));
+        await new Promise((resolveTick) => setImmediate(resolveTick));
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(0);
+        return {
+          provider,
+          socket,
+          positions,
+          orders,
+          stop: () => {
+            stopPositions();
+            stopOrders();
+          },
+        };
+      };
+
+      it('re-emits positions with TP/SL as orders arrive and are cancelled', async () => {
+        const { provider, socket, positions, stop } = await openStreams();
+        await provider.initialize();
+
+        socket.receive({
+          type: 'subscribed/account_all_orders',
+          orders: { '1': [takeProfitRow] },
+        });
+        // No positions frame yet: an emission would read as a flat account.
+        expect(positions).not.toHaveBeenCalled();
+
+        socket.receive({
+          type: 'subscribed/account_all_positions',
+          positions: { '1': btcPosition },
+        });
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            symbol: 'BTC',
+            takeProfitPrice: '70000',
+            takeProfitCount: 1,
+            stopLossCount: 0,
+          }),
+        ]);
+
+        const late = vi.fn();
+        const stopLate = provider.subscribeToPositions({ callback: late });
+        expect(late).toHaveBeenCalledWith([
+          expect.objectContaining({ takeProfitPrice: '70000' }),
+        ]);
+        stopLate();
+
+        socket.receive({
+          type: 'update/account_all_orders',
+          orders: { '1': [{ ...takeProfitRow, status: 'canceled' }] },
+        });
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            symbol: 'BTC',
+            takeProfitCount: 0,
+            takeProfitPrice: undefined,
+          }),
+        ]);
+
+        stop();
+        await provider.disconnect();
+      });
+
+      it('skips protection from a warm stream when it is not requested', async () => {
+        const { provider, socket, stop } = await openStreams();
+        await provider.initialize();
+        socket.receive({
+          type: 'subscribed/account_all_orders',
+          orders: { '1': [takeProfitRow] },
+        });
+
+        const withProtection = await provider.getPositions();
+        expect(withProtection[0]).toMatchObject({ takeProfitCount: 1 });
+
+        const positions = await provider.getPositions({
+          includeProtection: false,
+        });
+
+        expect(positions[0].takeProfitPrice).toBeUndefined();
+        expect(positions[0].takeProfitOrders).toBeUndefined();
+        stop();
+        await provider.disconnect();
+      });
+
+      it('shows the stop of a resting entry only after the entry fills', async () => {
+        const { provider, socket, positions, orders, stop } =
+          await openStreams();
+        await provider.initialize();
+        const entryRow = {
+          ...takeProfitRow,
+          order_index: 888,
+          initial_base_amount: '0.5',
+          remaining_base_amount: '0.5',
+          price: '59000',
+          trigger_price: '0',
+          is_ask: false,
+          type: 'limit',
+          time_in_force: 'good-till-time',
+          reduce_only: 0,
+        };
+        const stopRow = {
+          ...takeProfitRow,
+          order_index: 889,
+          type: 'stop-loss',
+          trigger_price: '55000',
+          price: '54450',
+          parent_order_index: 888,
+        };
+        socket.receive({
+          type: 'subscribed/account_all_positions',
+          positions: { '1': btcPosition },
+        });
+
+        socket.receive({
+          type: 'subscribed/account_all_orders',
+          orders: { '1': [entryRow, stopRow] },
+        });
+
+        expect(orders).toHaveBeenLastCalledWith(
+          expect.arrayContaining([
+            expect.objectContaining({ orderId: '889', parentOrderId: '888' }),
+          ]),
+        );
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({ stopLossCount: 0 }),
+        ]);
+
+        socket.receive({
+          type: 'update/account_all_orders',
+          orders: { '1': [{ ...entryRow, status: 'filled' }] },
+        });
+
+        expect(orders).toHaveBeenLastCalledWith([
+          expect.not.objectContaining({ parentOrderId: expect.anything() }),
+        ]);
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({ stopLossPrice: '55000', stopLossCount: 1 }),
+        ]);
+        stop();
+        await provider.disconnect();
+      });
+
+      it('remaps index-only order symbols once markets load', async () => {
+        const { provider, socket, positions, orders, stop } =
+          await openStreams();
+        socket.receive({
+          type: 'subscribed/account_all_positions',
+          positions: { '1': btcPosition },
+        });
+        socket.receive({
+          type: 'subscribed/account_all_orders',
+          orders: { '1': [takeProfitRow] },
+        });
+        expect(orders).toHaveBeenLastCalledWith([
+          expect.objectContaining({ orderId: '777', symbol: '1' }),
+        ]);
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({ takeProfitCount: 0 }),
+        ]);
+
+        await provider.initialize();
+
+        expect(orders).toHaveBeenLastCalledWith([
+          expect.objectContaining({ orderId: '777', symbol: 'BTC' }),
+        ]);
+        expect(positions).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            takeProfitPrice: '70000',
+            takeProfitCount: 1,
+          }),
+        ]);
+
+        stop();
+        await provider.disconnect();
+      });
+    });
+
     it('preserves parked protection warnings from another key slot of the same wallet', async () => {
       const infra = createMockInfrastructure();
       const settlementKey = `${ACCOUNT.l1Address.toLowerCase()}:28:19:BTC`;

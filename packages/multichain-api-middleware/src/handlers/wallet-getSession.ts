@@ -1,4 +1,7 @@
-import type { NormalizedScopesObject } from '@metamask/chain-agnostic-permission';
+import type {
+  GetSessionScopesActions,
+  NormalizedScopesObject,
+} from '@metamask/chain-agnostic-permission';
 import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
@@ -10,6 +13,8 @@ import type {
   JsonRpcEngineNextCallback,
   MethodHandler,
 } from '@metamask/json-rpc-engine';
+import type { Messenger } from '@metamask/messenger';
+import type { PermissionControllerGetCaveatAction } from '@metamask/permission-controller';
 import type {
   Json,
   JsonRpcParams,
@@ -17,23 +22,18 @@ import type {
   PendingJsonRpcResponse,
 } from '@metamask/utils';
 
-import type {
-  Caip25Caveat,
-  GetCapabilitiesHook,
-  GetCaveatForOriginHook,
-  GetNonEvmSupportedMethodsHook,
-  SortAccountIdsByLastSelectedHook,
-} from './types.js';
+import type { Caip25Caveat, GetCapabilitiesHook } from './types.js';
 
 type WalletGetSessionResult = {
   sessionScopes: NormalizedScopesObject;
   sessionProperties: Record<string, Json>;
 };
 
-export type WalletGetSessionHooks = GetCaveatForOriginHook &
-  GetNonEvmSupportedMethodsHook &
-  SortAccountIdsByLastSelectedHook &
-  GetCapabilitiesHook;
+export type WalletGetSessionHooks = GetCapabilitiesHook;
+
+export type WalletGetSessionActions =
+  | PermissionControllerGetCaveatAction
+  | GetSessionScopesActions;
 
 /**
  * Handler for the `wallet_getSession` RPC method as specified by [CAIP-312](https://chainagnostic.org/CAIPs/caip-312).
@@ -41,33 +41,29 @@ export type WalletGetSessionHooks = GetCaveatForOriginHook &
  * and that an empty object is returned for the `sessionScopes` result rather than throwing an error if there
  * is no active session for the origin.
  *
- * @param _request - The request object.
+ * @param request - The request object.
  * @param response - The response object.
  * @param _next - The next middleware function. Unused.
  * @param end - The end function.
  * @param hooks - The hooks object.
- * @param hooks.getCaveatForOrigin - Function to retrieve a caveat for the origin.
- * @param hooks.getNonEvmSupportedMethods - A function that returns the supported methods for a non EVM scope.
- * @param hooks.sortAccountIdsByLastSelected - A function that accepts an array of CaipAccountId and returns an array of CaipAccountId sorted by corresponding last selected account in the wallet.
  * @param hooks.getCapabilities - A function that returns the capabilities for a given address.
+ * @param messenger - The messenger.
  * @returns Nothing.
  */
 async function handleWalletGetSession(
-  _request: JsonRpcRequest & { origin: string },
+  request: JsonRpcRequest & { origin: string },
   response: PendingJsonRpcResponse<WalletGetSessionResult>,
   _next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
   hooks: WalletGetSessionHooks,
+  messenger: Messenger<string, WalletGetSessionActions>,
 ) {
-  let caveat: Caip25Caveat | undefined;
-  try {
-    caveat = hooks.getCaveatForOrigin(
-      Caip25EndowmentPermissionName,
-      Caip25CaveatType,
-    ) as Caip25Caveat | undefined;
-  } catch {
-    // noop
-  }
+  const caveat = messenger.call(
+    'PermissionController:getCaveat',
+    request.origin,
+    Caip25EndowmentPermissionName,
+    Caip25CaveatType,
+  ) as Caip25Caveat | undefined;
 
   if (!caveat) {
     response.result = { sessionScopes: {}, sessionProperties: {} };
@@ -75,10 +71,7 @@ async function handleWalletGetSession(
   }
 
   response.result = {
-    sessionScopes: getSessionScopes(caveat.value, {
-      getNonEvmSupportedMethods: hooks.getNonEvmSupportedMethods,
-      sortAccountIdsByLastSelected: hooks.sortAccountIdsByLastSelected,
-    }),
+    sessionScopes: getSessionScopes(caveat.value, messenger),
     sessionProperties: await getSessionProperties(caveat.value, {
       getCapabilities: hooks.getCapabilities,
     }),
@@ -88,7 +81,7 @@ async function handleWalletGetSession(
 
 export type WalletGetSessionHandler = MethodHandler<
   WalletGetSessionHooks,
-  never,
+  WalletGetSessionActions,
   JsonRpcParams,
   WalletGetSessionResult,
   { origin: string }
@@ -97,9 +90,12 @@ export type WalletGetSessionHandler = MethodHandler<
 export const walletGetSessionHandler = {
   implementation: handleWalletGetSession,
   hookNames: {
-    getCaveatForOrigin: true,
-    getNonEvmSupportedMethods: true,
-    sortAccountIdsByLastSelected: true,
     getCapabilities: true,
   },
+  actionNames: [
+    'PermissionController:getCaveat',
+    'MultichainRoutingService:getSupportedMethods',
+    'AccountTreeController:getAccountContextByAddress',
+    'AccountTreeController:getAccountGroupObject',
+  ],
 } satisfies WalletGetSessionHandler;

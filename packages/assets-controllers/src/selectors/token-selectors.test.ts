@@ -12,13 +12,15 @@ import { cloneDeep } from 'lodash-es';
 import { describe, expect, it } from 'vitest';
 
 import type { AccountGroupMultichainAccountObject } from '../../../account-tree-controller/src/group.js';
-import type { CurrencyRateState } from '../CurrencyRateController.js';
+import type {
+  CurrencyRateState,
+  MultichainAssetsRatesControllerState,
+  MultichainBalancesControllerState,
+  TokenBalancesControllerState,
+  TokenRatesControllerState,
+  TokensControllerState,
+} from '../legacy-state-types.js';
 import type { MultichainAssetsControllerState } from '../MultichainAssetsController/index.js';
-import type { MultichainAssetsRatesControllerState } from '../MultichainAssetsRatesController/index.js';
-import type { MultichainBalancesControllerState } from '../MultichainBalancesController/index.js';
-import type { TokenBalancesControllerState } from '../TokenBalancesController.js';
-import type { TokenRatesControllerState } from '../TokenRatesController.js';
-import type { TokensControllerState } from '../TokensController.js';
 import { MOCK_TRON_TOKENS } from './__fixtures__/arrange-tron-state.js';
 import { selectAssetsBySelectedAccountGroup } from './token-selectors.js';
 

@@ -1,6 +1,6 @@
 {
   "name": "@metamask/perps-controller",
-  "version": "29.0.0",
+  "version": "29.1.1",
   "description": "Controller for perpetual trading functionality in MetaMask",
   "keywords": [
     "Ethereum",
