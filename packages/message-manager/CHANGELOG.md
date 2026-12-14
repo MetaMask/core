@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `add0x`, `bytesToHex`, `remove0x` and `Json` from them ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `add0x`, `bytesToHex`, `remove0x` and `Json` from them ([#12167](https://github.com/MetaMask/core/pull/12167))
 
 ## [15.0.2]
 
