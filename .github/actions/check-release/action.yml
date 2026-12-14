@@ -33,9 +33,17 @@ runs:
           BASE_REF="${BASH_REMATCH[1]}"
         fi
 
-        # For `pull_request` events, `HEAD` is a merge commit that also contains
-        # changes from the default branch, so use the pull request head instead.
-        HEAD_COMMIT="${PR_HEAD_SHA:-$(git rev-parse HEAD)}"
+        # `HEAD` is normally a merge commit of the pull request head into the
+        # base branch, which gives the effect of merging the pull request. For
+        # stacked pull requests, GitHub merges into the default branch instead,
+        # so `HEAD` contains changes that are not on the base branch. In that
+        # case, use the pull request head.
+        if [[ -z "$PR_HEAD_SHA" ]] || git merge-base --is-ancestor "HEAD^1" "refs/remotes/origin/$BASE_REF"; then
+          HEAD_COMMIT=$(git rev-parse HEAD)
+        else
+          HEAD_COMMIT="$PR_HEAD_SHA"
+        fi
+
         MERGE_BASE=$(git merge-base "$HEAD_COMMIT" "refs/remotes/origin/$BASE_REF")
         echo "HEAD_COMMIT=$HEAD_COMMIT" >> "$GITHUB_OUTPUT"
         echo "MERGE_BASE=$MERGE_BASE" >> "$GITHUB_OUTPUT"
