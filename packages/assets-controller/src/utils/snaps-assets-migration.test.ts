@@ -17,6 +17,7 @@ import {
 const SOLANA_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' as ChainId;
 const STELLAR_CHAIN_ID = 'stellar:pubnet' as ChainId;
 const TRON_CHAIN_ID = 'tron:728126428' as ChainId;
+const XRPL_CHAIN_ID = 'xrpl:0' as ChainId; // not a snaps-migration namespace
 
 describe('snaps-assets-migration', () => {
   describe('SnapsAssetsMigrationStage', () => {
@@ -43,7 +44,7 @@ describe('snaps-assets-migration', () => {
   });
 
   describe('SNAPS_ASSETS_MIGRATION_NAMESPACES', () => {
-    it('covers Solana, Stellar and Tron', () => {
+    it('covers Solana, Stellar, and Tron', () => {
       expect([...SNAPS_ASSETS_MIGRATION_NAMESPACES]).toStrictEqual([
         'solana',
         'stellar',
@@ -78,6 +79,7 @@ describe('snaps-assets-migration', () => {
       ['eip155:1'],
       ['eip155:42161'],
       ['bip122:000000000019d6689c085ae165831e93'],
+      [XRPL_CHAIN_ID],
     ])('returns false for non-migration network %s', (chainId) => {
       expect(isSnapsAssetsMigrationNamespace(chainId as ChainId)).toBe(false);
     });
@@ -101,6 +103,7 @@ describe('snaps-assets-migration', () => {
     it.each([
       ['eip155:1'],
       ['bip122:000000000019d6689c085ae165831e93'],
+      [XRPL_CHAIN_ID],
       ['not-a-chain-id'],
     ])('returns undefined for non-migration chain %s', (chainId) => {
       expect(
@@ -207,6 +210,8 @@ describe('snaps-assets-migration', () => {
     it('always surfaces non-migration namespaces regardless of flags', () => {
       expect(shouldSupportChain('eip155:1', undefined)).toBe(true);
       expect(shouldSupportChain('eip155:1', {})).toBe(true);
+      expect(shouldSupportChain(XRPL_CHAIN_ID, undefined)).toBe(true);
+      expect(shouldSupportChain(XRPL_CHAIN_ID, {})).toBe(true);
     });
 
     it('surfaces a migration chain once its stage is active', () => {

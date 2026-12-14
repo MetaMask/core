@@ -1195,5 +1195,13 @@
     "TS2741": {
       "count": 1
     }
+  },
+  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
+    "TS2345": {
+      "count": 1
+    },
+    "TS2740": {
+      "count": 1
+    }
   }
 }

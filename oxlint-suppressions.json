@@ -4314,6 +4314,26 @@
       "count": 1
     }
   },
+  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "typescript/no-unsafe-argument": {
+      "count": 2
+    },
+    "typescript/no-unsafe-call": {
+      "count": 1
+    },
+    "typescript/no-unsafe-member-access": {
+      "count": 5
+    },
+    "typescript/no-unsafe-return": {
+      "count": 2
+    },
+    "typescript/return-await": {
+      "count": 1
+    }
+  },
   "packages/multichain-account-service/src/providers/utils.ts": {
     "id-length": {
       "count": 2
@@ -4821,11 +4841,6 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 3
-    }
-  },
-  "packages/notification-services-controller/src/NotificationServicesController/services/perp-notifications.ts": {
-    "typescript/return-await": {
-      "count": 1
     }
   },
   "packages/notification-services-controller/src/NotificationServicesController/types/notification-api/notification-api.ts": {
