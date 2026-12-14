@@ -19,8 +19,6 @@ import type { PerpsProviderType } from './provider.js';
 
 /**
  * Connection states for WebSocket management.
- * Defined inline to avoid importing from Mobile-only services.
- * Must stay in sync with HyperLiquidClientService.WebSocketConnectionState.
  */
 export enum WebSocketConnectionState {
   Disconnected = 'disconnected',

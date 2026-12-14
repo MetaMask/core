@@ -3876,7 +3876,10 @@ export type PerpsProvider = {
 // These types live in separate files within types/ and need to be accessible
 // from the root barrel via `export * from './types.js'`.
 // ============================================================================
+// `export type *` marks the files that hold only types. The `export *` files
+// also hold runtime values, such as enums.
 export type * from './access.js';
+export type * from './aggregation.js';
 export type * from './perps-types.js';
 export * from './platform.js';
 export * from './streams.js';

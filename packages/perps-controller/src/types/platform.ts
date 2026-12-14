@@ -12,8 +12,7 @@ import type {
 
 // ============================================================================
 // Injectable Dependency Interfaces
-// These interfaces enable dependency injection for platform-specific services,
-// allowing PerpsController to be moved to core without mobile-specific imports.
+// The client passes in its platform-specific services through these interfaces.
 // ============================================================================
 
 /**
@@ -58,8 +57,6 @@ export type PerpsLogger = {
  * Analytics events specific to Perps feature.
  * These are the actual event names sent to analytics backend.
  * Values must match the corresponding MetaMetricsEvents values in mobile for compatibility.
- *
- * When migrating to core monorepo, this enum travels with PerpsController.
  */
 export enum PerpsAnalyticsEvent {
   WithdrawalTransaction = 'Perp Withdrawal Transaction',
@@ -97,7 +94,6 @@ export type PerpsAttributionContext = {
 
 /**
  * Perps-specific trace names. These must match TraceName enum values in mobile.
- * When in core monorepo, this defines the valid trace names for Perps operations.
  */
 export type PerpsTraceName =
   | 'Perps Open Position'
