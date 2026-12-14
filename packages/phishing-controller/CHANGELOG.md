@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
+### Fixed
+
+- `scanUrl` now also writes `WARN` and `BLOCK` results for path-based hosts (e.g. `sites.google.com`, IPFS gateways) to the bare hostname key of `urlScanCache`, so consumers that look up scan results by hostname see them ([#11849](https://github.com/MetaMask/core/pull/11849))
+  - Results for these hosts are still cached under `hostname + pathname` as before.
+  - The hostname entry is only raised, never lowered: `NONE` and `VERIFIED` results are not copied, and a less severe result never replaces a more severe one.
+
 ## [18.3.2]
 
 ### Changed
