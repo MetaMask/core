@@ -766,6 +766,41 @@ describe('PerpsController', () => {
         }),
       );
     });
+
+    it('still reports device network errors outside connection-error reporting', () => {
+      // The constructor's remote-feature-flag read carries no connection
+      // tags, so the PerpsConnectionManager downgrade must not apply to it.
+      const testInfrastructure = createMockInfrastructure();
+      const networkError = new Error('Network request failed');
+      const testMockCall = vi.fn().mockImplementation((action: string) => {
+        if (action === 'RemoteFeatureFlagController:getState') {
+          throw networkError;
+        }
+        return undefined;
+      });
+
+      const testController = new TestablePerpsController({
+        messenger: createMockMessenger({ call: testMockCall }),
+        state: getDefaultPerpsControllerState(),
+        infrastructure: testInfrastructure,
+        clientConfig: {
+          fallbackBlockedRegions: ['FALLBACK-US'],
+        },
+      });
+
+      expect(testController).toBeDefined();
+      const blockedRegionList = testController.testGetBlockedRegionList();
+      expect(blockedRegionList.source).toBe('fallback');
+      expect(testInfrastructure.logger.error).toHaveBeenCalledWith(
+        networkError,
+        expect.anything(),
+      );
+      expect(testInfrastructure.debugLogger.log).not.toHaveBeenCalledWith(
+        '[Perps suppressed connection error]',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
   });
 
   describe('deferEligibilityCheck', () => {
