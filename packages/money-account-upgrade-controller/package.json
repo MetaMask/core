@@ -65,7 +65,7 @@
     "@metamask/network-controller": "^38.0.2",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/utils": "^12.1.0",
-    "@noble/hashes": "^2.4.0"
+    "@noble/hashes": "^2.5.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
