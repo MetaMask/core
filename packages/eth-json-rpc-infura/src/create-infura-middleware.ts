@@ -14,7 +14,6 @@ import type {
   AbstractRpcServiceLike,
   ExtendedJsonRpcRequest,
   InfuraJsonRpcSupportedNetwork,
-  RequestHeaders,
 } from './types.js';
 
 /**
@@ -34,6 +33,7 @@ export type CreateInfuraMiddlewareOptions = {
 };
 
 const log = createModuleLogger(projectLogger, 'create-infura-middleware');
+const MAX_RETRY_DELAY_MS = 30_000;
 const RETRIABLE_ERRORS = [
   // ignore server overload errors
   'Gateway timeout',
@@ -195,8 +195,16 @@ export function createInfuraMiddlewareWithoutRpcService({
   }
 
   return createAsyncMiddleware(async (req, res) => {
+    const { fetchUrl, fetchParams } = fetchConfigFromReq({
+      network,
+      projectId,
+      extraHeaders: headers,
+      req,
+      source,
+    });
     // retry MAX_ATTEMPTS times, if error matches filter
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let response: Response | undefined;
       try {
         // attempt request
         log(
@@ -207,13 +215,18 @@ export function createInfuraMiddlewareWithoutRpcService({
           req,
         );
 
-        await performFetch(network, projectId, headers, req, res, source);
+        response = await fetch(fetchUrl, fetchParams);
+        await processResponse(response, req, res);
         // request was successful
         break;
       } catch (error) {
-        // an error was caught while performing the request
-        // if not retriable, resolve with the encountered error
-        if (!isRetriableError(error)) {
+        const retryAfter =
+          response && !response.ok
+            ? parseRetryAfter(response.headers.get('Retry-After'))
+            : undefined;
+        const rateLimited =
+          response?.status === 429 && retryAfter !== undefined;
+        if (!rateLimited && !isRetriableError(error)) {
           // abort with error
           log(
             'Non-retriable request error encountered. req = %o, res = %o, error = %o',
@@ -239,15 +252,21 @@ export function createInfuraMiddlewareWithoutRpcService({
           throw retriesExhaustedError;
         }
 
-        // otherwise, ignore error and retry again after timeout
+        // Never retry earlier than requested or leave the caller waiting indefinitely.
+        const delay = retryAfter ?? 1000;
+        if (delay > MAX_RETRY_DELAY_MS) {
+          throw createInternalError(
+            `Infura requested a retry delay longer than ${MAX_RETRY_DELAY_MS / 1000} seconds. Please try again later.`,
+          );
+        }
         log(
           'Retriable request error encountered. req = %o, res = %o, error = %o',
           req,
           res,
           error,
         );
-        log('Waiting 1 second to try again...');
-        await timeout(1000);
+        log('Waiting %d ms to try again...', delay);
+        await timeout(delay);
       }
     }
     // request was handled correctly, end
@@ -255,35 +274,43 @@ export function createInfuraMiddlewareWithoutRpcService({
 }
 
 /**
- * Makes a request to Infura, updating the given response object if the response
- * has a "successful" status code or throwing an error otherwise.
- * @param network - A network that Infura supports; plugs into
- * `https://${network}.infura.io`.
- * @param projectId - The Infura project id.
- * @param extraHeaders - Extra headers that will be used to make the request.
+ * Reads the delay-seconds and HTTP-date forms of Retry-After (RFC 9110, section 10.2.3).
+ * @param value - The response header, if present.
+ * @returns The delay in milliseconds, or undefined for a missing or invalid header.
+ */
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+  if (/^\d+$/u.test(value)) {
+    return Number(value) * 1000;
+  }
+  // Date.parse alone accepts partial dates and even numbers such as "-1".
+  // The obsolete asctime form omits GMT but still represents UTC.
+  const asctime = /^[a-z]{3} [a-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/iu;
+  const httpDate =
+    /^[a-z]{3,9}, (?:\d{2} [a-z]{3} \d{4}|\d{2}-[a-z]{3}-\d{2}) \d{2}:\d{2}:\d{2} GMT$/iu;
+  const isAsctime = asctime.test(value);
+  if (!isAsctime && !httpDate.test(value)) {
+    return undefined;
+  }
+  const date = Date.parse(isAsctime ? `${value} GMT` : value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+/**
+ * Processes Infura's HTTP response and updates the pending JSON-RPC response.
+ * @param response - The HTTP response from Infura.
  * @param req - The original request object obtained via the middleware stack.
  * @param res - The original response object obtained via the middleware stack.
- * @param source - A descriptor for the entity making the request;
- * tracked by Infura for analytics purposes.
  * @throws an error with a detailed message if the HTTP status code is anywhere
  * outside 2xx, and especially if it is 405, 429, 503, or 504.
  */
-async function performFetch(
-  network: InfuraJsonRpcSupportedNetwork,
-  projectId: string,
-  extraHeaders: RequestHeaders,
+async function processResponse(
+  response: Response,
   req: ExtendedJsonRpcRequest<JsonRpcParams>,
   res: PendingJsonRpcResponse,
-  source: string | undefined,
 ): Promise<void> {
-  const { fetchUrl, fetchParams } = fetchConfigFromReq({
-    network,
-    projectId,
-    extraHeaders,
-    req,
-    source,
-  });
-  const response = await fetch(fetchUrl, fetchParams);
   const rawData = await response.text();
   // handle errors
   if (!response.ok) {
