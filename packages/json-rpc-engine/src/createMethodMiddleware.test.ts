@@ -1,19 +1,19 @@
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
-import type { Json } from '@metamask/type-utils';
-import type { JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 import {
   assertIsJsonRpcFailure,
   assertIsJsonRpcSuccess,
+  Json,
+  JsonRpcParams,
+  JsonRpcRequest,
 } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import type {
+import {
   MethodHandler,
   MethodHandlerImplementation,
+  createMethodMiddleware,
 } from './createMethodMiddleware.js';
-import { createMethodMiddleware } from './createMethodMiddleware.js';
-import type { JsonRpcMiddleware } from './JsonRpcEngine.js';
-import { JsonRpcEngine } from './JsonRpcEngine.js';
+import { JsonRpcEngine, JsonRpcMiddleware } from './JsonRpcEngine.js';
 
 type AllHooks = {
   hook1: () => number;

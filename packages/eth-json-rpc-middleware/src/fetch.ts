@@ -3,8 +3,7 @@ import type {
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
 import { rpcErrors } from '@metamask/rpc-errors';
-import type { Json } from '@metamask/type-utils';
-import type { JsonRpcRequest } from '@metamask/utils';
+import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import type { AbstractRpcServiceLike } from './types.js';
 

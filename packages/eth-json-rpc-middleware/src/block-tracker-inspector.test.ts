@@ -1,8 +1,7 @@
-import type { Hex } from '@metamask/byte-utils';
 import type { PollingBlockTracker } from '@metamask/eth-block-tracker';
 import { JsonRpcEngineV2 } from '@metamask/json-rpc-engine/v2';
 import { rpcErrors } from '@metamask/rpc-errors';
-import type { Json } from '@metamask/type-utils';
+import { Hex, Json } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

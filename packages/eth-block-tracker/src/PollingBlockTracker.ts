@@ -1,11 +1,10 @@
-import { getErrorMessage } from '@metamask/error-utils';
 import type { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import type {
   ContextConstraint,
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
 import SafeEventEmitter from '@metamask/safe-event-emitter';
-import { createDeferredPromise } from '@metamask/utils';
+import { createDeferredPromise, getErrorMessage } from '@metamask/utils';
 import type { DeferredPromise, JsonRpcRequest } from '@metamask/utils';
 import getCreateRandomId from 'json-rpc-random-id';
 

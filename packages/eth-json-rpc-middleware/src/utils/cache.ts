@@ -1,5 +1,4 @@
-import type { Json } from '@metamask/type-utils';
-import type { JsonRpcRequest } from '@metamask/utils';
+import type { Json, JsonRpcRequest } from '@metamask/utils';
 import { configure } from 'safe-stable-stringify';
 
 const stringify = configure({ bigint: false, circularValue: Error });

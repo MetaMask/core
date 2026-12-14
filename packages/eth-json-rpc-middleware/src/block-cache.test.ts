@@ -1,9 +1,8 @@
-import type { Hex } from '@metamask/byte-utils';
 import {
   JsonRpcEngineV2,
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
-import type { Json } from '@metamask/type-utils';
+import type { Hex, Json } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {

@@ -1,8 +1,7 @@
 import type { PollingBlockTracker } from '@metamask/eth-block-tracker';
 import type { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
-import type { Json } from '@metamask/type-utils';
-import type { JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
+import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 import { klona } from 'klona';
 
 import { projectLogger, createModuleLogger } from './logging-utils.js';

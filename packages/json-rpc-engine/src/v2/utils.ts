@@ -1,6 +1,6 @@
 import type { ActionConstraint } from '@metamask/messenger';
 import { Messenger } from '@metamask/messenger';
-import { hasProperty, isObject } from '@metamask/type-utils';
+import { hasProperty, isObject } from '@metamask/utils';
 import type {
   JsonRpcNotification,
   JsonRpcParams,
