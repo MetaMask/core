@@ -11,7 +11,6 @@ import {
 import { CONNECTIVITY_STATUSES } from '@metamask/connectivity-controller';
 import { LoggingController, LogType } from '@metamask/logging-controller';
 import { Messenger } from '@metamask/messenger';
-import type { MessengerActions } from '@metamask/messenger';
 import {
   PermissionController,
   SubjectMetadataController,
@@ -28,6 +27,10 @@ import { Json } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';
+import type {
+  DefaultActions,
+  DefaultEvents,
+} from './initialization/defaults.js';
 import * as initializationModule from './initialization/initialization.js';
 import { AlwaysOnlineAdapter } from './initialization/instances/connectivity-controller/always-online-adapter.js';
 import type { WalletOptions } from './types.js';
@@ -214,14 +217,15 @@ describe('Wallet', () => {
   });
 
   it('owns the account tree without building it during Wallet.init', async () => {
-    const wallet = new Wallet({ instanceOptions: getInstanceOptions() });
+    const messenger = new Messenger<'Root', DefaultActions, DefaultEvents>({
+      namespace: 'Root',
+    });
     const userStorageMessenger = new Messenger<
       'UserStorageController',
-      Extract<
-        MessengerActions<Wallet['messenger']>,
-        { type: 'UserStorageController:getState' }
-      >
-    >({ namespace: 'UserStorageController', parent: wallet.messenger });
+      Extract<DefaultActions, { type: 'UserStorageController:getState' }>,
+      never,
+      typeof messenger
+    >({ namespace: 'UserStorageController', parent: messenger });
     userStorageMessenger.registerActionHandler(
       'UserStorageController:getState',
       () => ({
@@ -233,6 +237,10 @@ describe('Wallet', () => {
         isRampsSyncingEnabled: false,
       }),
     );
+    const wallet = new Wallet({
+      messenger,
+      instanceOptions: getInstanceOptions(),
+    });
     const initialized = vi.fn();
     wallet.messenger.subscribe(
       'AccountTreeController:initialized',
