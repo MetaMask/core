@@ -31,15 +31,12 @@ import {
   BtcAccountProviderConfig,
   TrxAccountProviderConfig,
   XlmAccountProviderConfig,
-  XrpAccountProviderConfig,
   BTC_ACCOUNT_PROVIDER_NAME,
   TRX_ACCOUNT_PROVIDER_NAME,
   XLM_ACCOUNT_PROVIDER_NAME,
-  XRP_ACCOUNT_PROVIDER_NAME,
   BtcAccountProvider,
   TrxAccountProvider,
   XlmAccountProvider,
-  XrpAccountProvider,
 } from './providers/index.js';
 import { SolAccountProvider } from './providers/SolAccountProvider.js';
 import {
@@ -74,7 +71,6 @@ export type MultichainAccountServiceOptions = {
     [BTC_ACCOUNT_PROVIDER_NAME]?: BtcAccountProviderConfig;
     [TRX_ACCOUNT_PROVIDER_NAME]?: TrxAccountProviderConfig;
     [XLM_ACCOUNT_PROVIDER_NAME]?: XlmAccountProviderConfig;
-    [XRP_ACCOUNT_PROVIDER_NAME]?: XrpAccountProviderConfig;
   };
   config?: MultichainAccountServiceConfig;
 };
@@ -220,14 +216,6 @@ export class MultichainAccountService {
         new XlmAccountProvider(
           this.#messenger,
           providerConfigs?.[XLM_ACCOUNT_PROVIDER_NAME],
-          trace,
-        ),
-      ),
-      new AccountProviderWrapper(
-        this.#messenger,
-        new XrpAccountProvider(
-          this.#messenger,
-          providerConfigs?.[XRP_ACCOUNT_PROVIDER_NAME],
           trace,
         ),
       ),

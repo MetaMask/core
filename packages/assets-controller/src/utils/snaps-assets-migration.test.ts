@@ -39,7 +39,6 @@ describe('snaps-assets-migration', () => {
         solana: 'networkAssetsSnapsMigrationSolana',
         stellar: 'networkAssetsSnapsMigrationStellar',
         tron: 'networkAssetsSnapsMigrationTron',
-        xrpl: 'networkAssetsSnapsMigrationXrpl',
       });
     });
   });
@@ -50,7 +49,6 @@ describe('snaps-assets-migration', () => {
         'solana',
         'stellar',
         'tron',
-        'xrpl',
       ]);
     });
   });
@@ -70,14 +68,12 @@ describe('snaps-assets-migration', () => {
   });
 
   describe('isSnapsAssetsMigrationNamespace', () => {
-    it.each([
-      [SOLANA_CHAIN_ID],
-      [STELLAR_CHAIN_ID],
-      [TRON_CHAIN_ID],
-      [XRPL_CHAIN_ID],
-    ])('returns true for migration network %s', (chainId) => {
-      expect(isSnapsAssetsMigrationNamespace(chainId)).toBe(true);
-    });
+    it.each([[SOLANA_CHAIN_ID], [STELLAR_CHAIN_ID], [TRON_CHAIN_ID]])(
+      'returns true for migration network %s',
+      (chainId) => {
+        expect(isSnapsAssetsMigrationNamespace(chainId)).toBe(true);
+      },
+    );
 
     it.each([
       ['eip155:1'],
@@ -100,7 +96,6 @@ describe('snaps-assets-migration', () => {
       [SOLANA_CHAIN_ID, 'solana'],
       [STELLAR_CHAIN_ID, 'stellar'],
       [TRON_CHAIN_ID, 'tron'],
-      [XRPL_CHAIN_ID, 'xrpl'],
     ] as const)('resolves %s to the %s namespace', (chainId, namespace) => {
       expect(getSnapsAssetsMigrationNamespace(chainId)).toBe(namespace);
     });
@@ -185,7 +180,6 @@ describe('snaps-assets-migration', () => {
         SnapsAssetsMigrationStage.Off,
         SnapsAssetsMigrationStage.Off,
         SnapsAssetsMigrationStage.Off,
-        SnapsAssetsMigrationStage.Off,
       ]);
     });
 
@@ -194,7 +188,6 @@ describe('snaps-assets-migration', () => {
         'solana',
         'stellar',
         'tron',
-        'xrpl',
       ]);
       expect(
         getMigrationStages({
@@ -209,7 +202,6 @@ describe('snaps-assets-migration', () => {
         SnapsAssetsMigrationStage.ReadAssetsControllerWithFallback,
         SnapsAssetsMigrationStage.Off,
         SnapsAssetsMigrationStage.ReadAssetsControllerOnly,
-        SnapsAssetsMigrationStage.Off,
       ]);
     });
   });
