@@ -1,4 +1,5 @@
 import type { KeyPair } from '@metamask/toprf-secure-backup';
+import { stringToBytes } from '@metamask/utils';
 import { gcm } from '@noble/ciphers/aes.js';
 import { bytesToNumberBE, managedNonce } from '@noble/ciphers/utils.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
@@ -28,36 +29,36 @@ export class MockToprfEncryptorDecryptor {
   }
 
   deriveEncKey(password: string): Uint8Array {
-    const seed = sha256(new TextEncoder().encode(password));
+    const seed = sha256(stringToBytes(password));
     const key = hkdf(
       sha256,
       seed,
       undefined,
-      new TextEncoder().encode(this.#hkdfEncryptionKeyInfo),
+      stringToBytes(this.#hkdfEncryptionKeyInfo),
       32,
     );
     return key;
   }
 
   derivePwEncKey(password: string): Uint8Array {
-    const seed = sha256(new TextEncoder().encode(password));
+    const seed = sha256(stringToBytes(password));
     const key = hkdf(
       sha256,
       seed,
       undefined,
-      new TextEncoder().encode(this.#hkdfPasswordEncryptionKeyInfo),
+      stringToBytes(this.#hkdfPasswordEncryptionKeyInfo),
       32,
     );
     return key;
   }
 
   deriveAuthKeyPair(password: string): KeyPair {
-    const seed = sha256(new TextEncoder().encode(password));
+    const seed = sha256(stringToBytes(password));
     const k = hkdf(
       sha256,
       seed,
       undefined,
-      new TextEncoder().encode(this.#hkdfAuthKeyInfo),
+      stringToBytes(this.#hkdfAuthKeyInfo),
       32,
     ); // Derive 256 bit key.
 
