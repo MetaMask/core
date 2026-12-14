@@ -1471,11 +1471,15 @@ export class PhishingController extends BaseController<
    *
    * @param chainId - The chain ID in hex format (e.g., '0x1' for Ethereum).
    * @param address - The address to scan.
+   * @param flow - Product flow used to attribute a network scan in the
+   * `x-request-source` header. If omitted, the header uses an unknown flow.
+   * Cached results do not make a network scan or emit a header.
    * @returns The address scan result.
    */
   async scanAddress(
     chainId: string,
     address: string,
+    flow?: RequestSourceFlow,
   ): Promise<AddressScanResult> {
     if (!address || !chainId) {
       return {
@@ -1498,10 +1502,7 @@ export class PhishingController extends BaseController<
     const cacheKey = buildCacheKey(normalizedChainId, normalizedAddress);
     const cachedResult = this.#addressScanCache.get(cacheKey);
     if (cachedResult) {
-      return {
-        result_type: cachedResult.result_type,
-        label: cachedResult.label,
-      };
+      return cachedResult;
     }
 
     const apiResponse = await safelyExecuteWithTimeout(
@@ -1513,6 +1514,7 @@ export class PhishingController extends BaseController<
             headers: {
               Accept: 'application/json',
               'Content-Type': 'application/json',
+              [REQUEST_SOURCE_HEADER]: buildRequestSource(this.#platform, flow),
             },
             body: JSON.stringify({
               chain,
@@ -1548,14 +1550,13 @@ export class PhishingController extends BaseController<
     const result: AddressScanCacheData = {
       result_type: scanResult.result_type,
       label: scanResult.label,
+      address_alert_response_flagged_by:
+        scanResult.address_alert_response_flagged_by ?? [],
     };
 
     this.#addressScanCache.set(cacheKey, result);
 
-    return {
-      result_type: scanResult.result_type,
-      label: scanResult.label,
-    };
+    return result;
   }
 
   /**
