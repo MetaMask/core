@@ -251,11 +251,6 @@
       "count": 1
     }
   },
-  "packages/chain-agnostic-permission/src/operators/caip-permission-operator-session-scopes.test.ts": {
-    "TS2353": {
-      "count": 10
-    }
-  },
   "packages/client-utils/src/mappers/api-transaction-mapper.test.ts": {
     "TS2345": {
       "count": 40
@@ -436,6 +431,14 @@
     }
   },
   "packages/multichain-account-service/src/providers/XlmAccountProvider.test.ts": {
+    "TS2345": {
+      "count": 1
+    },
+    "TS2740": {
+      "count": 1
+    }
+  },
+  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
     "TS2345": {
       "count": 1
     },
@@ -1174,14 +1177,6 @@
       "count": 1
     },
     "TS2741": {
-      "count": 1
-    }
-  },
-  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
-    "TS2345": {
-      "count": 1
-    },
-    "TS2740": {
       "count": 1
     }
   }
