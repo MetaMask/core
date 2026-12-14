@@ -268,7 +268,11 @@ function formatAutorampRoute(
  * which token the stored route funds.
  */
 export class AutorampDestinationConflictError extends Error {
-  /** Id of the stored autoramp that blocked the create. */
+  /**
+   * Id of the open stored autoramp whose route differs from the request. The
+   * proxy refuses a second open route per wallet, so one of these blocked the
+   * create; a requested-fiat match is preferred when several differ.
+   */
   readonly existingAutorampId: string;
 
   /** Route of the stored autoramp, as far as the cursor knows it. */

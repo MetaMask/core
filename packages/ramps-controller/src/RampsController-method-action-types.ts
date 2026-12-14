@@ -459,12 +459,13 @@ export type RampsControllerAddAutorampAction = {
  * {@link getDefaultAutorampDestination} when the body has none.
  *
  * When the create returns HTTP 409 (conflict), the method refetches the
- * autoramp list and returns the route stored for the same customer, wallet
- * and `(fiat, destination)` route, or a route whose stored fiat or
- * destination is unknown. A candidate whose stored fiat or destination is
- * known and differs throws {@link AutorampDestinationConflictError}. When no
- * candidate is found for the wallet after a 409, an error is thrown with a
- * descriptive message.
+ * autoramp list and returns the open route stored for the same customer,
+ * wallet and `(fiat, destination)` route, or an open route whose stored fiat
+ * or destination is unknown. A rejected or cancelled row never resolves a
+ * 409. An open candidate whose stored fiat or destination is known and
+ * differs throws {@link AutorampDestinationConflictError}, preferring one on
+ * the requested fiat. When no candidate is found for the wallet after a 409,
+ * an error is thrown with a descriptive message.
  *
  * @param request - CreateAutoramp payload, including the source fiat.
  * @param options - Optional idempotency key forwarded when the body does
@@ -507,11 +508,11 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * A route the caller names with `sourceCurrency` and `destination` makes
  * "usable" mean a route for that `(fiat, destination)`: a stored route for
  * another fiat or token is not usable, while a stored route whose fiat or
- * destination is unknown is. When the caller names a route the cursor cannot
- * confirm yet, this lists autoramps once even without `refreshAutoramps`, so
- * rows persisted before the cursor carried the route can learn it. A route
- * the remote still omits is accepted, and the list is not fetched again for
- * it in this session.
+ * destination is unknown is. When no open route confirms the named route,
+ * this lists autoramps once even without `refreshAutoramps`, so rows
+ * persisted before the cursor carried the route can learn it. A failed or
+ * still-unsettled fetch falls back to the stored answer, and the list is not
+ * fetched again for it in this session.
  *
  * It does not sign, post a self-hosted address, create an autoramp, or start
  * KYC polling.

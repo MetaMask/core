@@ -27,7 +27,6 @@ import {
   applyAutorampRemoteStatus,
   AutorampDestinationConflictError,
   autorampRouteMatches,
-  AutorampStatus,
   createAutorampAccount,
   getDefaultAutorampDestination,
   isTerminalAutorampStatus,
@@ -4168,12 +4167,13 @@ export class RampsController extends BaseController<
    * {@link getDefaultAutorampDestination} when the body has none.
    *
    * When the create returns HTTP 409 (conflict), the method refetches the
-   * autoramp list and returns the route stored for the same customer, wallet
-   * and `(fiat, destination)` route, or a route whose stored fiat or
-   * destination is unknown. A candidate whose stored fiat or destination is
-   * known and differs throws {@link AutorampDestinationConflictError}. When no
-   * candidate is found for the wallet after a 409, an error is thrown with a
-   * descriptive message.
+   * autoramp list and returns the open route stored for the same customer,
+   * wallet and `(fiat, destination)` route, or an open route whose stored fiat
+   * or destination is unknown. A rejected or cancelled row never resolves a
+   * 409. An open candidate whose stored fiat or destination is known and
+   * differs throws {@link AutorampDestinationConflictError}, preferring one on
+   * the requested fiat. When no candidate is found for the wallet after a 409,
+   * an error is thrown with a descriptive message.
    *
    * @param request - CreateAutoramp payload, including the source fiat.
    * @param options - Optional idempotency key forwarded when the body does
@@ -4198,7 +4198,7 @@ export class RampsController extends BaseController<
         (fiatCode ? getDefaultAutorampDestination(fiatCode) : undefined),
     };
     const requestOptions =
-      fiatCode && walletAddress && requestedRoute.destination
+      fiatCode && walletAddress
         ? {
             ...options,
             idempotencyKey: buildAutorampIdempotencyKey(
@@ -4230,8 +4230,11 @@ export class RampsController extends BaseController<
         // the open route that serves the requested (fiat, destination).
         await this.#replaceAutorampCursorFromList();
 
+        // Only an open route can resolve a 409: a rejected or cancelled row
+        // never caused it, and returning one would report a closed route as
+        // the create's outcome.
         const match = walletAddress
-          ? this.#findMatchingAutorampForRoute(
+          ? this.#findUsableAutorampForRoute(
               walletAddress,
               requestedRoute.sourceCurrency,
               requestedRoute.destination,
@@ -4244,18 +4247,29 @@ export class RampsController extends BaseController<
 
         // An open route for this wallet is stored but its known fiat or
         // destination differs from the request, so returning it would report a
-        // route that funds another token as ready. A terminal row is skipped:
-        // a rejected or cancelled route cannot have caused the 409, so naming
-        // it would point the user at a closed route for the wrong fiat.
-        const conflicting = walletAddress
-          ? this.state.autoramps.find(
+        // route that funds another token as ready. The proxy refuses a second
+        // open route per wallet, so one of these blocked the create; prefer the
+        // one on the requested fiat, which is the route the user was shown.
+        const conflictingCandidates = walletAddress
+          ? this.state.autoramps.filter(
               (autoramp) =>
                 autoramp.walletAddress.trim().toLowerCase() ===
                   walletAddress.trim().toLowerCase() &&
                 !isTerminalAutorampStatus(autoramp.status) &&
                 !autorampRouteMatches(autoramp, requestedRoute),
             )
-          : undefined;
+          : [];
+        const conflicting =
+          conflictingCandidates.find((autoramp) => {
+            const storedFiat =
+              autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency;
+            return (
+              requestedRoute.sourceCurrency !== undefined &&
+              storedFiat !== undefined &&
+              storedFiat.trim().toLowerCase() ===
+                requestedRoute.sourceCurrency.trim().toLowerCase()
+            );
+          }) ?? conflictingCandidates[0];
         if (conflicting) {
           throw new AutorampDestinationConflictError({
             existingAutorampId: conflicting.id,
@@ -4531,11 +4545,11 @@ export class RampsController extends BaseController<
    * A route the caller names with `sourceCurrency` and `destination` makes
    * "usable" mean a route for that `(fiat, destination)`: a stored route for
    * another fiat or token is not usable, while a stored route whose fiat or
-   * destination is unknown is. When the caller names a route the cursor cannot
-   * confirm yet, this lists autoramps once even without `refreshAutoramps`, so
-   * rows persisted before the cursor carried the route can learn it. A route
-   * the remote still omits is accepted, and the list is not fetched again for
-   * it in this session.
+   * destination is unknown is. When no open route confirms the named route,
+   * this lists autoramps once even without `refreshAutoramps`, so rows
+   * persisted before the cursor carried the route can learn it. A failed or
+   * still-unsettled fetch falls back to the stored answer, and the list is not
+   * fetched again for it in this session.
    *
    * It does not sign, post a self-hosted address, create an autoramp, or start
    * KYC polling.
@@ -4684,23 +4698,25 @@ export class RampsController extends BaseController<
     }
 
     // A row persisted before the cursor carried its fiat and destination cannot
-    // confirm a route the caller named. Fetch the list once to learn it, even
-    // when the caller did not ask for a refresh, and accept a route the remote
-    // still omits. One attempt per session keeps a remote that never names the
-    // route from costing a GET on every hydration.
+    // confirm a route the caller named. When no open route confirms it, fetch
+    // the list once to learn it, even when the caller did not ask for a
+    // refresh, and accept a route the remote still omits. One attempt per
+    // session keeps a remote that never names the route from costing a GET on
+    // every hydration. The fetch is opportunistic, so a failure falls through
+    // to the stored answer rather than downgrading a usable route.
     if (
       !refreshAutoramps &&
       !this.#autorampRouteRefreshAttempted &&
-      this.#hasUsableAutorampWithUnknownRoute(
+      this.#settleStoredAutorampRoute(
         walletAddress,
         sourceCurrency,
         destination,
-      )
+      ) === 'unknown'
     ) {
       try {
         await this.#replaceAutorampCursorFromList();
       } catch {
-        return { ...snapshot, autorampStatus: 'retryable_failure' };
+        // Keep the cursor: an unknown route still matches the request.
       }
     }
 
@@ -4816,37 +4832,55 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Whether a usable autoramp for the wallet has a fiat or destination the
-   * caller named but the cursor does not know. Such a route may or may not
-   * serve the request, so it is worth one list fetch to find out.
+   * How far the open routes for a wallet settle a requested route:
+   *
+   * - `confirmed`: an open route names every requested field and serves the
+   *   request, so no list fetch can change the answer.
+   * - `unknown`: no open route confirms the request, and one leaves a requested
+   *   field unknown, so a list fetch may settle it.
+   * - `none`: the caller named no route, or nothing stored could be settled.
    *
    * @param walletAddress - Destination wallet address.
    * @param sourceCurrency - Requested source fiat, when the caller named one.
    * @param destination - Requested destination token and chain, when named.
-   * @returns Whether a refresh could settle a requested field.
+   * @returns Whether a stored route confirms the request, could be settled by a
+   * fetch, or neither.
    */
-  #hasUsableAutorampWithUnknownRoute(
+  #settleStoredAutorampRoute(
     walletAddress: string,
     sourceCurrency: string | undefined,
     destination: AutorampDestination | undefined,
-  ): boolean {
+  ): 'confirmed' | 'unknown' | 'none' {
     if (!sourceCurrency && !destination) {
-      return false;
+      return 'none';
     }
     const normalized = walletAddress.trim().toLowerCase();
-    return this.state.autoramps.some((autoramp) => {
+    let unknown = false;
+    for (const autoramp of this.state.autoramps) {
       if (
         autoramp.walletAddress.toLowerCase() !== normalized ||
         isTerminalAutorampStatus(autoramp.status)
       ) {
-        return false;
+        continue;
       }
-      const unknownFiat =
-        Boolean(sourceCurrency) &&
-        !(autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency);
-      const unknownDestination = Boolean(destination) && !autoramp.destination;
-      return unknownFiat || unknownDestination;
-    });
+      const storedFiat =
+        autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency;
+      const storedDestination = autoramp.destination;
+      if (
+        (!sourceCurrency || storedFiat) &&
+        (!destination || storedDestination) &&
+        autorampRouteMatches(autoramp, { sourceCurrency, destination })
+      ) {
+        return 'confirmed';
+      }
+      if (
+        (sourceCurrency && !storedFiat) ||
+        (destination && !storedDestination)
+      ) {
+        unknown = true;
+      }
+    }
+    return unknown ? 'unknown' : 'none';
   }
 
   /**
@@ -4872,51 +4906,6 @@ export class RampsController extends BaseController<
           !isTerminalAutorampStatus(autoramp.status) &&
           autorampRouteMatches(autoramp, { sourceCurrency, destination }),
       ) ?? null
-    );
-  }
-
-  /**
-   * Finds an autoramp that serves a route: the same wallet, and a stored fiat
-   * and destination that are unknown or match the request.
-   *
-   * Returns the first usable (non-terminal) match, or the most recently
-   * updated terminal autoramp if no usable match is found.
-   *
-   * @param walletAddress - Destination wallet address.
-   * @param sourceCurrency - Requested source fiat.
-   * @param destination - Requested destination token and chain.
-   * @returns The matching autoramp, or null when none is found.
-   */
-  #findMatchingAutorampForRoute(
-    walletAddress: string,
-    sourceCurrency: string | undefined,
-    destination: AutorampDestination | undefined,
-  ): AutorampAccount | null {
-    const normalizedWallet = walletAddress.trim().toLowerCase();
-
-    const candidates = this.state.autoramps.filter(
-      (autoramp) =>
-        autoramp.walletAddress.toLowerCase() === normalizedWallet &&
-        autorampRouteMatches(autoramp, { sourceCurrency, destination }),
-    );
-
-    if (candidates.length === 0) {
-      return null;
-    }
-
-    // Prefer a usable (non-terminal) autoramp
-    const usable = candidates.find(
-      (autoramp) =>
-        autoramp.status !== AutorampStatus.Rejected &&
-        autoramp.status !== AutorampStatus.Cancelled,
-    );
-    if (usable) {
-      return usable;
-    }
-
-    // Fall back to the most recently updated terminal autoramp
-    return candidates.reduce((latest, current) =>
-      current.updatedAt > latest.updatedAt ? current : latest,
     );
   }
 
