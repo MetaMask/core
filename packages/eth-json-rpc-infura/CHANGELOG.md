@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Honor `Retry-After` on rate-limited and retriable HTTP responses when using `createInfuraMiddleware` with a project ID. Requests fail if the server asks for more than 30 seconds between attempts ([#12128](https://github.com/MetaMask/core/issues/12128))
+- Honor `Retry-After` on rate-limited and retriable HTTP responses when using `createInfuraMiddleware` with a project ID. Requests fail if the server asks for more than 30 seconds between attempts ([#12158](https://github.com/MetaMask/core/pull/12158))
 
 ### Changed
 
