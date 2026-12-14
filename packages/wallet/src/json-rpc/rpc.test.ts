@@ -354,6 +354,44 @@ describe('connectProviderRpc', () => {
       });
     });
 
+    it('uses `getCapabilities` from the RPC options', async () => {
+      const capabilities = { '0x1': { atomic: { status: 'supported' } } };
+      const getCapabilities = vi.fn().mockResolvedValue(capabilities);
+      const { wallet, requestCaip } = await connect({ getCapabilities });
+      const [address] = await wallet.messenger.call(
+        'KeyringController:getAccounts',
+      );
+
+      const response = await requestCaip({
+        method: 'wallet_createSession',
+        params: {
+          optionalScopes: {
+            'eip155:1': {
+              methods: ['eth_chainId'],
+              notifications: [],
+              accounts: [`eip155:1:${address}`],
+            },
+          },
+        },
+      });
+
+      expect(getCapabilities).toHaveBeenCalledWith({
+        address: address.toLowerCase(),
+        chainIds: ['0x1'],
+      });
+
+      expect(response).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          sessionProperties: {
+            eip155Capabilities: { [address.toLowerCase()]: capabilities },
+          },
+          sessionScopes: expect.any(Object),
+        },
+      });
+    });
+
     it('partially revokes a session, keeping the remaining scopes', async () => {
       const { wallet, requestCaip } = await connect();
       const [address] = await wallet.messenger.call(

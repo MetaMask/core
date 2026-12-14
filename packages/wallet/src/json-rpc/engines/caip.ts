@@ -10,7 +10,7 @@ import {
   methodHandlers as multichainMethodHandlers,
 } from '@metamask/multichain-api-middleware';
 import { createPermissionMiddleware } from '@metamask/permission-controller';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
 
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import {
@@ -55,10 +55,16 @@ export function createCaipEngine({
   engine.push(
     createMethodMiddleware({
       handlers: multichainMethodHandlers,
-      messenger,
+      // TODO: Remove this cast. The handlers require actions from
+      // AccountTreeController, which is not yet part of the Wallet library, so
+      // the root messenger is not assignable to the expected messenger type.
+      // Consumers that leverage non-EVM must register the appropriate messenger actions.
+      messenger: messenger as unknown as NonNullable<
+        Parameters<typeof createMethodMiddleware>[0]['messenger']
+      >,
       hooks: {
-        // TODO
-        getCapabilities: async () => ({}),
+        getCapabilities: rpcOptions?.getCapabilities ??
+          (async (): Promise<Record<Hex, Record<string, Json>>> => ({})),
       },
     }),
   );

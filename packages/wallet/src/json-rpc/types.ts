@@ -2,13 +2,10 @@ import type { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import type {
   JsonRpcEngineV2,
   JsonRpcMiddleware,
-  MethodHandler,
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
 import type { SubjectType } from '@metamask/permission-controller';
-import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
-
-import type { DefaultActions } from '../initialization/defaults.js';
+import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
 
 export type MiddlewareContextValues = {
   networkClientId: string;
@@ -80,7 +77,23 @@ export type InjectedEngines = {
   postPermissions?: InjectedEngine;
 };
 
+export type GetCapabilities = (params: {
+  address: string;
+  /**
+   * The EVM chain IDs permitted by the session. Empty when none.
+   */
+  chainIds: Hex[];
+}) => Promise<Record<Hex, Record<string, Json>>>;
+
 export type RpcOptions = {
+  /**
+   * A function that returns the EIP-5792 capabilities of an account, keyed by
+   * chain ID. It is used by the Multichain/CAIP API, e.g. for
+   * `wallet_createSession` and `wallet_getSession`. Defaults to returning no
+   * capabilities.
+   */
+  getCapabilities?: GetCapabilities;
+
   /**
    * A function that creates additional engines for a connection. It is called
    * once per API (EIP-1193 and CAIP) for every connection, and the returned
