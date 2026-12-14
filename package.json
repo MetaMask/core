@@ -41,7 +41,7 @@
     "lint:misc": "oxfmt --ignore-path .gitignore",
     "lint:misc:check": "yarn lint:misc --check",
     "lint:oxlint": "oxlint",
-    "lint:tsc": "node --import ./scripts/resolver/register.ts scripts/lint-tsc.ts",
+    "lint:tsc": "tsc --build tsconfig.lint.json",
     "lint:tsc:check": "node --import ./scripts/resolver/register.ts scripts/lint-tsc.ts",
     "lint:tsc:clean": "yarn lint:tsc:only-clean && yarn lint:tsc",
     "lint:tsc:only-clean": "rimraf -g 'packages/*/.tsc-lint-cache' '.tsc-lint-cache'",
