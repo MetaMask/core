@@ -613,6 +613,55 @@ export type PerpsControllerSubmitLighterTransferAction = {
 };
 
 /**
+ * Build the pure Lighter L1 deposit descriptor for a USDC deposit,
+ * whichever provider is active, as long as Lighter is registered.
+ *
+ * @param params - The deposit request.
+ * @returns The descriptor the client submits.
+ * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ */
+export type PerpsControllerGetLighterDepositDescriptorAction = {
+  type: `PerpsController:getLighterDepositDescriptor`;
+  handler: PerpsController['getLighterDepositDescriptor'];
+};
+
+/**
+ * Build the pure required-asset descriptor for a Lighter USDC withdrawal.
+ *
+ * @param params - The withdrawal request.
+ * @returns The descriptor the client uses to reserve the source asset.
+ * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ */
+export type PerpsControllerGetLighterWithdrawRequiredAssetAction = {
+  type: `PerpsController:getLighterWithdrawRequiredAsset`;
+  handler: PerpsController['getLighterWithdrawRequiredAsset'];
+};
+
+/**
+ * Re-encode a Lighter deposit confirmation's calldata for a new amount.
+ *
+ * @param params - The confirmation state and the new amount.
+ * @returns Whether Lighter handling applied and the indexed updates.
+ * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ */
+export type PerpsControllerUpdateLighterDepositAmountAction = {
+  type: `PerpsController:updateLighterDepositAmount`;
+  handler: PerpsController['updateLighterDepositAmount'];
+};
+
+/**
+ * Whether a confirmation's nested calls create a new Lighter account.
+ *
+ * @param params - The confirmation's nested calls.
+ * @returns Whether the calls carry Lighter's L1 deposit selector.
+ * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+ */
+export type PerpsControllerIsLighterDepositCallAction = {
+  type: `PerpsController:isLighterDepositCall`;
+  handler: PerpsController['isLighterDepositCall'];
+};
+
+/**
  * Get current positions
  * Thin delegation to MarketDataService
  *
@@ -2064,6 +2113,10 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetWithdrawalProgressAction
   | PerpsControllerWithdrawAction
   | PerpsControllerSubmitLighterTransferAction
+  | PerpsControllerGetLighterDepositDescriptorAction
+  | PerpsControllerGetLighterWithdrawRequiredAssetAction
+  | PerpsControllerUpdateLighterDepositAmountAction
+  | PerpsControllerIsLighterDepositCallAction
   | PerpsControllerGetPositionsAction
   | PerpsControllerGetOrderFillsAction
   | PerpsControllerGetPendingManualRecoveriesAction

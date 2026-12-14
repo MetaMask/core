@@ -63,6 +63,7 @@ import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
 import { HyperLiquidProvider } from './providers/HyperLiquidProvider.js';
 import { isPerpsProviderType } from './routing/isPerpsProviderType.js';
+import { isLighterBuilderProvider } from './routing/isLighterBuilderProvider.js';
 import { resolveTradeConfigProviderKey } from './routing/resolveTradeConfigProviderKey.js';
 import { AccountService } from './services/AccountService.js';
 import { isMainAccountSignerReady } from './services/accountSigner.js';
@@ -124,6 +125,11 @@ import type {
   GetAccountSupportParams,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
+  ExchangeAccountStatusState,
+  LighterDepositAmountUpdateResult,
+  LighterDepositDescriptor,
+  LighterNestedCall,
+  LighterWithdrawRequiredAssetDescriptor,
   GetAvailableDexsParams,
   GetFundingParams,
   GetMarketDataWithPricesParams,
@@ -622,11 +628,29 @@ export type PerpsControllerState = {
     [provider: string]: {
       totalBalance: string; // Current total account value (cash + positions) in USD
       unrealizedPnl: string; // Current P&L from open positions in USD
+      /**
+       * Confirmed amount that can leave this venue to the user's external
+       * wallet, in USD. Absent until the venue's read confirmed it: loading,
+       * uninitialized, or failed reads never expose `'0'` — the entry is
+       * omitted until confirmed.
+       */
+      withdrawableBalance?: string;
       /** Legacy historical observation, absent from live account updates. */
       accountValue1dAgo?: string;
       lastUpdated: number; // Timestamp of last update
     };
   };
+
+  /**
+   * Per-venue account registration status, keyed by provider id.
+   * Non-persisted and scoped to the selected wallet and network; cleared on
+   * account switch, network change, and provider reset. Clients read it via
+   * plain Redux selectors instead of driving imperative RPC lookups with
+   * client-side retry loops.
+   */
+  exchangeAccountStatuses: Partial<
+    Record<PerpsProviderType, ExchangeAccountStatusState>
+  >;
 
   // Simple deposit state (transient, for UI feedback)
   depositInProgress: boolean;
@@ -832,6 +856,7 @@ export const getDefaultPerpsControllerState = (): PerpsControllerState => ({
   initializationAttempts: 0,
   accountState: null,
   perpsBalances: {},
+  exchangeAccountStatuses: {},
   depositInProgress: false,
   lastDepositResult: null,
   withdrawInProgress: false,
@@ -898,6 +923,12 @@ const metadata: StateMetadata<PerpsControllerState> = {
   perpsBalances: {
     includeInStateLogs: true,
     persist: true,
+    includeInDebugSnapshot: false,
+    usedInUi: true,
+  },
+  exchangeAccountStatuses: {
+    includeInStateLogs: true,
+    persist: false,
     includeInDebugSnapshot: false,
     usedInUi: true,
   },
@@ -1284,6 +1315,10 @@ const MESSENGER_EXPOSED_METHODS = [
   'getAccountState',
   'getAccountSupport',
   'getExchangeAccountStatus',
+  'getLighterDepositDescriptor',
+  'getLighterWithdrawRequiredAsset',
+  'updateLighterDepositAmount',
+  'isLighterDepositCall',
   'getActiveProvider',
   'getActiveProviderOrNull',
   'resolveWithdrawalRoute',
@@ -2310,7 +2345,7 @@ export class PerpsController extends BaseController<
       > | null,
     ): void => {
       this.#rewardsIntegrationService.resetRegisteredTradingAddresses();
-      this.#setSelectedTradingAddress(
+      this.setSelectedTradingAddress(
         switchedAccount === null
           ? null
           : switchedAccount?.address.toLowerCase(),
@@ -3216,6 +3251,7 @@ export class PerpsController extends BaseController<
           // The direct stream covers one venue only: entries persisted by the
           // aggregated session must not keep looking live.
           state.perpsBalances = {};
+          state.exchangeAccountStatuses = {};
         }
       });
       return;
@@ -3640,6 +3676,11 @@ export class PerpsController extends BaseController<
           state.initializationError = null;
         });
         this.#handAccessToProviders();
+
+        // Refresh confirmed per-venue balances for every registered venue,
+        // not only the active one (non-blocking; failures leave entries
+        // absent rather than reporting '0').
+        void this.refreshRegisteredVenueBalances();
 
         this.#debugLog('PerpsController: Providers initialized successfully', {
           providerCount: this.providers.size,
@@ -4301,13 +4342,93 @@ export class PerpsController extends BaseController<
   async getExchangeAccountStatus(
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus> {
+    return await this.#getExchangeAccountStatusWithState(params);
+  }
+
+  /**
+   * Check the selected wallet's venue registration once and record the
+   * transition in `exchangeAccountStatuses`.
+   *
+   * The named ID resolves against the provider registry before any state
+   * write, so an unknown or unregistered venue rejects with
+   * `PROVIDER_NOT_FOUND` without mutating state. Registration state is
+   * guarded by the selected wallet and lifecycle context, so a slow response
+   * from a previous wallet or network never overwrites current state.
+   *
+   * @param params - Explicit provider route.
+   * @returns Registration status and the account index when the venue has one.
+   */
+  async #getExchangeAccountStatusWithState(
+    params: GetExchangeAccountStatusParams,
+  ): Promise<ExchangeAccountStatus> {
+    const address = this.#reconcileSelectedTradingAddress();
+    const issuedContext = this.#getActionContext();
+    // Resolve the registered provider before any state write, so an unknown
+    // or unregistered providerId rejects with PROVIDER_NOT_FOUND without
+    // mutating state.
     const provider = await this.#awaitProviderLifecycleThen(() =>
       this.#selectRegisteredProvider(params.providerId),
     );
-    if (!provider.getExchangeAccountStatus) {
-      return { registered: true };
+    this.#writeExchangeAccountStatus(params.providerId, {
+      status: 'loading',
+      accountAddress: address ?? '',
+    });
+    try {
+      const result = provider.getExchangeAccountStatus
+        ? await provider.getExchangeAccountStatus(params)
+        : { registered: true };
+      if (issuedContext !== this.#getActionContext()) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+      }
+      this.#writeExchangeAccountStatus(params.providerId, {
+        status: 'ready',
+        accountAddress: address ?? '',
+        registered: result.registered,
+        ...(result.accountIndex === undefined
+          ? {}
+          : { accountIndex: result.accountIndex }),
+        updatedAt: Date.now(),
+      });
+      return result;
+    } catch (error) {
+      if (issuedContext !== this.#getActionContext()) {
+        // Interrupted by a wallet/network/route change: drop this read's
+        // own loading entry so it cannot linger for the new context. A
+        // newer read's entry (different address or a later transition) is
+        // left alone.
+        this.update((state) => {
+          const entry = state.exchangeAccountStatuses[params.providerId];
+          if (
+            entry?.status === 'loading' &&
+            entry.accountAddress === (address ?? '')
+          ) {
+            delete state.exchangeAccountStatuses[params.providerId];
+          }
+        });
+      } else {
+        this.#writeExchangeAccountStatus(params.providerId, {
+          status: 'error',
+          accountAddress: address ?? '',
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      throw error;
     }
-    return await provider.getExchangeAccountStatus(params);
+  }
+
+  /**
+   * Write one venue's registration-status transition into controller state.
+   *
+   * @param providerId - Venue whose status entry is written.
+   * @param status - The transitioned state to store.
+   */
+  #writeExchangeAccountStatus(
+    providerId: PerpsProviderType,
+    status: ExchangeAccountStatusState,
+  ): void {
+    this.update((state) => {
+      state.exchangeAccountStatuses[providerId] = status;
+    });
   }
 
   /**
@@ -6620,6 +6741,89 @@ export class PerpsController extends BaseController<
   }
 
   /**
+   * Resolve the registered Lighter provider for builder calls, handling
+   * in-flight initialization/reinitialization internally. Unknown or
+   * unregistered Lighter fails closed with `PROVIDER_NOT_FOUND`.
+   *
+   * @returns The registered Lighter provider with its builders.
+   */
+  async #getLighterBuilderProvider(): Promise<PerpsProvider> {
+    const issuedContext = this.#getActionContext();
+    const provider = await this.#awaitProviderLifecycleThen(() =>
+      this.#selectRegisteredProvider('lighter'),
+    );
+    if (issuedContext !== this.#getActionContext()) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+    }
+    if (!isLighterBuilderProvider(provider)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider;
+  }
+
+  /**
+   * Build the pure Lighter L1 deposit descriptor for a USDC deposit,
+   * whichever provider is active, as long as Lighter is registered.
+   *
+   * @param params - The deposit request.
+   * @returns The descriptor the client submits.
+   * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+   */
+  async getLighterDepositDescriptor(params: {
+    accountAddress: string;
+    amountUsdc: string;
+    accountExists: boolean;
+  }): Promise<LighterDepositDescriptor> {
+    const provider = await this.#getLighterBuilderProvider();
+    return await provider.getDepositDescriptor(params);
+  }
+
+  /**
+   * Build the pure required-asset descriptor for a Lighter USDC withdrawal.
+   *
+   * @param params - The withdrawal request.
+   * @returns The descriptor the client uses to reserve the source asset.
+   * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+   */
+  async getLighterWithdrawRequiredAsset(params: {
+    tokenAddress: string;
+    amountUsdc: string;
+  }): Promise<LighterWithdrawRequiredAssetDescriptor> {
+    const provider = await this.#getLighterBuilderProvider();
+    return await provider.getWithdrawRequiredAsset(params);
+  }
+
+  /**
+   * Re-encode a Lighter deposit confirmation's calldata for a new amount.
+   *
+   * @param params - The confirmation state and the new amount.
+   * @returns Whether Lighter handling applied and the indexed updates.
+   * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+   */
+  async updateLighterDepositAmount(params: {
+    accountAddress?: string;
+    amountUsdc: string;
+    nestedCalls: readonly LighterNestedCall[];
+  }): Promise<LighterDepositAmountUpdateResult> {
+    const provider = await this.#getLighterBuilderProvider();
+    return await provider.updateDepositAmount(params);
+  }
+
+  /**
+   * Whether a confirmation's nested calls create a new Lighter account.
+   *
+   * @param params - The confirmation's nested calls.
+   * @returns Whether the calls carry Lighter's L1 deposit selector.
+   * @throws When Lighter is not registered (`PROVIDER_NOT_FOUND`).
+   */
+  async isLighterDepositCall(params: {
+    nestedCalls: readonly LighterNestedCall[];
+  }): Promise<{ isDepositAccountCreation: boolean }> {
+    const provider = await this.#getLighterBuilderProvider();
+    return await provider.isDepositAccountCreation(params);
+  }
+
+  /**
    * Get current positions
    * Thin delegation to MarketDataService
    *
@@ -8672,6 +8876,7 @@ export class PerpsController extends BaseController<
         state.effectiveProvider = null;
         // The previous network's balances are not observations of this one.
         state.perpsBalances = {};
+        state.exchangeAccountStatuses = {};
       });
 
       const newNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
@@ -8851,6 +9056,7 @@ export class PerpsController extends BaseController<
         // The new selection streams a different venue set: persisted entries
         // from the previous topology must not keep looking live.
         state.perpsBalances = {};
+        state.exchangeAccountStatuses = {};
         state.initializationState = InitializationState.Uninitialized;
       });
 
@@ -10028,7 +10234,7 @@ export class PerpsController extends BaseController<
       accountId === undefined ||
       (address !== undefined && getCaipAccountAddress(accountId) === address)
     ) {
-      this.#setSelectedTradingAddress(address);
+      this.setSelectedTradingAddress(address);
     }
     return address;
   }
@@ -10039,7 +10245,7 @@ export class PerpsController extends BaseController<
    *
    * @param address - Resolved wallet address, or null for explicit deselection.
    */
-  #setSelectedTradingAddress(address: string | null | undefined): void {
+  protected setSelectedTradingAddress(address: string | null | undefined): void {
     const walletChanged =
       (this.#selectedTradingAddress ?? undefined) !== (address ?? undefined);
     this.#selectedTradingAddress = address;
@@ -10051,8 +10257,63 @@ export class PerpsController extends BaseController<
       this.update((state) => {
         state.accountState = null;
         state.perpsBalances = {};
+        state.exchangeAccountStatuses = {};
       });
+      // The new wallet's confirmed balances and registration states must
+      // populate immediately; the clear above removed the old wallet's.
+      void this.refreshRegisteredVenueBalances();
     }
+  }
+
+  /**
+   * Read one confirmed account snapshot per registered venue and write its
+   * `perpsBalances` entry — regardless of which exchange is active on Perps
+   * home. A failed or unconfirmed read removes the venue's entry instead of
+   * exposing a fabricated `'0'`, so clients only ever see confirmed values.
+   * Stale results from a previous wallet, network, or provider route are
+   * discarded by the action-context guard. The in-flight refresh is
+   * retained on `balanceRefreshPromise` for tests that must observe
+   * quiescence.
+   */
+  protected balanceRefreshPromise: Promise<void> | undefined;
+
+  refreshRegisteredVenueBalances(): Promise<void> {
+    const promise = this.#refreshRegisteredVenueBalances();
+    this.balanceRefreshPromise = promise;
+    return promise;
+  }
+
+  async #refreshRegisteredVenueBalances(): Promise<void> {
+    const issuedContext = this.#getActionContext();
+    const venueIds = Array.from(this.providers.keys());
+    await Promise.all(
+      venueIds.map(async (venueId) => {
+        try {
+          const accountState = await this.getAccountState({
+            providerId: venueId,
+          });
+          if (issuedContext !== this.#getActionContext()) {
+            return; // Stale read from a previous wallet/network/route.
+          }
+          this.update((state) => {
+            state.perpsBalances[venueId] = {
+              totalBalance: accountState.totalBalance,
+              unrealizedPnl: accountState.unrealizedPnl,
+              withdrawableBalance: accountState.withdrawableBalance,
+              lastUpdated: Date.now(),
+            };
+          });
+        } catch {
+          if (issuedContext !== this.#getActionContext()) {
+            return;
+          }
+          // Unconfirmed: drop the entry rather than report a live-looking 0.
+          this.update((state) => {
+            delete state.perpsBalances[venueId];
+          });
+        }
+      }),
+    );
   }
 
   /**
@@ -10124,11 +10385,20 @@ export class PerpsController extends BaseController<
                 const timestamp = Date.now();
                 const writeBalance = (
                   venueId: string,
-                  balance: Pick<AccountState, 'totalBalance' | 'unrealizedPnl'>,
+                  balance: Pick<
+                    AccountState,
+                    'totalBalance' | 'unrealizedPnl' | 'withdrawableBalance'
+                  >,
                 ): void => {
                   state.perpsBalances[venueId] = {
                     totalBalance: balance.totalBalance,
                     unrealizedPnl: balance.unrealizedPnl,
+                    // Confirmed only: an entry exists just when the venue's
+                    // balance read confirmed it, so clients never see a
+                    // fabricated '0' for loading or failed venues.
+                    ...(balance.withdrawableBalance === undefined
+                      ? {}
+                      : { withdrawableBalance: balance.withdrawableBalance }),
                     lastUpdated: timestamp,
                   };
                 };

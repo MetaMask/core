@@ -13,6 +13,12 @@ import type { PerpsErrorDetails } from '../errors.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { LighterProvider } from '../providers/LighterProvider.js';
 import type { HyperLiquidMarginTier } from '../utils/hyperLiquidPositionPreview.js';
+import type {
+  LighterDepositAmountUpdateResult,
+  LighterDepositDescriptor,
+  LighterNestedCall,
+  LighterWithdrawRequiredAssetDescriptor,
+} from './lighterDepositBuilders.js';
 import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
 import type { LighterSignerBridge } from './lighter-types.js';
 import type {
@@ -3976,6 +3982,40 @@ export type PerpsProvider = {
   ): Promise<ExchangeAccountStatus>;
 
   /**
+   * Build the venue's pure deposit descriptor (calls + required asset).
+   * Optional: only venues with L1 deposit calldata implement it.
+   */
+  getDepositDescriptor?(params: {
+    accountAddress: string;
+    amountUsdc: string;
+    accountExists: boolean;
+  }): Promise<LighterDepositDescriptor>;
+
+  /**
+   * Build the venue's pure withdraw required-asset descriptor. Optional.
+   */
+  getWithdrawRequiredAsset?(params: {
+    tokenAddress: string;
+    amountUsdc: string;
+  }): Promise<LighterWithdrawRequiredAssetDescriptor>;
+
+  /**
+   * Re-encode a deposit confirmation's calldata for a new amount. Optional.
+   */
+  updateDepositAmount?(params: {
+    accountAddress?: string;
+    amountUsdc: string;
+    nestedCalls: readonly LighterNestedCall[];
+  }): Promise<LighterDepositAmountUpdateResult>;
+
+  /**
+   * Whether the nested calls create a new venue account. Optional.
+   */
+  isDepositAccountCreation?(params: {
+    nestedCalls: readonly LighterNestedCall[];
+  }): Promise<{ isDepositAccountCreation: boolean }>;
+
+  /**
    * Return order capabilities for the provider/market route. Providers may
    * omit this hook; the controller then reports capabilities as unavailable.
    */
@@ -5429,3 +5469,17 @@ export type {
   PredictedFundingsResponse,
   SpotMetaResponse,
 } from './hyperliquid-types.js';
+
+export type {
+  ExchangeAccountStatusState,
+} from './exchangeAccountStatus.js';
+
+export type {
+  LighterCalldataUpdate,
+  LighterDepositAmountUpdateResult,
+  LighterDepositDescriptor,
+  LighterEvmCall,
+  LighterNestedCall,
+  LighterRequiredAsset,
+  LighterWithdrawRequiredAssetDescriptor,
+} from './lighterDepositBuilders.js';

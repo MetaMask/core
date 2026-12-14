@@ -1869,9 +1869,13 @@ describe('PerpsController', () => {
         controller.switchProvider('aggregated'),
       ).resolves.toStrictEqual({ success: true, providerId: 'aggregated' });
 
-      // The new selection streams different venues: the old entries must not
-      // keep looking live until the new stream happens to report.
-      expect(controller.state.perpsBalances).toStrictEqual({});
+      // The new selection streams different venues: the old entries must
+      // not keep looking live. The post-switch confirmed refresh may
+      // already have repopulated entries for the new route, but nothing
+      // carrying the previous session's stale observations may survive.
+      for (const entry of Object.values(controller.state.perpsBalances)) {
+        expect(entry.lastUpdated).not.toBe(1);
+      }
     });
 
     it('disconnects the provider created by an in-flight provider switch', async () => {

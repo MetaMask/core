@@ -128,6 +128,18 @@ import {
   toLighterInteger,
 } from '../constants/lighterConfig.js';
 import type { LighterIntegratorFeeEntry } from '../constants/lighterConfig.js';
+import type {
+  LighterDepositAmountUpdateResult,
+  LighterDepositDescriptor,
+  LighterNestedCall,
+  LighterWithdrawRequiredAssetDescriptor,
+} from '../types/lighterDepositBuilders.js';
+import {
+  buildLighterDepositDescriptor,
+  buildLighterWithdrawRequiredAsset,
+  isLighterDepositAccountCreation,
+  updateLighterDepositAmount,
+} from './lighter/depositBuilders.js';
 import {
   createHistoryReadError,
   createTpslLegReplaceUnsupportedError,
@@ -3291,6 +3303,61 @@ export class LighterProvider implements PerpsProvider {
     return accountIndex === null
       ? { registered: false }
       : { registered: true, accountIndex };
+  }
+
+  /**
+   * Build the pure L1 deposit descriptor for a Lighter USDC deposit.
+   *
+   * @param params - The deposit request.
+   * @returns The descriptor the client submits.
+   */
+  async getDepositDescriptor(params: {
+    accountAddress: string;
+    amountUsdc: string;
+    accountExists: boolean;
+  }): Promise<LighterDepositDescriptor> {
+    return buildLighterDepositDescriptor(params);
+  }
+
+  /**
+   * Build the pure required-asset descriptor for a Lighter USDC withdrawal.
+   *
+   * @param params - The withdrawal request.
+   * @returns The descriptor the client uses to reserve the source asset.
+   */
+  async getWithdrawRequiredAsset(params: {
+    tokenAddress: string;
+    amountUsdc: string;
+  }): Promise<LighterWithdrawRequiredAssetDescriptor> {
+    return buildLighterWithdrawRequiredAsset({
+      amountUsdc: params.amountUsdc,
+    });
+  }
+
+  /**
+   * Re-encode a Lighter deposit confirmation's calldata for a new amount.
+   *
+   * @param params - The confirmation state and the new amount.
+   * @returns Whether Lighter handling applied and the indexed updates.
+   */
+  async updateDepositAmount(params: {
+    accountAddress?: string;
+    amountUsdc: string;
+    nestedCalls: readonly LighterNestedCall[];
+  }): Promise<LighterDepositAmountUpdateResult> {
+    return updateLighterDepositAmount(params);
+  }
+
+  /**
+   * Whether nested calls create a new Lighter account (L1 deposit).
+   *
+   * @param params - The confirmation's nested calls.
+   * @returns Whether the calls carry Lighter's L1 deposit selector.
+   */
+  async isDepositAccountCreation(params: {
+    nestedCalls: readonly LighterNestedCall[];
+  }): Promise<{ isDepositAccountCreation: boolean }> {
+    return isLighterDepositAccountCreation(params);
   }
 
   /**

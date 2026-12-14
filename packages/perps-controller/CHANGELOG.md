@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Store confirmed per-venue `withdrawableBalance` in `PerpsControllerState.perpsBalances[venue]` and refresh every registered venue's confirmed balance regardless of which exchange is active on Perps home. Loading, uninitialized, or failed reads never expose `'0'` — the entry is absent until confirmed. Entries clear on account switch and network change.
+- Store per-venue account registration status in non-persisted `PerpsControllerState.exchangeAccountStatuses` (`loading` → `ready`/`error`, with `registered` and `accountIndex` when ready), scoped to the selected wallet and network, with in-flight initialization and reinitialization handled inside `getExchangeAccountStatus` — clients read via plain selectors and delete retry loops.
+- Add provider-owned Lighter L1 deposit and withdraw builders exposed through `PerpsController`: `getLighterDepositDescriptor` (discriminated-union `accountCreation`/`existingAccount` descriptor with exact `approve`/`deposit` calldata), `getLighterWithdrawRequiredAsset`, `updateLighterDepositAmount` (indexed calldata re-encoding), and `isLighterDepositCall`, plus public constants `LIGHTER_L1_USDC_ASSET_INDEX`, `LIGHTER_PERPS_ROUTE_TYPE`, `LIGHTER_USDC_DECIMALS`, `LIGHTER_FIRST_DEPOSIT_CAP_PERCENT`, `LIGHTER_USDC_ASSET_ID`, `LIGHTER_L1_DEPOSIT_SELECTOR`, and `ERC20_APPROVE_SELECTOR`. ABI encoding uses `@metamask/abi-utils`; requests to an unregistered Lighter venue fail closed with `PROVIDER_NOT_FOUND`.
 - Add optional `level` and `fingerprint` fields to the `PerpsLogger` error options, letting callers report at a lower severity and group related reports away from the default stack-trace grouping; consumers that do not forward the fields keep their existing behaviour. ([#12105](https://github.com/MetaMask/core/pull/12105))
 
 ### Changed

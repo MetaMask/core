@@ -88,6 +88,38 @@ export const LIGHTER_TX_TYPE_APPROVE_INTEGRATOR = 45;
 export const LIGHTER_USDC_ASSET_INDEX = 1;
 
 /**
+ * USDC asset index on the ZkLighter Ethereum L1 bridge contract. Distinct
+ * from the L2 collateral index {@link LIGHTER_USDC_ASSET_INDEX} (1): the L1
+ * `deposit(address,uint16,uint8,uint256)` call takes the bridge's own asset
+ * indexing, and encoding the L2 index there reverts on L1.
+ */
+export const LIGHTER_L1_USDC_ASSET_INDEX = 3;
+
+/** Perps route type passed to the ZkLighter L1 `deposit` call. */
+export const LIGHTER_PERPS_ROUTE_TYPE = 0;
+
+/** USDC base units per whole token (ERC-20 decimals on Ethereum mainnet). */
+export const LIGHTER_USDC_DECIMALS = 6;
+
+/**
+ * Share of the wallet's confirmed balance a first Lighter deposit may move
+ * (percent). The venue caps a first deposit at 90% of the source balance.
+ */
+export const LIGHTER_FIRST_DEPOSIT_CAP_PERCENT = 90;
+
+/**
+ * CAIP-19 asset identifier of Lighter's perps USDC balance, as MetaMask Pay
+ * treats it as a source asset for withdrawals and existing-account deposits.
+ */
+export const LIGHTER_USDC_ASSET_ID = 'lighter:mainnet/perps:usdc';
+
+/** ZkLighter L1 `deposit(address,uint16,uint8,uint256)` selector. */
+export const LIGHTER_L1_DEPOSIT_SELECTOR = '0x8a857083';
+
+/** ERC-20 `approve(address,uint256)` selector. */
+export const ERC20_APPROVE_SELECTOR = '0x095ea7b3';
+
+/**
  * Candle resolutions Lighter serves natively (subset of CandlePeriod values).
  */
 export const LIGHTER_SUPPORTED_RESOLUTIONS: ReadonlySet<string> = new Set([

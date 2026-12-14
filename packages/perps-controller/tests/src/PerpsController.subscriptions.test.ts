@@ -718,6 +718,7 @@ describe('PerpsController', () => {
       expect(controller.state.perpsBalances.hyperliquid).toStrictEqual({
         totalBalance: '100',
         unrealizedPnl: '0',
+        withdrawableBalance: '100',
         lastUpdated: expect.any(Number),
       });
     });
