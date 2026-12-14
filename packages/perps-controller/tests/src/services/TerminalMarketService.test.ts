@@ -2165,7 +2165,9 @@ describe('TerminalMarketService', () => {
       service.logError(new TypeError('Failed to fetch'), 'getMarkets');
 
       const [, options] = (mockDeps.logger.error as Mock).mock
-        .calls[0] as Parameters<Mocked<PerpsPlatformDependencies>['logger']['error']>;
+        .calls[0] as Parameters<
+        Mocked<PerpsPlatformDependencies>['logger']['error']
+      >;
       expect(options?.context?.data).not.toHaveProperty(
         'msSinceLastSuccessfulFetch',
       );
@@ -2196,7 +2198,9 @@ describe('TerminalMarketService', () => {
         expect.anything(),
       );
       const [, options] = (mockDeps.logger.error as Mock).mock
-        .calls[0] as Parameters<Mocked<PerpsPlatformDependencies>['logger']['error']>;
+        .calls[0] as Parameters<
+        Mocked<PerpsPlatformDependencies>['logger']['error']
+      >;
       expect(options?.level).toBeUndefined();
       expect(options).not.toHaveProperty('fingerprint');
       expect(mockDeps.debugLogger.log).not.toHaveBeenCalled();
