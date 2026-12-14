@@ -47,8 +47,16 @@ export function initialize(options: InitializeOptions): DefaultInstances {
     (config) => config.name,
   );
 
+  const { accountsController, ...otherDefaultConfigurations } =
+    defaultConfigurations;
+  // AccountTreeController reads AccountsController during construction. Module
+  // namespace exports are ordered by name, not by their order in the source.
+  const orderedDefaults = [
+    accountsController,
+    ...Object.values(otherDefaultConfigurations),
+  ];
   const configurationEntries = initializationConfigurations.concat(
-    Object.values(defaultConfigurations).filter(
+    orderedDefaults.filter(
       (config) => !overriddenConfiguration.includes(config.name),
     ),
   );
