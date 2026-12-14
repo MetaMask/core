@@ -11012,7 +11012,7 @@ describe('RampsController', () => {
       });
     });
 
-    it('handles 409 conflict and matches autoramp despite different source currency', async () => {
+    it('handles 409 conflict and matches a stored route-unknown autoramp', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
           'NeoBankService:getCustomer',
@@ -12929,6 +12929,60 @@ describe('RampsController', () => {
       });
     });
 
+    it('settles a request that names only its fiat', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          sourceCurrency: 'EUR',
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('settles a request that names only its destination', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
     it('does not fetch the list when a stored route already confirms the request', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         const handlers = registerKycHandlers(rootMessenger);
@@ -13054,6 +13108,57 @@ describe('RampsController', () => {
         );
 
         expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('shares one list fetch between overlapping hydrations for two wallets', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const rows = [
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+          },
+          {
+            id: 'autoramp-2',
+            customerId: 'customer-1',
+            walletAddress: '0xDeF',
+            status: AutorampStatus.Approved,
+          },
+        ];
+        for (const row of rows) {
+          controller.addAutoramp(row);
+        }
+        let releaseList: (value: unknown[]) => void = () => undefined;
+        const list = new Promise<unknown[]>((resolve) => {
+          releaseList = resolve;
+        });
+        handlers.getAutoramps.mockReturnValue(list);
+
+        const first = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        const second = controller.hydrateVbaOnboarding({
+          walletAddress: '0xdef',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        releaseList(rows);
+
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
+        expect(await Promise.all([first, second])).toStrictEqual([
+          expected,
+          expected,
+        ]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
       });
     });
 

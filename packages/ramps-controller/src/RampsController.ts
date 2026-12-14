@@ -1718,6 +1718,13 @@ export class RampsController extends BaseController<
   readonly #autorampRouteRefreshAttempted = new Set<string>();
 
   /**
+   * In-flight autoramp list fetch and apply. Callers share it so two
+   * hydrations starting at once replace the cursor once, instead of each
+   * applying a list that can be missing a row the other just learned.
+   */
+  #autorampListReplace: Promise<void> | null = null;
+
+  /**
    * In-flight `refreshAutorampTransactions` calls, keyed by autoramp id.
    * Concurrent refreshes for one autoramp share one request.
    */
@@ -4912,8 +4919,26 @@ export class RampsController extends BaseController<
   /**
    * Replaces the autoramp cursor from `GET /neobank/autoramps` and records
    * `vbaAutorampListFetchedAt` only after that GET succeeds.
+   *
+   * A second caller joining while the fetch is in flight shares it.
+   *
+   * @returns Resolves once the shared fetch and cursor replace finish.
    */
   async #replaceAutorampCursorFromList(): Promise<void> {
+    this.#autorampListReplace ??= this.#fetchAndReplaceAutorampCursor().finally(
+      () => {
+        this.#autorampListReplace = null;
+      },
+    );
+    return await this.#autorampListReplace;
+  }
+
+  /**
+   * Fetches the autoramp list and replaces the cursor with it.
+   *
+   * @returns Resolves once the cursor holds the fetched list.
+   */
+  async #fetchAndReplaceAutorampCursor(): Promise<void> {
     const remoteAutoramps = await this.messenger.call(
       'NeoBankService:getAutoramps',
     );
