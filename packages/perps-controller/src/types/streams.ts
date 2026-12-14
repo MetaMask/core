@@ -1,21 +1,17 @@
 import type { CaipAccountId, Hex } from '@metamask/utils';
 
 import type { CandlePeriod, TimeDuration } from '../constants/chartConfig.js';
+import type { AccountAggregateMetadata, AccountState } from './account.js';
+import type { ChaseOrderLists, TwapOrder } from './advancedOrders.js';
+import type { FeeCalculationResult, PerpsMarketMeta } from './index.js';
+import type { Order, OrderFill } from './orders.js';
+import type { CandleData, OrderType } from './perps-types.js';
+import type { Position } from './positions.js';
+import type { PerpsProviderType } from './provider.js';
 import type {
-  AccountAggregateMetadata,
-  AccountState,
-  ChaseOrderLists,
-  FeeCalculationResult,
   GetMarginAdjustmentLimitsParams,
   MarginAdjustmentLimits,
-  Order,
-  OrderFill,
-  PerpsMarketMeta,
-  Position,
-  TwapOrder,
-} from './index.js';
-import type { CandleData, OrderType } from './perps-types.js';
-import type { PerpsProviderType } from './provider.js';
+} from './risk.js';
 
 /**
  * Connection states for WebSocket management.

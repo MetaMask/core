@@ -315,7 +315,7 @@ In aggregated mode with more than one venue, the top-level balance fields are de
 
 Clients read `withdrawableBalance` without branching on provider; no client-side spot to perps sweep happens. `hyperLiquidModeFoldsSpot` folds spot into collateral for `unifiedAccount` and `portfolioMargin` only. An unknown mode does not fold.
 
-Code: `src/types/index.ts` `AccountState`, `CrossMarginSummary`, `PerpsProviderAccountStateEntry`, `AccountAggregateMetadata`; `src/utils/accountAggregation.ts` `buildAggregatedAccountState`, `getAccountAggregateMetadata`, `aggregateAccountTotals`; `src/utils/hyperLiquidAdapter.ts` `adaptAccountStateFromSDK`; `src/utils/accountUtils.ts` `addSpotBalanceToAccountState`, `aggregateAccountStates`, `getCrossMarginSpotCollateral`; `src/types/hyperliquid-types.ts` `HyperLiquidAbstractionMode`, `hyperLiquidModeFoldsSpot`.
+Code: `src/types/account.ts` `AccountState`, `CrossMarginSummary`, `PerpsProviderAccountStateEntry`, `AccountAggregateMetadata`; `src/utils/accountAggregation.ts` `buildAggregatedAccountState`, `getAccountAggregateMetadata`, `aggregateAccountTotals`; `src/utils/hyperLiquidAdapter.ts` `adaptAccountStateFromSDK`; `src/utils/accountUtils.ts` `addSpotBalanceToAccountState`, `aggregateAccountStates`, `getCrossMarginSpotCollateral`; `src/types/hyperliquid-types.ts` `HyperLiquidAbstractionMode`, `hyperLiquidModeFoldsSpot`.
 
 ## Errors
 
