@@ -11,19 +11,23 @@ import type { QueryFunctionContext } from '@tanstack/query-core';
 
 import type { ConfigRegistryApiServiceMethodActions } from './config-registry-api-service-method-action-types.js';
 import type {
+  FetchChinaEndpointMapResult,
   FetchConfigOptions,
   FetchConfigResult,
   FetchEventsConfigResult,
+  RegistryChinaEndpointMapApiResponse,
   RegistryConfigApiResponse,
   RegistryEventsConfigApiResponse,
 } from './types.js';
 import {
+  FetchChinaEndpointMapResultStruct,
   FetchConfigResultStruct,
   FetchEventsConfigResultStruct,
 } from './types.js';
 
 const NETWORKS_ENDPOINT_PATH = '/config/networks';
 const EVENTS_CONFIG_ENDPOINT_PATH = '/config/events-config';
+const CHINA_ENDPOINT_MAP_ENDPOINT_PATH = '/config/endpoint-map/china';
 
 export enum ConfigRegistryApiEnv {
   DEV = 'dev',
@@ -39,7 +43,11 @@ export const serviceName = 'ConfigRegistryApiService';
 
 // === MESSENGER ===
 
-const MESSENGER_EXPOSED_METHODS = ['fetchConfig', 'fetchEventsConfig'] as const;
+const MESSENGER_EXPOSED_METHODS = [
+  'fetchConfig',
+  'fetchEventsConfig',
+  'fetchChinaEndpointMap',
+] as const;
 
 /**
  * Invalidates cached queries for {@link ConfigRegistryApiService}.
@@ -134,6 +142,8 @@ export class ConfigRegistryApiService extends BaseDataService<
 
   readonly #eventsConfigUrl: string;
 
+  readonly #chinaEndpointMapUrl: string;
+
   readonly #fetch: typeof fetch;
 
   /**
@@ -162,6 +172,10 @@ export class ConfigRegistryApiService extends BaseDataService<
       env,
       EVENTS_CONFIG_ENDPOINT_PATH,
     );
+    this.#chinaEndpointMapUrl = getConfigRegistryUrl(
+      env,
+      CHINA_ENDPOINT_MAP_ENDPOINT_PATH,
+    );
     this.#fetch = customFetch;
 
     this.messenger.registerMethodActionHandlers(
@@ -181,7 +195,7 @@ export class ConfigRegistryApiService extends BaseDataService<
       headers['If-None-Match'] = options.etag;
     }
 
-    return this.fetchQuery({
+    return await this.fetchQuery({
       queryKey: [`${this.name}:fetchConfig`],
       staleTime: 0,
       responseStruct: FetchConfigResultStruct,
@@ -225,7 +239,7 @@ export class ConfigRegistryApiService extends BaseDataService<
       headers['If-None-Match'] = options.etag;
     }
 
-    return this.fetchQuery({
+    return await this.fetchQuery({
       queryKey: [`${this.name}:fetchEventsConfig`],
       staleTime: 0,
       responseStruct: FetchEventsConfigResultStruct,
@@ -254,6 +268,53 @@ export class ConfigRegistryApiService extends BaseDataService<
           etag,
           // Casting to satisfy linter, the struct will validate this is actually true.
           data: (await res.json()) as RegistryEventsConfigApiResponse,
+        };
+      },
+    });
+  }
+
+  async fetchChinaEndpointMap(
+    options: FetchConfigOptions = {},
+  ): Promise<FetchChinaEndpointMapResult> {
+    const headers: HeadersInit = {
+      'Cache-Control': 'no-cache',
+    };
+
+    if (options.etag) {
+      headers['If-None-Match'] = options.etag;
+    }
+
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchChinaEndpointMap`],
+      staleTime: 0,
+      responseStruct: FetchChinaEndpointMapResultStruct,
+      queryFn: async ({
+        client,
+        queryKey,
+      }: QueryFunctionContext<
+        [string]
+      >): Promise<FetchChinaEndpointMapResult> => {
+        const res = await this.#fetch(this.#chinaEndpointMapUrl, { headers });
+        const etag = res.headers.get('ETag');
+
+        if (res.status === 304) {
+          const previous =
+            client.getQueryData<FetchChinaEndpointMapResult>(queryKey);
+          return { modified: false, etag, data: previous?.data ?? null };
+        }
+
+        if (!res.ok) {
+          throw new HttpError(
+            res.status,
+            `Failed to fetch China endpoint map: ${res.status} ${res.statusText}`,
+          );
+        }
+
+        return {
+          modified: true,
+          etag,
+          // Casting to satisfy linter, the struct will validate this is actually true.
+          data: (await res.json()) as RegistryChinaEndpointMapApiResponse,
         };
       },
     });

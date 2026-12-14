@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createMockNetworkConfig } from '../tests/helpers.js';
 import { ConfigRegistryControllerState } from './ConfigRegistryController.js';
 import {
+  selectChinaEndpointMap,
   selectEvmAutoEnabledNetworksChainIds,
   selectFeaturedNetworks,
   selectNetworks,
@@ -179,6 +180,41 @@ describe('selectors', () => {
 
       expect(second).toBe(first);
       expect(third).toBe(first);
+    });
+  });
+
+  describe('selectChinaEndpointMap', () => {
+    it('returns the China endpoint map when present', () => {
+      const chinaEndpointMap = {
+        schemaVersion: '1.0.0',
+        region: 'china',
+        enabled: true,
+        hosts: {
+          'portfolio.api.cx.metamask.io': {
+            host: 'portfolio-api.din.dev',
+            enabled: true,
+          },
+        },
+      };
+      const state: ConfigRegistryControllerState = {
+        configs: { networks: {}, chinaEndpointMap },
+        version: '1.0.0',
+        lastFetched: 1,
+        etag: null,
+      };
+
+      expect(selectChinaEndpointMap(state)).toStrictEqual(chinaEndpointMap);
+    });
+
+    it('returns null when chinaEndpointMap is missing', () => {
+      const state: ConfigRegistryControllerState = {
+        configs: { networks: {} },
+        version: '1.0.0',
+        lastFetched: 1,
+        etag: null,
+      };
+
+      expect(selectChinaEndpointMap(state)).toBeNull();
     });
   });
 });

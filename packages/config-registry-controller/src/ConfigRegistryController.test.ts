@@ -56,6 +56,7 @@ function getConfigRegistryControllerMessenger(): {
       'RemoteFeatureFlagController:getState',
       'ConfigRegistryApiService:fetchConfig',
       'ConfigRegistryApiService:fetchEventsConfig',
+      'ConfigRegistryApiService:fetchChinaEndpointMap',
       'KeyringController:getState',
     ],
     events: [
@@ -134,7 +135,12 @@ async function withController<ReturnValue>(
 
   rootMessenger.registerActionHandler(
     'ConfigRegistryApiService:fetchEventsConfig',
-    vi.fn().mockResolvedValue({ modified: false }),
+    vi.fn().mockResolvedValue({ modified: false, etag: null, data: null }),
+  );
+
+  rootMessenger.registerActionHandler(
+    'ConfigRegistryApiService:fetchChinaEndpointMap',
+    vi.fn().mockResolvedValue({ modified: false, etag: null, data: null }),
   );
 
   const mockRemoteFeatureFlagGetState = vi.fn().mockReturnValue({
@@ -184,11 +190,12 @@ describe('ConfigRegistryController', () => {
     it('sets default state', async () => {
       await withController(({ controller }) => {
         expect(controller.state).toStrictEqual({
-          configs: { networks: {}, eventsConfig: null },
+          configs: { networks: {}, eventsConfig: null, chinaEndpointMap: null },
           version: null,
           lastFetched: null,
           etag: null,
           eventsConfigEtag: null,
+          chinaEndpointMapEtag: null,
         });
       });
     });
@@ -235,6 +242,7 @@ describe('ConfigRegistryController', () => {
           expect(controller.state.configs).toStrictEqual({
             networks: MOCK_FALLBACK_CONFIG,
             eventsConfig: null,
+            chinaEndpointMap: null,
           });
         },
       );
@@ -302,6 +310,7 @@ describe('ConfigRegistryController', () => {
           expect(controller.state.configs).toStrictEqual({
             networks: MOCK_FALLBACK_CONFIG,
             eventsConfig: null,
+            chinaEndpointMap: null,
           });
         },
       );
@@ -366,6 +375,7 @@ describe('ConfigRegistryController', () => {
           expect(controller.state.configs).toStrictEqual({
             networks: MOCK_FALLBACK_CONFIG,
             eventsConfig: null,
+            chinaEndpointMap: null,
           });
         },
       );
@@ -706,6 +716,7 @@ describe('ConfigRegistryController', () => {
           expect(controller.state.configs).toStrictEqual({
             networks: MOCK_FALLBACK_CONFIG,
             eventsConfig: null,
+            chinaEndpointMap: null,
           });
         },
       );
@@ -744,6 +755,7 @@ describe('ConfigRegistryController', () => {
           expect(controller.state.configs).toStrictEqual({
             networks: MOCK_FALLBACK_CONFIG,
             eventsConfig: null,
+            chinaEndpointMap: null,
           });
         },
       );
@@ -989,6 +1001,91 @@ describe('ConfigRegistryController', () => {
           expect(rootMessenger.captureException).toHaveBeenCalledWith(
             expect.objectContaining({ message: 'string error' }),
           );
+        },
+      );
+    });
+
+    it('fetches and stores China endpoint map when polling', async () => {
+      const mockChinaEndpointMap = {
+        schemaVersion: '1.0.0',
+        version: 'sha-china-1',
+        timestamp: 1761829548000,
+        region: 'china',
+        enabled: true,
+        hosts: {
+          'portfolio.api.cx.metamask.io': {
+            host: 'portfolio-api.din.dev',
+            enabled: true,
+          },
+        },
+        suffixRules: [],
+      };
+
+      await withController(
+        async ({
+          controller,
+          rootMessenger,
+          mockRemoteFeatureFlagGetState,
+        }) => {
+          mockRemoteFeatureFlagGetState.mockReturnValue({
+            remoteFeatureFlags: { configRegistryApiEnabled: true },
+            cacheTimestamp: Date.now(),
+          });
+
+          rootMessenger.unregisterActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+          );
+          rootMessenger.registerActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+            vi.fn().mockResolvedValue({
+              modified: true,
+              data: { data: mockChinaEndpointMap },
+              etag: '"china-etag-1"',
+            }),
+          );
+
+          rootMessenger.call('ConfigRegistryController:startPolling', null);
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(controller.state.configs.chinaEndpointMap).toStrictEqual(
+            mockChinaEndpointMap,
+          );
+          expect(controller.state.chinaEndpointMapEtag).toBe('"china-etag-1"');
+        },
+      );
+    });
+
+    it('captures exception when China endpoint map fetch fails', async () => {
+      await withController(
+        async ({
+          controller,
+          rootMessenger,
+          mockRemoteFeatureFlagGetState,
+        }) => {
+          mockRemoteFeatureFlagGetState.mockReturnValue({
+            remoteFeatureFlags: { configRegistryApiEnabled: true },
+            cacheTimestamp: Date.now(),
+          });
+
+          rootMessenger.unregisterActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+          );
+          rootMessenger.registerActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+            vi
+              .fn()
+              .mockRejectedValue(new Error('China endpoint map fetch failed')),
+          );
+
+          rootMessenger.call('ConfigRegistryController:startPolling', null);
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(rootMessenger.captureException).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message: 'China endpoint map fetch failed',
+            }),
+          );
+          expect(controller.state.configs.chinaEndpointMap).toBeNull();
         },
       );
     });

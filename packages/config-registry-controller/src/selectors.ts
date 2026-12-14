@@ -2,7 +2,10 @@ import { CaipChainId, KnownCaipNamespace } from '@metamask/utils';
 import { createSelector } from 'reselect';
 
 import { filterNetworks } from './config-registry-api-service/filters.js';
-import type { RegistryNetworkConfig } from './config-registry-api-service/types.js';
+import type {
+  RegistryChinaEndpointMap,
+  RegistryNetworkConfig,
+} from './config-registry-api-service/types.js';
 import type { ConfigRegistryControllerState } from './ConfigRegistryController.js';
 
 /**
@@ -14,6 +17,16 @@ import type { ConfigRegistryControllerState } from './ConfigRegistryController.j
 export const selectNetworks = (
   state: ConfigRegistryControllerState,
 ): Record<string, RegistryNetworkConfig> => state.configs.networks;
+
+/**
+ * Selector to get the regional China endpoint map from the controller state.
+ *
+ * @param state - The ConfigRegistryController state
+ * @returns The China endpoint map if fetched, otherwise `null`
+ */
+export const selectChinaEndpointMap = (
+  state: ConfigRegistryControllerState,
+): RegistryChinaEndpointMap | null => state.configs.chinaEndpointMap ?? null;
 
 /**
  * Selector to get featured, active, non-testnet networks.

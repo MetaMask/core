@@ -15,10 +15,12 @@ import type { RemoteFeatureFlagControllerStateChangeEvent } from '@metamask/remo
 import { CaipChainId, Duration, inMilliseconds, Json } from '@metamask/utils';
 
 import type {
+  ConfigRegistryApiServiceFetchChinaEndpointMapAction,
   ConfigRegistryApiServiceFetchConfigAction,
   ConfigRegistryApiServiceFetchEventsConfigAction,
 } from './config-registry-api-service/config-registry-api-service-method-action-types.js';
 import type {
+  RegistryChinaEndpointMap,
   RegistryEventsConfig,
   RegistryNetworkConfig,
 } from './config-registry-api-service/types.js';
@@ -44,6 +46,7 @@ export type ConfigRegistryControllerState = {
   configs: {
     networks: Record<CaipChainId, RegistryNetworkConfig>;
     eventsConfig?: RegistryEventsConfig | null;
+    chinaEndpointMap?: RegistryChinaEndpointMap | null;
   };
   /**
    * Semantic version string of the configuration data from the API.
@@ -70,6 +73,10 @@ export type ConfigRegistryControllerState = {
    * HTTP entity tag (ETag) for the events-config endpoint cache validation.
    */
   eventsConfigEtag?: string | null;
+  /**
+   * HTTP entity tag (ETag) for the China endpoint-map cache validation.
+   */
+  chinaEndpointMapEtag?: string | null;
 };
 
 const stateMetadata = {
@@ -98,6 +105,12 @@ const stateMetadata = {
     usedInUi: false,
   },
   eventsConfigEtag: {
+    persist: true,
+    includeInStateLogs: false,
+    includeInDebugSnapshot: false,
+    usedInUi: false,
+  },
+  chinaEndpointMapEtag: {
     persist: true,
     includeInStateLogs: false,
     includeInDebugSnapshot: false,
@@ -148,7 +161,8 @@ type AllowedActions =
   | KeyringControllerGetStateAction
   | RemoteFeatureFlagControllerGetStateAction
   | ConfigRegistryApiServiceFetchConfigAction
-  | ConfigRegistryApiServiceFetchEventsConfigAction;
+  | ConfigRegistryApiServiceFetchEventsConfigAction
+  | ConfigRegistryApiServiceFetchChinaEndpointMapAction;
 
 /**
  * Events that {@link ConfigRegistryControllerMessenger} exposes to other consumers.
@@ -212,11 +226,13 @@ export class ConfigRegistryController extends StaticIntervalPollingController<nu
         configs: {
           networks: state.configs?.networks ?? { ...fallbackConfig },
           eventsConfig: state.configs?.eventsConfig ?? null,
+          chinaEndpointMap: state.configs?.chinaEndpointMap ?? null,
         },
         version: state.version ?? null,
         lastFetched: state.lastFetched ?? null,
         etag: state.etag ?? null,
         eventsConfigEtag: state.eventsConfigEtag ?? null,
+        chinaEndpointMapEtag: state.chinaEndpointMapEtag ?? null,
       },
     });
 
@@ -242,7 +258,11 @@ export class ConfigRegistryController extends StaticIntervalPollingController<nu
   }
 
   async _executePoll(_input: null): Promise<void> {
-    await Promise.all([this.#fetchNetworksConfig(), this.#fetchEventsConfig()]);
+    await Promise.all([
+      this.#fetchNetworksConfig(),
+      this.#fetchEventsConfig(),
+      this.#fetchChinaEndpointMap(),
+    ]);
   }
 
   async #fetchNetworksConfig(): Promise<void> {
@@ -307,6 +327,36 @@ export class ConfigRegistryController extends StaticIntervalPollingController<nu
       this.update((state) => {
         state.configs.eventsConfig = result.data.data;
         state.eventsConfigEtag = result.etag;
+      });
+    } catch (error) {
+      const errorInstance =
+        error instanceof Error ? error : new Error(String(error));
+
+      this.messenger.captureException?.(errorInstance);
+    }
+  }
+
+  async #fetchChinaEndpointMap(): Promise<void> {
+    try {
+      const result = await this.messenger.call(
+        'ConfigRegistryApiService:fetchChinaEndpointMap',
+        {
+          etag: this.state.chinaEndpointMapEtag ?? undefined,
+        },
+      );
+
+      if (!result.modified) {
+        if (result.etag !== null) {
+          this.update((state) => {
+            state.chinaEndpointMapEtag = result.etag;
+          });
+        }
+        return;
+      }
+
+      this.update((state) => {
+        state.configs.chinaEndpointMap = result.data.data;
+        state.chinaEndpointMapEtag = result.etag;
       });
     } catch (error) {
       const errorInstance =
