@@ -500,7 +500,9 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * The read uses the persisted KYC session. `refreshKyc` performs one
  * session-status GET when a session id is already stored and `finalStatus`
  * is not terminal. `refreshAutoramps` lists autoramps when KYC is approved,
- * unless this wallet already has a usable route. An approved session with no
+ * unless a stored route already confirms the requested route. A route whose
+ * fiat or destination is unknown does not confirm a requested fiat or
+ * destination, so it never skips a refresh. An approved session with no
  * usable autoramp returns `needs_wallet_registration` or
  * `needs_source_currency` only when
  * `GET /neobank/customers/{external_id}/external` reports
@@ -510,10 +512,11 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * "usable" mean a route for that `(fiat, destination)`: a stored route for
  * another fiat or token is not usable, while a stored route whose fiat or
  * destination is unknown is. When an open route leaves a requested fiat or
- * destination unknown, this lists autoramps once even without
- * `refreshAutoramps`, so rows persisted before the cursor carried the route
- * can learn it. A failed or still-unsettled fetch falls back to the stored
- * answer, and the list is not fetched again for that wallet in this session.
+ * destination unknown, this lists autoramps so rows persisted before the
+ * cursor carried the route can learn it: once per wallet per session without
+ * `refreshAutoramps`, and on every call with it, since the refresh was asked
+ * for. A failed or still-unsettled fetch falls back to the stored answer, and
+ * an unrequested list is not fetched again for that wallet in this session.
  *
  * It does not sign, post a self-hosted address, create an autoramp, or start
  * KYC polling.
@@ -527,8 +530,8 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * non-terminal persisted session. A failed GET keeps that session. Defaults
  * to false.
  * @param params.refreshAutoramps - When true, replace the autoramp cursor
- * from `GET /neobank/autoramps` unless a usable route is already stored.
- * Defaults to false.
+ * from `GET /neobank/autoramps` unless a stored route already confirms the
+ * requested route. Defaults to false.
  * @param params.sourceCurrency - Fiat code the usable route must serve. When
  * absent, any stored fiat matches.
  * @param params.destination - Token and chain the usable route must fund.

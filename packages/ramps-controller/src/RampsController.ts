@@ -4550,7 +4550,9 @@ export class RampsController extends BaseController<
    * The read uses the persisted KYC session. `refreshKyc` performs one
    * session-status GET when a session id is already stored and `finalStatus`
    * is not terminal. `refreshAutoramps` lists autoramps when KYC is approved,
-   * unless this wallet already has a usable route. An approved session with no
+   * unless a stored route already confirms the requested route. A route whose
+   * fiat or destination is unknown does not confirm a requested fiat or
+   * destination, so it never skips a refresh. An approved session with no
    * usable autoramp returns `needs_wallet_registration` or
    * `needs_source_currency` only when
    * `GET /neobank/customers/{external_id}/external` reports
@@ -4560,10 +4562,11 @@ export class RampsController extends BaseController<
    * "usable" mean a route for that `(fiat, destination)`: a stored route for
    * another fiat or token is not usable, while a stored route whose fiat or
    * destination is unknown is. When an open route leaves a requested fiat or
-   * destination unknown, this lists autoramps once even without
-   * `refreshAutoramps`, so rows persisted before the cursor carried the route
-   * can learn it. A failed or still-unsettled fetch falls back to the stored
-   * answer, and the list is not fetched again for that wallet in this session.
+   * destination unknown, this lists autoramps so rows persisted before the
+   * cursor carried the route can learn it: once per wallet per session without
+   * `refreshAutoramps`, and on every call with it, since the refresh was asked
+   * for. A failed or still-unsettled fetch falls back to the stored answer, and
+   * an unrequested list is not fetched again for that wallet in this session.
    *
    * It does not sign, post a self-hosted address, create an autoramp, or start
    * KYC polling.
@@ -4577,8 +4580,8 @@ export class RampsController extends BaseController<
    * non-terminal persisted session. A failed GET keeps that session. Defaults
    * to false.
    * @param params.refreshAutoramps - When true, replace the autoramp cursor
-   * from `GET /neobank/autoramps` unless a usable route is already stored.
-   * Defaults to false.
+   * from `GET /neobank/autoramps` unless a stored route already confirms the
+   * requested route. Defaults to false.
    * @param params.sourceCurrency - Fiat code the usable route must serve. When
    * absent, any stored fiat matches.
    * @param params.destination - Token and chain the usable route must fund.
@@ -4710,17 +4713,32 @@ export class RampsController extends BaseController<
     }
 
     // A row persisted before the cursor carried its fiat and destination cannot
-    // confirm a route the caller named. When no open route confirms it, fetch
-    // the list once to learn it, even when the caller did not ask for a
-    // refresh, and accept a route the remote still omits. One attempt per
-    // session keeps a remote that never names the route from costing a GET on
-    // every hydration. The fetch is opportunistic, so a failure falls through
-    // to the stored answer rather than downgrading a usable route.
+    // confirm a route the caller named. When a requested field is left
+    // unsettled, list autoramps before answering from the stored row, and
+    // accept a route the remote still omits. A caller that did not ask for a
+    // refresh lists once per session, which keeps a remote that never names the
+    // route from costing a GET on every hydration; a caller that asked for one
+    // lists on every call, since an unknown stored route matches anything and
+    // would otherwise answer it from the pre-refresh cursor. The fetch is
+    // opportunistic, so a failure falls through to the stored answer rather
+    // than downgrading a usable route.
     const attemptedWallet = walletAddress.trim().toLowerCase();
-    if (
-      !refreshAutoramps &&
-      this.#isStoredRouteUnsettled(walletAddress, sourceCurrency, destination)
-    ) {
+    const routeUnsettled = this.#isStoredRouteUnsettled(
+      walletAddress,
+      sourceCurrency,
+      destination,
+    );
+    let listedAutoramps = false;
+    if (routeUnsettled && refreshAutoramps) {
+      listedAutoramps = true;
+      try {
+        // Not `reuseInFlight`: the caller asked for a list fetched after they
+        // asked, so joining an older one would answer with stale data.
+        await this.#replaceAutorampCursorFromList();
+      } catch {
+        // Keep the cursor: an unknown route still matches the request.
+      }
+    } else if (routeUnsettled) {
       if (this.#autorampRouteRefreshAttempted.has(attemptedWallet)) {
         // Another hydration for this wallet is listing autoramps right now.
         // Wait for it, so this route is not answered from the pre-refresh
@@ -4755,7 +4773,7 @@ export class RampsController extends BaseController<
       return { ...snapshot, autorampStatus: 'ready' };
     }
 
-    if (refreshAutoramps) {
+    if (refreshAutoramps && !listedAutoramps) {
       try {
         await this.#replaceAutorampCursorFromList();
       } catch {
