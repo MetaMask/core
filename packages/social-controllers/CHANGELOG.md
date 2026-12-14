@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.1]
+
 ### Fixed
 
 - Stop `SocialService` from keeping every fetched feed page cached for 5 minutes after its fetch resolves: `fetchFeed`, `fetchTraderFeed`, and `fetchTokenFeed` now set `gcTime: 0`, so infinite-scroll pages are released once the consumer has them ([#12107](https://github.com/MetaMask/core/pull/12107))
@@ -509,7 +511,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `unfollowTrader` — unfollows traders and removes addresses from state
     - `updateFollowing` — fetches following list and replaces addresses in state
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@5.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@5.0.1...HEAD
+[5.0.1]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@5.0.0...@metamask/social-controllers@5.0.1
 [5.0.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@4.0.0...@metamask/social-controllers@5.0.0
 [4.0.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.1...@metamask/social-controllers@4.0.0
 [3.24.1]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.0...@metamask/social-controllers@3.24.1
