@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** Bump `@metamask/eth-hd-keyring` from `^16.0.1` to `^17.0.0`, `@metamask/eth-simple-keyring` from `^13.0.4` to `^14.0.0` and `@metamask/keyring-sdk` from `^4.3.1` to `^5.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
+  - These releases use `@ethereumjs/tx` v10, so consumers must upgrade `@ethereumjs/common` and `@ethereumjs/tx` to v10.
 - Bump `@metamask/keyring-sdk` from `^4.3.0` to `^4.3.1` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
