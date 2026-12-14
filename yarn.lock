@@ -4971,13 +4971,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/7715-permission-types@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "@metamask/7715-permission-types@npm:1.0.0"
+"@metamask/7715-permission-types@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "@metamask/7715-permission-types@npm:2.0.0"
   dependencies:
-    "@metamask/delegation-core": "npm:^2.2.1"
+    "@metamask/delegation-core": "npm:^3.0.0"
     "@metamask/utils": "npm:^11.4.0"
-  checksum: 10/df565c43c05daa4ef35b2e57bfdf9062e3e928d8fa43194c27c7149f4e2fdb7bda05b2397267b2f9fed3e42a8c26e956483262b2e8d39e63c2045c069cb53e66
+  checksum: 10/f584c25cdd233f1bb7804bb83dafbc44733e5f149e1f43f8765a3990af3c46bc2708cbb195117c932aba29a3755614bcb3536a6384571abc296a7498ed7ceb75
   languageName: node
   linkType: hard
 
@@ -6633,7 +6633,7 @@ __metadata:
   dependencies:
     "@lavamoat/allow-scripts": "npm:^5.1.1"
     "@lavamoat/preinstall-always-fail": "npm:^3.0.2"
-    "@metamask/7715-permission-types": "npm:^1.0.0"
+    "@metamask/7715-permission-types": "npm:^2.0.0"
     "@metamask/abi-utils": "npm:^3.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
