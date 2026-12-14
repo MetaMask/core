@@ -1,5 +1,4 @@
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
-import type { CaipAccountId } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

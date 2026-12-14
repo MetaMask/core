@@ -4128,9 +4128,6 @@
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.ts": {
@@ -4141,9 +4138,6 @@
   "packages/multichain-api-middleware/src/handlers/wallet-invokeMethod.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 3
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-invokeMethod.ts": {

@@ -198,9 +198,13 @@ function sortAccountsByLastSelected(
     return group?.metadata.lastSelected ?? 0;
   };
 
-  return [...accountIds].sort(
-    (first, second) => getLastSelected(second) - getLastSelected(first),
-  );
+  return accountIds
+    .map((accountId) => ({
+      accountId,
+      lastSelected: getLastSelected(accountId),
+    }))
+    .sort((first, second) => second.lastSelected - first.lastSelected)
+    .map(({ accountId }) => accountId);
 }
 
 /**
