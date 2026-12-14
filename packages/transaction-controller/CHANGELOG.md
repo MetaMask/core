@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add optional `isDappGasLimitTooLow` property to `TransactionMeta` and populate `originalGasEstimate` when a dapp supplies a gas limit ([#0](https://github.com/MetaMask/core/pull/0))
+- Add optional `isDappGasLimitTooLow` property to `TransactionMeta` and populate `originalGasEstimate` when a dapp supplies a gas limit ([#12149](https://github.com/MetaMask/core/pull/12149))
 
 ### Changed
 
