@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Add `@metamask/type-utils` as a dependency, and import type and assertion helpers from it instead of `@metamask/utils` ([#12166](https://github.com/MetaMask/core/pull/12166))
+- Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing the `Json` type from it ([#12166](https://github.com/MetaMask/core/pull/12166))
 
 ## [2.1.0]
 
