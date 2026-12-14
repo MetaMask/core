@@ -452,7 +452,9 @@ describe('Confirmed balance and account status state (TAT-5017)', () => {
         activeProvider,
         lighterBehavior: { accountState: lightAccountState },
       });
-      await (controller as unknown as RefreshController).refreshRegisteredVenueBalances();
+      await (
+        controller as unknown as RefreshController
+      ).refreshRegisteredVenueBalances();
       expect(
         (controller.state as AnyState).perpsBalances.lighter,
       ).toStrictEqual({
@@ -546,9 +548,9 @@ describe('Confirmed balance and account status state (TAT-5017)', () => {
     await accountSwitch.controller.getExchangeAccountStatus({
       providerId: 'lighter',
     });
-    (accountSwitch.controller as unknown as RefreshController).setSelectedTradingAddress(
-      OTHER_ADDRESS,
-    );
+    (
+      accountSwitch.controller as unknown as RefreshController
+    ).setSelectedTradingAddress(OTHER_ADDRESS);
     expect(
       (accountSwitch.controller.state as AnyState).exchangeAccountStatuses
         .lighter,
@@ -590,7 +592,9 @@ describe('Confirmed balance and account status state (TAT-5017)', () => {
       providerId: 'lighter',
     });
     selectedRef.address = OTHER_ADDRESS;
-    (controller as unknown as RefreshController).setSelectedTradingAddress(OTHER_ADDRESS);
+    (controller as unknown as RefreshController).setSelectedTradingAddress(
+      OTHER_ADDRESS,
+    );
     resolveStatus({ registered: true, accountIndex: 5 });
     // The stale action rejects instead of writing another wallet's state.
     await expect(pending).rejects.toThrow(
