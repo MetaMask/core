@@ -3,12 +3,11 @@ import { gcm } from '@noble/ciphers/aes';
 import { randomBytes } from '@noble/ciphers/webcrypto';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
+import { utf8ToBytes } from '@noble/hashes/utils.js';
 
 import { bytesToBase64URL } from './encoding.js';
 
-const PASSKEY_HKDF_INFO = new TextEncoder().encode(
-  'metamask:passkey:encryption-key:v1',
-);
+const PASSKEY_HKDF_INFO = utf8ToBytes('metamask:passkey:encryption-key:v1');
 
 const AES_GCM_IV_LENGTH = 12;
 
