@@ -10,18 +10,18 @@ import type { Hex } from '@metamask/utils';
 import { createSelector, weakMapMemoize } from 'reselect';
 
 import { shouldIncludeNativeToken } from '../constants.js';
-import type { CurrencyRateState } from '../CurrencyRateController.js';
+import type {
+  CurrencyRateState,
+  MultichainAssetsRatesControllerState,
+  MultichainBalancesControllerState,
+  Token,
+  TokenBalancesControllerState,
+  TokenRatesControllerState,
+  TokensControllerState,
+} from '../legacy-state-types.js';
 import type { MultichainAssetsControllerState } from '../MultichainAssetsController/index.js';
-import type { MultichainAssetsRatesControllerState } from '../MultichainAssetsRatesController/index.js';
-import type { MultichainBalancesControllerState } from '../MultichainBalancesController/index.js';
 import { getNativeTokenAddress } from '../token-prices-service/codefi-v2.js';
 import { TokenRwaData } from '../token-service.js';
-import type { TokenBalancesControllerState } from '../TokenBalancesController.js';
-import type {
-  Token,
-  TokenRatesControllerState,
-} from '../TokenRatesController.js';
-import type { TokensControllerState } from '../TokensController.js';
 import {
   parseBalanceWithDecimals,
   stringifyBalanceWithDecimals,

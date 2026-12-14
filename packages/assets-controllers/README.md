@@ -14,18 +14,15 @@ or
 
 This package features the following controllers:
 
-- [**AccountTrackerController**](src/AccountTrackerController.ts) keeps a updated list of the accounts in the currently selected keychain which is updated automatically on a schedule or on demand.
 - [**AssetsContractController**](src/AssetsContractController.ts) provides a set of convenience methods that use contracts to retrieve information about tokens, read token balances, and transfer tokens.
-- [**CollectibleDetectionController**](src/CollectibleDetectionController.ts) keeps a periodically updated list of ERC-721 tokens assigned to the currently selected address.
-- [**CollectiblesController**](src/CollectiblesController.ts) tracks ERC-721 and ERC-1155 tokens assigned to the currently selected address, using OpenSea to retrieve token information.
-- [**CurrencyRateController**](src/CurrencyRateController.ts) keeps a periodically updated value of the exchange rate from the currently selected "native" currency to another (handling testnet tokens specially).
-- [**DeFiPositionsController**](src/DeFiPositionsController/DeFiPositionsController.ts.ts) keeps a periodically updated value of the DeFi positions for the owner EVM addresses.
-- [**RatesController**](src/RatesController/RatesController.ts) keeps a periodically updated value for the exchange rates for different cryptocurrencies. The difference between the `RatesController` and `CurrencyRateController` is that the second one is coupled to the `NetworksController` and is EVM specific, whilst the first one can handle different blockchain currencies like BTC and SOL.
-- [**TokenBalancesController**](src/TokenBalancesController.ts) keeps a periodically updated set of balances for the current set of ERC-20 tokens. It supports real-time balance updates via WebSocket and intelligent polling management. See [Real-Time Balance Updates Flow](./REAL_TIME_BALANCE_UPDATES.md) for details.
-- [**TokenDetectionController**](src/TokenDetectionController.ts) keeps a periodically updated list of ERC-20 tokens assigned to the currently selected address.
-- [**TokenListController**](src/TokenListController.ts) uses the MetaSwap API to keep a periodically updated list of known ERC-20 tokens along with their metadata.
-- [**TokenRatesController**](src/TokenRatesController.ts) keeps a periodically updated list of exchange rates for known ERC-20 tokens relative to the currently selected native currency.
-- [**TokensController**](src/TokensController.ts) stores the ERC-20 and ERC-721 tokens, along with their metadata, that are listed in the wallet under the currently selected address on the currently selected chain.
+- [**DeFiPositionsController**](src/DeFiPositionsController/DeFiPositionsController.ts) and [**DeFiPositionsControllerV2**](src/DeFiPositionsController/DeFiPositionsControllerV2.ts) keep a periodically updated value of the DeFi positions for the owner EVM addresses.
+- [**MultichainAssetsController**](src/MultichainAssetsController/MultichainAssetsController.ts) tracks the assets held by non-EVM accounts, as reported by their account Snaps.
+- [**NftController**](src/NftController.ts) tracks ERC-721 and ERC-1155 tokens assigned to the currently selected address.
+- [**NftDetectionController**](src/NftDetectionController.ts) keeps a periodically updated list of NFTs assigned to the currently selected address.
+- [**RatesController**](src/RatesController/RatesController.ts) keeps a periodically updated value for the exchange rates for different cryptocurrencies like BTC and SOL.
+- [**TokenSearchDiscoveryDataController**](src/TokenSearchDiscoveryDataController/TokenSearchDiscoveryDataController.ts) caches display data (metadata and price) for tokens surfaced through search and discovery.
+
+Fungible token balances, rates, and metadata are managed by `AssetsController` from [`@metamask/assets-controller`](../assets-controller). This package still exports the state types of the controllers it replaced (for example `TokensControllerState` and `CurrencyRateState`), because clients derive those shapes from `AssetsController` state and pass them to the selectors and balance utilities exported here.
 
 ### `RatesController`
 

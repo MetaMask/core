@@ -287,8 +287,9 @@ export type FungibleAssetBalance = {
   amount: string;
   /**
    * Network-specific balance fields, when the source provides them. Stellar
-   * native rows carry `spendableBalance` / `minimumReserveBalance`, and
-   * trustlines carry `limit` / `authorized` / `sponsored`.
+   * and XRPL native rows carry `spendableBalance` / `minimumReserveBalance`.
+   * Stellar trustlines carry `limit` / `authorized` / `sponsored`; XRPL IOUs
+   * carry `limit`.
    */
   metadata?: Json;
 };

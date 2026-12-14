@@ -1,6 +1,6 @@
 {
   "name": "@metamask/approval-controller",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Manages requests that require user approval",
   "keywords": [
     "Ethereum",
