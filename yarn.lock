@@ -5657,10 +5657,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/chain-agnostic-permission@workspace:packages/chain-agnostic-permission"
   dependencies:
+    "@metamask/account-tree-controller": "npm:^11.2.0"
     "@metamask/api-specs": "npm:^0.15.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-internal-api": "npm:^12.2.0"
+    "@metamask/messenger": "npm:^3.0.0"
     "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/utils": "npm:^12.1.0"

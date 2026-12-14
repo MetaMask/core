@@ -1,3 +1,4 @@
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { CaipAccountId } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +8,7 @@ import {
   KnownWalletNamespaceRpcMethods,
   KnownWalletRpcMethods,
 } from '../scope/constants.js';
+import type { GetSessionScopesActions } from './caip-permission-operator-session-scopes.js';
 import {
   getInternalScopesObject,
   getPermittedAccountsForScopes,
@@ -43,7 +45,24 @@ describe('CAIP-25 session scopes adapters', () => {
 
   describe('getSessionScopes', () => {
     const getNonEvmSupportedMethods = vi.fn();
-    const mockSortAccountIdsByLastSelected = vi.fn();
+    const getAccountContextByAddress = vi.fn();
+    const getAccountGroupObject = vi.fn();
+
+    const messenger = new Messenger<string, GetSessionScopesActions>({
+      namespace: MOCK_ANY_NAMESPACE,
+    });
+    messenger.registerActionHandler(
+      'MultichainRoutingService:getSupportedMethods',
+      getNonEvmSupportedMethods,
+    );
+    messenger.registerActionHandler(
+      'AccountTreeController:getAccountContextByAddress',
+      getAccountContextByAddress,
+    );
+    messenger.registerActionHandler(
+      'AccountTreeController:getAccountGroupObject',
+      getAccountGroupObject,
+    );
 
     it('returns a NormalizedScopesObject for the wallet scope', () => {
       const result = getSessionScopes(
@@ -56,9 +75,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
       expect(result).toStrictEqual({
@@ -81,9 +98,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
       expect(result).toStrictEqual({
@@ -108,9 +123,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
       expect(getNonEvmSupportedMethods).toHaveBeenCalledWith('wallet:foobar');
@@ -129,9 +142,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
       expect(result).toStrictEqual({
@@ -156,9 +167,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
       expect(getNonEvmSupportedMethods).toHaveBeenCalledWith('foo:1');
@@ -177,9 +186,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
       expect(result).toStrictEqual({
@@ -202,9 +209,7 @@ describe('CAIP-25 session scopes adapters', () => {
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
       expect(result).toStrictEqual({
@@ -216,135 +221,137 @@ describe('CAIP-25 session scopes adapters', () => {
       });
     });
 
-    it('sorts accounts using sortAccountIdsByLastSelected when provided', () => {
-      const unsortedAccounts: CaipAccountId[] = [
-        'eip155:1:0xbeef',
-        'eip155:1:0xdead',
-      ];
-      const sortedAccounts: CaipAccountId[] = [
-        'eip155:1:0xdead',
-        'eip155:1:0xbeef',
-      ];
-
-      mockSortAccountIdsByLastSelected.mockReturnValue(sortedAccounts);
+    it('sorts accounts by the last selected time of their account group', () => {
+      getAccountContextByAddress.mockImplementation((address: string) => ({
+        walletId: 'entropy:wallet',
+        groupId: address,
+      }));
+      getAccountGroupObject.mockImplementation((groupId: string) => ({
+        metadata: { lastSelected: { '0xbeef': 100, '0xdead': 200 }[groupId] },
+      }));
 
       const result = getSessionScopes(
         {
           requiredScopes: {
             'eip155:1': {
-              accounts: unsortedAccounts,
+              accounts: ['eip155:1:0xbeef', 'eip155:1:0xdead'],
             },
           },
           optionalScopes: {},
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-          sortAccountIdsByLastSelected: mockSortAccountIdsByLastSelected,
-        },
+        messenger,
       );
 
-      expect(mockSortAccountIdsByLastSelected).toHaveBeenCalledWith(
-        unsortedAccounts,
-      );
       expect(result).toStrictEqual({
         'eip155:1': {
           methods: KnownRpcMethods.eip155,
           notifications: KnownNotifications.eip155,
-          accounts: sortedAccounts,
+          accounts: ['eip155:1:0xdead', 'eip155:1:0xbeef'],
         },
       });
     });
 
-    it('does not sort accounts when sortAccountIdsByLastSelected is not provided', () => {
-      const accounts: CaipAccountId[] = ['eip155:1:0xbeef', 'eip155:1:0xdead'];
+    it('ranks accounts that are not in the account tree last', () => {
+      getAccountContextByAddress.mockImplementation(
+        (address: string) =>
+          ({ '0xdead': { walletId: 'entropy:wallet', groupId: 'group' } })[
+            address
+          ],
+      );
+      getAccountGroupObject.mockReturnValue({ metadata: { lastSelected: 1 } });
 
       const result = getSessionScopes(
         {
           requiredScopes: {
             'eip155:1': {
-              accounts,
+              accounts: ['eip155:1:0xbeef', 'eip155:1:0xdead'],
             },
           },
           optionalScopes: {},
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-        },
+        messenger,
       );
 
-      expect(mockSortAccountIdsByLastSelected).not.toHaveBeenCalled();
       expect(result).toStrictEqual({
         'eip155:1': {
           methods: KnownRpcMethods.eip155,
           notifications: KnownNotifications.eip155,
-          accounts, // Original order preserved
+          accounts: ['eip155:1:0xdead', 'eip155:1:0xbeef'],
+        },
+      });
+    });
+
+    it('keeps the original order when the account group of an account is not found', () => {
+      getAccountContextByAddress.mockReturnValue({
+        walletId: 'entropy:wallet',
+        groupId: 'group',
+      });
+      getAccountGroupObject.mockReturnValue(undefined);
+
+      const result = getSessionScopes(
+        {
+          requiredScopes: {
+            'eip155:1': {
+              accounts: ['eip155:1:0xbeef', 'eip155:1:0xdead'],
+            },
+          },
+          optionalScopes: {},
+          sessionProperties: {},
+        },
+        messenger,
+      );
+
+      expect(result).toStrictEqual({
+        'eip155:1': {
+          methods: KnownRpcMethods.eip155,
+          notifications: KnownNotifications.eip155,
+          accounts: ['eip155:1:0xbeef', 'eip155:1:0xdead'],
         },
       });
     });
 
     it('sorts accounts in both required and optional scopes', () => {
-      const unsortedAccounts1: CaipAccountId[] = [
-        'eip155:1:0xbeef',
-        'eip155:1:0xdead',
-      ];
-      const unsortedAccounts2: CaipAccountId[] = [
-        'eip155:137:0xcafe',
-        'eip155:137:0xbabe',
-      ];
-      const sortedAccounts1: CaipAccountId[] = [
-        'eip155:1:0xdead',
-        'eip155:1:0xbeef',
-      ];
-      const sortedAccounts2: CaipAccountId[] = [
-        'eip155:137:0xbabe',
-        'eip155:137:0xcafe',
-      ];
-
-      mockSortAccountIdsByLastSelected
-        .mockReturnValueOnce(sortedAccounts1)
-        .mockReturnValueOnce(sortedAccounts2);
+      getAccountContextByAddress.mockImplementation((address: string) => ({
+        walletId: 'entropy:wallet',
+        groupId: address,
+      }));
+      getAccountGroupObject.mockImplementation((groupId: string) => ({
+        metadata: {
+          lastSelected: { '0xbeef': 1, '0xdead': 2, '0xcafe': 3, '0xbabe': 4 }[
+            groupId
+          ],
+        },
+      }));
 
       const result = getSessionScopes(
         {
           requiredScopes: {
             'eip155:1': {
-              accounts: unsortedAccounts1,
+              accounts: ['eip155:1:0xbeef', 'eip155:1:0xdead'],
             },
           },
           optionalScopes: {
             'eip155:137': {
-              accounts: unsortedAccounts2,
+              accounts: ['eip155:137:0xcafe', 'eip155:137:0xbabe'],
             },
           },
           sessionProperties: {},
         },
-        {
-          getNonEvmSupportedMethods,
-          sortAccountIdsByLastSelected: mockSortAccountIdsByLastSelected,
-        },
+        messenger,
       );
 
-      expect(mockSortAccountIdsByLastSelected).toHaveBeenCalledTimes(2);
-      expect(mockSortAccountIdsByLastSelected).toHaveBeenNthCalledWith(
-        1,
-        unsortedAccounts1,
-      );
-      expect(mockSortAccountIdsByLastSelected).toHaveBeenNthCalledWith(
-        2,
-        unsortedAccounts2,
-      );
       expect(result).toStrictEqual({
         'eip155:1': {
           methods: KnownRpcMethods.eip155,
           notifications: KnownNotifications.eip155,
-          accounts: sortedAccounts1,
+          accounts: ['eip155:1:0xdead', 'eip155:1:0xbeef'],
         },
         'eip155:137': {
           methods: KnownRpcMethods.eip155,
           notifications: KnownNotifications.eip155,
-          accounts: sortedAccounts2,
+          accounts: ['eip155:137:0xbabe', 'eip155:137:0xcafe'],
         },
       });
     });

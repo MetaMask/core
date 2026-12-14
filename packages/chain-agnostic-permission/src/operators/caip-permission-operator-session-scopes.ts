@@ -1,4 +1,13 @@
-import { isCaipChainId, KnownCaipNamespace } from '@metamask/utils';
+import type {
+  AccountTreeControllerGetAccountContextByAddressAction,
+  AccountTreeControllerGetAccountGroupObjectAction,
+} from '@metamask/account-tree-controller';
+import type { Messenger } from '@metamask/messenger';
+import {
+  isCaipChainId,
+  KnownCaipNamespace,
+  parseCaipAccountId,
+} from '@metamask/utils';
 import type { CaipAccountId, CaipChainId, Hex, Json } from '@metamask/utils';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';
@@ -16,6 +25,20 @@ import type {
 import { parseScopeString } from '../scope/types.js';
 import { getEthAccounts } from './caip-permission-operator-accounts.js';
 import { getPermittedEthChainIds } from './caip-permission-operator-permittedChains.js';
+
+/**
+ * The `MultichainRoutingService:getSupportedMethods` action, inlined here to
+ * avoid depending on `@metamask/snaps-controllers`.
+ */
+type MultichainRoutingServiceGetSupportedMethodsAction = {
+  type: 'MultichainRoutingService:getSupportedMethods';
+  handler: (scope: CaipChainId) => string[];
+};
+
+export type GetSessionScopesActions =
+  | MultichainRoutingServiceGetSupportedMethodsAction
+  | AccountTreeControllerGetAccountContextByAddressAction
+  | AccountTreeControllerGetAccountGroupObjectAction;
 
 /**
  * Converts an NormalizedScopesObject to a InternalScopesObject.
@@ -100,10 +123,13 @@ const getNormalizedScopesObject = (
  * Takes the scopes from an endowment:caip25 permission caveat value,
  * hydrates them with supported methods and notifications, and returns a NormalizedScopesObject.
  *
+ * Supported methods for non EVM scopes are resolved through the
+ * `MultichainRoutingService`, and accounts within each scope are sorted by the
+ * last selected time of their account group in the `AccountTreeController`.
+ *
  * @param caip25CaveatValue - The CAIP-25 CaveatValue to convert.
- * @param hooks - An object containing the following properties:
- * @param hooks.getNonEvmSupportedMethods - A function that returns the supported methods for a non EVM scope.
- * @param [hooks.sortAccountIdsByLastSelected] - Optional function that accepts an array of CaipAccountId and returns an array of CaipAccountId sorted by last selected.
+ * @param messenger - The messenger used to resolve non EVM supported methods and
+ * the last selected order of accounts.
  * @returns A NormalizedScopesObject.
  */
 export const getSessionScopes = (
@@ -111,16 +137,11 @@ export const getSessionScopes = (
     Caip25CaveatValue,
     'requiredScopes' | 'optionalScopes'
   >,
-  {
-    getNonEvmSupportedMethods,
-    sortAccountIdsByLastSelected,
-  }: {
-    getNonEvmSupportedMethods: (scope: CaipChainId) => string[];
-    sortAccountIdsByLastSelected?: (
-      accounts: CaipAccountId[],
-    ) => CaipAccountId[];
-  },
+  messenger: Messenger<string, GetSessionScopesActions>,
 ) => {
+  const getNonEvmSupportedMethods = (scope: CaipChainId): string[] =>
+    messenger.call('MultichainRoutingService:getSupportedMethods', scope);
+
   const mergedScopes = mergeNormalizedScopes(
     getNormalizedScopesObject(caip25CaveatValue.requiredScopes, {
       getNonEvmSupportedMethods,
@@ -130,20 +151,57 @@ export const getSessionScopes = (
     }),
   );
 
-  if (sortAccountIdsByLastSelected) {
-    Object.keys(mergedScopes).forEach((scopeString) => {
-      const scope = scopeString as keyof typeof mergedScopes;
-      const scopeObject = mergedScopes[scope];
-      if (scopeObject) {
-        scopeObject.accounts = sortAccountIdsByLastSelected(
-          scopeObject.accounts,
-        );
-      }
-    });
-  }
+  Object.keys(mergedScopes).forEach((scopeString) => {
+    const scope = scopeString as keyof typeof mergedScopes;
+    const scopeObject = mergedScopes[scope];
+    if (scopeObject && scopeObject.accounts.length > 1) {
+      scopeObject.accounts = sortAccountsByLastSelected(
+        messenger,
+        scopeObject.accounts,
+      );
+    }
+  });
 
   return mergedScopes;
 };
+
+/**
+ * Sorts CAIP account IDs by the last selected time of the account group that
+ * the account belongs to, most recently selected first. Accounts that cannot
+ * be resolved to an account group are ranked last, keeping their relative
+ * order.
+ *
+ * @param messenger - The messenger.
+ * @param accountIds - The CAIP account IDs to sort.
+ * @returns A new array of CAIP account IDs sorted by last selected.
+ */
+function sortAccountsByLastSelected(
+  messenger: Messenger<string, GetSessionScopesActions>,
+  accountIds: CaipAccountId[],
+): CaipAccountId[] {
+  const getLastSelected = (accountId: CaipAccountId): number => {
+    const { address } = parseCaipAccountId(accountId);
+    const context = messenger.call(
+      'AccountTreeController:getAccountContextByAddress',
+      address,
+    );
+
+    if (!context) {
+      return 0;
+    }
+
+    const group = messenger.call(
+      'AccountTreeController:getAccountGroupObject',
+      context.groupId,
+    );
+
+    return group?.metadata.lastSelected ?? 0;
+  };
+
+  return [...accountIds].sort(
+    (first, second) => getLastSelected(second) - getLastSelected(first),
+  );
+}
 
 /**
  * Builds the session properties for an endowment:caip25 permission caveat value,
