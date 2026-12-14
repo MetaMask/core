@@ -21,6 +21,7 @@ runs:
       shell: bash
       env:
         BASE_REF: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         set -euo pipefail
 
@@ -32,7 +33,7 @@ runs:
           BASE_REF="${BASH_REMATCH[1]}"
         fi
 
-        MERGE_BASE=$(git merge-base HEAD "refs/remotes/origin/$BASE_REF")
+        MERGE_BASE=$(git merge-base "${PR_HEAD_SHA:-HEAD}" "refs/remotes/origin/$BASE_REF")
         echo "MERGE_BASE=$MERGE_BASE" >> "$GITHUB_OUTPUT"
 
     - name: Check that root package.json is bumped for release PRs
