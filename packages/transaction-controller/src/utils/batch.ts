@@ -1174,6 +1174,7 @@ async function convertTransactionToEIP7702({
     { transactionId: existingTransactionMeta.id },
     (transactionMeta) => {
       transactionMeta.batchId = batchId;
+      delete transactionMeta.isDappGasLimitTooLow;
       transactionMeta.nestedTransactions = nestedTransactions;
       transactionMeta.txParams = txParams;
       transactionMeta.txParams.gas = newGasResult.gas;

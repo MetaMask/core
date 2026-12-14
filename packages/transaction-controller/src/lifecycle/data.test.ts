@@ -6,7 +6,11 @@ import {
   buildTransactionMeta,
   TRANSACTION_ID_MOCK,
 } from '../../tests/LifecycleMocks.js';
-import { TransactionEnvelopeType, TransactionType } from '../types.js';
+import {
+  TransactionEnvelopeType,
+  TransactionStatus,
+  TransactionType,
+} from '../types.js';
 import { updateGasFees } from '../utils/gas-fees.js';
 import { updateTransactionLayer1GasFee } from '../utils/layer1-gas-fee-flow.js';
 import { updateSwapsTransaction } from '../utils/swaps.js';
@@ -109,7 +113,20 @@ describe('addTransactionData', () => {
 
       expect(
         vi.mocked(request.dependencies.updateGasEstimate),
-      ).toHaveBeenCalledWith(request.transactionMeta);
+      ).toHaveBeenCalledWith(request.transactionMeta, {
+        requireApproval: false,
+      });
+    });
+
+    it('omits requireApproval override when requireApproval is not false', async () => {
+      const { request } = buildLifecycleMocks();
+      request.addTransactionRequest.options.requireApproval = true;
+
+      await addTransactionData(request);
+
+      expect(
+        vi.mocked(request.dependencies.updateGasEstimate),
+      ).toHaveBeenCalledWith(request.transactionMeta, undefined);
     });
 
     it('calls getEIP1559Compatibility with the transaction networkClientId', async () => {
@@ -272,6 +289,125 @@ describe('addTransactionData', () => {
 
       // Should not throw after flushing.
       expect(await flushMicrotasks()).toBeUndefined();
+    });
+
+    it('does not overwrite state when transaction is no longer unapproved', async () => {
+      const { request, getTransaction, setTransaction } = buildLifecycleMocks();
+      request.addTransactionRequest.options.skipInitialGasEstimate = true;
+
+      vi.mocked(request.dependencies.updateGasEstimate).mockImplementation(
+        async (tx) => {
+          tx.txParams.gas = '0xbeef';
+          tx.isDappGasLimitTooLow = true;
+          tx.originalGasEstimate = '0xdead';
+        },
+      );
+
+      await addTransactionData(request);
+
+      setTransaction({
+        ...getTransaction(),
+        status: TransactionStatus.approved,
+        txParams: {
+          ...getTransaction().txParams,
+          gas: '0x5208',
+        },
+      });
+
+      await flushMicrotasks();
+
+      expect(getTransaction().txParams.gas).toBe('0x5208');
+      expect(getTransaction().isDappGasLimitTooLow).toBeUndefined();
+      expect(getTransaction().originalGasEstimate).toBeUndefined();
+    });
+
+    it('preserves user-edited gas and marks isDappGasLimitTooLow false when user edits gas before background estimation resolves', async () => {
+      const { request, getTransaction, setTransaction } = buildLifecycleMocks();
+      request.addTransactionRequest.options.skipInitialGasEstimate = true;
+      request.transactionMeta.txParams.gas = '0x5208';
+      request.transactionMeta.dappSuggestedGasFees = { gas: '0x5208' };
+      setTransaction(request.transactionMeta);
+
+      vi.mocked(request.dependencies.updateGasEstimate).mockImplementation(
+        async (tx) => {
+          tx.txParams.gas = '0x5208';
+          tx.isDappGasLimitTooLow = true;
+          tx.originalGasEstimate = '0x4be6f';
+        },
+      );
+
+      await addTransactionData(request);
+
+      setTransaction({
+        ...getTransaction(),
+        userEditedGasLimit: true,
+        txParams: {
+          ...getTransaction().txParams,
+          gas: '0x4be6f',
+        },
+      });
+
+      await flushMicrotasks();
+
+      expect(getTransaction().txParams.gas).toBe('0x4be6f');
+      expect(getTransaction().isDappGasLimitTooLow).toBe(false);
+      expect(getTransaction().originalGasEstimate).toBe('0x4be6f');
+    });
+
+    it('ignores stale gas estimate when payload params change before background estimation resolves', async () => {
+      const { request, getTransaction, setTransaction } = buildLifecycleMocks();
+      request.addTransactionRequest.options.skipInitialGasEstimate = true;
+      request.transactionMeta.txParams.gas = '0x5208';
+      setTransaction(request.transactionMeta);
+
+      vi.mocked(request.dependencies.updateGasEstimate).mockImplementation(
+        async (tx) => {
+          tx.txParams.gas = '0x5208';
+          tx.isDappGasLimitTooLow = true;
+          tx.originalGasEstimate = '0x4be6f';
+        },
+      );
+
+      await addTransactionData(request);
+
+      setTransaction({
+        ...getTransaction(),
+        txParams: {
+          ...getTransaction().txParams,
+          to: '0x3333333333333333333333333333333333333333',
+        },
+      });
+
+      await flushMicrotasks();
+
+      expect(getTransaction().isDappGasLimitTooLow).toBeUndefined();
+      expect(getTransaction().originalGasEstimate).toBeUndefined();
+    });
+
+    it('deletes isDappGasLimitTooLow when background estimation resolves without flag', async () => {
+      const { request, getTransaction, setTransaction } = buildLifecycleMocks();
+      request.addTransactionRequest.options.skipInitialGasEstimate = true;
+      setTransaction({
+        ...getTransaction(),
+        isDappGasLimitTooLow: true,
+      });
+
+      vi.mocked(request.dependencies.updateGasEstimate).mockImplementation(
+        async (tx) => {
+          tx.txParams.gas = '0x5208';
+          delete tx.isDappGasLimitTooLow;
+        },
+      );
+
+      await addTransactionData(request);
+      await flushMicrotasks();
+
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          getTransaction(),
+          'isDappGasLimitTooLow',
+        ),
+      ).toBe(false);
     });
   });
 

@@ -45,12 +45,14 @@ import {
 } from './feature-flags.js';
 import { getChainId, rpcRequest } from './provider.js';
 import { decodeRevert } from './revert-reason.js';
+import { isSameHexQuantity } from './utils.js';
 
 export type UpdateGasRequest = {
+  getSimulationConfig?: GetSimulationConfig;
   isCustomNetwork: boolean;
   isSimulationEnabled: boolean;
-  getSimulationConfig?: GetSimulationConfig;
   messenger: TransactionControllerMessenger;
+  requireApproval?: boolean;
   txMeta: TransactionMeta;
 };
 
@@ -263,6 +265,7 @@ export async function estimateGas({
   );
 
   delete request.gas;
+  delete request.gasLimit;
   delete request.gasPrice;
   delete request.maxFeePerGas;
   delete request.maxPriorityFeePerGas;
@@ -624,14 +627,16 @@ function getActiveDappGasLimit(txMeta: TransactionMeta): string | undefined {
   if (
     !txMeta.txParams.gas ||
     txMeta.isInternal ||
+    txMeta.isStateOnly ||
+    !txMeta.origin ||
     txMeta.origin === ORIGIN_METAMASK ||
     !dappGas ||
-    txMeta.txParams.gas !== dappGas
+    !isSameHexQuantity(txMeta.txParams.gas, dappGas)
   ) {
     return undefined;
   }
 
-  return dappGas;
+  return txMeta.txParams.gas;
 }
 
 /**
@@ -646,12 +651,14 @@ async function getGas(request: UpdateGasRequest): Promise<GasEstimateResult> {
     isSimulationEnabled,
     getSimulationConfig,
     messenger,
+    requireApproval,
     txMeta,
   } = request;
   const { networkClientId } = txMeta;
   const chainId = getChainId({ messenger, networkClientId });
   const { disableGasBuffer } = txMeta;
-  const dappGas = getActiveDappGasLimit(txMeta);
+  const dappGas =
+    requireApproval === false ? undefined : getActiveDappGasLimit(txMeta);
 
   if (txMeta.txParams.gas && !dappGas) {
     log('Using value from request', txMeta.txParams.gas);

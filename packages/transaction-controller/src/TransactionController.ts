@@ -178,9 +178,11 @@ import { updatePostTransactionBalance } from './utils/swaps.js';
 import { determineTransactionType } from './utils/transaction-type.js';
 import {
   isEIP1559Transaction,
+  isSameHexQuantity,
   normalizeGasFeeValues,
   normalizeTransactionParams,
   normalizeTxError,
+  reconcileDappGasLimitTooLow,
   validateGasValues,
   validateIfTransactionUnapproved,
   validateIfTransactionUnapprovedOrSubmitted,
@@ -1188,6 +1190,8 @@ export class TransactionController extends BaseController<
       type: transactionType,
     };
 
+    delete newTransactionMeta.isDappGasLimitTooLow;
+
     const hash = await this.#publishTransactionForRetry({
       ...newTransactionMeta,
       origin: label,
@@ -1373,9 +1377,26 @@ export class TransactionController extends BaseController<
   updateTransaction(transactionMeta: TransactionMeta, note: string): void {
     const { id: transactionId } = transactionMeta;
 
-    this.#updateTransactionInternal({ transactionId }, () => ({
-      ...transactionMeta,
-    }));
+    this.#updateTransactionInternal(
+      { transactionId },
+      (originalTransactionMeta) => {
+        const updatedTransactionMeta = { ...transactionMeta };
+
+        reconcileDappGasLimitTooLow(
+          originalTransactionMeta,
+          updatedTransactionMeta,
+          {
+            userEditedGasLimit:
+              updatedTransactionMeta.userEditedGasLimit === true &&
+              originalTransactionMeta.userEditedGasLimit !== true
+                ? true
+                : undefined,
+          },
+        );
+
+        return updatedTransactionMeta;
+      },
+    );
 
     log('Transaction updated', { transactionId, note });
   }
@@ -1722,11 +1743,18 @@ export class TransactionController extends BaseController<
         skipResimulateCheck: true,
       },
       (draftTxMeta) => {
-        const isGasLimitChanged =
-          (gas !== undefined && gas !== draftTxMeta.txParams.gas) ||
+        const originalTxMeta = {
+          ...draftTxMeta,
+          txParams: { ...draftTxMeta.txParams },
+        };
+        const currentGas =
+          draftTxMeta.txParams.gas ?? draftTxMeta.txParams.gasLimit;
+        const currentGasLimit =
+          draftTxMeta.txParams.gasLimit ?? draftTxMeta.txParams.gas;
+        const hasGasChanged =
+          (gas !== undefined && !isSameHexQuantity(gas, currentGas)) ||
           (gasLimit !== undefined &&
-            gasLimit !== draftTxMeta.txParams.gasLimit) ||
-          userEditedGasLimit === true;
+            !isSameHexQuantity(gasLimit, currentGasLimit));
 
         const { txParams, ...otherProps } = filteredTransactionGasFees;
         Object.assign(draftTxMeta, otherProps);
@@ -1734,9 +1762,11 @@ export class TransactionController extends BaseController<
           Object.assign(draftTxMeta.txParams, txParams);
         }
 
-        if (isGasLimitChanged) {
-          delete draftTxMeta.isDappGasLimitTooLow;
-        }
+        reconcileDappGasLimitTooLow(originalTxMeta, draftTxMeta, {
+          effectiveGas: gas ?? gasLimit ?? currentGas,
+          hasGasChanged,
+          userEditedGasLimit,
+        });
       },
     );
 
@@ -1893,10 +1923,6 @@ export class TransactionController extends BaseController<
     ) as TransactionParams;
 
     const updatedTransaction = merge({}, transactionMeta, editableParams);
-
-    if (gas !== undefined && gas !== transactionMeta.txParams.gas) {
-      delete updatedTransaction.isDappGasLimitTooLow;
-    }
 
     const { networkClientId } = transactionMeta;
 
@@ -3507,7 +3533,10 @@ export class TransactionController extends BaseController<
     return networkClient.configuration.type === NetworkClientType.Custom;
   }
 
-  async #updateGasEstimate(transactionMeta: TransactionMeta): Promise<void> {
+  async #updateGasEstimate(
+    transactionMeta: TransactionMeta,
+    options?: { requireApproval?: boolean },
+  ): Promise<void> {
     const { networkClientId } = transactionMeta;
 
     const networkClient = this.#multichainTrackingHelper.getNetworkClient({
@@ -3525,6 +3554,7 @@ export class TransactionController extends BaseController<
       isSimulationEnabled: isSimulationEnabled(transactionMeta),
       getSimulationConfig,
       messenger: this.messenger,
+      ...(options?.requireApproval === false ? { requireApproval: false } : {}),
       txMeta: transactionMeta,
     });
   }

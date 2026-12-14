@@ -220,7 +220,9 @@ export type TransactionMeta = {
   isActive?: boolean;
 
   /**
-   * Whether the dapp-supplied gas limit is below the node's gas estimate.
+   * Whether the transaction is currently using a dapp-supplied gas limit that
+   * is below the node's gas estimate. `false` indicates the dapp gas limit was
+   * below the estimate, but the gas limit was overridden.
    */
   isDappGasLimitTooLow?: boolean;
 

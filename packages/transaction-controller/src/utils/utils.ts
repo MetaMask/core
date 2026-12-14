@@ -1,5 +1,5 @@
 import type { AccessList, AuthorizationList } from '@ethereumjs/common';
-import { toHex } from '@metamask/controller-utils';
+import { hexToBN, toHex } from '@metamask/controller-utils';
 import type { Hex, Json } from '@metamask/utils';
 import {
   add0x,
@@ -339,5 +339,143 @@ export function caip2ToHex(caip2ChainId: string): Hex | undefined {
     return toHex(reference);
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Compare two hex quantity strings by numeric value.
+ *
+ * @param first - First hex quantity string.
+ * @param second - Second hex quantity string.
+ * @returns Whether both represent the same numeric quantity.
+ */
+export function isSameHexQuantity(
+  first: string | undefined,
+  second: string | undefined,
+): boolean {
+  if (first === second) {
+    return true;
+  }
+
+  if (first === undefined || second === undefined) {
+    return false;
+  }
+
+  const firstHex = add0x(first);
+  const secondHex = add0x(second);
+
+  if (!isStrictHexString(firstHex) || !isStrictHexString(secondHex)) {
+    return false;
+  }
+
+  return hexToBN(firstHex).eq(hexToBN(secondHex));
+}
+
+/**
+ * Normalize an optional hex string for case-insensitive comparison.
+ *
+ * @param value - Optional hex string.
+ * @returns Lowercase `0x`-prefixed hex string, or `undefined`.
+ */
+function normalizeOptionalHex(value: string | undefined): string | undefined {
+  return value === undefined ? undefined : add0x(value).toLowerCase();
+}
+
+/**
+ * Determine whether transaction parameters affecting gas estimation changed.
+ *
+ * @param originalTxParams - Previous transaction parameters.
+ * @param updatedTxParams - Updated transaction parameters.
+ * @returns Whether `from`, `to`, `data`, or `value` changed.
+ */
+export function hasGasEstimateParamsChanged(
+  originalTxParams: TransactionParams,
+  updatedTxParams: TransactionParams,
+): boolean {
+  return (
+    normalizeOptionalHex(originalTxParams.from) !==
+      normalizeOptionalHex(updatedTxParams.from) ||
+    normalizeOptionalHex(originalTxParams.to) !==
+      normalizeOptionalHex(updatedTxParams.to) ||
+    normalizeOptionalHex(originalTxParams.data) !==
+      normalizeOptionalHex(updatedTxParams.data) ||
+    !isSameHexQuantity(
+      originalTxParams.value ?? '0x0',
+      updatedTxParams.value ?? '0x0',
+    )
+  );
+}
+
+/**
+ * Reconcile `isDappGasLimitTooLow` after transaction parameters or gas fees change.
+ *
+ * @param originalTxMeta - Transaction metadata before the update.
+ * @param updatedTxMeta - Transaction metadata after the update (mutated in place).
+ * @param options - Optional explicit gas update context.
+ * @param options.effectiveGas - Incoming effective gas limit for partial gas fee updates.
+ * @param options.hasGasChanged - Whether the incoming update changed the effective gas limit.
+ * @param options.userEditedGasLimit - Incoming `userEditedGasLimit` flag from the update call.
+ */
+export function reconcileDappGasLimitTooLow(
+  originalTxMeta: TransactionMeta,
+  updatedTxMeta: TransactionMeta,
+  options?: {
+    effectiveGas?: string;
+    hasGasChanged?: boolean;
+    userEditedGasLimit?: boolean;
+  },
+): void {
+  const originalFlag = originalTxMeta.isDappGasLimitTooLow;
+
+  if (
+    originalFlag === undefined ||
+    updatedTxMeta.isDappGasLimitTooLow !== originalFlag
+  ) {
+    return;
+  }
+
+  const originalDappGas = originalTxMeta.dappSuggestedGasFees?.gas;
+  const updatedDappGas = updatedTxMeta.dappSuggestedGasFees?.gas;
+
+  if (
+    hasGasEstimateParamsChanged(
+      originalTxMeta.txParams,
+      updatedTxMeta.txParams,
+    ) ||
+    !isSameHexQuantity(originalDappGas, updatedDappGas)
+  ) {
+    delete updatedTxMeta.isDappGasLimitTooLow;
+    return;
+  }
+
+  const effectiveGas =
+    options?.effectiveGas ??
+    updatedTxMeta.txParams.gas ??
+    updatedTxMeta.txParams.gasLimit;
+  const originalGas =
+    originalTxMeta.txParams.gas ?? originalTxMeta.txParams.gasLimit;
+  const hasGasChanged =
+    options?.hasGasChanged ?? !isSameHexQuantity(effectiveGas, originalGas);
+  const isUserEditedGasLimit = options?.userEditedGasLimit === true;
+
+  if (!hasGasChanged && !isUserEditedGasLimit) {
+    return;
+  }
+
+  if (!updatedDappGas) {
+    delete updatedTxMeta.isDappGasLimitTooLow;
+    return;
+  }
+
+  if (
+    isUserEditedGasLimit ||
+    !isSameHexQuantity(effectiveGas, updatedDappGas)
+  ) {
+    updatedTxMeta.isDappGasLimitTooLow = false;
+  } else if (
+    !originalFlag &&
+    updatedTxMeta.status === TransactionStatus.unapproved
+  ) {
+    updatedTxMeta.isDappGasLimitTooLow = true;
   }
 }
