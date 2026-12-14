@@ -8,7 +8,6 @@ import { createPermissionMiddleware } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
-import { createDefaultApi } from '../default-api.js';
 import {
   createFilterMiddleware,
   createSubscriptionManager,
@@ -62,19 +61,6 @@ export function createEip1193Engine({
   // TODO: Determine how to port this to v2.
   subscriptionManager.events.on('notification', (message) =>
     engine.emit('notification', message),
-  );
-
-  // TODO: Remove this cast. The default API expects `origin` and
-  // `networkClientId` in its context, which the legacy engine cannot guarantee
-  // statically. They are populated by the origin and selected network
-  // middleware above.
-  engine.push(
-    asLegacyMiddleware(
-      ...(createDefaultApi({
-        messenger,
-        methodHandlers: rpcOptions?.methodHandlers,
-      }) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>[]),
-    ),
   );
 
   engine.push(

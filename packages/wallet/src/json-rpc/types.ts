@@ -3,30 +3,21 @@ import type {
   JsonRpcEngineV2,
   JsonRpcMiddleware,
   MethodHandler,
+  MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
 import type { SubjectType } from '@metamask/permission-controller';
 import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 
 import type { DefaultActions } from '../initialization/defaults.js';
-import type { DefaultApiMiddlewareContext } from './handlers/types.js';
 
-/**
- * A method handler that can be added to the default API. It may only use
- * messenger actions that are available on the wallet's root messenger, and no
- * hooks.
- */
-export type WalletMethodHandler = MethodHandler<
-  never,
-  DefaultActions,
-  JsonRpcParams,
-  Json,
-  DefaultApiMiddlewareContext
->;
+export type MiddlewareContextValues = {
+  networkClientId: string;
+  origin: string;
+  scope?: string;
+};
 
-/**
- * Additional method handlers, keyed by JSON-RPC method name.
- */
-export type WalletMethodHandlers = Record<string, WalletMethodHandler>;
+export type DefaultApiMiddlewareContext =
+  MiddlewareContext<MiddlewareContextValues>;
 
 /**
  * A middleware that can be used in an injected v2 engine.
@@ -90,11 +81,6 @@ export type InjectedEngines = {
 };
 
 export type RpcOptions = {
-  /**
-   * Additional method handlers. These take precedence over the default implementations.
-   */
-  methodHandlers?: WalletMethodHandlers;
-
   /**
    * A function that creates additional engines for a connection. It is called
    * once per API (EIP-1193 and CAIP) for every connection, and the returned
