@@ -59,7 +59,7 @@
     "@metamask/keyring-controller": "^28.3.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/polling-controller": "^17.1.0",
-    "@metamask/remote-feature-flag-controller": "^7.0.0",
+    "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
     "@tanstack/query-core": "^5.108.4",

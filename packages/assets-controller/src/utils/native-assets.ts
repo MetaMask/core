@@ -14,10 +14,10 @@ type ChainIdNetworkEntry = {
  * Seed native CAIP-19 asset IDs, keyed by CAIP-2 chain ID.
  *
  * Covers Price API v3/spot-prices EVM natives plus the Bitcoin, Solana,
- * Stellar and Tron natives this controller ingests. chainid.network only
- * fills extra `eip155` gaps, so without the non-EVM rows an account holding
- * nothing on those networks gets an empty list instead of BTC/SOL/XLM/TRX
- * at 0.
+ * Stellar, Tron and Ripple natives this controller ingests. chainid.network
+ * only fills extra `eip155` gaps, so without the non-EVM rows an account
+ * holding nothing on those networks gets an empty list instead of
+ * BTC/SOL/XLM/TRX/XRP at 0.
  *
  * Price API v3/spot-prices chains only for EVM — verify support before adding:
  * https://github.com/consensys-vertical-apps/va-mmcx-price-api/blob/main/src/constants/slip44.ts
@@ -128,6 +128,7 @@ export const NATIVE_ASSETS: Readonly<Record<ChainId, Caip19AssetId>> = {
   'tron:728126428': 'tron:728126428/slip44:195', // Tron Mainnet - Native symbol: TRX
   'tron:3448148188': 'tron:3448148188/slip44:195', // Tron Nile - Native symbol: TRX
   'tron:2494104990': 'tron:2494104990/slip44:195', // Tron Shasta - Native symbol: TRX
+  'xrpl:0': 'xrpl:0/slip44:144', // Ripple Mainnet - Native symbol: XRP
 };
 
 const NATIVE_ASSET_IDS = new Set(

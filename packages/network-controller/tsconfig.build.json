@@ -40,6 +40,9 @@
     },
     {
       "path": "../utils/tsconfig.build.json"
+    },
+    {
+      "path": "../eth-json-rpc-infura/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

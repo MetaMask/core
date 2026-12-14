@@ -50,10 +50,10 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/eth-block-tracker": "^16.0.0",
-    "@metamask/eth-json-rpc-provider": "^7.0.0",
+    "@metamask/eth-block-tracker": "^16.1.0",
+    "@metamask/eth-json-rpc-provider": "^7.1.0",
     "@metamask/eth-sig-util": "^11.0.0",
-    "@metamask/json-rpc-engine": "^11.0.0",
+    "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/message-manager": "^15.0.2",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/superstruct": "^3.4.1",
