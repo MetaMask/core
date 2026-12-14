@@ -5,16 +5,19 @@
       "path": "../base-controller"
     },
     {
+      "path": "../byte-utils"
+    },
+    {
       "path": "../controller-utils"
+    },
+    {
+      "path": "../eth-sig-util"
     },
     {
       "path": "../messenger"
     },
     {
-      "path": "../utils"
-    },
-    {
-      "path": "../eth-sig-util"
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]
