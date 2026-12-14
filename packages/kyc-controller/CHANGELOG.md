@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.1]
+
 ### Fixed
 
 - `KycController.recordSessionDisclaimers` now rethrows non-409 errors from `KycService:submitSessionDisclaimers` instead of swallowing them ([#12057](https://github.com/MetaMask/core/pull/12057))
+- `VendorOnboardingController.getPartnerEmail` now mints the partner identity token through the same path as the other vendor calls, so it can return the verified email before a session exists. It records identity-sharing consent for the vendor's audience first, and still returns `undefined` when no token can be minted ([#12089](https://github.com/MetaMask/core/pull/12089))
 
 ## [6.0.0]
 
@@ -413,7 +416,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.1...HEAD
+[6.0.1]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.0...@metamask/kyc-controller@6.0.1
 [6.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@5.0.0...@metamask/kyc-controller@6.0.0
 [5.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...@metamask/kyc-controller@5.0.0
 [4.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...@metamask/kyc-controller@4.0.0

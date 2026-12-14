@@ -123,6 +123,25 @@ describe('Source Amounts Utils', () => {
       expect(transactionData.sourceAmounts).toStrictEqual([]);
     });
 
+    it('does not match the stand-in of a declared non-EVM asset to the payment token', () => {
+      const transactionData: TransactionData = {
+        isLoading: false,
+        paymentToken: PAYMENT_TOKEN_MOCK,
+        tokens: [
+          {
+            ...TRANSACTION_TOKEN_MOCK,
+            address: PAYMENT_TOKEN_ADDRESS_MOCK,
+            assetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+          },
+        ],
+      };
+
+      updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+      expect(transactionData.sourceAmounts).toHaveLength(1);
+    });
+
     it('returns empty array if payment token matches with a different address case', () => {
       const transactionData: TransactionData = {
         isLoading: false,

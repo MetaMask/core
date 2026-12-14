@@ -1,7 +1,7 @@
 /* eslint-disable no-new */
 
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -22,6 +22,7 @@ import type {
   TransactionPayControllerOptions,
   TransactionPaySourceAmount,
   TransactionPaymentToken,
+  TransactionPayRequiredToken,
   UpdateTransactionDataCallback,
 } from './types.js';
 import { getStrategyOrder } from './utils/feature-flags.js';
@@ -1084,6 +1085,34 @@ describe('TransactionPayController', () => {
         expect(getStrategyOrderMock).not.toHaveBeenCalled();
       },
     );
+
+    it('returns the server strategy for a non-EVM required token', () => {
+      const controller = createController();
+
+      controller.updatePaymentToken({
+        transactionId: TRANSACTION_ID_MOCK,
+        assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+      });
+
+      const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.tokens = [
+          {
+            assetId:
+              'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501' as CaipAssetType,
+          } as TransactionPayRequiredToken,
+        ];
+      });
+
+      expect(
+        messenger.call(
+          'TransactionPayController:getStrategy',
+          TRANSACTION_META_MOCK,
+        ),
+      ).toBe(TransactionPayStrategy.Server);
+      expect(getStrategyOrderMock).not.toHaveBeenCalled();
+    });
 
     it('passes fiat payment method ID into getStrategyOrder', async () => {
       const controller = createController();

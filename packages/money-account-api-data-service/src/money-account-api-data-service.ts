@@ -19,6 +19,7 @@ import {
   APY_HISTORY_STALE_TIME_MS,
   DEFAULT_STALE_TIME_MS,
   Env,
+  INTEREST_HISTORY_STALE_TIME_MS,
   MONEY_ACCOUNT_API_URL_MAP,
   RATE_HISTORY_STALE_TIME_MS,
   VAULT_COMPOSITION_STALE_TIME_MS,
@@ -504,12 +505,8 @@ export class MoneyAccountApiDataService extends BaseDataService<
     url.searchParams.append('chain_id', String(options.chainId));
 
     return this.fetchQuery({
-      queryKey: [
-        `${this.name}:fetchInterestHistory`,
-        normalizedAddress,
-        options.chainId,
-      ],
-      staleTime: DEFAULT_STALE_TIME_MS,
+      queryKey: [`${this.name}:fetchInterestHistory`, address, options],
+      staleTime: INTEREST_HISTORY_STALE_TIME_MS,
       queryFn: async () =>
         this.#traceNetworkRequest(
           {
@@ -714,8 +711,8 @@ export class MoneyAccountApiDataService extends BaseDataService<
     return this.fetchQuery({
       queryKey: [
         `${this.name}:fetchVaultComposition`,
-        normalizedVaultAddress,
-        options?.chainId ?? null,
+        vaultAddress,
+        ...(options === undefined ? [] : [options]),
       ],
       staleTime: VAULT_COMPOSITION_STALE_TIME_MS,
       queryFn: async () => {
@@ -788,8 +785,7 @@ export class MoneyAccountApiDataService extends BaseDataService<
     return this.fetchQuery({
       queryKey: [
         `${this.name}:fetchApyHistory`,
-        chainId ?? null,
-        normalizedVault ?? null,
+        ...(options === undefined ? [] : [options]),
       ],
       staleTime: APY_HISTORY_STALE_TIME_MS,
       queryFn: async () => {

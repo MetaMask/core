@@ -52,7 +52,7 @@ describe('MoneyAccountLifecycleController', () => {
         {
           options: {
             state: {
-              moneyAccounts: {
+              moneyAccountLifecycles: {
                 [MONEY_ACCOUNT_KEY]: { type: 'sfa', identity: SFA_IDENTITY },
               },
             },

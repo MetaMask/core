@@ -8111,6 +8111,7 @@ export class HyperLiquidSubscriptionService {
             cachedPriceData: this.#cachedPriceData,
             createPriceUpdate: this.#createPriceUpdate.bind(this),
             notifySubscribers: this.#notifyAllPriceSubscribers.bind(this),
+            scopeToChangedQuote: true,
           });
         },
         this.#failureOptions(

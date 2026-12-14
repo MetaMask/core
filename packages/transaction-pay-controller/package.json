@@ -68,7 +68,7 @@
     "@metamask/network-controller": "^38.0.2",
     "@metamask/perps-controller": "^29.0.0",
     "@metamask/ramps-controller": "^32.0.0",
-    "@metamask/remote-feature-flag-controller": "^7.0.0",
+    "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/sentinel-api-service": "^2.5.0",
     "@metamask/transaction-controller": "^74.9.0",
     "@metamask/utils": "^12.1.0",

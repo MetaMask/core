@@ -19,6 +19,7 @@ import type {
   QuoteRequest,
   TransactionPayFees,
 } from '../../types.js';
+import { getAssetAccount } from '../../utils/account.js';
 import {
   getFeatureFlags,
   getSlippage,
@@ -78,9 +79,18 @@ vi.mock(import('../../utils/quote-gas.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
+    'getEvmAsset',
     'getEvmQuoteSource',
+    'isHyperliquidAsset',
+    'isNonEvmAsset',
+    'isPerpsBalanceAsset',
   ]),
 );
+
+vi.mock(import('../../utils/account.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getAssetAccount: vi.fn(),
+}));
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567891' as Hex;
 const SOURCE_TOKEN_ADDRESS_MOCK =
@@ -413,6 +423,79 @@ describe('server-quotes', () => {
       undefined,
     );
     expect(result[0].isInputBased).toBe(false);
+  });
+
+  describe('with a declared non-EVM target asset', () => {
+    const targetAssetIdOverride =
+      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501';
+    const solanaAddress = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
+
+    beforeEach(() => {
+      vi.mocked(getAssetAccount).mockReturnValue({
+        address: solanaAddress,
+      } as ReturnType<typeof getAssetAccount>);
+    });
+
+    it('requests the asset for the account on its chain in the account group of the execution account', async () => {
+      const result = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetIdOverride }],
+        transaction: TRANSACTION_META_MOCK,
+      });
+
+      expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+        messenger,
+        expect.objectContaining({
+          recipient: solanaAddress,
+          targetAsset: targetAssetIdOverride,
+        }),
+        undefined,
+      );
+      expect(getAssetAccount).toHaveBeenCalledWith(messenger, {
+        accountOverride: undefined,
+        assetId: targetAssetIdOverride,
+        from: TRANSACTION_META_MOCK.txParams.from,
+      });
+      expect(result[0].request.recipient).toBe(
+        TRANSACTION_META_MOCK.txParams.from,
+      );
+    });
+
+    it('does not embed calls or require a second leg', async () => {
+      const result = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetIdOverride }],
+        transaction: COMPLEX_TRANSACTION_META_MOCK,
+      });
+
+      expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+        messenger,
+        expect.not.objectContaining({ calls: expect.anything() }),
+        undefined,
+      );
+      expect(result[0].requiresSecondLeg).toBe(false);
+    });
+
+    it('returns no quotes if there is no account on the chain of the asset', async () => {
+      vi.mocked(getAssetAccount).mockImplementation(() => {
+        throw new Error('Asset account not found');
+      });
+
+      const result = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetIdOverride }],
+        transaction: TRANSACTION_META_MOCK,
+      });
+
+      expect(result).toStrictEqual([]);
+      expect(fetchServerQuoteMock).not.toHaveBeenCalled();
+    });
   });
 
   it('requests the Lighter perps asset when the target asset is Lighter, leaving the payment override free', async () => {

@@ -258,7 +258,7 @@ export function buildBindingMigrator({
 export function getLifecycle(
   controller: MoneyAccountLifecycleController,
 ): MoneyAccountLifecycle | undefined {
-  return controller.state.moneyAccounts[MONEY_ACCOUNT_KEY];
+  return controller.state.moneyAccountLifecycles[MONEY_ACCOUNT_KEY];
 }
 
 export async function flushPromises(): Promise<void> {

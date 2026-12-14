@@ -52,10 +52,10 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/approval-controller": "^10.0.0",
+    "@metamask/approval-controller": "^10.1.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
-    "@metamask/json-rpc-engine": "^11.0.0",
+    "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/utils": "^12.1.0",

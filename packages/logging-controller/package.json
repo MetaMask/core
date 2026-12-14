@@ -1,6 +1,6 @@
 {
   "name": "@metamask/logging-controller",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Manages logging data to assist users and support staff",
   "keywords": [
     "Ethereum",

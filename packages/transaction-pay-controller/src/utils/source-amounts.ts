@@ -375,6 +375,10 @@ function isSameAsset(
   token: TransactionPayRequiredToken,
   assetId: CaipAssetType,
 ): boolean {
+  if (token.assetId && !getEvmAsset(token.assetId)) {
+    return token.assetId.toLowerCase() === assetId.toLowerCase();
+  }
+
   const evmAsset = getEvmAsset(assetId);
 
   return (

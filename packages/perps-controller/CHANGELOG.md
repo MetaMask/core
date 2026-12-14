@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Lighter fill rows' integrator fee ticks (`integrator_taker_fee` / `integrator_maker_fee` and their collector indexes) are parsed fail-closed: the fill's `fee` now includes the integrator charge, and the integrator portion is surfaced on the new optional `OrderFill.metamaskFee` field.
   - Venue integrator refusals surface as structured codes — `INTEGRATOR_APPROVAL_REQUIRED` (21149), `INTEGRATOR_APPROVAL_SLOTS_FULL` (21145) and `INTEGRATOR_FEE_REJECTED` (21150 / 21152 / 21520) — with client copy; a refusal invalidates the cached tier and approval state (a forced re-read prices the next order), the failed order is never blindly retried with the fee, and approval failures report to the error logger under the new `integrator_approval` action.
   - Add `LighterClientService.getSystemConfig`: the venue's integrator fee caps, which size approvals and bound the signed fees.
+- Add the `scopeToChangedQuote` option to `processBboData`: publish only a quote that differs from the one in the price cache, and notify only that symbol's subscribers. Without it, every frame publishes and notifies all subscribers as before. ([#12061](https://github.com/MetaMask/core/pull/12061))
+
+### Fixed
+
+- Notify only the ticking symbol's price subscribers on a Hyperliquid best bid and offer tick, and only when it changes the published quote. Each tick used to redeliver every subscribed price. ([#12061](https://github.com/MetaMask/core/pull/12061))
+- Apply Lighter order book deltas in place and select the best levels without sorting the whole book, building one book per requested depth. Busy Lighter markets no longer saturate the JS thread. ([#12061](https://github.com/MetaMask/core/pull/12061))
 
 ## [29.0.0]
 

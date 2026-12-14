@@ -269,7 +269,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           isUnlocked: false,
           options: {
             state: {
-              moneyAccounts: {
+              moneyAccountLifecycles: {
                 [MONEY_ACCOUNT_KEY]: {
                   type: 'migrating',
                   identity: MIGRATING_IDENTITY,
@@ -295,7 +295,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         {
           options: {
             state: {
-              moneyAccounts: {
+              moneyAccountLifecycles: {
                 [MONEY_ACCOUNT_KEY]: {
                   type: 'migrating',
                   identity: MIGRATING_IDENTITY,

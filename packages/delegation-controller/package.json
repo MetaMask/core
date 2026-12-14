@@ -1,6 +1,6 @@
 {
   "name": "@metamask/delegation-controller",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Manages delegations for MetaMask",
   "keywords": [
     "Ethereum",

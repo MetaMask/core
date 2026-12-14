@@ -108,7 +108,7 @@ export type AddressRegistration = {
 };
 
 export type MoneyAccountLifecycleControllerState = {
-  moneyAccounts: {
+  moneyAccountLifecycles: {
     [moneyAccountAddress: string]: MoneyAccountLifecycle;
   };
   addressRegistrations: {
@@ -127,7 +127,7 @@ export type MoneyAccountLifecycleControllerState = {
 };
 
 const moneyAccountLifecycleControllerMetadata = {
-  moneyAccounts: {
+  moneyAccountLifecycles: {
     includeInDebugSnapshot: false,
     includeInStateLogs: true,
     persist: true,
@@ -155,7 +155,7 @@ const moneyAccountLifecycleControllerMetadata = {
 
 export function getDefaultMoneyAccountLifecycleControllerState(): MoneyAccountLifecycleControllerState {
   return {
-    moneyAccounts: {},
+    moneyAccountLifecycles: {},
     addressRegistrations: {},
     addressRetirements: {},
     bindingMigrations: null,
@@ -377,7 +377,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     }
 
     const moneyAccountKey = moneyAccount.address.toLowerCase() as Hex;
-    const lifecycle = this.state.moneyAccounts[moneyAccountKey];
+    const lifecycle = this.state.moneyAccountLifecycles[moneyAccountKey];
     if (!lifecycle) {
       return undefined;
     }
@@ -479,7 +479,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     }
 
     const lifecycle =
-      this.state.moneyAccounts[moneyAccountAddress.toLowerCase()];
+      this.state.moneyAccountLifecycles[moneyAccountAddress.toLowerCase()];
     if (lifecycle?.type !== 'sfa' && lifecycle?.type !== 'notInIdentity') {
       return;
     }
@@ -763,7 +763,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     moneyAccountAddress: string,
   ): BindingMigrationContext | undefined {
     const lifecycle =
-      this.state.moneyAccounts[moneyAccountAddress.toLowerCase()];
+      this.state.moneyAccountLifecycles[moneyAccountAddress.toLowerCase()];
     if (lifecycle?.type !== 'migrating' && lifecycle?.type !== 'mfa') {
       return undefined;
     }
@@ -1445,12 +1445,12 @@ export class MoneyAccountLifecycleController extends BaseController<
       );
       const moneyAccountKey = moneyAccount.address.toLowerCase();
       const hasChanged = !deepEqual(
-        this.state.moneyAccounts[moneyAccountKey],
+        this.state.moneyAccountLifecycles[moneyAccountKey],
         lifecycle,
       );
       if (hasChanged) {
         this.update((state) => {
-          state.moneyAccounts[moneyAccountKey] = lifecycle;
+          state.moneyAccountLifecycles[moneyAccountKey] = lifecycle;
         });
       }
 

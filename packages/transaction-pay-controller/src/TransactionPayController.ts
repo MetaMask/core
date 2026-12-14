@@ -34,7 +34,11 @@ import type {
 import { getStrategyOrder } from './utils/feature-flags.js';
 import { updateQuotes } from './utils/quotes.js';
 import { updateSourceAmounts } from './utils/source-amounts.js';
-import { getEvmPaymentToken, isPerpsBalanceAsset } from './utils/token.js';
+import {
+  getEvmPaymentToken,
+  isNonEvmAsset,
+  isPerpsBalanceAsset,
+} from './utils/token.js';
 import { getPayTransactionType } from './utils/transaction-type.js';
 import {
   subscribeAssetChanges,
@@ -482,6 +486,12 @@ export class TransactionPayController extends BaseController<
 
     if (validStrategies.length) {
       return validStrategies;
+    }
+
+    // Only the server strategy can quote a non-EVM required token, such as a
+    // Solana token.
+    if (transactionData?.tokens.some((token) => isNonEvmAsset(token.assetId))) {
+      return [TransactionPayStrategy.Server];
     }
 
     // A Perps balance, as the source or the destination, has no EVM chain to
