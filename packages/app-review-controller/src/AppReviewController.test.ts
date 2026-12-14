@@ -497,6 +497,8 @@ describe('AppReviewController', () => {
 
       expect(controller.state.hasRated).toBe(false);
       expect(controller.state.dismissedCount).toBe(0);
+      expect(controller.state.shownCount).toBe(0);
+      expect(controller.state.lastShownAt).toBeNull();
     });
 
     it('returns null when there is no pending trigger', () => {
@@ -505,31 +507,50 @@ describe('AppReviewController', () => {
     });
   });
 
-  describe('recordPromptShown', () => {
-    it('consumes pendingTrigger, increments shownCount, and records lastShownAt', () => {
+  describe('recordPromptShown and recordPromptOutcome', () => {
+    it('blocks SurveyToast in-session without consuming pendingTrigger or counters on recordPromptShown', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
       controller.recordPromptShown();
 
+      expect(controller.canShowSurveyToast()).toBe(false);
+      expect(controller.state.pendingTrigger).not.toBeNull();
+      expect(controller.state.shownCount).toBe(0);
+      expect(controller.state.lastShownAt).toBeNull();
+    });
+
+    it('consumes pendingTrigger, increments shownCount, and records lastShownAt on outcome', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+
+      controller.recordPromptShown();
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
+
       expect(controller.state.pendingTrigger).toBeNull();
       expect(controller.state.shownCount).toBe(1);
       expect(controller.state.lastShownAt).toBe(BASE_TIME);
+      expect(controller.state.dismissedCount).toBe(1);
     });
 
-    it('is a no-op when there is no pending trigger', () => {
+    it('still increments shownCount and records lastShownAt when a blocker cleared pendingTrigger while open', () => {
       const { controller } = createController();
+      recordTwoTriggers(controller);
 
       controller.recordPromptShown();
-
+      controller.recordBlocker(AppReviewBlocker.TransactionFailed);
       expect(controller.state.pendingTrigger).toBeNull();
-      expect(controller.state.shownCount).toBe(0);
-      expect(controller.state.lastShownAt).toBeNull();
+
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Rated);
+
+      expect(controller.state.shownCount).toBe(1);
+      expect(controller.state.lastShownAt).toBe(BASE_TIME);
+      expect(controller.state.hasRated).toBe(true);
     });
   });
 
   describe('SurveyToast mutual exclusion', () => {
-    it('blocks SurveyToast for 7 days after rating prompt is shown', () => {
+    it('blocks SurveyToast while prompt is shown and for 7 days after outcome', () => {
       const { controller } = createController();
       expect(controller.canShowSurveyToast()).toBe(true);
 
@@ -539,6 +560,9 @@ describe('AppReviewController', () => {
       ).not.toBeNull();
       controller.recordPromptShown();
 
+      expect(controller.canShowSurveyToast()).toBe(false);
+
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
       expect(controller.canShowSurveyToast()).toBe(false);
 
       advanceTime(7 * DAY);

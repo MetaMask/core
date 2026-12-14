@@ -44,9 +44,9 @@ export type AppReviewControllerGetEligiblePromptAction = {
 };
 
 /**
- * Records that the eligible review prompt was displayed to the user.
- * Consumes the pending trigger, increments `shownCount`, and starts the
- * cooldown window. No-op when there is no pending trigger.
+ * Records that the review prompt was displayed in this session so
+ * `SurveyToast` mutual exclusion takes effect immediately without consuming
+ * `pendingTrigger` or display counters until the user acts.
  */
 export type AppReviewControllerRecordPromptShownAction = {
   type: `AppReviewController:recordPromptShown`;
@@ -54,7 +54,9 @@ export type AppReviewControllerRecordPromptShownAction = {
 };
 
 /**
- * Records the user's interaction outcome for a shown prompt.
+ * Records the user's interaction outcome for a shown prompt. Consumes any
+ * pending trigger, increments `shownCount`, starts the cooldown window, and
+ * updates `hasRated` or `dismissedCount`.
  *
  * @param outcome - Whether the user rated or dismissed the prompt.
  */
@@ -72,8 +74,9 @@ export type AppReviewControllerRecordSurveyToastShownAction = {
 };
 
 /**
- * Mutual 7-day exclusion check for SurveyToast. Returns false if the store
- * rating prompt was shown within the last 7 days.
+ * Mutual exclusion check for SurveyToast. Returns false while the store
+ * rating prompt has been shown in the current session or was resolved within
+ * the last 7 days.
  *
  * @returns `true` if SurveyToast is allowed to show.
  */

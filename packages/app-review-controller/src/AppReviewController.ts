@@ -109,6 +109,8 @@ export class AppReviewController extends BaseController<
 > {
   #surveyShownInSession = false;
 
+  #promptShownInSession = false;
+
   readonly #platform: AppReviewPlatformHooks;
 
   constructor({ messenger, state = {}, platform }: AppReviewControllerOptions) {
@@ -298,40 +300,41 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Records that the review prompt was resolved after being shown (for
-   * example Rate or Dismiss). Call this when the host UI is done offering the
-   * prompt so navigating away mid-display does not consume eligibility.
-   * Consumes the pending trigger, increments `shownCount`, and starts the
-   * cooldown window. No-op when there is no pending trigger.
+   * Records that the review prompt was displayed in this session so
+   * `SurveyToast` mutual exclusion takes effect immediately without consuming
+   * `pendingTrigger` or display counters until the user acts.
    */
   recordPromptShown(): void {
-    if (!this.state.pendingTrigger) {
-      return;
-    }
-
-    const now = Date.now();
-    this.update((state) => {
-      state.pendingTrigger = null;
-      state.shownCount += 1;
-      state.lastShownAt = now;
-    });
+    this.#promptShownInSession = true;
   }
 
   /**
-   * Records the user's interaction outcome for a shown prompt.
+   * Records the user's interaction outcome for a shown prompt. Consumes any
+   * pending trigger, increments `shownCount`, starts the cooldown window, and
+   * updates `hasRated` or `dismissedCount`.
    *
    * @param outcome - Whether the user rated or dismissed the prompt.
    */
   recordPromptOutcome(outcome: AppReviewPromptOutcome): void {
-    if (outcome === AppReviewPromptOutcome.Rated) {
-      this.update((state) => {
-        state.hasRated = true;
-      });
-    } else if (outcome === AppReviewPromptOutcome.Dismissed) {
-      this.update((state) => {
-        state.dismissedCount += 1;
-      });
+    if (
+      outcome !== AppReviewPromptOutcome.Rated &&
+      outcome !== AppReviewPromptOutcome.Dismissed
+    ) {
+      return;
     }
+
+    const now = Date.now();
+    this.#promptShownInSession = false;
+    this.update((state) => {
+      state.pendingTrigger = null;
+      state.shownCount += 1;
+      state.lastShownAt = now;
+      if (outcome === AppReviewPromptOutcome.Rated) {
+        state.hasRated = true;
+      } else {
+        state.dismissedCount += 1;
+      }
+    });
   }
 
   /**
@@ -342,12 +345,17 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Mutual 7-day exclusion check for SurveyToast. Returns false if the store
-   * rating prompt was shown within the last 7 days.
+   * Mutual exclusion check for SurveyToast. Returns false while the store
+   * rating prompt has been shown in the current session or was resolved within
+   * the last 7 days.
    *
    * @returns `true` if SurveyToast is allowed to show.
    */
   canShowSurveyToast(): boolean {
+    if (this.#promptShownInSession) {
+      return false;
+    }
+
     const { lastShownAt } = this.state;
     if (lastShownAt === null) {
       return true;
