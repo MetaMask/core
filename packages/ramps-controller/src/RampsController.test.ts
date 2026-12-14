@@ -10874,9 +10874,15 @@ describe('RampsController', () => {
           recipient_account: { address: '0xAbC' },
         });
 
-        expect(createAutoramp).toHaveBeenCalledWith(expect.anything(), {
-          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc',
-        });
+        // The defaulted destination only feeds the key: the body is forwarded
+        // unchanged.
+        expect(createAutoramp).toHaveBeenCalledWith(
+          {
+            source_currencies: [{ type: 'Fiat', code: 'EUR' }],
+            recipient_account: { address: '0xAbC' },
+          },
+          { idempotencyKey: 'eur-usdc-monad:cust-99:0xabc' },
+        );
       });
     });
 

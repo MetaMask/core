@@ -509,11 +509,11 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * A route the caller names with `sourceCurrency` and `destination` makes
  * "usable" mean a route for that `(fiat, destination)`: a stored route for
  * another fiat or token is not usable, while a stored route whose fiat or
- * destination is unknown is. When no open route confirms the named route,
- * this lists autoramps once even without `refreshAutoramps`, so rows
- * persisted before the cursor carried the route can learn it. A failed or
- * still-unsettled fetch falls back to the stored answer, and the list is not
- * fetched again for that wallet in this session.
+ * destination is unknown is. When an open route leaves a requested fiat or
+ * destination unknown, this lists autoramps once even without
+ * `refreshAutoramps`, so rows persisted before the cursor carried the route
+ * can learn it. A failed or still-unsettled fetch falls back to the stored
+ * answer, and the list is not fetched again for that wallet in this session.
  *
  * It does not sign, post a self-hosted address, create an autoramp, or start
  * KYC polling.
