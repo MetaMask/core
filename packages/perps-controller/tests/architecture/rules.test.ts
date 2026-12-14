@@ -42,7 +42,7 @@ const NO_CHANGE = { added: [], fixed: [] };
 // Loading the package with types is slow when the whole suite runs at once.
 const LOAD_TIMEOUT = 60_000;
 
-describe('architecture rules', { timeout: LOAD_TIMEOUT }, () => {
+describe('rules in docs/code-rules.md', { timeout: LOAD_TIMEOUT }, () => {
   let program: ts.Program;
 
   beforeAll(() => {

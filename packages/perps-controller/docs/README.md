@@ -7,6 +7,7 @@ These docs describe the shared Perps logic in `@metamask/perps-controller`. Each
 | Doc                                                        | What it covers                                                                           |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | [architecture.md](./architecture.md)                       | Layers, providers, services, platform dependencies, state and caches, connection, errors |
+| [code-rules.md](./code-rules.md)                           | Where code goes, controller actions, avoiding breaking changes                           |
 | [formatting.md](./formatting.md)                           | Precision and display formatting rules                                                   |
 | [tpsl.md](./tpsl.md)                                       | Order-linked and position-linked TP/SL                                                   |
 | [client-contract.md](./client-contract.md)                 | Capability limits, order-book grouping, cross liquidation, error copy, batch status      |

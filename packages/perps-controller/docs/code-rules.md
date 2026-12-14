@@ -1,4 +1,4 @@
-# Rules for `@metamask/perps-controller`
+# Code rules
 
 `PerpsController` is the entry point. It passes each call to the right venue, such as HyperLiquid or Lighter, and stays light. Venue code lives with its venue.
 
