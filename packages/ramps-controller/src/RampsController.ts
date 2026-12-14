@@ -4171,8 +4171,9 @@ export class RampsController extends BaseController<
    * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
    * the wallet, and rejected or cancelled autoramp ids for that same route. A
    * caller-supplied key is used only when the body has no source fiat or
-   * recipient address. The destination comes from the body, or from
-   * {@link getDefaultAutorampDestination} when the body has none.
+   * recipient address. The key's destination comes from the body's
+   * `destination_currency`, or from {@link getDefaultAutorampDestination} when
+   * the body names none; the body itself is forwarded unchanged.
    *
    * When the create returns HTTP 409 (conflict), the method refetches the
    * autoramp list and returns the open route stored for the same customer,
@@ -4718,16 +4719,29 @@ export class RampsController extends BaseController<
     const attemptedWallet = walletAddress.trim().toLowerCase();
     if (
       !refreshAutoramps &&
-      !this.#autorampRouteRefreshAttempted.has(attemptedWallet) &&
       this.#isStoredRouteUnsettled(walletAddress, sourceCurrency, destination)
     ) {
-      // Record the attempt before the fetch: a failing endpoint, or another
-      // route's hydration starting meanwhile, must not fetch again here.
-      this.#autorampRouteRefreshAttempted.add(attemptedWallet);
-      try {
-        await this.#replaceAutorampCursorFromList();
-      } catch {
-        // Keep the cursor: an unknown route still matches the request.
+      if (this.#autorampRouteRefreshAttempted.has(attemptedWallet)) {
+        // Another hydration for this wallet is listing autoramps right now.
+        // Wait for it, so this route is not answered from the pre-refresh
+        // cursor, where an unknown stored route matches anything.
+        const inFlightList = this.#autorampListReplace;
+        if (inFlightList) {
+          try {
+            await inFlightList;
+          } catch {
+            // The other hydration reports the failed fetch.
+          }
+        }
+      } else {
+        // Record the attempt before the fetch, so a failing endpoint or a
+        // second caller cannot start another one.
+        this.#autorampRouteRefreshAttempted.add(attemptedWallet);
+        try {
+          await this.#replaceAutorampCursorFromList();
+        } catch {
+          // Keep the cursor: an unknown route still matches the request.
+        }
       }
     }
 

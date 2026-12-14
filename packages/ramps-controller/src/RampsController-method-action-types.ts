@@ -455,8 +455,9 @@ export type RampsControllerAddAutorampAction = {
  * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
  * the wallet, and rejected or cancelled autoramp ids for that same route. A
  * caller-supplied key is used only when the body has no source fiat or
- * recipient address. The destination comes from the body, or from
- * {@link getDefaultAutorampDestination} when the body has none.
+ * recipient address. The key's destination comes from the body's
+ * `destination_currency`, or from {@link getDefaultAutorampDestination} when
+ * the body names none; the body itself is forwarded unchanged.
  *
  * When the create returns HTTP 409 (conflict), the method refetches the
  * autoramp list and returns the open route stored for the same customer,

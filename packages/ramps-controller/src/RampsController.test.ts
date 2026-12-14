@@ -13162,6 +13162,57 @@ describe('RampsController', () => {
       });
     });
 
+    it('waits for an in-flight list fetch before answering another route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const unknownRouteRow = {
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        };
+        controller.addAutoramp(unknownRouteRow);
+        let releaseList: (rows: unknown[]) => void = () => undefined;
+        const list = new Promise<unknown[]>((resolve) => {
+          releaseList = resolve;
+        });
+        handlers.getAutoramps.mockReturnValue(list);
+
+        const eur = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        const brl = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'BRL',
+          destination: { token: 'mUSD', blockchain: 'Monad' },
+        });
+        // The list names the EUR route, so the BRL caller must not be told the
+        // route-unknown row it started from is ready.
+        releaseList([
+          {
+            ...unknownRouteRow,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          },
+        ]);
+
+        expect(await Promise.all([eur, brl])).toStrictEqual([
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        ]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('fetches the route list once when two unknown-route hydrations overlap', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         const handlers = registerKycHandlers(rootMessenger);
