@@ -95,6 +95,12 @@ const NUMBER_OPTIONS: Intl.NumberFormatOptions[] = [
     maximumFractionDigits: 2,
     signDisplay: 'exceptZero',
   },
+  {
+    style: 'percent',
+    notation: 'compact',
+    maximumFractionDigits: 1,
+    signDisplay: 'always',
+  },
   { minimumFractionDigits: 0, maximumFractionDigits: 4 },
 ];
 
@@ -413,6 +419,50 @@ describe('formatNumberWithHermesFallbacks', () => {
       expect(formatNumber(1_500_000, { notation: 'compact' })).toBe('1.5M');
     });
 
+    it('scales compact percentages by 100', async () => {
+      const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
+      const { formatNumber, formatPercentWithMinThreshold } = createFormatters({
+        locale: 'en',
+      });
+      const options: Intl.NumberFormatOptions = {
+        style: 'percent',
+        notation: 'compact',
+        maximumFractionDigits: 1,
+        signDisplay: 'always',
+      };
+
+      expect(formatNumber(15, options)).toBe('+1.5K%');
+      expect(formatNumber(10.724, options)).toBe('+1.1K%');
+      expect(formatNumber(-25, options)).toBe('-2.5K%');
+      expect(formatNumber(0.157, options)).toBe('+15.7%');
+      expect(
+        formatPercentWithMinThreshold(0.1235, {
+          notation: 'compact',
+          signDisplay: 'always',
+        }),
+      ).toBe('+12.35%');
+    });
+
+    it.each([
+      ['en', [15, 10.724, -25, 0.157, -0.05, 0, 999.95, 1_500_000]],
+      ['es', [0.157, -0.05, 0, 2.5, -9.99]],
+      ['pt', [0.157, -0.05, 0, 2.5, -9.99]],
+      ['ja', [0.157, -0.05, 0, 2.5, -9.99]],
+    ])('matches V8 for compact percentages in %s', async (locale, values) => {
+      const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
+      const { formatNumber } = createFormatters({ locale });
+      const options: Intl.NumberFormatOptions = {
+        style: 'percent',
+        notation: 'compact',
+        maximumFractionDigits: 1,
+        signDisplay: 'always',
+      };
+
+      expect(values.map((value) => formatNumber(value, options))).toStrictEqual(
+        values.map((value) => formatNatively(locale, options, value)),
+      );
+    });
+
     it('keeps the sign on values below the minimum thresholds', async () => {
       const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
       const { formatCurrencyWithMinThreshold, formatPercentWithMinThreshold } =
@@ -680,6 +730,19 @@ describe('formatNumberWithHermesFallbacks', () => {
 
       expect(formatNumber(1_500_000, options)).toBe('+1.5M');
       expect(formatNumber(-1_500_000, options)).toBe('-1.5M');
+    });
+
+    it('scales native compact percentages by 100', async () => {
+      const { createFormatters } = await loadWithRuntime(SignOnlyNumberFormat);
+      const { formatNumber } = createFormatters({ locale: 'en' });
+      const options: Intl.NumberFormatOptions = {
+        style: 'percent',
+        notation: 'compact',
+        signDisplay: 'always',
+      };
+
+      expect(formatNumber(15, options)).toBe('+1.5K%');
+      expect(formatNumber(-0.157, options)).toBe('-16%');
     });
 
     it('rounds with only a minimum number of significant digits', async () => {

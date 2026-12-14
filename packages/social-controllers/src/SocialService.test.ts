@@ -140,6 +140,24 @@ function createService(
   return new SocialService({ messenger, baseUrl: BASE_URL });
 }
 
+/**
+ * Returns the cache-removal events the service published. A query with no
+ * observers is removed when its `gcTime` runs out, so these show whether
+ * fetched pages are kept in memory after the fetch resolves.
+ *
+ * @param publish - The spy on the messenger's `publish` method.
+ * @returns The `cacheUpdated` payloads whose type is `removed`.
+ */
+function getRemovedCacheEvents(publish: {
+  mock: { calls: unknown[][] };
+}): unknown[][] {
+  return publish.mock.calls.filter(
+    ([eventType, payload]) =>
+      eventType === `${serviceName}:cacheUpdated` &&
+      (payload as { type?: unknown } | undefined)?.type === 'removed',
+  );
+}
+
 describe('SocialService', () => {
   const mockFetch = vi.fn();
 
@@ -1316,6 +1334,23 @@ describe('SocialService', () => {
       pagination: { olderCursor: 'older-cursor', newerCursor: 'newer-cursor' },
     };
 
+    it('removes the page from the cache once the fetch resolves', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockFeedResponse),
+      });
+      const messenger = createMessenger();
+      const publish = vi.spyOn(messenger, 'publish');
+      const service = createService({ messenger });
+
+      await service.fetchFeed({ olderThan: 'cursor-1' });
+
+      await vi.waitFor(() =>
+        expect(getRemovedCacheEvents(publish)).toHaveLength(1),
+      );
+    });
+
     it('fetches the feed from the correct endpoint', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1747,6 +1782,26 @@ describe('SocialService', () => {
       pagination: { olderCursor: 'older-cursor', newerCursor: 'newer-cursor' },
     };
 
+    it('removes the page from the cache once the fetch resolves', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockFeedResponse),
+      });
+      const messenger = createMessenger();
+      const publish = vi.spyOn(messenger, 'publish');
+      const service = createService({ messenger });
+
+      await service.fetchTraderFeed({
+        addressOrId: '0x1234',
+        olderThan: 'cursor-1',
+      });
+
+      await vi.waitFor(() =>
+        expect(getRemovedCacheEvents(publish)).toHaveLength(1),
+      );
+    });
+
     it('fetches the trader feed from the correct endpoint', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -1844,6 +1899,27 @@ describe('SocialService', () => {
       items: [mockFeedItem],
       pagination: { olderCursor: 'older-cursor', newerCursor: 'newer-cursor' },
     };
+
+    it('removes the page from the cache once the fetch resolves', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(mockFeedResponse),
+      });
+      const messenger = createMessenger();
+      const publish = vi.spyOn(messenger, 'publish');
+      const service = createService({ messenger });
+
+      await service.fetchTokenFeed({
+        chain: 'base',
+        contractAddress: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+        olderThan: 'cursor-1',
+      });
+
+      await vi.waitFor(() =>
+        expect(getRemovedCacheEvents(publish)).toHaveLength(1),
+      );
+    });
 
     it('fetches the token feed from the correct endpoint', async () => {
       mockFetch.mockResolvedValue({
