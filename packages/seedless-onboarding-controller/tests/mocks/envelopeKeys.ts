@@ -30,13 +30,7 @@ export function deriveKeyPair(bytes: Uint8Array): KeyPair {
 export function deriveTestEnvelopeKeys(seed: Uint8Array): EnvelopeKeys {
   return {
     authKeyPair: deriveKeyPair(
-      hkdf(
-        sha256,
-        seed,
-        undefined,
-        stringToBytes('mm-envelope-v1/auth'),
-        32,
-      ),
+      hkdf(sha256, seed, undefined, stringToBytes('mm-envelope-v1/auth'), 32),
     ),
     wrapKey: hkdf(
       sha256,
