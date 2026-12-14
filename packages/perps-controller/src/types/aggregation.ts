@@ -1,7 +1,6 @@
 import type { AccountState } from './account.js';
-import type { PerpsProvider } from './index.js';
 import type { PerpsPlatformDependencies } from './platform.js';
-import type { PerpsProviderType } from './provider.js';
+import type { PerpsProvider, PerpsProviderType } from './provider.js';
 
 /**
  * Aggregation mode for read operations.

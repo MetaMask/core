@@ -2,13 +2,15 @@ import type { Hex } from '@metamask/utils';
 import { hasProperty } from '@metamask/utils';
 
 import type {
-  MarketInfo,
   PerpsFeeResolverScope,
-  PerpsMarketData,
   PerpsSubscriptionBenefits,
   PerpsTradingFeeGrant,
+} from './fees.js';
+import type {
+  MarketInfo,
+  PerpsMarketData,
   TerminalAssetMetadata,
-} from './index.js';
+} from './markets.js';
 
 // ============================================================================
 // Injectable Dependency Interfaces
