@@ -7698,7 +7698,7 @@ __metadata:
     "@metamask/keyring-controller": "npm:^28.3.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/profile-sync-controller": "npm:^36.3.1"
-    "@metamask/utils": "npm:^12.1.0"
+    "@metamask/type-utils": "npm:^0.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@types/readable-stream": "npm:^4.0.25"
     "@types/semver": "npm:^7.8.0"

@@ -27,10 +27,10 @@
       "path": "../profile-sync-controller/tsconfig.lint.json"
     },
     {
-      "path": "../utils/tsconfig.lint.json"
+      "path": "../base-data-service/tsconfig.lint.json"
     },
     {
-      "path": "../base-data-service/tsconfig.lint.json"
+      "path": "../type-utils/tsconfig.lint.json"
     }
   ]
 }
