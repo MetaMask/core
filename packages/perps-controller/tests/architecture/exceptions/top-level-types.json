@@ -121,6 +121,7 @@
   "PerpsControllerConfig",
   "PerpsDebugLogger",
   "PerpsEnrollment",
+  "PerpsErrorLevel",
   "PerpsFeeRates",
   "PerpsFeeResolution",
   "PerpsFeeResolverScope",
