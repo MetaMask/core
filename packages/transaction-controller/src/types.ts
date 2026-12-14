@@ -220,6 +220,11 @@ export type TransactionMeta = {
   isActive?: boolean;
 
   /**
+   * Whether the dapp-supplied gas limit is below the node's gas estimate.
+   */
+  isDappGasLimitTooLow?: boolean;
+
+  /**
    * Whether the transaction is the first time interaction.
    */
   isFirstTimeInteraction?: boolean;

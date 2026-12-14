@@ -235,6 +235,8 @@ describe('addTransactionData', () => {
       vi.mocked(request.dependencies.updateGasEstimate).mockImplementation(
         async (tx) => {
           tx.txParams.gas = '0xbeef';
+          tx.isDappGasLimitTooLow = true;
+          tx.originalGasEstimate = '0xdead';
         },
       );
 
@@ -254,6 +256,8 @@ describe('addTransactionData', () => {
 
       // The in-memory store should reflect the gas written back.
       expect(getTransaction().txParams.gas).toBe('0xbeef');
+      expect(getTransaction().isDappGasLimitTooLow).toBe(true);
+      expect(getTransaction().originalGasEstimate).toBe('0xdead');
     });
 
     it('silently swallows background estimation errors (noop .catch)', async () => {

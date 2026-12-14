@@ -1722,10 +1722,20 @@ export class TransactionController extends BaseController<
         skipResimulateCheck: true,
       },
       (draftTxMeta) => {
+        const isGasLimitChanged =
+          (gas !== undefined && gas !== draftTxMeta.txParams.gas) ||
+          (gasLimit !== undefined &&
+            gasLimit !== draftTxMeta.txParams.gasLimit) ||
+          userEditedGasLimit === true;
+
         const { txParams, ...otherProps } = filteredTransactionGasFees;
         Object.assign(draftTxMeta, otherProps);
         if (txParams) {
           Object.assign(draftTxMeta.txParams, txParams);
+        }
+
+        if (isGasLimitChanged) {
+          delete draftTxMeta.isDappGasLimitTooLow;
         }
       },
     );
@@ -1883,6 +1893,10 @@ export class TransactionController extends BaseController<
     ) as TransactionParams;
 
     const updatedTransaction = merge({}, transactionMeta, editableParams);
+
+    if (gas !== undefined && gas !== transactionMeta.txParams.gas) {
+      delete updatedTransaction.isDappGasLimitTooLow;
+    }
 
     const { networkClientId } = transactionMeta;
 
@@ -2411,6 +2425,7 @@ export class TransactionController extends BaseController<
         transactionMeta.txParams.gas = undefined;
         transactionMeta.gasLimitNoBuffer = undefined;
         transactionMeta.gasUsed = undefined;
+        transactionMeta.isDappGasLimitTooLow = undefined;
         transactionMeta.securityAlertResponse = undefined;
         transactionMeta.simulationData = undefined;
         transactionMeta.simulationFails = undefined;
@@ -2442,6 +2457,8 @@ export class TransactionController extends BaseController<
       transactionMeta.txParams.gas = draftTransaction.txParams.gas;
       transactionMeta.simulationFails = draftTransaction.simulationFails;
       transactionMeta.gasLimitNoBuffer = draftTransaction.gasLimitNoBuffer;
+      transactionMeta.isDappGasLimitTooLow =
+        draftTransaction.isDappGasLimitTooLow;
 
       const draftGasRevert = draftTransaction.revert?.gas;
       if (draftGasRevert) {

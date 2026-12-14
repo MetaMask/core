@@ -1,5 +1,6 @@
 import {
   BNToHex,
+  ORIGIN_METAMASK,
   fractionBN,
   hexToBN,
   toHex,
@@ -125,6 +126,18 @@ export const REPLACE_AUTHORIZATION_GAS = Math.max(
 );
 
 /**
+ * Result of determining gas properties for a transaction.
+ */
+type GasEstimateResult = {
+  gas: string;
+  gasLimitNoBuffer?: string;
+  gasRevert?: Revert;
+  isDappGasLimitTooLow?: true;
+  originalGasEstimate?: string;
+  simulationFails?: TransactionMeta['simulationFails'];
+};
+
+/**
  * Error for a simulated transaction that failed, as opposed to the simulation
  * itself being unavailable.
  */
@@ -137,10 +150,15 @@ class SimulatedTransactionError extends Error {}
  */
 export async function updateGas(request: UpdateGasRequest): Promise<void> {
   const { txMeta } = request;
-  const initialParams = { ...txMeta.txParams };
 
-  const [gas, simulationFails, gasLimitNoBuffer, gasRevert] =
-    await getGas(request);
+  const {
+    gas,
+    gasLimitNoBuffer,
+    gasRevert,
+    isDappGasLimitTooLow,
+    originalGasEstimate,
+    simulationFails,
+  } = await getGas(request);
 
   txMeta.txParams.gas = gas;
   txMeta.simulationFails = simulationFails;
@@ -150,8 +168,14 @@ export async function updateGas(request: UpdateGasRequest): Promise<void> {
     txMeta.revert = { ...txMeta.revert, gas: gasRevert };
   }
 
-  if (!initialParams.gas) {
-    txMeta.originalGasEstimate = txMeta.txParams.gas;
+  if (originalGasEstimate !== undefined) {
+    txMeta.originalGasEstimate = originalGasEstimate;
+  }
+
+  if (isDappGasLimitTooLow) {
+    txMeta.isDappGasLimitTooLow = true;
+  } else {
+    delete txMeta.isDappGasLimitTooLow;
   }
 
   txMeta.defaultGasEstimates ??= {};
@@ -238,6 +262,7 @@ export async function estimateGas({
     chainId,
   );
 
+  delete request.gas;
   delete request.gasPrice;
   delete request.maxFeePerGas;
   delete request.maxPriorityFeePerGas;
@@ -588,14 +613,34 @@ export async function simulateGasBatch({
 }
 
 /**
+ * Return the dapp-supplied gas limit if it is currently active on the transaction.
+ *
+ * @param txMeta - The transaction metadata.
+ * @returns The active dapp gas limit, or `undefined`.
+ */
+function getActiveDappGasLimit(txMeta: TransactionMeta): string | undefined {
+  const dappGas = txMeta.dappSuggestedGasFees?.gas;
+
+  if (
+    !txMeta.txParams.gas ||
+    txMeta.isInternal ||
+    txMeta.origin === ORIGIN_METAMASK ||
+    !dappGas ||
+    txMeta.txParams.gas !== dappGas
+  ) {
+    return undefined;
+  }
+
+  return dappGas;
+}
+
+/**
  * Determine the gas for the provided request.
  *
  * @param request - The request object including the necessary parameters.
  * @returns The final gas value and the estimate used.
  */
-async function getGas(
-  request: UpdateGasRequest,
-): Promise<[string, TransactionMeta['simulationFails']?, string?, Revert?]> {
+async function getGas(request: UpdateGasRequest): Promise<GasEstimateResult> {
   const {
     isCustomNetwork,
     isSimulationEnabled,
@@ -606,10 +651,36 @@ async function getGas(
   const { networkClientId } = txMeta;
   const chainId = getChainId({ messenger, networkClientId });
   const { disableGasBuffer } = txMeta;
+  const dappGas = getActiveDappGasLimit(txMeta);
 
-  if (txMeta.txParams.gas) {
+  if (txMeta.txParams.gas && !dappGas) {
     log('Using value from request', txMeta.txParams.gas);
-    return [txMeta.txParams.gas, undefined, txMeta.txParams.gas];
+    return {
+      gas: txMeta.txParams.gas,
+      gasLimitNoBuffer: txMeta.txParams.gas,
+    };
+  }
+
+  let estimateResult: Awaited<ReturnType<typeof estimateGas>>;
+
+  try {
+    estimateResult = await estimateGas({
+      isSimulationEnabled,
+      getSimulationConfig,
+      messenger,
+      networkClientId,
+      txParams: txMeta.txParams,
+    });
+  } catch (error) {
+    if (dappGas) {
+      log('Failed to estimate gas for dapp gas comparison', error);
+      return {
+        gas: dappGas,
+        gasLimitNoBuffer: dappGas,
+      };
+    }
+
+    throw error;
   }
 
   const {
@@ -618,46 +689,66 @@ async function getGas(
     gasRevert,
     isUpgradeWithData,
     simulationFails,
-  } = await estimateGas({
-    isSimulationEnabled,
-    getSimulationConfig,
-    messenger,
-    networkClientId,
-    txParams: txMeta.txParams,
-  });
+  } = estimateResult;
 
   log('Original estimated gas', estimatedGas);
 
   if (simulationFails) {
+    if (dappGas) {
+      log('Using dapp gas as estimation failed');
+      return {
+        gas: dappGas,
+        gasLimitNoBuffer: dappGas,
+      };
+    }
+
     log('Using original fallback estimate as simulation failed');
+    return {
+      gas: estimatedGas,
+      gasLimitNoBuffer: estimatedGas,
+      gasRevert,
+      originalGasEstimate: estimatedGas,
+      simulationFails,
+    };
   }
+
+  let suggestedGas = estimatedGas;
 
   if (disableGasBuffer) {
     log('Gas buffer disabled');
+  } else {
+    const bufferMultiplier = getGasEstimateBuffer({
+      chainId,
+      isCustomRPC: isCustomNetwork,
+      isUpgradeWithData,
+      messenger,
+    });
+
+    log('Buffer', bufferMultiplier);
+
+    suggestedGas = addGasBuffer(estimatedGas, blockGasLimit, bufferMultiplier);
+
+    log('Buffered gas', suggestedGas);
   }
 
-  if (simulationFails || disableGasBuffer) {
-    return [estimatedGas, simulationFails, estimatedGas, gasRevert];
+  if (dappGas) {
+    return {
+      gas: dappGas,
+      gasLimitNoBuffer: dappGas,
+      isDappGasLimitTooLow: hexToBN(dappGas).lt(hexToBN(estimatedGas))
+        ? true
+        : undefined,
+      originalGasEstimate: suggestedGas,
+    };
   }
 
-  const bufferMultiplier = getGasEstimateBuffer({
-    chainId,
-    isCustomRPC: isCustomNetwork,
-    isUpgradeWithData,
-    messenger,
-  });
-
-  log('Buffer', bufferMultiplier);
-
-  const bufferedGas = addGasBuffer(
-    estimatedGas,
-    blockGasLimit,
-    bufferMultiplier,
-  );
-
-  log('Buffered gas', bufferedGas);
-
-  return [bufferedGas, simulationFails, estimatedGas, gasRevert];
+  return {
+    gas: suggestedGas,
+    gasLimitNoBuffer: estimatedGas,
+    gasRevert,
+    originalGasEstimate: suggestedGas,
+    simulationFails,
+  };
 }
 
 /**

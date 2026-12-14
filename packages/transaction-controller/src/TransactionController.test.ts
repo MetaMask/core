@@ -98,6 +98,7 @@ import {
   TransactionEnvelopeType,
   TransactionStatus,
   TransactionType,
+  UserFeeLevel,
   WalletDevice,
 } from './types.js';
 import { getBalanceChanges } from './utils/balance-changes.js';
@@ -6050,6 +6051,193 @@ describe('TransactionController', () => {
       );
     });
 
+    it('clears isDappGasLimitTooLow when gas changes', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gas: '0x4be6f',
+        userEditedGasLimit: true,
+        userFeeLevel: UserFeeLevel.CUSTOM,
+      });
+
+      const transaction = controller.state.transactions.find(
+        ({ id }) => id === transactionId,
+      );
+
+      expect(transaction?.isDappGasLimitTooLow).toBeUndefined();
+    });
+
+    it('preserves isDappGasLimitTooLow when gas is unchanged', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gas: '0x5208',
+        maxFeePerGas: '0x2',
+        userFeeLevel: UserFeeLevel.CUSTOM,
+      });
+
+      const transaction = controller.state.transactions.find(
+        ({ id }) => id === transactionId,
+      );
+
+      expect(transaction?.isDappGasLimitTooLow).toBe(true);
+    });
+
+    it('clears isDappGasLimitTooLow when gasLimit changes or userEditedGasLimit is true', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gasLimit: '0x4be6f',
+      });
+
+      expect(
+        controller.state.transactions.find(({ id }) => id === transactionId)
+          ?.isDappGasLimitTooLow,
+      ).toBeUndefined();
+    });
+
+    it('clears isDappGasLimitTooLow when userEditedGasLimit is true', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gas: '0x5208',
+        userEditedGasLimit: true,
+      });
+
+      expect(
+        controller.state.transactions.find(({ id }) => id === transactionId)
+          ?.isDappGasLimitTooLow,
+      ).toBeUndefined();
+    });
+
+    it('preserves isDappGasLimitTooLow when only userFeeLevel changes without gas edits', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        userFeeLevel: UserFeeLevel.MEDIUM,
+      });
+
+      expect(
+        controller.state.transactions.find(({ id }) => id === transactionId)
+          ?.isDappGasLimitTooLow,
+      ).toBe(true);
+    });
+
     describe('when called with userFeeLevel', () => {
       it('does not call updateTransactionGasEstimates when gasFeeEstimates is undefined', async () => {
         const transactionId = '123';
@@ -8367,6 +8555,52 @@ describe('TransactionController', () => {
       );
     });
 
+    it('clears isDappGasLimitTooLow when gas changes', async () => {
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                ...transactionMeta,
+                isDappGasLimitTooLow: true,
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      const updatedTransaction = await controller.updateEditableParams(
+        transactionId,
+        { gas: '0x4be6f' },
+      );
+
+      expect(updatedTransaction?.isDappGasLimitTooLow).toBeUndefined();
+    });
+
+    it('preserves isDappGasLimitTooLow when gas is not updated', async () => {
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                ...transactionMeta,
+                isDappGasLimitTooLow: true,
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      const updatedTransaction = await controller.updateEditableParams(
+        transactionId,
+        { value: '0x1' },
+      );
+
+      expect(updatedTransaction?.isDappGasLimitTooLow).toBe(true);
+    });
+
     it('throws an error if no transaction metadata is found', async () => {
       const { controller } = setupController();
       await expect(
@@ -8789,6 +9023,7 @@ describe('TransactionController', () => {
                 ...TRANSACTION_META_MOCK,
                 gasLimitNoBuffer: '0x100',
                 gasUsed: '0x101',
+                isDappGasLimitTooLow: true,
                 nestedTransactions: [{ to: ACCOUNT_2_MOCK, data: '0x1234' }],
                 revert: {
                   gas: { message: 'Gas reverted' },
@@ -8826,6 +9061,7 @@ describe('TransactionController', () => {
       expect(transaction.txParams.gas).toBeUndefined();
       expect(transaction.gasLimitNoBuffer).toBeUndefined();
       expect(transaction.gasUsed).toBeUndefined();
+      expect(transaction.isDappGasLimitTooLow).toBeUndefined();
       expect(transaction.securityAlertResponse).toBeUndefined();
       expect(transaction.simulationData).toBeUndefined();
       expect(transaction.simulationFails).toBeUndefined();

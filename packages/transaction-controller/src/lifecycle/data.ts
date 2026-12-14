@@ -273,6 +273,8 @@ function estimateGasPropertiesInBackground(
           tx.txParams.maxFeePerGas = newTransactionMeta.txParams.maxFeePerGas;
           tx.txParams.maxPriorityFeePerGas =
             newTransactionMeta.txParams.maxPriorityFeePerGas;
+          tx.isDappGasLimitTooLow = newTransactionMeta.isDappGasLimitTooLow;
+          tx.originalGasEstimate = newTransactionMeta.originalGasEstimate;
         },
       );
     })

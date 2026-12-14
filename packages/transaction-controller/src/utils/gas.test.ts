@@ -1,3 +1,4 @@
+import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type {
   SentinelSimulationResponse,
@@ -647,6 +648,205 @@ describe('gas', () => {
           message: 'ERC20: transfer amount exceeds balance',
           data,
         });
+      });
+    });
+
+    describe('dapp gas limit comparison', () => {
+      it('sets isDappGasLimitTooLow and originalGasEstimate when dapp gas is below node estimate', async () => {
+        const dappGas = '0x5208';
+        const nodeEstimate = 207391;
+        const bufferedEstimate = Math.floor(
+          nodeEstimate * DEFAULT_GAS_MULTIPLIER,
+        );
+
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        mockQuery({
+          getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+          estimateGasResponse: toHex(nodeEstimate),
+        });
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBe(true);
+        expect(updateGasRequest.txMeta.txParams.gas).toBe(dappGas);
+        expect(updateGasRequest.txMeta.gasLimitNoBuffer).toBe(dappGas);
+        expect(updateGasRequest.txMeta.defaultGasEstimates?.gas).toBe(dappGas);
+        expect(updateGasRequest.txMeta.originalGasEstimate).toBe(
+          toHex(bufferedEstimate),
+        );
+        expect(updateGasRequest.txMeta.simulationFails).toBeUndefined();
+        expect(
+          rpcRequestMock.mock.calls.filter(
+            ([call]) => call.method === 'eth_estimateGas',
+          ),
+        ).toHaveLength(1);
+        expect(rpcRequestMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            method: 'eth_estimateGas',
+            params: [
+              expect.not.objectContaining({
+                gas: expect.anything(),
+              }),
+            ],
+          }),
+        );
+      });
+
+      it('sets originalGasEstimate without gas buffer when disableGasBuffer is true', async () => {
+        const dappGas = '0x5208';
+        const nodeEstimate = 207391;
+
+        updateGasRequest.txMeta.disableGasBuffer = true;
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        mockQuery({
+          getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+          estimateGasResponse: toHex(nodeEstimate),
+        });
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBe(true);
+        expect(updateGasRequest.txMeta.originalGasEstimate).toBe(
+          toHex(nodeEstimate),
+        );
+      });
+
+      it.each([
+        ['equal to', 21000, '0x5208'],
+        ['above', 20000, '0x5208'],
+      ])(
+        'does not set isDappGasLimitTooLow when dapp gas is %s node estimate',
+        async (_label, nodeEstimate, dappGas) => {
+          updateGasRequest.txMeta.isDappGasLimitTooLow = true;
+          updateGasRequest.txMeta.origin = 'https://dapp.example';
+          updateGasRequest.txMeta.txParams.gas = dappGas;
+          updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+          mockQuery({
+            getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+            estimateGasResponse: toHex(nodeEstimate),
+          });
+
+          await updateGas(updateGasRequest);
+
+          expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
+          expect(updateGasRequest.txMeta.txParams.gas).toBe(dappGas);
+          expect(updateGasRequest.txMeta.gasLimitNoBuffer).toBe(dappGas);
+        },
+      );
+
+      it('does not set isDappGasLimitTooLow when there is no dapp gas', async () => {
+        updateGasRequest.txMeta.isDappGasLimitTooLow = true;
+
+        mockQuery({
+          getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+          estimateGasResponse: toHex(GAS_MOCK),
+        });
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
+      });
+
+      it('does not set isDappGasLimitTooLow when transaction is internal', async () => {
+        const dappGas = '0x5208';
+
+        updateGasRequest.txMeta.isInternal = true;
+        updateGasRequest.txMeta.isDappGasLimitTooLow = true;
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
+        expectEstimateGasNotCalled();
+      });
+
+      it('does not set isDappGasLimitTooLow when origin is ORIGIN_METAMASK', async () => {
+        const dappGas = '0x5208';
+
+        updateGasRequest.txMeta.isDappGasLimitTooLow = true;
+        updateGasRequest.txMeta.origin = ORIGIN_METAMASK;
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
+        expectEstimateGasNotCalled();
+      });
+
+      it('clears isDappGasLimitTooLow when txParams.gas no longer matches dappSuggestedGasFees.gas', async () => {
+        const userGas = '0x4be6f';
+
+        updateGasRequest.txMeta.isDappGasLimitTooLow = true;
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = userGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: '0x5208' };
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
+        expectEstimateGasNotCalled();
+      });
+
+      it('rethrows block lookup errors when there is no dapp gas', async () => {
+        rpcRequestMock.mockRejectedValueOnce(new Error('Network error'));
+
+        await expect(updateGas(updateGasRequest)).rejects.toThrow(
+          'Network error',
+        );
+      });
+
+      it('does not set isDappGasLimitTooLow when gas estimation fails', async () => {
+        const dappGas = '0x5208';
+
+        updateGasRequest.txMeta.isDappGasLimitTooLow = true;
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        mockQuery({
+          getBlockByNumberResponse: {
+            gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK),
+            number: BLOCK_NUMBER_MOCK,
+          },
+          estimateGasError: { message: 'TestError', errorKey: 'TestKey' },
+        });
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
+        expect(updateGasRequest.txMeta.txParams.gas).toBe(dappGas);
+        expect(updateGasRequest.txMeta.gasLimitNoBuffer).toBe(dappGas);
+        expect(updateGasRequest.txMeta.originalGasEstimate).toBeUndefined();
+        expect(updateGasRequest.txMeta.simulationFails).toBeUndefined();
+      });
+
+      it('does not throw or set isDappGasLimitTooLow when block lookup rejects during dapp gas estimation', async () => {
+        const dappGas = '0x5208';
+
+        updateGasRequest.txMeta.isDappGasLimitTooLow = true;
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        rpcRequestMock.mockRejectedValueOnce(new Error('Network error'));
+
+        await updateGas(updateGasRequest);
+
+        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
+        expect(updateGasRequest.txMeta.txParams.gas).toBe(dappGas);
+        expect(updateGasRequest.txMeta.gasLimitNoBuffer).toBe(dappGas);
+        expect(updateGasRequest.txMeta.originalGasEstimate).toBeUndefined();
+        expect(updateGasRequest.txMeta.simulationFails).toBeUndefined();
       });
     });
   });

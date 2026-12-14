@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional `isDappGasLimitTooLow` property to `TransactionMeta` and populate `originalGasEstimate` when a dapp supplies a gas limit ([#0](https://github.com/MetaMask/core/pull/0))
+
 ### Changed
 
 - Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
