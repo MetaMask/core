@@ -6,7 +6,9 @@ import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
 
 import { bytesToBase64URL } from './encoding.js';
 
-const PASSKEY_HKDF_INFO = 'metamask:passkey:encryption-key:v1';
+const PASSKEY_HKDF_INFO = new TextEncoder().encode(
+  'metamask:passkey:encryption-key:v1',
+);
 
 const AES_GCM_IV_LENGTH = 12;
 
@@ -34,13 +36,7 @@ export function deriveEncryptionKey(
 ): Uint8Array {
   // @noble/hashes/hkdf accepts only a synchronous hash callback, so this
   // synchronous HKDF path intentionally retains Noble SHA-256.
-  return hkdf(
-    nobleSha256,
-    ikm,
-    salt,
-    new TextEncoder().encode(PASSKEY_HKDF_INFO),
-    32,
-  );
+  return hkdf(nobleSha256, ikm, salt, PASSKEY_HKDF_INFO, 32);
 }
 
 /**
