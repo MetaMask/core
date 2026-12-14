@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore: bump keyring-api to ^24.4.0 and keyring-internal-api to ^12.2.0 ([#12058](https://github.com/MetaMask/core/pull/12058))
+
 ## [3.1.0]
 
 ### Changed
