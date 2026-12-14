@@ -5241,7 +5241,12 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
+    "@metamask/bridge-controller": "npm:^84.0.1"
+    "@metamask/bridge-status-controller": "npm:^80.1.1"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
+    "@metamask/ramps-controller": "npm:^32.0.0"
+    "@metamask/transaction-controller": "npm:^74.9.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
@@ -5585,7 +5590,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/bridge-status-controller@workspace:packages/bridge-status-controller":
+"@metamask/bridge-status-controller@npm:^80.1.1, @metamask/bridge-status-controller@workspace:packages/bridge-status-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/bridge-status-controller@workspace:packages/bridge-status-controller"
   dependencies:

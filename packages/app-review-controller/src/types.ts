@@ -2,7 +2,10 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { BridgeStatusControllerStateChangeEvent } from '@metamask/bridge-status-controller';
 import type { Messenger } from '@metamask/messenger';
+import type { RampsControllerOrderStatusChangedEvent } from '@metamask/ramps-controller';
+import type { TransactionControllerTransactionStatusUpdatedEvent } from '@metamask/transaction-controller';
 
 import type { AppReviewControllerMethodActions } from './AppReviewController-method-action-types.js';
 import type { AppReviewBlocker, AppReviewTrigger } from './constants.js';
@@ -66,10 +69,15 @@ export type AppReviewControllerStateChangeEvent = ControllerStateChangeEvent<
 
 export type AppReviewControllerEvents = AppReviewControllerStateChangeEvent;
 
+export type AppReviewControllerAllowedEvents =
+  | TransactionControllerTransactionStatusUpdatedEvent
+  | BridgeStatusControllerStateChangeEvent
+  | RampsControllerOrderStatusChangedEvent;
+
 export type AppReviewControllerMessenger = Messenger<
   typeof APP_REVIEW_CONTROLLER_NAME,
   AppReviewControllerActions,
-  AppReviewControllerEvents
+  AppReviewControllerEvents | AppReviewControllerAllowedEvents
 >;
 
 export type AppReviewControllerOptions = {

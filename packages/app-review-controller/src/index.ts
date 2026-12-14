@@ -21,6 +21,7 @@ export {
 export type { AppReviewBlockerConfig } from './constants.js';
 export type {
   AppReviewControllerActions,
+  AppReviewControllerAllowedEvents,
   AppReviewControllerEvents,
   AppReviewControllerGetStateAction,
   AppReviewControllerMessenger,

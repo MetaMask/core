@@ -7,6 +7,7 @@ import {
   AppReviewPromptOutcome,
 } from './constants.js';
 import type { AppReviewBlocker, AppReviewTrigger } from './constants.js';
+import { subscribeAppReviewIntegrations } from './integrations.js';
 import { APP_REVIEW_CONTROLLER_NAME } from './types.js';
 import type {
   AppReviewControllerMessenger,
@@ -126,6 +127,14 @@ export class AppReviewController extends BaseController<
       this,
       MESSENGER_EXPOSED_METHODS,
     );
+
+    subscribeAppReviewIntegrations({
+      messenger: this.messenger,
+      actions: {
+        recordTrigger: (params) => this.recordTrigger(params),
+        recordBlocker: (blocker) => this.recordBlocker(blocker),
+      },
+    });
   }
 
   /**

@@ -53,7 +53,12 @@
   },
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/messenger": "^3.0.0"
+    "@metamask/bridge-controller": "^84.0.1",
+    "@metamask/bridge-status-controller": "^80.1.1",
+    "@metamask/controller-utils": "^13.1.0",
+    "@metamask/messenger": "^3.0.0",
+    "@metamask/ramps-controller": "^32.0.0",
+    "@metamask/transaction-controller": "^74.9.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",

@@ -16,6 +16,7 @@ import {
 import { APP_REVIEW_CONTROLLER_NAME } from './types.js';
 import type {
   AppReviewControllerActions,
+  AppReviewControllerAllowedEvents,
   AppReviewControllerEvents,
   AppReviewControllerMessenger,
   AppReviewPlatformHooks,
@@ -54,19 +55,28 @@ function createController(
   rootMessenger: Messenger<
     MockAnyNamespace,
     AppReviewControllerActions,
-    AppReviewControllerEvents
+    AppReviewControllerEvents | AppReviewControllerAllowedEvents
   >;
   platform: AppReviewPlatformHooks;
 } {
   const rootMessenger = new Messenger<
     MockAnyNamespace,
     AppReviewControllerActions,
-    AppReviewControllerEvents
+    AppReviewControllerEvents | AppReviewControllerAllowedEvents
   >({ namespace: MOCK_ANY_NAMESPACE });
 
   const messenger: AppReviewControllerMessenger = new Messenger({
     namespace: APP_REVIEW_CONTROLLER_NAME,
     parent: rootMessenger,
+  });
+
+  rootMessenger.delegate({
+    messenger,
+    events: [
+      'TransactionController:transactionStatusUpdated',
+      'BridgeStatusController:stateChange',
+      'RampsController:orderStatusChanged',
+    ],
   });
 
   const controller = new AppReviewController({
