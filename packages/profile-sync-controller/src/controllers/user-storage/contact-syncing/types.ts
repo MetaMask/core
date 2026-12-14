@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceCallback } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 
 import type { UserStorageControllerMessenger } from '../UserStorageController.js';
 import type { UserStorageController } from '../UserStorageController.js';
