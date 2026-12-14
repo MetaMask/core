@@ -744,8 +744,10 @@ export async function buildMoneyAccountMultiVaultWithdrawBatch({
 
   const { chainId } = baseVaultConfig;
   const musdAddress = getMoneyAccountDepositAssetAddress(chainId);
-  const sameChainPremiumConfig =
-    premiumVaultConfig?.chainId.toLowerCase() === chainId.toLowerCase()
+  const distinctPremiumConfig =
+    premiumVaultConfig?.chainId.toLowerCase() === chainId.toLowerCase() &&
+    premiumVaultConfig.boringVault.toLowerCase() !==
+      baseVaultConfig.boringVault.toLowerCase()
       ? premiumVaultConfig
       : undefined;
 
@@ -758,9 +760,9 @@ export async function buildMoneyAccountMultiVaultWithdrawBatch({
       provider,
       blockTag,
     }),
-    sameChainPremiumConfig
+    distinctPremiumConfig
       ? readVaultRedemptionHoldings({
-          config: sameChainPremiumConfig,
+          config: distinctPremiumConfig,
           moneyAccountAddress,
           provider,
           blockTag,

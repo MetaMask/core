@@ -827,6 +827,24 @@ describe('buildMoneyAccountMultiVaultWithdrawBatch', () => {
     );
   });
 
+  it('ignores a premium config with the same vault address as base', async () => {
+    setVaultState(BASE_VAULT_CONFIG, 600_000n, 1_000_000n);
+
+    await expect(
+      buildMoneyAccountMultiVaultWithdrawBatch(
+        multiWithdrawArgs({
+          amount: 1_000_000n,
+          premiumVaultConfig: {
+            ...PREMIUM_VAULT_CONFIG,
+            boringVault: BASE_VAULT_CONFIG.boringVault.toLowerCase() as Hex,
+          },
+        }),
+      ),
+    ).rejects.toThrow(
+      'Insufficient Money Account vault balance for withdrawal',
+    );
+  });
+
   it('throws on a zero amount', async () => {
     await expect(
       buildMoneyAccountMultiVaultWithdrawBatch(
