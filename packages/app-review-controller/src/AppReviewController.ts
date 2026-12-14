@@ -298,7 +298,9 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Records that the eligible review prompt was displayed to the user.
+   * Records that the review prompt was resolved after being shown (for
+   * example Rate or Dismiss). Call this when the host UI is done offering the
+   * prompt so navigating away mid-display does not consume eligibility.
    * Consumes the pending trigger, increments `shownCount`, and starts the
    * cooldown window. No-op when there is no pending trigger.
    */
