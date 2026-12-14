@@ -14,7 +14,7 @@ import { createSelectedNetworkMiddleware } from '@metamask/selected-network-cont
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import type { LegacyApiActions } from '../handlers/index.js';
-import { createDefaultApi } from '../default-api.js';
+import { createDefaultApi } from '../middleware/default-api.js';
 import { createLegacyApiMiddleware } from '../middleware/legacy-api.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';

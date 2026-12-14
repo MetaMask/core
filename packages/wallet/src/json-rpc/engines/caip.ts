@@ -12,7 +12,7 @@ import {
 import { createPermissionMiddleware } from '@metamask/permission-controller';
 import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
 
-import { createDefaultApi } from '../default-api.js';
+import { createDefaultApi } from '../middleware/default-api.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import {
   createUnsupportedMethodMiddleware,
