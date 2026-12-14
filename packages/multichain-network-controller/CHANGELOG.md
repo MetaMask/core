@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 
+### Removed
+
+- **BREAKING:** Remove `getNetworksWithTransactionActivityByAccounts()` and its `MultichainNetworkController:getNetworksWithTransactionActivityByAccounts` messenger action, along with the `MultichainNetworkControllerGetNetworksWithTransactionActivityByAccountsAction` type export, the `networkService` constructor option, and the `networksWithTransactionActivity` state property ([#11817](https://github.com/MetaMask/core/pull/11817))
+
 ## [4.1.1]
 
 ### Changed

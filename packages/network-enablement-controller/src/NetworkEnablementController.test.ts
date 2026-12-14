@@ -233,7 +233,6 @@ const setupController = ({
     },
     selectedMultichainNetworkChainId: 'eip155:1',
     isEvmSelected: true,
-    networksWithTransactionActivity: {},
   }));
 
   rootMessenger.registerActionHandler(
@@ -679,7 +678,6 @@ describe('NetworkEnablementController', () => {
               },
               selectedMultichainNetworkChainId: 'eip155:1',
               isEvmSelected: true,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -783,7 +781,6 @@ describe('NetworkEnablementController', () => {
               selectedMultichainNetworkChainId:
                 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
               isEvmSelected: false,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -848,7 +845,6 @@ describe('NetworkEnablementController', () => {
               multichainNetworkConfigurationsByChainId: {},
               selectedMultichainNetworkChainId: 'eip155:1',
               isEvmSelected: true,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -904,7 +900,6 @@ describe('NetworkEnablementController', () => {
               selectedMultichainNetworkChainId:
                 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
               isEvmSelected: false,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -963,7 +958,6 @@ describe('NetworkEnablementController', () => {
               selectedMultichainNetworkChainId:
                 'cosmos:cosmoshub-4' as CaipChainId,
               isEvmSelected: false,
-              networksWithTransactionActivity: {},
             },
           };
           return responses[actionType as keyof typeof responses];
@@ -1012,7 +1006,6 @@ describe('NetworkEnablementController', () => {
               },
               selectedMultichainNetworkChainId: BtcScope.Mainnet,
               isEvmSelected: false,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -1066,7 +1059,6 @@ describe('NetworkEnablementController', () => {
               },
               selectedMultichainNetworkChainId: BtcScope.Mainnet,
               isEvmSelected: false,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -1126,7 +1118,6 @@ describe('NetworkEnablementController', () => {
               multichainNetworkConfigurationsByChainId: {},
               selectedMultichainNetworkChainId: 'eip155:1',
               isEvmSelected: true,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -1170,7 +1161,6 @@ describe('NetworkEnablementController', () => {
               multichainNetworkConfigurationsByChainId: {},
               selectedMultichainNetworkChainId: 'eip155:1',
               isEvmSelected: true,
-              networksWithTransactionActivity: {},
             };
           }
           throw new Error(`Unexpected action type: ${actionType}`);
@@ -1343,7 +1333,6 @@ describe('NetworkEnablementController', () => {
         },
         selectedMultichainNetworkChainId: SolScope.Mainnet,
         isEvmSelected: false,
-        networksWithTransactionActivity: {},
       });
 
       // Initially disable some networks
@@ -1457,7 +1446,6 @@ describe('NetworkEnablementController', () => {
         },
         selectedMultichainNetworkChainId: SolScope.Mainnet,
         isEvmSelected: false,
-        networksWithTransactionActivity: {},
       });
 
       networkControllerGetStateMock.mockReturnValue({
@@ -1717,7 +1705,6 @@ describe('NetworkEnablementController', () => {
         },
         selectedMultichainNetworkChainId: SolScope.Mainnet,
         isEvmSelected: false,
-        networksWithTransactionActivity: {},
       });
 
       // Add a non-popular network
@@ -1785,7 +1772,6 @@ describe('NetworkEnablementController', () => {
         },
         selectedMultichainNetworkChainId: BtcScope.Mainnet,
         isEvmSelected: false,
-        networksWithTransactionActivity: {},
       });
       expect(controller.isNetworkEnabled(BtcScope.Mainnet)).toBe(false);
 
@@ -2752,7 +2738,6 @@ describe('NetworkEnablementController', () => {
         multichainNetworkConfigurationsByChainId: {},
         selectedMultichainNetworkChainId: SolScope.Devnet,
         isEvmSelected: true,
-        networksWithTransactionActivity: {},
       });
       const result = controller.listPopularNetworks();
 
@@ -2830,7 +2815,6 @@ describe('NetworkEnablementController', () => {
         multichainNetworkConfigurationsByChainId: {},
         selectedMultichainNetworkChainId: SolScope.Devnet,
         isEvmSelected: true,
-        networksWithTransactionActivity: {},
       });
 
       const result = controller.listPopularMultichainNetworks();

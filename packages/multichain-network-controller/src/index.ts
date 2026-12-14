@@ -24,7 +24,6 @@ export type {
 } from './types.js';
 export type {
   MultichainNetworkControllerSetActiveNetworkAction,
-  MultichainNetworkControllerGetNetworksWithTransactionActivityByAccountsAction,
   MultichainNetworkControllerRemoveNetworkAction,
 } from './MultichainNetworkController/MultichainNetworkController-method-action-types.js';
 export {

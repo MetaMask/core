@@ -178,7 +178,6 @@ export const getDefaultMultichainNetworkControllerState =
       AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS,
     selectedMultichainNetworkChainId: SolScope.Mainnet,
     isEvmSelected: true,
-    networksWithTransactionActivity: {},
   });
 
 /**
@@ -202,12 +201,6 @@ export const MULTICHAIN_NETWORK_CONTROLLER_METADATA = {
     usedInUi: true,
   },
   isEvmSelected: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: true,
-    usedInUi: true,
-  },
-  networksWithTransactionActivity: {
     includeInStateLogs: true,
     persist: true,
     includeInDebugSnapshot: true,
