@@ -432,6 +432,7 @@ export class SocialService extends BaseDataService<
     const feedResponse = await this.fetchQuery({
       queryKey: [`${this.name}:fetchFeed`, options ?? null],
       staleTime: 0,
+      gcTime: 0,
       queryFn: async () => {
         const {
           scope,
@@ -548,6 +549,7 @@ export class SocialService extends BaseDataService<
     const traderFeedResponse = await this.fetchQuery({
       queryKey: [`${this.name}:fetchTraderFeed`, options],
       staleTime: 0,
+      gcTime: 0,
       queryFn: async () => {
         const { addressOrId, commentedOnly, limit, olderThan, newerThan } =
           options;
@@ -609,6 +611,7 @@ export class SocialService extends BaseDataService<
     const tokenFeedResponse = await this.fetchQuery({
       queryKey: [`${this.name}:fetchTokenFeed`, options],
       staleTime: 0,
+      gcTime: 0,
       queryFn: async () => {
         const { chain, contractAddress, status, limit, olderThan, newerThan } =
           options;

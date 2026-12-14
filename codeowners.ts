@@ -141,6 +141,9 @@ const config = {
     'eth-block-tracker': {
       teams: ['@MetaMask/core-platform'],
     },
+    'eth-json-rpc-infura': {
+      teams: ['@MetaMask/core-platform'],
+    },
     'eth-json-rpc-middleware': {
       teams: ['@MetaMask/core-platform'],
     },

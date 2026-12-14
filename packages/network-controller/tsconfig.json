@@ -39,6 +39,9 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../eth-json-rpc-infura"
     }
   ],
   "include": ["../../types", "../../tests", "./src", "./tests"]

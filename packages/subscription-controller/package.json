@@ -64,7 +64,7 @@
     "@metamask/geolocation-controller": "^2.0.0",
     "@metamask/keyring-controller": "^28.3.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/money-account-balance-service": "^3.2.3",
+    "@metamask/money-account-balance-service": "^3.2.4",
     "@metamask/money-account-upgrade-controller": "^8.0.0",
     "@metamask/money-account-utils": "^2.3.0",
     "@metamask/polling-controller": "^17.1.0",

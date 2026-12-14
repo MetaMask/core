@@ -365,6 +365,36 @@ const VaultCompositionReconciliationStruct = type({
   warning: nullable(string()),
 });
 
+const VaultCompositionYieldBreakdownUnavailableReasonStruct = openString<
+  | 'missing_boundary_rate'
+  | 'insufficient_snapshots'
+  | 'non_positive_headline'
+  | 'breakdown_error'
+>('vault composition yield breakdown unavailable reason');
+
+export const VaultCompositionYieldBreakdownStruct = union([
+  type({
+    status: literal('available'),
+    unavailable_reason: literal(null),
+    window_start: string(),
+    window_end: string(),
+    headline_net_rate: string(),
+    organic_net_rate: string(),
+    incentives_residual_rate: string(),
+    organic_snapshots_in_window: number(),
+  }),
+  type({
+    status: literal('unavailable'),
+    unavailable_reason: VaultCompositionYieldBreakdownUnavailableReasonStruct,
+    window_start: literal(null),
+    window_end: literal(null),
+    headline_net_rate: literal(null),
+    organic_net_rate: literal(null),
+    incentives_residual_rate: literal(null),
+    organic_snapshots_in_window: number(),
+  }),
+]);
+
 export const VaultCompositionResponseStruct = type({
   chain_id: number(),
   vault_address: string(),
@@ -390,6 +420,7 @@ export const VaultCompositionResponseStruct = type({
   protocols: array(VaultCompositionProtocolStruct),
   markets: array(VaultCompositionMarketStruct),
   reconciliation: VaultCompositionReconciliationStruct,
+  yield_breakdown: VaultCompositionYieldBreakdownStruct,
 });
 
 const ApyDirectionStruct = enums(['increase', 'decrease', 'unchanged']);
