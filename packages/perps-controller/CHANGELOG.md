@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Report take profit and stop loss on Lighter positions. Positions from the stream and from `getPositions` now carry `takeProfitPrice`, `stopLossPrice`, their counts and trigger orders, read from the open reduce-only trigger orders. They used to always report none, so clients dropped a TP/SL after the next update and could cancel the other leg when editing one. The TP/SL of a resting entry order is not counted until that entry fills, and Lighter orders now expose their parent order as `parentOrderId` only while that parent is still open. ([#12098](https://github.com/MetaMask/core/pull/12098))
+- Resolve the market symbol of Lighter stream orders received before market metadata loaded. They carried the numeric market index as their symbol. ([#12098](https://github.com/MetaMask/core/pull/12098))
+
 ## [29.1.0]
 
 ### Added
