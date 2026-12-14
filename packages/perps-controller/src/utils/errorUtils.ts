@@ -223,10 +223,9 @@ const DEVICE_NETWORK_ERROR_PATTERNS: readonly RegExp[] = [
   // excluded separately, before this list is consulted.
   CRONET_CONNECTIVITY_PATTERN,
   ...BROWSER_FETCH_NETWORK_ERROR_PATTERNS,
-  // React Native default fetch (OkHttp / iOS). Note: "Failed to fetch" is
-  // browser-only phrasing and is deliberately not matched, because providers
-  // throw app-level errors like "Failed to fetch related tags" for non-OK
-  // HTTP responses, which are actionable and must reach Sentry.
+  // React Native default fetch (OkHttp / iOS). The browser fetch rejections
+  // above are matched exactly, so app-level errors like "Failed to fetch
+  // related tags" (a non-OK HTTP response) keep reaching Sentry.
   /Network request failed/iu,
   // Common cross-platform connectivity phrases.
   /connection (was |)(timed out|refused|reset|closed)/iu,
