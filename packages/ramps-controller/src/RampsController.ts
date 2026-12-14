@@ -4738,7 +4738,7 @@ export class RampsController extends BaseController<
         // second caller cannot start another one.
         this.#autorampRouteRefreshAttempted.add(attemptedWallet);
         try {
-          await this.#replaceAutorampCursorFromList();
+          await this.#replaceAutorampCursorFromList({ reuseInFlight: true });
         } catch {
           // Keep the cursor: an unknown route still matches the request.
         }
@@ -4934,11 +4934,19 @@ export class RampsController extends BaseController<
    * Replaces the autoramp cursor from `GET /neobank/autoramps` and records
    * `vbaAutorampListFetchedAt` only after that GET succeeds.
    *
-   * A second caller joining while the fetch is in flight shares it.
-   *
-   * @returns Resolves once the shared fetch and cursor replace finish.
+   * @param options - Replace options.
+   * @param options.reuseInFlight - When true, a caller joins a fetch already in
+   * flight instead of issuing its own. Used by the opportunistic hydration
+   * lookup; a 409 refetch and `refreshAutoramps` need a list fetched after they
+   * asked, so they always fetch.
+   * @returns Resolves once the cursor holds the fetched list.
    */
-  async #replaceAutorampCursorFromList(): Promise<void> {
+  async #replaceAutorampCursorFromList({
+    reuseInFlight = false,
+  }: { reuseInFlight?: boolean } = {}): Promise<void> {
+    if (!reuseInFlight) {
+      return await this.#fetchAndReplaceAutorampCursor();
+    }
     this.#autorampListReplace ??= this.#fetchAndReplaceAutorampCursor().finally(
       () => {
         this.#autorampListReplace = null;

@@ -13162,6 +13162,42 @@ describe('RampsController', () => {
       });
     });
 
+    it('fetches a fresh list for a caller that asked to refresh', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        let releaseFirst: (rows: unknown[]) => void = () => undefined;
+        const firstList = new Promise<unknown[]>((resolve) => {
+          releaseFirst = resolve;
+        });
+        handlers.getAutoramps
+          .mockReturnValueOnce(firstList)
+          .mockResolvedValue([]);
+
+        const opportunistic = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        // The second caller asked for a refresh, so it must not read the list
+        // fetch that was already running.
+        const refreshed = controller.hydrateVbaOnboarding({
+          walletAddress: '0xdef',
+          refreshAutoramps: true,
+        });
+        releaseFirst([]);
+
+        await Promise.all([opportunistic, refreshed]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it('waits for an in-flight list fetch before answering another route', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         const handlers = registerKycHandlers(rootMessenger);
