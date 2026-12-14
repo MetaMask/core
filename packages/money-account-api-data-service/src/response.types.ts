@@ -18,6 +18,7 @@ import type {
   PositionResponseStruct,
   RateHistoryResponseStruct,
   VaultCompositionResponseStruct,
+  VaultCompositionYieldBreakdownStruct,
   VaultRateResponseStruct,
   VaultShareValuationsResponseStruct,
   VaultSummaryStruct,
@@ -113,6 +114,13 @@ export type PositionResponse = Infer<typeof PositionResponseStruct>;
  */
 export type VaultCompositionResponse = Infer<
   typeof VaultCompositionResponseStruct
+>;
+
+/**
+ * Trailing seven-day yield breakdown for a vault composition response.
+ */
+export type VaultCompositionYieldBreakdown = Infer<
+  typeof VaultCompositionYieldBreakdownStruct
 >;
 
 /**

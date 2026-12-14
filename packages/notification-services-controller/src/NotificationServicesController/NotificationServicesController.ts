@@ -54,7 +54,7 @@ import {
   updateOnChainNotifications,
 } from './services/api-notifications.js';
 import { getFeatureAnnouncementNotifications } from './services/feature-announcements.js';
-import { createPerpOrderNotification } from './services/perp-notifications.js';
+import type { PerpNotificationsServiceCreatePerpOrderNotificationAction } from './services/perp-notifications-method-action-types.js';
 import type {
   INotification,
   MarkAsReadNotificationsParam,
@@ -370,7 +370,9 @@ type AllowedActions =
   // Analytics Controller Requests
   | AnalyticsControllerGetStateAction
   // Push Notifications Controller Requests
-  | NotificationServicesPushControllerMethodActions;
+  | NotificationServicesPushControllerMethodActions
+  // Perp Notifications Service Requests
+  | PerpNotificationsServiceCreatePerpOrderNotificationAction;
 
 // Events
 export type NotificationServicesControllerStateChangeEvent =
@@ -1674,7 +1676,15 @@ export class NotificationServicesController extends BaseController<
   ): Promise<void> {
     try {
       const { bearerToken } = await this.#getBearerToken();
-      await createPerpOrderNotification(bearerToken, input);
+      try {
+        await this.messenger.call(
+          'PerpNotificationsService:createPerpOrderNotification',
+          bearerToken,
+          input,
+        );
+      } catch (error) {
+        console.error('Failed to create perp order notification', error);
+      }
     } catch {
       // Do Nothing
     }

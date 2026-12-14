@@ -37,6 +37,8 @@ export {
   TrxAccountProvider,
   XLM_ACCOUNT_PROVIDER_NAME,
   XlmAccountProvider,
+  XRP_ACCOUNT_PROVIDER_NAME,
+  XrpAccountProvider,
 } from './providers/index.js';
 export type {
   DeleteAccountsFailure,
