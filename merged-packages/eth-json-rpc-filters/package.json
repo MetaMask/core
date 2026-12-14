@@ -4,14 +4,13 @@
   "description": "[json-rpc-engine](https://github.com/MetaMask/json-rpc-engine) middleware implementing ethereum filter methods. Backed by an [eth-block-tracker](https://github.com/MetaMask/eth-block-tracker) and web3 provider interface (`web3.currentProvider`).",
   "main": "index.js",
   "engines": {
-    "node": "^22.14.0 || ^24 || ^26",
-    "yarn": "^1.22.22"
+    "node": "^22.14.0 || ^24 || ^26"
   },
   "scripts": {
     "build": "echo 'this does nothing'",
     "build:clean": "rimraf dist && yarn build",
     "lint": "printf '%s\\n' 'No lint command'",
-    "setup": "yarn install && yarn allow-scripts",
+    "setup": "yarn install",
     "test": "node test"
   },
   "license": "ISC",
@@ -26,10 +25,11 @@
     "pify": "^5.0.0"
   },
   "devDependencies": {
-    "@lavamoat/allow-scripts": "^2.5.1",
+    "@lavamoat/allow-scripts": "^5.1.0",
+    "@lavamoat/preinstall-always-fail": "^3.0.2",
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/eth-json-rpc-middleware": "^15.0.0",
     "@metamask/eth-block-tracker": "^11.0.1",
+    "@metamask/eth-json-rpc-middleware": "^15.0.0",
     "ganache": "^7.9.2",
     "sinon": "^15.2.0",
     "tape": "^5.7.0"
@@ -62,5 +62,5 @@
       "ganache>utf-8-validate": false
     }
   },
-  "packageManager": "yarn@1.22.22"
+  "packageManager": "yarn@4.17.1+sha256.471ffb15e0523663865bbf46a69e7d157ecf532412eb436c48dfab6e3f2abe88"
 }
