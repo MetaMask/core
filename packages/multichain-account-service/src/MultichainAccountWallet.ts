@@ -154,9 +154,7 @@ export class MultichainAccountWallet<
 
       this.#log(`Creating new group for index ${groupIndex}...`);
 
-      group.init(groupState);
-
-      this.#accountGroups.set(groupIndex, group);
+      this.#registerMultichainAccountGroup(group, groupState);
     }
     if (!this.#initialized) {
       this.#initialized = true;
@@ -477,6 +475,20 @@ export class MultichainAccountWallet<
   }
 
   /**
+   * Initializes and registers a new group.
+   *
+   * @param group - The new, uninitialized group.
+   * @param groupState - The group's initial state.
+   */
+  #registerMultichainAccountGroup(
+    group: MultichainAccountGroup<Account>,
+    groupState: GroupState,
+  ): void {
+    group.init(groupState);
+    this.#accountGroups.set(group.groupIndex, group);
+  }
+
+  /**
    * Create or update a multichain account group state for a given group index and group state.
    *
    * @param groupIndex The group's index.
@@ -500,9 +512,7 @@ export class MultichainAccountWallet<
         groupIndex,
         messenger: this.#messenger,
       });
-      group.init(groupState);
-
-      this.#accountGroups.set(groupIndex, group);
+      this.#registerMultichainAccountGroup(group, groupState);
 
       this.#log(`Group created: [${group.id}]`);
 
@@ -1267,8 +1277,7 @@ export class MultichainAccountWallet<
           groupIndex,
           messenger: this.#messenger,
         });
-        group.init(groupState);
-        this.#accountGroups.set(groupIndex, group);
+        this.#registerMultichainAccountGroup(group, groupState);
       }
 
       // Align missing accounts from group. This is required to create missing account from non-discovered
