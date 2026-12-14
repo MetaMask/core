@@ -451,6 +451,7 @@ export type {
   ProviderError,
   AggregatedAccountState,
   PerpsLogger,
+  PerpsErrorLevel,
   PerpsTraceName,
   PerpsTraceValue,
   PerpsAnalyticsProperties,

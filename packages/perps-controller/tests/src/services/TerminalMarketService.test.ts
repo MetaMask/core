@@ -1,6 +1,6 @@
 import { is } from '@metamask/superstruct';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Mocked } from 'vitest';
+import type { Mock, Mocked } from 'vitest';
 
 import { TERMINAL_API_CONFIG } from '../../../src/constants/perpsConfig.js';
 import { groupMarketsByMarketKey } from '../../../src/index.js';
@@ -16,6 +16,17 @@ import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
 const SNAPSHOT_NOW = 1_700_000_030_000;
 const HUGE_FINITE_DECIMAL = `1${'0'.repeat(308)}`;
+
+/**
+ * Build an abort rejection shaped like the runtime's `AbortError`.
+ *
+ * @returns An error named AbortError with the standard abort message.
+ */
+const makeAbortError = (): Error => {
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+};
 
 const createSnapshotMarket = (
   overrides: Record<string, unknown> = {},
@@ -2047,26 +2058,116 @@ describe('TerminalMarketService', () => {
     });
 
     it.each([
-      ['the Chromium wording', new TypeError('Failed to fetch')],
+      [
+        'the Chromium wording',
+        new TypeError('Failed to fetch'),
+        'network_unreachable',
+      ],
       [
         'the Firefox wording',
         new TypeError('NetworkError when attempting to fetch resource'),
+        'network_unreachable',
       ],
-      ['the Safari wording', new TypeError('Load failed')],
-      ['the market fetch timeout', new Error('Terminal API fetch timed out')],
+      [
+        'the Safari wording',
+        new TypeError('Load failed'),
+        'network_unreachable',
+      ],
+      [
+        'the market fetch timeout',
+        new Error('Terminal API fetch timed out'),
+        'timeout',
+      ],
       [
         'the global snapshot timeout',
         new Error('Terminal global snapshot timed out'),
+        'timeout',
       ],
-    ])('downgrades %s to debug logging instead of Sentry', (_label, error) => {
-      service.logError(error, 'getMarkets');
+      ['an abort', makeAbortError(), 'abort'],
+    ])(
+      'reports %s at warning level in its own fingerprint group',
+      (_label, error, errorClass) => {
+        service.logError(error, 'getMarkets');
 
-      expect(mockDeps.logger.error).not.toHaveBeenCalled();
-      expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
-        expect.stringContaining('[Perps suppressed connection error]'),
+        expect(mockDeps.logger.error).toHaveBeenCalledTimes(1);
+        expect(mockDeps.logger.error).toHaveBeenCalledWith(
+          error,
+          expect.objectContaining({
+            level: 'warning',
+            fingerprint: ['perps', 'terminal-api', 'getMarkets', errorClass],
+            tags: {
+              feature: 'perps',
+              source: 'terminal-api',
+              terminal_error_class: errorClass,
+            },
+            context: expect.objectContaining({
+              name: 'TerminalMarketService.getMarkets',
+              data: expect.objectContaining({
+                url: 'https://terminal.test-api.cx.metamask.io/v1/perpetuals',
+              }),
+            }),
+          }),
+        );
+        expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+          expect.stringContaining('[Perps terminal network error]'),
+        );
+      },
+    );
+
+    it('reports each method and error class once per service instance', () => {
+      const error = new TypeError('Failed to fetch');
+
+      service.logError(error, 'getMarkets');
+      service.logError(error, 'getMarkets');
+      service.logError(error, 'getMarketDataWithPrices.globalSnapshot');
+
+      expect(mockDeps.logger.error).toHaveBeenCalledTimes(2);
+      expect(mockDeps.logger.error).toHaveBeenLastCalledWith(
+        error,
+        expect.objectContaining({
+          fingerprint: [
+            'perps',
+            'terminal-api',
+            'getMarketDataWithPrices.globalSnapshot',
+            'network_unreachable',
+          ],
+        }),
       );
-      expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
-        expect.stringContaining('TerminalMarketService.getMarkets'),
+      // Every occurrence keeps its debug line; only the second getMarkets
+      // report is rate-limited out of Sentry.
+      expect(mockDeps.debugLogger.log).toHaveBeenCalledTimes(3);
+    });
+
+    it('reports connectivity context after a successful Terminal fetch', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: () => Promise.resolve([]),
+      } as Response);
+      await service.fetchMarkets();
+
+      service.logError(new TypeError('Failed to fetch'), 'getMarkets');
+
+      expect(mockDeps.logger.error).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          context: expect.objectContaining({
+            data: expect.objectContaining({
+              msSinceLastSuccessfulFetch: expect.any(Number),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('omits the last-success context before any Terminal fetch succeeded', () => {
+      service.logError(new TypeError('Failed to fetch'), 'getMarkets');
+
+      const [, options] = (mockDeps.logger.error as Mock).mock
+        .calls[0] as Parameters<Mocked<PerpsPlatformDependencies>['logger']['error']>;
+      expect(options?.context?.data).not.toHaveProperty(
+        'msSinceLastSuccessfulFetch',
       );
     });
 
@@ -2094,6 +2195,10 @@ describe('TerminalMarketService', () => {
         error,
         expect.anything(),
       );
+      const [, options] = (mockDeps.logger.error as Mock).mock
+        .calls[0] as Parameters<Mocked<PerpsPlatformDependencies>['logger']['error']>;
+      expect(options?.level).toBeUndefined();
+      expect(options).not.toHaveProperty('fingerprint');
       expect(mockDeps.debugLogger.log).not.toHaveBeenCalled();
     });
   });
