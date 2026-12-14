@@ -178,11 +178,9 @@ import { updatePostTransactionBalance } from './utils/swaps.js';
 import { determineTransactionType } from './utils/transaction-type.js';
 import {
   isEIP1559Transaction,
-  isSameHexQuantity,
   normalizeGasFeeValues,
   normalizeTransactionParams,
   normalizeTxError,
-  reconcileDappGasLimitTooLow,
   validateGasValues,
   validateIfTransactionUnapproved,
   validateIfTransactionUnapprovedOrSubmitted,
@@ -1382,17 +1380,26 @@ export class TransactionController extends BaseController<
       (originalTransactionMeta) => {
         const updatedTransactionMeta = { ...transactionMeta };
 
-        reconcileDappGasLimitTooLow(
-          originalTransactionMeta,
-          updatedTransactionMeta,
-          {
-            userEditedGasLimit:
-              updatedTransactionMeta.userEditedGasLimit === true &&
-              originalTransactionMeta.userEditedGasLimit !== true
-                ? true
-                : undefined,
-          },
-        );
+        if (
+          originalTransactionMeta.isDappGasLimitTooLow &&
+          updatedTransactionMeta.isDappGasLimitTooLow &&
+          (updatedTransactionMeta.txParams.gas !==
+            originalTransactionMeta.txParams.gas ||
+            updatedTransactionMeta.txParams.data !==
+              originalTransactionMeta.txParams.data ||
+            updatedTransactionMeta.txParams.from !==
+              originalTransactionMeta.txParams.from ||
+            updatedTransactionMeta.txParams.to !==
+              originalTransactionMeta.txParams.to ||
+            updatedTransactionMeta.txParams.value !==
+              originalTransactionMeta.txParams.value ||
+            updatedTransactionMeta.dappSuggestedGasFees?.gas !==
+              originalTransactionMeta.dappSuggestedGasFees?.gas ||
+            (updatedTransactionMeta.userEditedGasLimit === true &&
+              originalTransactionMeta.userEditedGasLimit !== true))
+        ) {
+          delete updatedTransactionMeta.isDappGasLimitTooLow;
+        }
 
         return updatedTransactionMeta;
       },
@@ -1743,18 +1750,14 @@ export class TransactionController extends BaseController<
         skipResimulateCheck: true,
       },
       (draftTxMeta) => {
-        const originalTxMeta = {
-          ...draftTxMeta,
-          txParams: { ...draftTxMeta.txParams },
-        };
         const currentGas =
           draftTxMeta.txParams.gas ?? draftTxMeta.txParams.gasLimit;
         const currentGasLimit =
           draftTxMeta.txParams.gasLimit ?? draftTxMeta.txParams.gas;
-        const hasGasChanged =
-          (gas !== undefined && !isSameHexQuantity(gas, currentGas)) ||
-          (gasLimit !== undefined &&
-            !isSameHexQuantity(gasLimit, currentGasLimit));
+        const isGasLimitChanged =
+          (gas !== undefined && gas !== currentGas) ||
+          (gasLimit !== undefined && gasLimit !== currentGasLimit) ||
+          userEditedGasLimit === true;
 
         const { txParams, ...otherProps } = filteredTransactionGasFees;
         Object.assign(draftTxMeta, otherProps);
@@ -1762,11 +1765,9 @@ export class TransactionController extends BaseController<
           Object.assign(draftTxMeta.txParams, txParams);
         }
 
-        reconcileDappGasLimitTooLow(originalTxMeta, draftTxMeta, {
-          effectiveGas: gas ?? gasLimit ?? currentGas,
-          hasGasChanged,
-          userEditedGasLimit,
-        });
+        if (isGasLimitChanged) {
+          delete draftTxMeta.isDappGasLimitTooLow;
+        }
       },
     );
 

@@ -3,18 +3,10 @@ import { cloneDeep, noop } from 'lodash-es';
 
 import { createModuleLogger, lifecycleLogger } from '../logger.js';
 import type { AfterAddHook, TransactionMeta } from '../types.js';
-import {
-  TransactionEnvelopeType,
-  TransactionStatus,
-  TransactionType,
-} from '../types.js';
+import { TransactionEnvelopeType, TransactionType } from '../types.js';
 import { updateGasFees } from '../utils/gas-fees.js';
 import { updateTransactionLayer1GasFee } from '../utils/layer1-gas-fee-flow.js';
 import { updateSwapsTransaction } from '../utils/swaps.js';
-import {
-  hasGasEstimateParamsChanged,
-  isSameHexQuantity,
-} from '../utils/utils.js';
 import { rejectTransaction } from './error.js';
 import { getEIP1559Compatibility } from './init.js';
 import type { TransactionLifecycleRequest } from './types.js';
@@ -271,7 +263,6 @@ function estimateGasPropertiesInBackground(
     dependencies: { updateTransactionInternal },
   } = request;
 
-  const initialTxParams = cloneDeep(transactionMeta.txParams);
   const newTransactionMeta = cloneDeep(transactionMeta);
 
   updateGasProperties(request, newTransactionMeta)
@@ -283,37 +274,18 @@ function estimateGasPropertiesInBackground(
           skipValidation: true,
         },
         (tx) => {
-          if (tx.status !== TransactionStatus.unapproved) {
-            return;
-          }
-
-          const hasPayloadChanged = hasGasEstimateParamsChanged(
-            initialTxParams,
-            tx.txParams,
-          );
-          const hasUserEditedGas =
-            tx.userEditedGasLimit === true ||
-            !isSameHexQuantity(tx.txParams.gas, initialTxParams.gas);
-
-          if (!hasPayloadChanged && !hasUserEditedGas) {
-            tx.txParams.gas = newTransactionMeta.txParams.gas;
-          }
-
+          tx.txParams.gas = newTransactionMeta.txParams.gas;
           tx.txParams.gasPrice = newTransactionMeta.txParams.gasPrice;
           tx.txParams.maxFeePerGas = newTransactionMeta.txParams.maxFeePerGas;
           tx.txParams.maxPriorityFeePerGas =
             newTransactionMeta.txParams.maxPriorityFeePerGas;
-
-          if (hasPayloadChanged) {
-            return;
-          }
 
           if (newTransactionMeta.originalGasEstimate !== undefined) {
             tx.originalGasEstimate = newTransactionMeta.originalGasEstimate;
           }
 
           if (newTransactionMeta.isDappGasLimitTooLow) {
-            tx.isDappGasLimitTooLow = !hasUserEditedGas;
+            tx.isDappGasLimitTooLow = true;
           } else {
             delete tx.isDappGasLimitTooLow;
           }

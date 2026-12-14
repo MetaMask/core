@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import type {
   FeeMarketEIP1559Values,
   GasPriceValue,
-  TransactionMeta,
   TransactionParams,
 } from '../types.js';
 import { TransactionStatus } from '../types.js';
@@ -427,124 +426,6 @@ describe('utils', () => {
       ).toThrow(
         `TransactionsController: Can only call ${fnName} on an unapproved or submitted transaction.\n      Current tx status: ${status}`,
       );
-    });
-  });
-
-  describe('isSameHexQuantity', () => {
-    it('returns true for identical or numerically equal hex strings', () => {
-      expect(util.isSameHexQuantity(undefined, undefined)).toBe(true);
-      expect(util.isSameHexQuantity('0x5208', '0x5208')).toBe(true);
-      expect(util.isSameHexQuantity('0x5208', '0x05208')).toBe(true);
-      expect(util.isSameHexQuantity('0x520a', '0x520A')).toBe(true);
-      expect(util.isSameHexQuantity('5208', '0x5208')).toBe(true);
-    });
-
-    it('returns false for missing, different, or non-hex values', () => {
-      expect(util.isSameHexQuantity('0x5208', undefined)).toBe(false);
-      expect(util.isSameHexQuantity(undefined, '0x5208')).toBe(false);
-      expect(util.isSameHexQuantity('0x5208', '0x5209')).toBe(false);
-      expect(util.isSameHexQuantity('not-hex', '0x5208')).toBe(false);
-      expect(util.isSameHexQuantity('0x5208', 'not-hex')).toBe(false);
-    });
-  });
-
-  describe('hasGasEstimateParamsChanged', () => {
-    it('treats equivalent formatting and default zero value as unchanged', () => {
-      expect(
-        util.hasGasEstimateParamsChanged(
-          {
-            data: '0xABCD',
-            from: '0xAAA',
-            to: '0xBBB',
-          },
-          {
-            data: '0xabcd',
-            from: '0xaaa',
-            to: '0xbbb',
-            value: '0x0',
-          },
-        ),
-      ).toBe(false);
-    });
-
-    it('returns true when from, to, data, or value changes', () => {
-      const base: TransactionParams = {
-        data: '0xabcd',
-        from: '0xaaa',
-        to: '0xbbb',
-        value: '0x1',
-      };
-
-      expect(
-        util.hasGasEstimateParamsChanged(base, { ...base, from: '0xccc' }),
-      ).toBe(true);
-      expect(
-        util.hasGasEstimateParamsChanged(base, { ...base, to: '0xccc' }),
-      ).toBe(true);
-      expect(
-        util.hasGasEstimateParamsChanged(base, { ...base, data: '0x1234' }),
-      ).toBe(true);
-      expect(
-        util.hasGasEstimateParamsChanged(base, { ...base, value: '0x2' }),
-      ).toBe(true);
-    });
-  });
-
-  describe('reconcileDappGasLimitTooLow', () => {
-    const baseTxMeta = {
-      id: '1',
-      chainId: '0x1',
-      dappSuggestedGasFees: { gas: '0x5208' },
-      isDappGasLimitTooLow: true,
-      networkClientId: 'mainnet',
-      status: TransactionStatus.unapproved,
-      time: 0,
-      txParams: {
-        from: '0xaaa',
-        gas: '0x5208',
-        to: '0xbbb',
-      },
-    } as TransactionMeta;
-
-    it('respects explicit caller changes to isDappGasLimitTooLow', () => {
-      const updated = {
-        ...baseTxMeta,
-        isDappGasLimitTooLow: undefined,
-        txParams: { ...baseTxMeta.txParams },
-      };
-
-      util.reconcileDappGasLimitTooLow(baseTxMeta, updated);
-
-      expect(updated.isDappGasLimitTooLow).toBeUndefined();
-    });
-
-    it('falls back to gasLimit when gas is absent', () => {
-      const original = {
-        ...baseTxMeta,
-        txParams: { from: '0xaaa', gasLimit: '0x5208', to: '0xbbb' },
-      };
-      const updated = {
-        ...baseTxMeta,
-        txParams: { from: '0xaaa', gasLimit: '0x4be6f', to: '0xbbb' },
-      };
-
-      util.reconcileDappGasLimitTooLow(original, updated);
-
-      expect(updated.isDappGasLimitTooLow).toBe(false);
-    });
-
-    it('preserves true when gas changed only via mismatched gasLimit while effective gas still equals dapp gas', () => {
-      const updated = {
-        ...baseTxMeta,
-        txParams: { ...baseTxMeta.txParams, gasLimit: '0x4be6f' },
-      };
-
-      util.reconcileDappGasLimitTooLow(baseTxMeta, updated, {
-        effectiveGas: '0x5208',
-        hasGasChanged: true,
-      });
-
-      expect(updated.isDappGasLimitTooLow).toBe(true);
     });
   });
 });

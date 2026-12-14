@@ -45,7 +45,6 @@ import {
 } from './feature-flags.js';
 import { getChainId, rpcRequest } from './provider.js';
 import { decodeRevert } from './revert-reason.js';
-import { isSameHexQuantity } from './utils.js';
 
 export type UpdateGasRequest = {
   getSimulationConfig?: GetSimulationConfig;
@@ -631,12 +630,12 @@ function getActiveDappGasLimit(txMeta: TransactionMeta): string | undefined {
     !txMeta.origin ||
     txMeta.origin === ORIGIN_METAMASK ||
     !dappGas ||
-    !isSameHexQuantity(txMeta.txParams.gas, dappGas)
+    txMeta.txParams.gas !== dappGas
   ) {
     return undefined;
   }
 
-  return txMeta.txParams.gas;
+  return dappGas;
 }
 
 /**

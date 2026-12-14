@@ -922,24 +922,6 @@ describe('gas', () => {
         expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBeUndefined();
         expectEstimateGasNotCalled();
       });
-
-      it('matches active dapp gas across equivalent hex representations', async () => {
-        const nodeEstimate = 207391;
-
-        updateGasRequest.txMeta.origin = 'https://dapp.example';
-        updateGasRequest.txMeta.txParams.gas = '0x5208';
-        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: '0x05208' };
-
-        mockQuery({
-          getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
-          estimateGasResponse: toHex(nodeEstimate),
-        });
-
-        await updateGas(updateGasRequest);
-
-        expect(updateGasRequest.txMeta.isDappGasLimitTooLow).toBe(true);
-        expect(updateGasRequest.txMeta.txParams.gas).toBe('0x5208');
-      });
     });
   });
 
