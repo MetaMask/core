@@ -28,6 +28,14 @@ function createEtagHeaders(etag: string | null): {
   };
 }
 
+function createExactHeaderMap(entries: Record<string, string>): {
+  get: (name: string) => string | null;
+} {
+  return {
+    get: (name: string): string | null => entries[name] ?? null,
+  };
+}
+
 describe('fetchRemoteEndpointMap', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -66,7 +74,28 @@ describe('fetchRemoteEndpointMap', () => {
     });
   });
 
-  it('returns not-modified on HTTP 304', async () => {
+  it('returns not-modified on HTTP 304 and reads uppercase ETag header when present', async () => {
+    const fetchFn = vi.fn(async (): Promise<ProbeResponse> => ({
+      status: 304,
+      headers: createExactHeaderMap({ ETag: '"v2"' }),
+      json: async (): Promise<unknown> => {
+        throw new Error('should not parse body on 304');
+      },
+    }));
+
+    const result = await fetchRemoteEndpointMap({
+      url: 'https://bootstrap.din.dev/v1/config/endpoint-map/china',
+      etag: '"v1"',
+      fetchFn,
+    });
+
+    expect(result).toStrictEqual({
+      status: 'not-modified',
+      etag: '"v2"',
+    });
+  });
+
+  it('falls back to request ETag on HTTP 304 when response omits ETag', async () => {
     const fetchFn = vi.fn(async (): Promise<ProbeResponse> => ({
       status: 304,
       headers: createEtagHeaders(null),
@@ -146,6 +175,25 @@ describe('fetchRemoteEndpointMap', () => {
       status: 'error',
       error: expect.objectContaining({
         message: expect.stringContaining('timed out'),
+      }),
+    });
+  });
+
+  it('wraps non-Error rejections into an error result', async () => {
+    const fetchFn = vi.fn(async (): Promise<ProbeResponse> => {
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      return await Promise.reject('raw-network-failure');
+    });
+
+    const result = await fetchRemoteEndpointMap({
+      url: 'https://bootstrap.din.dev/v1/config/endpoint-map/china',
+      fetchFn,
+    });
+
+    expect(result).toMatchObject({
+      status: 'error',
+      error: expect.objectContaining({
+        message: 'raw-network-failure',
       }),
     });
   });

@@ -72,6 +72,13 @@ describe('parseRemoteEndpointMap', () => {
         false,
       );
       expect(isHostInAllowedDomains('portfolio-api.din.dev', [])).toBe(false);
+      expect(isHostInAllowedDomains('not a hostname', ['din.dev'])).toBe(false);
+      expect(
+        isHostInAllowedDomains('portfolio-api.din.dev', [
+          'not valid!',
+          'din.dev',
+        ]),
+      ).toBe(true);
     });
   });
 
@@ -83,13 +90,106 @@ describe('parseRemoteEndpointMap', () => {
       ).toBe('china');
     });
 
-    it('rejects malformed payloads and non-https probeUrl', () => {
+    it('accepts minimal payloads without optional fields and filters malformed entries', () => {
+      const extracted = extractRemoteEndpointMapData({
+        schemaVersion: '1.0.0',
+        region: 'china',
+        enabled: true,
+        hosts: {
+          'valid.api.cx.metamask.io': {
+            host: 'valid.din.dev',
+            pathPrefix: '/v1',
+          },
+          'not-an-object.api.cx.metamask.io': 'bad',
+          'bad-enabled.api.cx.metamask.io': {
+            host: 'bad.din.dev',
+            enabled: 'yes',
+          },
+          'bad-prefix.api.cx.metamask.io': {
+            host: 'bad.din.dev',
+            pathPrefix: 123,
+          },
+        },
+        suffixRules: [
+          {
+            matchSuffix: '.api.cx.metamask.io',
+            targetSuffix: '.cx.din.dev',
+            pathPrefix: '/cx',
+            enabled: true,
+          },
+          'not-a-record',
+          {
+            matchSuffix: '.bad1.cx.metamask.io',
+            targetSuffix: '.cx.din.dev',
+            enabled: 'true',
+          },
+          {
+            matchSuffix: '.bad2.cx.metamask.io',
+            targetSuffix: '.cx.din.dev',
+            pathPrefix: 42,
+          },
+        ],
+      });
+
+      expect(extracted).toStrictEqual({
+        schemaVersion: '1.0.0',
+        region: 'china',
+        enabled: true,
+        hosts: {
+          'valid.api.cx.metamask.io': {
+            host: 'valid.din.dev',
+            pathPrefix: '/v1',
+          },
+        },
+        suffixRules: [
+          {
+            matchSuffix: '.api.cx.metamask.io',
+            targetSuffix: '.cx.din.dev',
+            pathPrefix: '/cx',
+            enabled: true,
+          },
+        ],
+      });
+
+      const withoutSuffixRules = extractRemoteEndpointMapData({
+        schemaVersion: '1.0.0',
+        region: 'china',
+        enabled: true,
+        hosts: {},
+      });
+      expect(withoutSuffixRules).toStrictEqual({
+        schemaVersion: '1.0.0',
+        region: 'china',
+        enabled: true,
+        hosts: {},
+      });
+    });
+
+    it('rejects malformed payloads and invalid optional field types', () => {
       expect(extractRemoteEndpointMapData(null)).toBeUndefined();
       expect(extractRemoteEndpointMapData({})).toBeUndefined();
       expect(
         extractRemoteEndpointMapData({
           ...VALID_PAYLOAD,
+          version: 123,
+        }),
+      ).toBeUndefined();
+      expect(
+        extractRemoteEndpointMapData({
+          ...VALID_PAYLOAD,
+          timestamp: 'not-a-number',
+        }),
+      ).toBeUndefined();
+      expect(
+        extractRemoteEndpointMapData({
+          ...VALID_PAYLOAD,
           probeUrl: 'http://insecure.example.com/probe',
+        }),
+      ).toBeUndefined();
+      expect(
+        extractRemoteEndpointMapData({
+          ...VALID_PAYLOAD,
+          suffixRules: 'not-an-array',
         }),
       ).toBeUndefined();
     });
@@ -203,6 +303,57 @@ describe('parseRemoteEndpointMap', () => {
       expect(
         parseRemoteEndpointMap(VALID_PAYLOAD, { expectedRegion: 'eu' }),
       ).toBeUndefined();
+    });
+
+    it('returns undefined for invalid payloads and compiles without allowlist when options are omitted', () => {
+      expect(parseRemoteEndpointMap(null)).toBeUndefined();
+      const parsed = parseRemoteEndpointMap({
+        schemaVersion: '1.0.0',
+        region: 'china',
+        enabled: true,
+        hosts: {
+          'portfolio.api.cx.metamask.io': {
+            host: 'portfolio-api.din.dev',
+          },
+        },
+        suffixRules: [
+          {
+            matchSuffix: '.disabled.cx.metamask.io',
+            targetSuffix: '.disabled.din.dev',
+            enabled: false,
+          },
+          {
+            matchSuffix: 'missing-leading-dot.metamask.io',
+            targetSuffix: '.cx.din.dev',
+          },
+          {
+            matchSuffix: '.bad-prefix.cx.metamask.io',
+            targetSuffix: '.cx.din.dev',
+            pathPrefix: '/trailing/',
+          },
+          {
+            matchSuffix: '.good.cx.metamask.io',
+            targetSuffix: '.good.din.dev',
+            pathPrefix: '/good',
+          },
+        ],
+      });
+
+      expect(parsed?.map.rules).toStrictEqual([
+        {
+          match: { exact: 'portfolio.api.cx.metamask.io' },
+          to: { host: 'portfolio-api.din.dev' },
+        },
+        {
+          match: { suffix: '.good.cx.metamask.io' },
+          to: { suffix: '.good.din.dev' },
+          pathPrefix: '/good',
+        },
+      ]);
+      expect(parsed?.rejectedSuffixRules).toStrictEqual([
+        'missing-leading-dot.metamask.io',
+        '.bad-prefix.cx.metamask.io',
+      ]);
     });
   });
 });

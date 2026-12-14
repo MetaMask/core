@@ -1089,6 +1089,101 @@ describe('ConfigRegistryController', () => {
         },
       );
     });
+
+    it('updates chinaEndpointMapEtag without changing map when 304 returns a new ETag', async () => {
+      const initialChinaMap = {
+        schemaVersion: '1.0.0',
+        version: 'abc123',
+        timestamp: 1761829548000,
+        region: 'china',
+        enabled: true,
+        hosts: {
+          'portfolio.api.cx.metamask.io': {
+            host: 'portfolio-api.din.dev',
+            enabled: true,
+          },
+        },
+        suffixRules: [],
+      };
+
+      await withController(
+        {
+          options: {
+            state: {
+              configs: {
+                networks: {},
+                eventsConfig: null,
+                chinaEndpointMap: initialChinaMap,
+              },
+              chinaEndpointMapEtag: '"china-etag-1"',
+            },
+          },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          mockRemoteFeatureFlagGetState,
+        }) => {
+          mockRemoteFeatureFlagGetState.mockReturnValue({
+            remoteFeatureFlags: { configRegistryApiEnabled: true },
+            cacheTimestamp: Date.now(),
+          });
+
+          rootMessenger.unregisterActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+          );
+          rootMessenger.registerActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+            vi.fn().mockResolvedValue({
+              modified: false,
+              etag: '"china-etag-2"',
+              data: null,
+            }),
+          );
+
+          rootMessenger.call('ConfigRegistryController:startPolling', null);
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(controller.state.configs.chinaEndpointMap).toStrictEqual(
+            initialChinaMap,
+          );
+          expect(controller.state.chinaEndpointMapEtag).toBe('"china-etag-2"');
+        },
+      );
+    });
+
+    it('wraps non-Error rejections when China endpoint map fetch fails', async () => {
+      await withController(
+        async ({
+          controller,
+          rootMessenger,
+          mockRemoteFeatureFlagGetState,
+        }) => {
+          mockRemoteFeatureFlagGetState.mockReturnValue({
+            remoteFeatureFlags: { configRegistryApiEnabled: true },
+            cacheTimestamp: Date.now(),
+          });
+
+          rootMessenger.unregisterActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+          );
+          rootMessenger.registerActionHandler(
+            'ConfigRegistryApiService:fetchChinaEndpointMap',
+            vi.fn().mockRejectedValue('china-string-error'),
+          );
+
+          rootMessenger.call('ConfigRegistryController:startPolling', null);
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(rootMessenger.captureException).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message: 'china-string-error',
+            }),
+          );
+          expect(controller.state.configs.chinaEndpointMap).toBeNull();
+        },
+      );
+    });
   });
 
   describe('state persistence', () => {

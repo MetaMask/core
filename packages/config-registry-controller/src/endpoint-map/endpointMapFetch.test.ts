@@ -135,6 +135,50 @@ describe('fetchWithEndpointMap', () => {
     expect(sentInput.href).toBe(CHINA_URL);
   });
 
+  it('rebuilds a Request input with the rewritten host', async () => {
+    const { service } = createService({
+      dns: { a: ['104.18.32.47'], aaaa: ['2001::'] },
+    });
+    service.start();
+    await service.waitUntilReady();
+    const send = vi.fn(async () => 'ok');
+
+    await fetchWithEndpointMap(service, new Request(CX_URL), undefined, send);
+
+    const [sentInput] = send.mock.calls[0] as unknown as [Request];
+    expect(sentInput).toBeInstanceOf(Request);
+    expect(sentInput.url).toBe(CHINA_URL);
+  });
+
+  it('falls back to original Request when cloning fails', async () => {
+    const { service } = createService({
+      dns: { a: ['104.18.32.47'], aaaa: ['2001::'] },
+    });
+    service.start();
+    await service.waitUntilReady();
+    const request = new Request(CX_URL, { method: 'POST', body: 'payload' });
+    // Consume the request body so cloning `new Request(target, request)` throws.
+    await request.text();
+    const send = vi.fn(async () => 'ok');
+
+    await fetchWithEndpointMap(service, request, undefined, send);
+
+    expect(send).toHaveBeenCalledWith(request, undefined);
+  });
+
+  it('returns rewritten URL string for plain { url } input objects', async () => {
+    const { service } = createService({
+      dns: { a: ['104.18.32.47'], aaaa: ['2001::'] },
+    });
+    service.start();
+    await service.waitUntilReady();
+    const send = vi.fn(async () => 'ok');
+
+    await fetchWithEndpointMap(service, { url: CX_URL }, undefined, send);
+
+    expect(send).toHaveBeenCalledWith(CHINA_URL, undefined);
+  });
+
   it('waits for an in-flight decision before sending', async () => {
     const { service, resolveHost } = createService({
       dns: { a: ['104.18.32.47'], aaaa: ['2001::'] },

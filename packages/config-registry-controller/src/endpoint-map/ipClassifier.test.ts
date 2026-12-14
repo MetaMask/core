@@ -42,6 +42,14 @@ describe('ipClassifier', () => {
       '',
       '999.1.1.1',
       '1.2.3',
+      '1.2.3.abc',
+      '%:en0',
+      '::ffff:999.1.1.1',
+      '2001::1::1',
+      '2001:zzzz::1',
+      '2001::zzzz',
+      '1:2:3:4::5:6:7:8',
+      '2001:db8:1',
     ])('rejects %p', (address) => {
       expect(isCloudflareAddress(address)).toBe(false);
     });

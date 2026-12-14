@@ -539,6 +539,23 @@ describe('ConfigRegistryApiService - fetchChinaEndpointMap', () => {
     expect(result.data).toStrictEqual(MOCK_CHINA_ENDPOINT_MAP_RESPONSE);
   });
 
+  it('handles 304 Not Modified response with null data when cache is empty', async () => {
+    const etag = '"china-map-etag-cold"';
+    nock(UAT_ORIGIN)
+      .get(CHINA_ENDPOINT_MAP_PATH)
+      .matchHeader('If-None-Match', etag)
+      .reply(304, '', { ETag: etag });
+
+    const service = createService();
+    const result = await service.fetchChinaEndpointMap({ etag });
+
+    expect(result).toStrictEqual({
+      modified: false,
+      etag,
+      data: null,
+    });
+  });
+
   it('throws error on invalid response structure', async () => {
     nock(UAT_ORIGIN)
       .get(CHINA_ENDPOINT_MAP_PATH)

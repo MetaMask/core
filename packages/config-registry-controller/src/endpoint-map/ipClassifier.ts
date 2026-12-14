@@ -75,7 +75,7 @@ function parseIpv4(input: string): number[] | undefined {
  */
 function parseIpv6(input: string): number[] | undefined {
   // Strip a zone id such as `fe80::1%en0`.
-  let address = input.split('%')[0] ?? '';
+  let address = input.split('%')[0];
   if (address.length === 0) {
     return undefined;
   }
@@ -113,8 +113,8 @@ function parseIpv6(input: string): number[] | undefined {
     return groups;
   };
 
-  const head = parseGroups(halves[0] ?? '');
-  const tail = halves.length === 2 ? parseGroups(halves[1] ?? '') : [];
+  const head = parseGroups(halves[0]);
+  const tail = halves.length === 2 ? parseGroups(halves[1]) : [];
   if (!head || !tail) {
     return undefined;
   }
@@ -179,12 +179,13 @@ function unmapIpv4(ip: ParsedIp): ParsedIp {
  * @returns True when `ip` matches `cidr`.
  */
 function matchesCidr(ip: ParsedIp, cidr: string): boolean {
-  const [network = '', prefixLength = ''] = cidr.split('/');
+  const slashIndex = cidr.indexOf('/');
+  const network = cidr.slice(0, slashIndex);
   const parsedNetwork = parseIp(network);
   if (!parsedNetwork || parsedNetwork.version !== ip.version) {
     return false;
   }
-  const prefix = Number(prefixLength);
+  const prefix = Number(cidr.slice(slashIndex + 1));
   const fullBytes = Math.floor(prefix / 8);
   for (let index = 0; index < fullBytes; index += 1) {
     if (ip.bytes[index] !== parsedNetwork.bytes[index]) {

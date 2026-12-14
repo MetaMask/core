@@ -142,6 +142,26 @@ describe('rewriteUrl', () => {
       );
     });
   });
+
+  it('uses the first matching suffix rule when multiple suffix rules match', () => {
+    const MULTI_SUFFIX_MAP: EndpointMapDefinition = {
+      id: 'china',
+      rules: [
+        {
+          match: { suffix: '.api.cx.metamask.io' },
+          to: { suffix: '.first.din.dev' },
+        },
+        {
+          match: { suffix: '.cx.metamask.io' },
+          to: { suffix: '.second.din.dev' },
+        },
+      ],
+    };
+
+    expect(
+      rewriteUrl('https://price.api.cx.metamask.io/v1', MULTI_SUFFIX_MAP),
+    ).toBe('https://price.first.din.dev/v1');
+  });
 });
 
 describe('isRewritableUrl', () => {

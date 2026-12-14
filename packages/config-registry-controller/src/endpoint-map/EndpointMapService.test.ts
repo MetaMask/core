@@ -800,5 +800,516 @@ describe('EndpointMapService', () => {
         'remote-config',
       );
     });
+
+    it('exposes getChinaMap, supports unsubscribing listeners, and wraps non-Error throws', async () => {
+      const harness = setup({
+        dns: FORGED,
+        probes: { [CHINA_PROBE]: 'ok' },
+      });
+
+      expect(harness.service.getChinaMap().id).toBe('china');
+
+      const removedListener = vi.fn();
+      const unsubscribe = harness.service.onMapChange(removedListener);
+      unsubscribe();
+
+      harness.service.onMapChange(() => {
+        // eslint-disable-next-line no-throw-literal, @typescript-eslint/only-throw-error
+        throw 'listener-string-error';
+      });
+
+      harness.service.start();
+      await flush();
+
+      expect(removedListener).not.toHaveBeenCalled();
+      expect(harness.errors).toStrictEqual([
+        [
+          expect.objectContaining({ message: 'listener-string-error' }),
+          'map-change-listener',
+        ],
+      ]);
+    });
+
+    it('handles invalid persisted choice, storage read/write errors, and inconclusive persisted choice', async () => {
+      const errors: [Error, string][] = [];
+      const throwingService = new EndpointMapService({
+        config: BASE_CONFIG,
+        resolveHost: vi.fn(async () => CLEAN),
+        probeFetch: createProbe({ [DEFAULT_PROBE]: 'ok' }),
+        storage: {
+          read: (): string | null => {
+            throw new Error('read-boom');
+          },
+          write: (): void => {
+            throw new Error('write-boom');
+          },
+        },
+        remoteCacheStorage: {
+          read: (): string | null => {
+            throw new Error('cache-read-boom');
+          },
+          write: (): void => {
+            throw new Error('cache-write-boom');
+          },
+        },
+        subscribe: (): (() => void) => vi.fn(),
+        isOnline: (): boolean => true,
+        onError: (error, context): void => {
+          errors.push([error, context]);
+        },
+      });
+
+      throwingService.start();
+      await flush();
+      throwingService.applyRemoteMap(LIVE_MAP);
+
+      expect(errors).toStrictEqual([
+        [expect.objectContaining({ message: 'write-boom' }), 'persist'],
+        [
+          expect.objectContaining({ message: 'cache-write-boom' }),
+          'persist-remote-cache',
+        ],
+      ]);
+
+      // Invalid persisted choice shape (valid JSON, wrong fields) is ignored.
+      const invalidShape = setup({
+        dns: CLEAN,
+        probes: { [DEFAULT_PROBE]: 'ok' },
+      });
+      invalidShape.stored.value = JSON.stringify({
+        mapId: 'invalid',
+        decidedAt: 1000,
+        classification: 'clean',
+      });
+      invalidShape.service.start();
+      await flush();
+      expect(invalidShape.service.getActiveMapId()).toBe('default');
+
+      // Persisted choice with inconclusive classification is accepted optimistically.
+      const inconclusive = setup({
+        dns: CLEAN,
+        probes: { [DEFAULT_PROBE]: 'ok' },
+        persisted: {
+          mapId: 'default',
+          decidedAt: 1_700_000_000_000,
+          classification: 'inconclusive',
+        },
+      });
+      inconclusive.service.start();
+      await flush();
+      expect(inconclusive.service.getStatus()).toBe('decided');
+    });
+
+    it('handles corrupt/invalid remote cache and bundled fallbacks with probeUrl and timestamp', () => {
+      const badCache = setup({
+        remoteCache: '{not-json',
+        bundledRemoteMap: {
+          ...BUNDLED_MAP,
+          version: undefined,
+          timestamp: 1_700_000_001_000,
+          probeUrl: 'https://client-config.api.cx.metamask.io/v1/flags',
+        },
+        configOverrides: {
+          allowedTargetDomains: ['din.dev'],
+        },
+      });
+      expect(badCache.service.getRemoteMapMetadata()).toMatchObject({
+        source: 'bundled',
+        timestamp: 1_700_000_001_000,
+      });
+
+      // Valid JSON cache with wrong shape falls back to bundled.
+      const wrongCacheShape = setup({
+        remoteCache: JSON.stringify({ etag: 123, fetchedAt: 'bad', data: {} }),
+        bundledRemoteMap: BUNDLED_MAP,
+        configOverrides: { allowedTargetDomains: ['din.dev'] },
+      });
+      expect(wrongCacheShape.service.getRemoteMapMetadata().source).toBe(
+        'bundled',
+      );
+
+      // Cached map with wrong region / empty accepted rules falls back cleanly.
+      const wrongCacheRegion = setup({
+        remoteCache: JSON.stringify({
+          etag: '"r"',
+          fetchedAt: 1,
+          data: { ...BUNDLED_MAP, region: 'eu' },
+        }),
+        bundledRemoteMap: { ...BUNDLED_MAP, region: 'eu' },
+        configOverrides: { allowedTargetDomains: ['din.dev'] },
+      });
+      expect(wrongCacheRegion.service.getRemoteMapMetadata().source).toBe(
+        'static',
+      );
+
+      const rejectedCacheAndBundled = setup({
+        remoteCache: JSON.stringify({
+          etag: '"r"',
+          fetchedAt: 1,
+          data: {
+            ...BUNDLED_MAP,
+            hosts: {
+              'portfolio.api.cx.metamask.io': {
+                host: 'evil.attacker.com',
+                enabled: true,
+              },
+            },
+          },
+        }),
+        bundledRemoteMap: {
+          ...BUNDLED_MAP,
+          hosts: {
+            'portfolio.api.cx.metamask.io': {
+              host: 'evil.attacker.com',
+              enabled: true,
+            },
+          },
+        },
+        configOverrides: { allowedTargetDomains: ['din.dev'] },
+      });
+      expect(
+        rejectedCacheAndBundled.service.getRemoteMapMetadata().source,
+      ).toBe('static');
+
+      // Invalid raw bundled payload (truthy object) is ignored.
+      const invalidBundled = setup({
+        bundledRemoteMap: {} as unknown as RemoteEndpointMapData,
+      });
+      expect(invalidBundled.service.getRemoteMapMetadata().source).toBe(
+        'static',
+      );
+
+      // Valid cached map without probeUrl leaves default probeUrl intact.
+      const cacheWithoutProbe = setup({
+        remoteCache: JSON.stringify({
+          etag: '"v5"',
+          fetchedAt: 100,
+          data: {
+            ...BUNDLED_MAP,
+            probeUrl: undefined,
+          },
+        }),
+        configOverrides: { allowedTargetDomains: ['din.dev'] },
+      });
+      expect(cacheWithoutProbe.service.getRemoteMapMetadata().source).toBe(
+        'remote-cache',
+      );
+
+      // Valid bundled map without probeUrl leaves default probeUrl intact.
+      const bundledWithoutProbe = setup({
+        bundledRemoteMap: {
+          ...BUNDLED_MAP,
+          probeUrl: undefined,
+        },
+        configOverrides: { allowedTargetDomains: ['din.dev'] },
+      });
+      expect(bundledWithoutProbe.service.getRemoteMapMetadata().source).toBe(
+        'bundled',
+      );
+    });
+
+    it('merges exact and suffix staticOverrideRules against exact and suffix base rules', () => {
+      const harness = setup({
+        bundledRemoteMap: {
+          ...BUNDLED_MAP,
+          suffixRules: [
+            {
+              matchSuffix: '.api.cx.metamask.io',
+              targetSuffix: '.cx.din.dev',
+            },
+            {
+              matchSuffix: '.other.metamask.io',
+              targetSuffix: '.other.din.dev',
+            },
+          ],
+        },
+        staticOverrideRules: [
+          {
+            match: { exact: 'portfolio.api.cx.metamask.io' },
+            to: { host: 'portfolio-override.example.com' },
+          },
+          {
+            match: { suffix: '.api.cx.metamask.io' },
+            to: { suffix: '.api-override.example.com' },
+          },
+        ],
+        configOverrides: {
+          forcedMapId: 'china',
+          allowedTargetDomains: ['din.dev'],
+          maps: {
+            default: DEFAULT_ENDPOINT_MAP,
+            china: { id: 'china', rules: [] },
+          },
+        },
+      });
+      harness.service.start();
+
+      expect(
+        harness.service.rewrite('https://portfolio.api.cx.metamask.io/v1'),
+      ).toBe('https://portfolio-override.example.com/v1');
+      expect(
+        harness.service.rewrite('https://price.api.cx.metamask.io/v1'),
+      ).toBe('https://price.api-override.example.com/v1');
+      expect(harness.service.rewrite('https://foo.other.metamask.io/v1')).toBe(
+        'https://foo.other.din.dev/v1',
+      );
+    });
+
+    it('handles applyRemoteMap edge cases (invalid payload, wrong region, probeUrl, persist: false, deferred start, no remoteCacheStorage)', async () => {
+      const chinaProbe = 'https://client-config-api.din.dev/v1/flags';
+      const noCacheService = new EndpointMapService({
+        config: {
+          ...BASE_CONFIG,
+          allowedTargetDomains: ['din.dev'],
+          maps: {
+            default: DEFAULT_ENDPOINT_MAP,
+            china: { id: 'china', rules: [] },
+          },
+        },
+        resolveHost: vi.fn(async () => FORGED),
+        probeFetch: createProbe({ [chinaProbe]: 'ok' }),
+        storage: { read: (): string | null => null, write: vi.fn() },
+        subscribe: (): (() => void) => vi.fn(),
+        isOnline: (): boolean => true,
+      });
+
+      // start() called while disabled (0 rules); remember startRequested.
+      noCacheService.start();
+      expect(noCacheService.isEnabled()).toBe(false);
+
+      expect(
+        noCacheService.applyRemoteMap(null as unknown as RemoteEndpointMapData),
+      ).toBe(false);
+      expect(noCacheService.applyRemoteMap({ ...LIVE_MAP, region: 'eu' })).toBe(
+        false,
+      );
+
+      // Applying a valid remote map with probeUrl triggers deferred start()!
+      const applied = noCacheService.applyRemoteMap(
+        {
+          ...LIVE_MAP,
+          probeUrl: 'https://client-config.api.cx.metamask.io/v1/flags',
+        },
+        { etag: '"e1"', persist: false },
+      );
+      expect(applied).toBe(true);
+      await flush();
+      expect(noCacheService.getActiveMapId()).toBe('china');
+
+      // Calling applyRemoteMap with persist: true and no probeUrl when remoteCacheStorage is undefined is a safe no-op.
+      expect(
+        noCacheService.applyRemoteMap(
+          { ...LIVE_MAP, probeUrl: undefined },
+          { persist: true },
+        ),
+      ).toBe(true);
+    });
+
+    it('handles refreshRemoteMap offline/disabled, throttling, 304 not-modified, and all-failed URLs', async () => {
+      const bootstrapUrl =
+        'https://bootstrap.din.dev/v1/config/endpoint-map/china';
+
+      // Disabled or offline returns false immediately.
+      const disabledHarness = setup({
+        configOverrides: { enabled: false, bootstrapConfigUrl: bootstrapUrl },
+      });
+      expect(await disabledHarness.service.refreshRemoteMap()).toBe(false);
+
+      const offlineHarness = setup({
+        configOverrides: { bootstrapConfigUrl: bootstrapUrl },
+      });
+      offlineHarness.online.value = false;
+      expect(await offlineHarness.service.refreshRemoteMap()).toBe(false);
+
+      // No config URLs returns false.
+      const noUrlHarness = setup();
+      expect(await noUrlHarness.service.refreshRemoteMap()).toBe(false);
+
+      // 304 Not Modified without lastRemoteData and with lastRemoteData, plus throttling.
+      const notModifiedNoData = setup({
+        probes: {
+          [bootstrapUrl]: {
+            status: 304,
+            headers: { get: () => '"v-304"' },
+            json: async () => ({}),
+          },
+        },
+        configOverrides: {
+          bootstrapConfigUrl: bootstrapUrl,
+          remoteRefreshMinIntervalMs: 60_000,
+        },
+      });
+      expect(await notModifiedNoData.service.refreshRemoteMap()).toBe(false);
+      // Immediate second non-forced refresh is throttled.
+      expect(await notModifiedNoData.service.refreshRemoteMap()).toBe(false);
+
+      const notModifiedWithData = setup({
+        bundledRemoteMap: BUNDLED_MAP,
+        probes: {
+          [bootstrapUrl]: {
+            status: 304,
+            headers: { get: () => '"v-304-cached"' },
+            json: async () => ({}),
+          },
+        },
+        configOverrides: {
+          allowedTargetDomains: ['din.dev'],
+          bootstrapConfigUrl: bootstrapUrl,
+        },
+      });
+      expect(
+        await notModifiedWithData.service.refreshRemoteMap({ force: true }),
+      ).toBe(false);
+      expect(notModifiedWithData.remoteCache.value).toContain('v-304-cached');
+
+      // All candidate URLs fail -> returns false.
+      const allFail = setup({
+        probes: { [bootstrapUrl]: 503 },
+        configOverrides: { bootstrapConfigUrl: bootstrapUrl },
+      });
+      expect(await allFail.service.refreshRemoteMap({ force: true })).toBe(
+        false,
+      );
+    });
+
+    it('handles foreground trigger, stop() clearing pending debounce timer, epoch races, and unexpected errors', async () => {
+      const harness = setup({
+        dns: CLEAN,
+        probes: { [DEFAULT_PROBE]: 'ok' },
+      });
+      harness.service.start();
+      await flush();
+
+      // Foreground trigger schedules an optimistic debounced decide.
+      harness.handlers().onForeground();
+      vi.advanceTimersByTime(DEFAULT_DEBOUNCE_MS);
+      await flush();
+      expect(harness.service.getActiveMapId()).toBe('default');
+
+      // stop() clears a pending debounce timer cleanly.
+      harness.handlers().onNetworkChange();
+      harness.service.stop();
+      vi.advanceTimersByTime(DEFAULT_DEBOUNCE_MS);
+      await flush();
+
+      // Epoch change during DNS lookup aborts decide cleanly.
+      const dnsReleases: (() => void)[] = [];
+      const dnsRace = setup({ probes: { [DEFAULT_PROBE]: 'ok' } });
+      dnsRace.resolveHost.mockImplementation(
+        async () =>
+          await new Promise<DnsAnswers>((resolve) => {
+            dnsReleases.push(() => resolve(FORGED));
+          }),
+      );
+      dnsRace.service.start();
+      dnsRace.service.stop();
+      dnsReleases.forEach((release) => release());
+      await flush();
+      expect(dnsRace.service.getActiveMapId()).toBe('default');
+
+      // Epoch change during probe aborts decide cleanly.
+      let releaseProbe!: () => void;
+      const probeRace = setup({ dns: FORGED });
+      probeRace.probeFetch.mockImplementation(
+        async () =>
+          await new Promise<ProbeResponse>((resolve) => {
+            releaseProbe = (): void => resolve(ok());
+          }),
+      );
+      probeRace.service.start();
+      await flush();
+      probeRace.service.stop();
+      releaseProbe();
+      await flush();
+      expect(probeRace.service.getActiveMapId()).toBe('default');
+
+      // Unexpected error inside decide is routed to onError and releases the gate.
+      const unexpectedErrors: [Error, string][] = [];
+      const boomService = new EndpointMapService({
+        config: BASE_CONFIG,
+        resolveHost: vi.fn(async () => CLEAN),
+        probeFetch: createProbe({ [DEFAULT_PROBE]: 'ok' }),
+        storage: { read: (): string | null => null, write: vi.fn() },
+        subscribe: (): (() => void) => vi.fn(),
+        isOnline: (): boolean => true,
+        now: (): number => {
+          throw new Error('clock-boom');
+        },
+        onError: (error, context): void => {
+          unexpectedErrors.push([error, context]);
+        },
+      });
+      boomService.start();
+      await flush();
+      expect(unexpectedErrors).toStrictEqual([
+        [expect.objectContaining({ message: 'clock-boom' }), 'decide'],
+      ]);
+    });
+
+    it('handles reportFailure offline guard, failed china probe, epoch races, and undefined classification', async () => {
+      // Offline guard ignores reportFailure.
+      const offline = setup({
+        configOverrides: { failureThreshold: 1 },
+      });
+      offline.online.value = false;
+      offline.service.reportFailure(CX_URL, new Error('net'));
+      await flush();
+      expect(offline.probeFetch).not.toHaveBeenCalled();
+
+      // Undefined classification before start() falls back to 'inconclusive' when switching.
+      const beforeStart = setup({
+        probes: { [DEFAULT_PROBE]: 'fail', [CHINA_PROBE]: 'ok' },
+        configOverrides: { failureThreshold: 1 },
+      });
+      beforeStart.service.reportFailure(CX_URL, new Error('net'));
+      await flush();
+      expect(beforeStart.service.getActiveMapId()).toBe('china');
+
+      // Failed china probe keeps default map.
+      const chinaFails = setup({
+        probes: { [DEFAULT_PROBE]: 'fail', [CHINA_PROBE]: 'fail' },
+        configOverrides: { failureThreshold: 1 },
+      });
+      chinaFails.service.reportFailure(CX_URL, new Error('net'));
+      await flush();
+      expect(chinaFails.service.getActiveMapId()).toBe('default');
+
+      // Epoch changes while default probe in #switchAfterFailures is in flight.
+      let releaseDefault!: () => void;
+      const defaultRace = setup({ configOverrides: { failureThreshold: 1 } });
+      defaultRace.probeFetch.mockImplementationOnce(
+        async () =>
+          await new Promise<ProbeResponse>((resolve) => {
+            releaseDefault = (): void =>
+              resolve({ status: 503, json: async () => ({}) });
+          }),
+      );
+      defaultRace.service.reportFailure(CX_URL, new Error('net'));
+      defaultRace.service.stop();
+      releaseDefault();
+      await flush();
+      expect(defaultRace.service.getActiveMapId()).toBe('default');
+
+      // Epoch changes while china probe in #switchAfterFailures is in flight.
+      let releaseChina!: () => void;
+      const chinaRace = setup({ configOverrides: { failureThreshold: 1 } });
+      chinaRace.probeFetch
+        .mockImplementationOnce(async () => ({
+          status: 503,
+          json: async (): Promise<unknown> => ({}),
+        }))
+        .mockImplementationOnce(
+          async () =>
+            await new Promise<ProbeResponse>((resolve) => {
+              releaseChina = (): void => resolve(ok());
+            }),
+        );
+      chinaRace.service.reportFailure(CX_URL, new Error('net'));
+      await flush();
+      chinaRace.service.stop();
+      releaseChina();
+      await flush();
+      expect(chinaRace.service.getActiveMapId()).toBe('default');
+    });
   });
 });

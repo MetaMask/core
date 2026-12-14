@@ -23,7 +23,9 @@ function parseUrl(url: string): ParsedUrl | undefined {
   if (!match) {
     return undefined;
   }
-  const [, scheme = '', authority = '', rest = ''] = match;
+  const scheme = match[1];
+  const authority = match[2];
+  const rest = match[3] ?? '';
   // IPv6 literals are never rewrite candidates.
   if (authority.startsWith('[')) {
     return undefined;
@@ -80,16 +82,24 @@ function applyRule(
   rule: HostRule,
   rest: string,
 ): { hostname: string; rest: string } {
-  const nextHostname =
-    rule.to.host ??
-    hostname.slice(0, hostname.length - (rule.match.suffix ?? '').length) +
+  let nextHostname: string;
+  if (rule.to.host === undefined) {
+    const matchedSuffix = rule.match.suffix as string;
+    nextHostname =
+      hostname.slice(0, hostname.length - matchedSuffix.length) +
       rule.to.suffix;
+  } else {
+    nextHostname = rule.to.host;
+  }
 
   if (!rule.pathPrefix) {
     return { hostname: nextHostname, rest };
   }
   // `rest` starts with `/`, `?`, or `#` (or is empty).
-  const prefix = rule.pathPrefix.replace(/\/+$/u, '');
+  let prefix = rule.pathPrefix;
+  while (prefix.endsWith('/')) {
+    prefix = prefix.slice(0, -1);
+  }
   if (rest === '' || rest.startsWith('?') || rest.startsWith('#')) {
     return { hostname: nextHostname, rest: `${prefix}/${rest}` };
   }

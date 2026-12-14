@@ -136,8 +136,6 @@ export async function fetchRemoteEndpointMap(
   try {
     return await Promise.race([request, timeout]);
   } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
+    clearTimeout(timer);
   }
 }

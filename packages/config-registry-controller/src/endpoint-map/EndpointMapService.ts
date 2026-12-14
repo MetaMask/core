@@ -3,7 +3,6 @@ import {
   DEFAULT_DEBOUNCE_MS,
   DEFAULT_DNS_LOOKUP_TIMEOUT_MS,
   DEFAULT_DNS_PROBE_HOSTNAMES,
-  DEFAULT_ENDPOINT_MAP,
   DEFAULT_FAILURE_COOLDOWN_MS,
   DEFAULT_FAILURE_THRESHOLD,
   DEFAULT_FAILURE_WINDOW_MS,
@@ -116,6 +115,16 @@ function isAbortError(error: unknown): boolean {
 }
 
 /**
+ * Normalizes an unknown thrown value into an `Error` instance.
+ *
+ * @param error - Unknown thrown value.
+ * @returns `error` if already an `Error`, otherwise a wrapped `Error`.
+ */
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/**
  * Parses a persisted endpoint-map decision from storage.
  *
  * @param raw - Raw JSON string from storage.
@@ -217,12 +226,8 @@ export class EndpointMapService {
 
   readonly #listeners = new Set<MapChangeListener>();
 
-  // Gate: closed while a non-optimistic decision runs.
-  #gateOpen = true;
-
-  #gatePromise: Promise<void> = Promise.resolve();
-
-  #resolveGate: () => void = () => undefined;
+  // Gate: present while a non-optimistic decision runs.
+  #gate: { promise: Promise<void>; resolve: () => void } | undefined;
 
   #failureTimes: number[] = [];
 
@@ -301,7 +306,7 @@ export class EndpointMapService {
   getActiveMap(): EndpointMapDefinition {
     return this.#activeMapId === 'china'
       ? this.#chinaMap
-      : (this.#deps.config.maps.default ?? DEFAULT_ENDPOINT_MAP);
+      : this.#deps.config.maps.default;
   }
 
   /**
@@ -383,21 +388,21 @@ export class EndpointMapService {
   async waitUntilReady(
     capMs: number = this.#deps.config.gateTimeoutMs ?? DEFAULT_GATE_TIMEOUT_MS,
   ): Promise<void> {
-    if (this.#gateOpen) {
+    if (!this.#gate) {
       return;
     }
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, capMs);
-      this.#gatePromise
-        .then(() => {
-          clearTimeout(timer);
-          resolve();
-        })
-        .catch(() => {
-          clearTimeout(timer);
-          resolve();
-        });
-    });
+    const { promise } = this.#gate;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        promise,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, capMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -541,9 +546,7 @@ export class EndpointMapService {
     const wasEnabled = this.isEnabled();
     this.#chinaMap = mergedMap;
     this.#remoteEnabled = parsed.enabled;
-    if (parsed.probeUrl && !this.#deps.config.probeUrl) {
-      this.#probeUrl = parsed.probeUrl;
-    } else if (parsed.probeUrl) {
+    if (parsed.probeUrl) {
       this.#probeUrl = parsed.probeUrl;
     }
     this.#mapSource = 'remote-live';
@@ -675,28 +678,25 @@ export class EndpointMapService {
 
     // 2. Fall back to bundled snapshot shipped with the client.
     if (this.#deps.bundledRemoteMap) {
-      const parsedBundled = parseRemoteEndpointMap(
+      const rawBundled = extractRemoteEndpointMapData(
         this.#deps.bundledRemoteMap,
-        {
+      );
+      if (rawBundled) {
+        const parsedBundled = parseRemoteEndpointMap(rawBundled, {
           allowedTargetDomains: this.#deps.config.allowedTargetDomains,
           expectedRegion: 'china',
-        },
-      );
-      if (parsedBundled) {
-        const merged = this.#mergeWithOverrides(parsedBundled.map.rules);
-        if (!parsedBundled.enabled || merged.rules.length > 0) {
-          this.#chinaMap = merged;
-          this.#remoteEnabled = parsedBundled.enabled;
-          if (parsedBundled.probeUrl) {
-            this.#probeUrl = parsedBundled.probeUrl;
-          }
-          this.#mapSource = 'bundled';
-          this.#remoteVersion = parsedBundled.version;
-          this.#remoteTimestamp = parsedBundled.timestamp;
-          const rawBundled = extractRemoteEndpointMapData(
-            this.#deps.bundledRemoteMap,
-          );
-          if (rawBundled) {
+        });
+        if (parsedBundled) {
+          const merged = this.#mergeWithOverrides(parsedBundled.map.rules);
+          if (!parsedBundled.enabled || merged.rules.length > 0) {
+            this.#chinaMap = merged;
+            this.#remoteEnabled = parsedBundled.enabled;
+            if (parsedBundled.probeUrl) {
+              this.#probeUrl = parsedBundled.probeUrl;
+            }
+            this.#mapSource = 'bundled';
+            this.#remoteVersion = parsedBundled.version;
+            this.#remoteTimestamp = parsedBundled.timestamp;
             this.#lastRemoteData = rawBundled;
           }
         }
@@ -725,9 +725,7 @@ export class EndpointMapService {
           if (baseRule.match.exact !== undefined) {
             return baseRule.match.exact.toLowerCase().endsWith(overrideSuffix);
           }
-          if (baseRule.match.suffix !== undefined) {
-            return baseRule.match.suffix.toLowerCase() === overrideSuffix;
-          }
+          return baseRule.match.suffix.toLowerCase() === overrideSuffix;
         }
         return false;
       });
@@ -790,39 +788,35 @@ export class EndpointMapService {
     try {
       this.#deps.remoteCacheStorage.write(JSON.stringify(record));
     } catch (error) {
-      this.#deps.onError?.(
-        error instanceof Error ? error : new Error(String(error)),
-        'persist-remote-cache',
-      );
+      this.#deps.onError?.(toError(error), 'persist-remote-cache');
     }
   }
 
   #handleUnexpected(context: string): (error: unknown) => void {
     return (error: unknown) => {
       this.#releaseGate();
-      this.#deps.onError?.(
-        error instanceof Error ? error : new Error(String(error)),
-        context,
-      );
+      this.#deps.onError?.(toError(error), context);
     };
   }
 
   #closeGate(): void {
-    if (!this.#gateOpen) {
+    if (this.#gate) {
       return;
     }
-    this.#gateOpen = false;
-    this.#gatePromise = new Promise<void>((resolve) => {
-      this.#resolveGate = resolve;
+    let resolveGate!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      resolveGate = resolve;
     });
+    this.#gate = { promise, resolve: resolveGate };
   }
 
   #releaseGate(): void {
-    if (this.#gateOpen) {
+    if (!this.#gate) {
       return;
     }
-    this.#gateOpen = true;
-    this.#resolveGate();
+    const { resolve } = this.#gate;
+    this.#gate = undefined;
+    resolve();
   }
 
   /**
@@ -870,9 +864,7 @@ export class EndpointMapService {
 
   async #probe(mapId: EndpointMapId): Promise<boolean> {
     const targetMap =
-      mapId === 'china'
-        ? this.#chinaMap
-        : (this.#deps.config.maps.default ?? DEFAULT_ENDPOINT_MAP);
+      mapId === 'china' ? this.#chinaMap : this.#deps.config.maps.default;
     const url = rewriteUrl(this.#probeUrl, targetMap);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -907,9 +899,7 @@ export class EndpointMapService {
     try {
       return await Promise.race([request, timeout]);
     } finally {
-      if (timer) {
-        clearTimeout(timer);
-      }
+      clearTimeout(timer);
     }
   }
 
@@ -1014,10 +1004,7 @@ export class EndpointMapService {
     try {
       this.#deps.storage.write(JSON.stringify(this.#persisted));
     } catch (error) {
-      this.#deps.onError?.(
-        error instanceof Error ? error : new Error(String(error)),
-        'persist',
-      );
+      this.#deps.onError?.(toError(error), 'persist');
     }
     this.#releaseGate();
   }
@@ -1032,10 +1019,7 @@ export class EndpointMapService {
       try {
         listener(mapId, previous, reason);
       } catch (error) {
-        this.#deps.onError?.(
-          error instanceof Error ? error : new Error(String(error)),
-          'map-change-listener',
-        );
+        this.#deps.onError?.(toError(error), 'map-change-listener');
       }
     }
   }
