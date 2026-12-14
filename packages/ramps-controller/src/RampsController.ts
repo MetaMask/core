@@ -584,6 +584,29 @@ function buildAutorampIdempotencyKey(
 }
 
 /**
+ * Identity of a hydration request for coalescing: the wallet and the requested
+ * route, normalized so the same request spelled differently shares one run.
+ * `refreshKyc` and `refreshAutoramps` stay out of the key on purpose, so a
+ * joined call still has them ignored.
+ *
+ * @param request - Wallet and route the hydration asked about.
+ * @returns Key for {@link RampsController} in-flight hydrations.
+ */
+function buildVbaHydrationKey(request: {
+  walletAddress: string;
+  sourceCurrency: string | undefined;
+  destination: AutorampDestination | undefined;
+}): string {
+  const { walletAddress, sourceCurrency, destination } = request;
+  return JSON.stringify([
+    walletAddress.trim().toLowerCase(),
+    sourceCurrency?.trim().toLowerCase() ?? '',
+    destination?.token.trim().toLowerCase() ?? '',
+    destination?.blockchain.trim().toLowerCase() ?? '',
+  ]);
+}
+
+/**
  * Reads the first fiat `source_currencies` code from an autoramp create body.
  *
  * @param request - Caller-supplied create payload.
@@ -1675,7 +1698,17 @@ export class RampsController extends BaseController<
 
   #initPromise: Promise<void> | null = null;
 
-  #vbaOnboardingHydrationPromise: Promise<VbaOnboardingSnapshot> | null = null;
+  /**
+   * In-flight `hydrateVbaOnboarding` runs, keyed by wallet and requested route.
+   * Only calls that ask about the same route share a run: the run's
+   * `autorampStatus` depends on that route, so a joined call must not be
+   * answered with another route's result. The key leaves out `refreshKyc` and
+   * `refreshAutoramps`, which a joined call has always had ignored.
+   */
+  readonly #vbaOnboardingHydrations = new Map<
+    string,
+    Promise<VbaOnboardingSnapshot>
+  >();
 
   /**
    * Whether this session already listed autoramps to learn the fiat and
@@ -4207,14 +4240,17 @@ export class RampsController extends BaseController<
           return match;
         }
 
-        // A route for this wallet is stored but its known fiat or destination
-        // differs from the request, so returning it would report a route that
-        // funds another token as ready.
+        // An open route for this wallet is stored but its known fiat or
+        // destination differs from the request, so returning it would report a
+        // route that funds another token as ready. A terminal row is skipped:
+        // a rejected or cancelled route cannot have caused the 409, so naming
+        // it would point the user at a closed route for the wrong fiat.
         const conflicting = walletAddress
           ? this.state.autoramps.find(
               (autoramp) =>
                 autoramp.walletAddress.trim().toLowerCase() ===
                   walletAddress.trim().toLowerCase() &&
+                !isTerminalAutorampStatus(autoramp.status) &&
                 !autorampRouteMatches(autoramp, requestedRoute),
             )
           : undefined;
@@ -4502,7 +4538,8 @@ export class RampsController extends BaseController<
    * It does not sign, post a self-hosted address, create an autoramp, or start
    * KYC polling.
    *
-   * Overlapping calls share one run.
+   * Overlapping calls for the same wallet and route share one run; a call that
+   * names another route runs on its own, since the answer is route-specific.
    *
    * @param params - VBA onboarding parameters.
    * @param params.walletAddress - Monad Money Account wallet address.
@@ -4532,8 +4569,14 @@ export class RampsController extends BaseController<
     destination?: AutorampDestination;
   }): Promise<VbaOnboardingSnapshot> {
     this.#assertNetworkAccessAllowed();
-    if (this.#vbaOnboardingHydrationPromise) {
-      return await this.#vbaOnboardingHydrationPromise;
+    const hydrationKey = buildVbaHydrationKey({
+      walletAddress,
+      sourceCurrency,
+      destination,
+    });
+    const inFlight = this.#vbaOnboardingHydrations.get(hydrationKey);
+    if (inFlight) {
+      return await inFlight;
     }
 
     const hydrationPromise = this.#hydrateVbaOnboarding({
@@ -4543,13 +4586,15 @@ export class RampsController extends BaseController<
       sourceCurrency,
       destination,
     });
-    this.#vbaOnboardingHydrationPromise = hydrationPromise;
+    this.#vbaOnboardingHydrations.set(hydrationKey, hydrationPromise);
 
     try {
       return await hydrationPromise;
     } finally {
-      if (this.#vbaOnboardingHydrationPromise === hydrationPromise) {
-        this.#vbaOnboardingHydrationPromise = null;
+      if (
+        this.#vbaOnboardingHydrations.get(hydrationKey) === hydrationPromise
+      ) {
+        this.#vbaOnboardingHydrations.delete(hydrationKey);
       }
     }
   }
@@ -4743,8 +4788,9 @@ export class RampsController extends BaseController<
 
   /**
    * Ids of rejected or cancelled autoramps for a route, used in create keys.
-   * A route whose stored fiat or destination is unknown stays in the key, so
-   * learning the route later never removes an id that was already in a key.
+   * An id stays in the key while its stored route is unknown or matches the
+   * request; a refresh that teaches a row a different fiat or destination
+   * drops it out again, so the key can lose an id it once carried.
    *
    * @param walletAddress - Destination wallet address.
    * @param sourceCurrency - Requested source fiat.

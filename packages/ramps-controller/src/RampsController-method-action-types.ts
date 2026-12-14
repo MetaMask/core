@@ -516,7 +516,8 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * It does not sign, post a self-hosted address, create an autoramp, or start
  * KYC polling.
  *
- * Overlapping calls share one run.
+ * Overlapping calls for the same wallet and route share one run; a call that
+ * names another route runs on its own, since the answer is route-specific.
  *
  * @param params - VBA onboarding parameters.
  * @param params.walletAddress - Monad Money Account wallet address.
