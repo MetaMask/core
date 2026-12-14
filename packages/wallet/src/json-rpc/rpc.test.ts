@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createStreamPair, setupWallet } from '../../tests/test-utils.js';
 import type { Wallet } from '../Wallet.js';
-import type { RpcOptions, WalletEngineV2, WalletMiddleware } from './types.js';
+import type { RpcOptions, WalletEngine, WalletMiddleware } from './types.js';
 
 const ORIGIN = 'https://example.com';
 
@@ -128,10 +128,10 @@ describe('connectProviderRpc', () => {
      * @param getResult - A function that returns the result to respond with.
      * @returns The engine.
      */
-    function createEngineV2(
+    function createEngine(
       method: string,
       getResult: (context: Parameters<WalletMiddleware>[0]['context']) => Json,
-    ): WalletEngineV2 {
+    ): WalletEngine {
       const middleware: WalletMiddleware = ({ request, context, next }) =>
         request.method === method ? getResult(context) : next();
 
@@ -198,7 +198,7 @@ describe('connectProviderRpc', () => {
     it('runs a v2 pre-permission engine before the permission check', async () => {
       const { requestEip1193, requestCaip } = await connect({
         createEngines: () => ({
-          prePermissions: createEngineV2('test_method', () => 'pre'),
+          prePermissions: createEngine('test_method', () => 'pre'),
         }),
       });
 
@@ -217,7 +217,7 @@ describe('connectProviderRpc', () => {
     it('gives a v2 engine access to the request context', async () => {
       const { requestEip1193 } = await connect({
         createEngines: () => ({
-          prePermissions: createEngineV2('test_method', (context) =>
+          prePermissions: createEngine('test_method', (context) =>
             context.assertGet('origin'),
           ),
         }),
@@ -233,7 +233,7 @@ describe('connectProviderRpc', () => {
     it('runs post-permission engines for permitted requests', async () => {
       const { requestEip1193 } = await connect({
         createEngines: () => ({
-          postPermissions: createEngineV2('eth_chainId', () => 'post'),
+          postPermissions: createEngine('eth_chainId', () => 'post'),
         }),
       });
 
@@ -248,7 +248,7 @@ describe('connectProviderRpc', () => {
       const getResult = vi.fn();
       const { requestEip1193 } = await connect({
         createEngines: () => ({
-          postPermissions: createEngineV2('test_method', getResult),
+          postPermissions: createEngine('test_method', getResult),
         }),
       });
 
@@ -262,7 +262,7 @@ describe('connectProviderRpc', () => {
 
     it('destroys injected engines when the stream is destroyed', async () => {
       const legacyEngine = createLegacyEngine('test_method', 'pre');
-      const engineV2 = createEngineV2('test_method', () => 'post');
+      const engineV2 = createEngine('test_method', () => 'post');
       const legacyDestroySpy = vi.spyOn(legacyEngine, 'destroy');
       const v2DestroySpy = vi.spyOn(engineV2, 'destroy');
       const engines = {
