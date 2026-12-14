@@ -1,21 +1,11 @@
 import {
-  AccountTrackerController,
   AssetsContractController,
   CodefiTokenPricesServiceV2,
-  CurrencyRateController,
   DeFiPositionsController,
   MultichainAssetsController,
-  MultichainAssetsRatesController,
-  MultichainBalancesController,
   NftController,
   NftDetectionController,
   RatesController,
-  TokenBalancesController,
-  TokenDetectionController,
-  TokenListController,
-  TokenListService,
-  TokenRatesController,
-  TokensController,
   TokenSearchDiscoveryDataController,
 } from '@metamask/assets-controllers';
 import { ConfigRegistryApiEnv } from '@metamask/config-registry-controller';
@@ -32,22 +22,13 @@ import type {
   RootMessenger,
 } from '../../defaults.js';
 import { AlwaysOnlineAdapter } from '../connectivity-controller/always-online-adapter.js';
-import { accountTrackerController } from './account-tracker-controller.js';
 import { assetsContractController } from './assets-contract-controller.js';
-import { currencyRateController } from './currency-rate-controller.js';
 import { deFiPositionsController } from './defi-positions-controller.js';
 import { multichainAssetsController } from './multichain-assets-controller.js';
-import { multichainAssetsRatesController } from './multichain-assets-rates-controller.js';
-import { multichainBalancesController } from './multichain-balances-controller.js';
 import { nftController } from './nft-controller.js';
 import { nftDetectionController } from './nft-detection-controller.js';
 import { ratesController } from './rates-controller.js';
-import { tokenBalancesController } from './token-balances-controller.js';
-import { tokenDetectionController } from './token-detection-controller.js';
-import { tokenListController } from './token-list-controller.js';
-import { tokenRatesController } from './token-rates-controller.js';
 import { tokenSearchDiscoveryDataController } from './token-search-discovery-data-controller.js';
-import { tokensController } from './tokens-controller.js';
 
 const { constructorOptions, recordConstructorOptions } = vi.hoisted(() => {
   type AnyConstructor = new (options: Record<string, unknown>) => object;
@@ -75,27 +56,15 @@ vi.mock(import('@metamask/assets-controllers'), async (importOriginal) => {
 
   return {
     ...actual,
-    AccountTrackerController: recordConstructorOptions(
-      actual.AccountTrackerController,
-    ) as unknown as typeof actual.AccountTrackerController,
     AssetsContractController: recordConstructorOptions(
       actual.AssetsContractController,
     ) as unknown as typeof actual.AssetsContractController,
-    CurrencyRateController: recordConstructorOptions(
-      actual.CurrencyRateController,
-    ) as unknown as typeof actual.CurrencyRateController,
     DeFiPositionsController: recordConstructorOptions(
       actual.DeFiPositionsController,
     ) as unknown as typeof actual.DeFiPositionsController,
     MultichainAssetsController: recordConstructorOptions(
       actual.MultichainAssetsController,
     ) as unknown as typeof actual.MultichainAssetsController,
-    MultichainAssetsRatesController: recordConstructorOptions(
-      actual.MultichainAssetsRatesController,
-    ) as unknown as typeof actual.MultichainAssetsRatesController,
-    MultichainBalancesController: recordConstructorOptions(
-      actual.MultichainBalancesController,
-    ) as unknown as typeof actual.MultichainBalancesController,
     NftController: recordConstructorOptions(
       actual.NftController,
     ) as unknown as typeof actual.NftController,
@@ -105,21 +74,6 @@ vi.mock(import('@metamask/assets-controllers'), async (importOriginal) => {
     RatesController: recordConstructorOptions(
       actual.RatesController,
     ) as unknown as typeof actual.RatesController,
-    TokenBalancesController: recordConstructorOptions(
-      actual.TokenBalancesController,
-    ) as unknown as typeof actual.TokenBalancesController,
-    TokenDetectionController: recordConstructorOptions(
-      actual.TokenDetectionController,
-    ) as unknown as typeof actual.TokenDetectionController,
-    TokenListController: recordConstructorOptions(
-      actual.TokenListController,
-    ) as unknown as typeof actual.TokenListController,
-    TokenRatesController: recordConstructorOptions(
-      actual.TokenRatesController,
-    ) as unknown as typeof actual.TokenRatesController,
-    TokensController: recordConstructorOptions(
-      actual.TokensController,
-    ) as unknown as typeof actual.TokensController,
     TokenSearchDiscoveryDataController: recordConstructorOptions(
       actual.TokenSearchDiscoveryDataController,
     ) as unknown as typeof actual.TokenSearchDiscoveryDataController,
@@ -160,34 +114,8 @@ type ConfigurationTestCase = {
 };
 
 const tokenPricesService = new CodefiTokenPricesServiceV2();
-const tokenListService = new TokenListService();
 
 const TEST_CASES: ConfigurationTestCase[] = [
-  {
-    configuration: accountTrackerController as unknown as LooseConfiguration,
-    reference: AccountTrackerController,
-    actions: [
-      'AccountsController:getSelectedAccount',
-      'AccountsController:listAccounts',
-      'AssetsContractController:getStakedBalanceForChain',
-      'KeyringController:getState',
-      'NetworkController:getNetworkClientById',
-      'NetworkController:getState',
-      'NetworkEnablementController:getState',
-      'NetworkEnablementController:listPopularEvmNetworks',
-      'PreferencesController:getState',
-    ],
-    events: [
-      'AccountsController:selectedEvmAccountChange',
-      'KeyringController:lock',
-      'KeyringController:unlock',
-      'NetworkController:networkAdded',
-      'TransactionController:transactionConfirmed',
-      'TransactionController:unapprovedTransactionAdded',
-    ],
-    forwardsState: true,
-    options: { interval: 5_000, includeStakedAssets: true },
-  },
   {
     configuration: assetsContractController as unknown as LooseConfiguration,
     reference: AssetsContractController,
@@ -204,17 +132,6 @@ const TEST_CASES: ConfigurationTestCase[] = [
     ],
     forwardsState: false,
     options: { chainId: '0x5' },
-  },
-  {
-    configuration: currencyRateController,
-    reference: CurrencyRateController,
-    actions: [
-      'NetworkController:getNetworkClientById',
-      'NetworkController:getState',
-    ],
-    events: [],
-    forwardsState: true,
-    options: { interval: 5_000, tokenPricesService },
   },
   {
     configuration: deFiPositionsController as unknown as LooseConfiguration,
@@ -245,46 +162,6 @@ const TEST_CASES: ConfigurationTestCase[] = [
     ],
     forwardsState: true,
     options: { blockaidTokenRescanInterval: 0 },
-  },
-  {
-    configuration:
-      multichainAssetsRatesController as unknown as LooseConfiguration,
-    reference: MultichainAssetsRatesController,
-    actions: [
-      'AccountsController:getSelectedMultichainAccount',
-      'AccountsController:listMultichainAccounts',
-      'CurrencyRateController:getState',
-      'MultichainAssetsController:getState',
-      'SnapController:handleRequest',
-    ],
-    events: [
-      'AccountsController:accountAdded',
-      'CurrencyRateController:stateChange',
-      'KeyringController:lock',
-      'KeyringController:unlock',
-      'MultichainAssetsController:accountAssetListUpdated',
-    ],
-    forwardsState: true,
-    options: { interval: 5_000 },
-  },
-  {
-    configuration:
-      multichainBalancesController as unknown as LooseConfiguration,
-    reference: MultichainBalancesController,
-    actions: [
-      'AccountsController:listMultichainAccounts',
-      'KeyringController:getState',
-      'MultichainAssetsController:getState',
-      'SnapController:handleRequest',
-    ],
-    events: [
-      'AccountsController:accountAdded',
-      'AccountsController:accountBalancesUpdated',
-      'AccountsController:accountRemoved',
-      'MultichainAssetsController:accountAssetListUpdated',
-    ],
-    forwardsState: true,
-    options: { isDeprecated: (): boolean => false },
   },
   {
     configuration: nftController as unknown as LooseConfiguration,
@@ -337,118 +214,6 @@ const TEST_CASES: ConfigurationTestCase[] = [
     events: [],
     forwardsState: true,
     options: { includeUsdRate: true },
-  },
-  {
-    configuration: tokenBalancesController,
-    reference: TokenBalancesController,
-    actions: [
-      'AccountTrackerController:getState',
-      'AccountTrackerController:updateNativeBalances',
-      'AccountTrackerController:updateStakedBalances',
-      'AccountsController:getSelectedAccount',
-      'AccountsController:listAccounts',
-      'AuthenticationController:getBearerToken',
-      'KeyringController:getState',
-      'NetworkController:getNetworkClientById',
-      'NetworkController:getState',
-      'PreferencesController:getState',
-      'TokenDetectionController:addDetectedTokensViaPolling',
-      'TokenDetectionController:addDetectedTokensViaWs',
-      'TokenDetectionController:detectTokens',
-      'TokensController:getState',
-    ],
-    events: [
-      'AccountActivityService:balanceUpdated',
-      'AccountActivityService:statusChanged',
-      'AccountsController:selectedEvmAccountChange',
-      'KeyringController:accountRemoved',
-      'KeyringController:lock',
-      'KeyringController:unlock',
-      'NetworkController:stateChange',
-      'PreferencesController:stateChange',
-      'TokensController:stateChange',
-      'TransactionController:transactionConfirmed',
-    ],
-    forwardsState: true,
-    options: { platform: 'mobile' },
-  },
-  {
-    configuration: tokenDetectionController as unknown as LooseConfiguration,
-    reference: TokenDetectionController,
-    actions: [
-      'AccountsController:getAccount',
-      'AccountsController:getSelectedAccount',
-      'AssetsContractController:getBalancesInSingleCall',
-      'AuthenticationController:getBearerToken',
-      'KeyringController:getState',
-      'NetworkController:findNetworkClientIdByChainId',
-      'NetworkController:getNetworkClientById',
-      'NetworkController:getNetworkConfigurationByNetworkClientId',
-      'NetworkController:getState',
-      'PreferencesController:getState',
-      'TokensController:addDetectedTokens',
-      'TokensController:addTokens',
-      'TokensController:getState',
-    ],
-    events: [
-      'AccountsController:selectedEvmAccountChange',
-      'KeyringController:lock',
-      'KeyringController:unlock',
-      'NetworkController:networkDidChange',
-      'PreferencesController:stateChange',
-      'TransactionController:transactionConfirmed',
-    ],
-    forwardsState: false,
-    options: { tokenListService, trackMetaMetricsEvent: vi.fn() },
-  },
-  {
-    configuration: tokenListController,
-    reference: TokenListController,
-    actions: [
-      'NetworkController:getNetworkClientById',
-      'StorageService:getAllKeys',
-      'StorageService:getItem',
-      'StorageService:setItem',
-    ],
-    events: ['NetworkController:stateChange'],
-    forwardsState: true,
-    options: { chainId: '0x5' },
-  },
-  {
-    configuration: tokenRatesController as unknown as LooseConfiguration,
-    reference: TokenRatesController,
-    actions: [
-      'NetworkController:getState',
-      'NetworkEnablementController:getState',
-      'TokensController:getState',
-    ],
-    events: [
-      'NetworkController:stateChange',
-      'NetworkEnablementController:stateChange',
-      'TokensController:stateChange',
-    ],
-    forwardsState: true,
-    options: { interval: 5_000, tokenPricesService },
-  },
-  {
-    configuration: tokensController as unknown as LooseConfiguration,
-    reference: TokensController,
-    actions: [
-      'AccountsController:getAccount',
-      'AccountsController:getSelectedAccount',
-      'AccountsController:listAccounts',
-      'ApprovalController:addRequest',
-      'NetworkController:getNetworkClientById',
-      'NetworkController:getSelectedNetworkClient',
-    ],
-    events: [
-      'AccountsController:selectedEvmAccountChange',
-      'KeyringController:accountRemoved',
-      'NetworkController:networkDidChange',
-      'NetworkController:stateChange',
-    ],
-    forwardsState: true,
-    options: { tokenListService },
   },
   {
     configuration:
@@ -540,46 +305,28 @@ describe('assets-controllers configurations', () => {
   );
 
   describe('assets-controllers configuration defaults', () => {
-    it.each([
-      currencyRateController,
-      tokenRatesController,
-      tokenSearchDiscoveryDataController,
-    ] as unknown as LooseConfiguration[])(
-      'defaults $name tokenPricesService to a CodefiTokenPricesServiceV2',
-      (configuration) => {
-        initConfiguration(configuration, getRootMessenger());
+    it('defaults TokenSearchDiscoveryDataController tokenPricesService to a CodefiTokenPricesServiceV2', () => {
+      initConfiguration(
+        tokenSearchDiscoveryDataController as unknown as LooseConfiguration,
+        getRootMessenger(),
+      );
 
-        expect(
-          constructorOptions.get(configuration.name)?.tokenPricesService,
-        ).toBeInstanceOf(CodefiTokenPricesServiceV2);
-      },
-    );
+      expect(
+        constructorOptions.get('TokenSearchDiscoveryDataController')
+          ?.tokenPricesService,
+      ).toBeInstanceOf(CodefiTokenPricesServiceV2);
+    });
 
-    it.each([
-      tokensController,
-      tokenDetectionController,
-    ] as unknown as LooseConfiguration[])(
-      'defaults $name tokenListService to a TokenListService',
-      (configuration) => {
-        initConfiguration(configuration, getRootMessenger());
+    it('defaults AssetsContractController chainId to Ethereum mainnet', () => {
+      initConfiguration(
+        assetsContractController as unknown as LooseConfiguration,
+        getRootMessenger(),
+      );
 
-        expect(
-          constructorOptions.get(configuration.name)?.tokenListService,
-        ).toBeInstanceOf(TokenListService);
-      },
-    );
-
-    it.each([
-      assetsContractController,
-      tokenListController,
-    ] as unknown as LooseConfiguration[])(
-      'defaults $name chainId to Ethereum mainnet',
-      (configuration) => {
-        initConfiguration(configuration, getRootMessenger());
-
-        expect(constructorOptions.get(configuration.name)?.chainId).toBe('0x1');
-      },
-    );
+      expect(constructorOptions.get('AssetsContractController')?.chainId).toBe(
+        '0x1',
+      );
+    });
 
     it('defaults RatesController includeUsdRate to false', () => {
       initConfiguration(
@@ -602,70 +349,9 @@ describe('assets-controllers configurations', () => {
         constructorOptions.get('NftDetectionController'),
       ).not.toHaveProperty('disabled');
     });
-
-    it('defaults TokenDetectionController trackMetaMetricsEvent to a no-op', () => {
-      initConfiguration(
-        tokenDetectionController as unknown as LooseConfiguration,
-        getRootMessenger(),
-      );
-
-      const { trackMetaMetricsEvent } = constructorOptions.get(
-        'TokenDetectionController',
-      ) as { trackMetaMetricsEvent: (event: unknown) => unknown };
-
-      expect(
-        trackMetaMetricsEvent({ event: 'Token Detected' }),
-      ).toBeUndefined();
-    });
   });
 
   describe('assets-controllers messenger-backed callbacks', () => {
-    it('builds AccountTrackerController getStakedBalanceForChain from AssetsContractController', async () => {
-      const rootMessenger = getRootMessenger();
-      const handler = vi.fn().mockResolvedValue({ '0x1': '0x0' });
-      registerActionHandler(
-        rootMessenger,
-        'AssetsContractController:getStakedBalanceForChain',
-        handler,
-      );
-      initConfiguration(
-        accountTrackerController as unknown as LooseConfiguration,
-        rootMessenger,
-      );
-
-      const { getStakedBalanceForChain } = constructorOptions.get(
-        'AccountTrackerController',
-      ) as { getStakedBalanceForChain: ActionHandler };
-
-      expect(await getStakedBalanceForChain(['0x1'], 'mainnet')).toStrictEqual({
-        '0x1': '0x0',
-      });
-      expect(handler).toHaveBeenCalledWith(['0x1'], 'mainnet');
-    });
-
-    it('builds TokenDetectionController getBalancesInSingleCall from AssetsContractController', async () => {
-      const rootMessenger = getRootMessenger();
-      const handler = vi.fn().mockResolvedValue({ '0x2': '0x1' });
-      registerActionHandler(
-        rootMessenger,
-        'AssetsContractController:getBalancesInSingleCall',
-        handler,
-      );
-      initConfiguration(
-        tokenDetectionController as unknown as LooseConfiguration,
-        rootMessenger,
-      );
-
-      const { getBalancesInSingleCall } = constructorOptions.get(
-        'TokenDetectionController',
-      ) as { getBalancesInSingleCall: ActionHandler };
-
-      expect(
-        await getBalancesInSingleCall('0x1', ['0x2'], 'mainnet'),
-      ).toStrictEqual({ '0x2': '0x1' });
-      expect(handler).toHaveBeenCalledWith('0x1', ['0x2'], 'mainnet');
-    });
-
     it('builds the NftDetectionController callbacks from NftController', async () => {
       const rootMessenger = getRootMessenger();
       const addNfts = vi.fn().mockResolvedValue(undefined);
@@ -775,25 +461,17 @@ describe('assets-controllers configurations', () => {
 
       for (const { configuration, reference } of TEST_CASES) {
         expect(
-          wallet.getInstance(configuration.name as 'TokensController'),
+          wallet.getInstance(configuration.name as 'NftController'),
         ).toBeInstanceOf(reference);
       }
     });
 
     it('runs the controllers init from wallet.init(), which fulfills without the client-registered controllers', async () => {
       const references = [
-        AccountTrackerController,
         AssetsContractController,
         MultichainAssetsController,
-        MultichainAssetsRatesController,
-        MultichainBalancesController,
         NftController,
         NftDetectionController,
-        TokenBalancesController,
-        TokenDetectionController,
-        TokenListController,
-        TokenRatesController,
-        TokensController,
       ];
       const spies = references.map((reference) =>
         vi.spyOn(reference.prototype, 'init'),
@@ -823,7 +501,7 @@ describe('assets-controllers configurations', () => {
 
       await wallet.destroy();
 
-      expect(spies).toHaveLength(15);
+      expect(spies).toHaveLength(6);
       for (const spy of spies) {
         expect(spy).toHaveBeenCalled();
       }

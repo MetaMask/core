@@ -99,11 +99,6 @@
       "count": 1
     }
   },
-  "packages/assets-controllers/src/AccountTrackerController.test.ts": {
-    "TS2345": {
-      "count": 1
-    }
-  },
   "packages/assets-controllers/src/AssetsContractController.test.ts": {
     "TS4094": {
       "count": 1
@@ -126,11 +121,6 @@
   },
   "packages/assets-controllers/src/MultichainAssetsController/MultichainAssetsController.test.ts": {
     "TS2353": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/MultichainAssetsRatesController/MultichainAssetsRatesController.test.ts": {
-    "TS2322": {
       "count": 2
     }
   },
@@ -177,11 +167,8 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.batch.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS2769": {
       "count": 1
@@ -191,22 +178,16 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 3
+      "count": 2
     },
     "TS6305": {
       "count": 1
     }
   },
   "packages/bridge-controller/src/bridge-controller.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS6305": {
       "count": 1
