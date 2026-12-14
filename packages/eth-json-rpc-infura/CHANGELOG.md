@@ -9,10 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Add `@metamask/type-utils` as a dependency, and import type and assertion helpers from it instead of `@metamask/utils` ([#PR](https://github.com/MetaMask/core/pull/PR))
-
-### Changed
-
+- Add `@metamask/type-utils` as a dependency, and import type and assertion helpers from it instead of `@metamask/utils` ([#12166](https://github.com/MetaMask/core/pull/12166))
 - Migrate this package from the `eth-json-rpc-infura` repository into the core monorepo ([#12116](https://github.com/MetaMask/core/pull/12116), [#12121](https://github.com/MetaMask/core/pull/12121))
   - See the [original changelog](https://github.com/MetaMask/eth-json-rpc-infura/blob/main/CHANGELOG.md) for previous releases.
 
