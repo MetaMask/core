@@ -56,9 +56,12 @@ jobs:
       shard-count: ${{ steps.shards.outputs.count }}
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          # Mise pins a single Node.js version, so older versions in the matrix
+          # still need to be set up without it.
+          use-mise: ${{ matrix.node-version == needs.prepare-environment.outputs.latest-version }}
           persist-credentials: false
           cache-node-modules: true
           node-version: ${{ matrix.node-version }}
@@ -150,11 +153,11 @@ jobs:
           - readme-content:check
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Run yarn ${{ matrix.script }}
         run: yarn "$SCRIPT"
         env:
@@ -176,11 +179,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Lint
         run: yarn lint:oxlint
       - name: Require clean working directory
@@ -199,11 +202,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Fetch merge base commit
         if: needs.prepare.outputs.merge-base != '' && startsWith(github.head_ref || github.ref_name, 'release/')
         run: git fetch --depth=1 --filter=blob:none --no-tags origin "$MERGE_BASE"
@@ -241,11 +244,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Build
         run: yarn build
       - name: Require clean working directory
@@ -264,11 +267,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - run: yarn test:scripts --coverage
       - run: yarn test:scripts:shell
       - name: Require clean working directory
@@ -293,9 +296,10 @@ jobs:
         shard: ${{ fromJson(needs.prepare.outputs.shards) }}
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: ${{ matrix.node-version == needs.prepare-environment.outputs.latest-version }}
           persist-credentials: false
           node-version: ${{ matrix.node-version }}
       - name: Test
@@ -346,11 +350,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Report coverage of all files
         run: |
           ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/shard-coverage --passWithNoTests __no_tests__)
@@ -391,11 +395,11 @@ jobs:
     if: ${{ needs.test.result == 'success' && needs.test-unloaded.result == 'success' }}
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Download coverage
         uses: actions/download-artifact@v8
         with:
@@ -417,11 +421,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
 
       - name: Generate and build Platform API docs
         run: yarn docs:platform-api:build
