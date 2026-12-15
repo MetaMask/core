@@ -684,6 +684,14 @@
 /packages/polling-controller/typedoc.json       @MetaMask/core-platform
 /packages/polling-controller/vitest.config.*    @MetaMask/core-platform
 
+### post-quantum
+/packages/post-quantum                    @MetaMask/core-platform
+/packages/post-quantum/CHANGELOG.md       @MetaMask/core-platform
+/packages/post-quantum/package.json       @MetaMask/core-platform
+/packages/post-quantum/tsconfig.*         @MetaMask/core-platform
+/packages/post-quantum/typedoc.json       @MetaMask/core-platform
+/packages/post-quantum/vitest.config.*    @MetaMask/core-platform
+
 ### preferences-controller
 /packages/preferences-controller                    @MetaMask/core-platform
 /packages/preferences-controller/CHANGELOG.md       @MetaMask/core-platform

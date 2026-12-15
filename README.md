@@ -105,6 +105,7 @@ Each package has its own `README` where you can find installation and usage inst
 - [`@metamask/phishing-controller`](packages/phishing-controller)
 - [`@metamask/platform-api-docs`](packages/platform-api-docs)
 - [`@metamask/polling-controller`](packages/polling-controller)
+- [`@metamask/post-quantum`](packages/post-quantum)
 - [`@metamask/preferences-controller`](packages/preferences-controller)
 - [`@metamask/profile-controller`](packages/profile-controller)
 - [`@metamask/profile-metrics-controller`](packages/profile-metrics-controller)
