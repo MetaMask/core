@@ -7,6 +7,8 @@ import vitest from '@metamask/oxlint-config-vitest';
 export default createConfig({
   extends: [base],
 
+  jsPlugins: ['./scripts/lib/oxlint-plugin-utils-reexports.ts'],
+
   ignorePatterns: [
     '**/.docusaurus',
     '**/.tsc-lint-cache',
@@ -109,6 +111,17 @@ export default createConfig({
       ],
       rules: {
         'n/hashbang': 'off',
+      },
+    },
+
+    {
+      files: ['packages/**/*.ts', 'packages/**/*.tsx'],
+      excludeFiles: ['packages/utils/**'],
+      rules: {
+        // These helpers moved out of `@metamask/utils` and are only still
+        // re-exported from it for backwards compatibility. Import them from
+        // the packages they now live in.
+        'utils-reexports/no-restricted-reexports': 'error',
       },
     },
 

@@ -50,6 +50,9 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/account-tree-controller/src/backup-and-sync/service/index.test.ts": {
@@ -176,6 +179,11 @@
       "count": 1
     }
   },
+  "packages/account-tree-controller/src/state/id-map.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/account-tree-controller/src/state/import.test.ts": {
     "no-useless-return": {
       "count": 1
@@ -254,6 +262,11 @@
       "count": 1
     }
   },
+  "packages/accounts-controller/src/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/accounts-controller/tests/mocks.ts": {
     "no-unused-vars": {
       "count": 1
@@ -261,6 +274,9 @@
   },
   "packages/address-book-controller/src/AddressBookController.test.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -270,6 +286,9 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/advanced-chart-core/src/__tests__/index.test.ts": {
@@ -484,6 +503,9 @@
     }
   },
   "packages/analytics-controller/src/AnalyticsController.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 12
     }
@@ -494,6 +516,14 @@
     },
     "no-redeclare": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/analytics-controller/src/AnalyticsPlatformAdapter.types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/analytics-data-regulation-controller/src/AnalyticsDataRegulationController.test.ts": {
@@ -536,6 +566,9 @@
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controller/src/AssetsController.spam-cleanup.test.ts": {
@@ -571,6 +604,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/assets-controller/src/__fixtures__/MockAssetControllerMessenger.ts": {
@@ -588,10 +624,31 @@
     },
     "typescript/no-unsafe-return": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/__fixtures__/bsc-spam-token/api-responses/index.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/__fixtures__/mockTokenApi.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/__fixtures__/scam-token-cleanup/api-responses/index.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controller/src/__fixtures__/scam-token-cleanup/captureTokenApiResponses.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -600,8 +657,31 @@
       "count": 1
     }
   },
+  "packages/assets-controller/src/__fixtures__/stale-balance/api-responses/index.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/__fixtures__/stale-balance/provider.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/assets-controller/src/__fixtures__/stale-balance/snap.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/__fixtures__/ws-price-updates/api-responses/index.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/assets-controller/src/__fixtures__/ws-price-updates/captureWsApiResponses.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -632,6 +712,9 @@
     },
     "typescript/return-await": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controller/src/data-sources/PriceDataSource.ts": {
@@ -659,6 +742,9 @@
   "packages/assets-controller/src/data-sources/RpcDataSource.ts": {
     "typescript/return-await": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/assets-controller/src/data-sources/SnapDataSource.test.ts": {
@@ -684,6 +770,9 @@
     },
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controller/src/data-sources/StakedBalanceDataSource.test.ts": {
@@ -703,6 +792,9 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/assets-controller/src/data-sources/TokenDataSource.test.ts": {
@@ -721,6 +813,11 @@
       "count": 5
     }
   },
+  "packages/assets-controller/src/data-sources/evm-rpc-services/clients/MulticallClient.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/assets-controller/src/data-sources/evm-rpc-services/clients/MulticallClient.ts": {
     "typescript/no-unsafe-call": {
       "count": 1
@@ -733,6 +830,19 @@
     },
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/data-sources/evm-rpc-services/clients/aggregate3Codec.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/data-sources/evm-rpc-services/clients/aggregate3Codec.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controller/src/data-sources/evm-rpc-services/services/BalanceFetcher.test.ts": {
@@ -762,6 +872,11 @@
       "count": 2
     }
   },
+  "packages/assets-controller/src/data-sources/evm-rpc-services/services/TokenDetector.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/assets-controller/src/data-sources/evm-rpc-services/services/TokenDetector.tokenList.test.ts": {
     "typescript/return-await": {
       "count": 2
@@ -775,6 +890,11 @@
       "count": 1
     }
   },
+  "packages/assets-controller/src/data-sources/evm-rpc-services/types/core.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/assets-controller/src/data-sources/evm-rpc-services/utils/assets.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
@@ -782,6 +902,16 @@
   },
   "packages/assets-controller/src/data-sources/evm-rpc-services/utils/batch.test.ts": {
     "vitest/no-conditional-in-test": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/data-sources/evm-rpc-services/utils/parsing.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/assets-controller/src/data-sources/evm-rpc-services/utils/staking-contracts.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -808,6 +938,11 @@
   "packages/assets-controller/src/migrations/healAssetsInfoMetadata.test.ts": {
     "vitest/no-conditional-in-test": {
       "count": 2
+    }
+  },
+  "packages/assets-controller/src/migrations/healAssetsInfoMetadata.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/assets-controller/src/pipeline/buildWsUpdateSources.price-updates.integration.test.ts": {
@@ -837,6 +972,9 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/assets-controller/src/syncAusUserAssets.test.ts": {
@@ -857,10 +995,16 @@
   "packages/assets-controller/src/types.ts": {
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controller/src/utils/formatExchangeRatesForBridge.ts": {
     "typescript/consistent-type-imports": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
@@ -869,8 +1013,23 @@
       "count": 1
     }
   },
+  "packages/assets-controller/src/utils/formatStateForTransactionPay.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/assets-controller/src/utils/native-assets.ts": {
     "typescript/no-unsafe-assignment": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/utils/snaps-assets-migration.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controller/src/utils/snaps-assets-migration.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -913,6 +1072,9 @@
     },
     "typescript/return-await": {
       "count": 11
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/AssetsContractControllerWithNetworkClientId.test.ts": {
@@ -940,6 +1102,24 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controllers/src/DeFiPositionsController/__fixtures__/mock-result.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controllers/src/DeFiPositionsController/calculate-defi-metrics.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controllers/src/DeFiPositionsController/defi-controller-v2-feature-flag.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/DeFiPositionsController/fetch-positions.ts": {
@@ -953,6 +1133,9 @@
   "packages/assets-controllers/src/DeFiPositionsController/group-defi-positions.ts": {
     "id-length": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/MultichainAssetsController/MultichainAssetsController.test.ts": {
@@ -966,6 +1149,9 @@
   "packages/assets-controllers/src/MultichainAssetsController/MultichainAssetsController.ts": {
     "typescript/return-await": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/NftController.test.ts": {
@@ -974,6 +1160,9 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     },
     "vitest/no-conditional-in-test": {
       "count": 8
@@ -1000,6 +1189,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/assets-controllers/src/NftDetectionController.ts": {
@@ -1014,6 +1206,9 @@
     },
     "typescript/no-unsafe-assignment": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/RatesController/RatesController.test.ts": {
@@ -1057,6 +1252,9 @@
       "count": 2
     },
     "typescript/no-unsafe-return": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
@@ -1120,12 +1318,23 @@
     "n/no-callback-literal": {
       "count": 1
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 4
     }
   },
   "packages/assets-controllers/src/TokenSearchDiscoveryDataController/TokenSearchDiscoveryDataController.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controllers/src/TokenSearchDiscoveryDataController/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -1139,6 +1348,9 @@
     "typescript/explicit-function-return-type": {
       "count": 1
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    },
     "vitest/no-conditional-in-test": {
       "count": 2
     }
@@ -1146,6 +1358,9 @@
   "packages/assets-controllers/src/assetsUtil.ts": {
     "typescript/explicit-function-return-type": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     }
   },
   "packages/assets-controllers/src/balances.test.ts": {
@@ -1168,6 +1383,9 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/assets-controllers/src/crypto-compare-service/crypto-compare.ts": {
@@ -1190,6 +1408,11 @@
       "count": 4
     }
   },
+  "packages/assets-controllers/src/legacy-state-types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/assets-controllers/src/multicall.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
@@ -1199,6 +1422,9 @@
     },
     "typescript/prefer-promise-reject-errors": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/multicall.ts": {
@@ -1222,11 +1448,22 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controllers/src/selectors/stringify-balance.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/selectors/stringify-balance.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/assets-controllers/src/selectors/token-selectors.test.ts": {
@@ -1241,6 +1478,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/selectors/token-selectors.ts": {
@@ -1264,10 +1504,21 @@
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/assets-controllers/src/token-prices-service/abstract-token-prices-service.ts": {
     "id-length": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/assets-controllers/src/token-prices-service/codefi-v2.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -1283,6 +1534,9 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/assets-controllers/src/token-service.test.ts": {
@@ -1305,6 +1559,9 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/assets-controllers/src/types/vendor/multiformats.d.ts": {
@@ -1323,6 +1580,9 @@
     },
     "id-length": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/authenticated-user-storage/src/authenticated-user-storage.test.ts": {
@@ -1339,6 +1599,14 @@
     },
     "typescript/return-await": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/authenticated-user-storage/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/base-controller/src/BaseController.test.ts": {
@@ -1360,6 +1628,9 @@
     },
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/base-data-service/src/createServicePolicy.test.ts": {
@@ -1390,6 +1661,9 @@
     },
     "typescript/return-await": {
       "count": 9
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/bitcoin-regtest-up/src/bin/bitcoin-regtest-up.ts": {
@@ -1519,6 +1793,16 @@
       "count": 1
     }
   },
+  "packages/bridge-controller/src/constants/bridge.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-controller/src/constants/swaps.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/bridge-controller/src/selectors.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
@@ -1539,6 +1823,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/bridge-controller/src/types.ts": {
@@ -1546,6 +1833,9 @@
       "count": 3
     },
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -1574,11 +1864,27 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-controller/src/utils/bridge.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/bridge-controller/src/utils/bridge.ts": {
     "typescript/no-unsafe-argument": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/bridge-controller/src/utils/caip-formatters.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/bridge-controller/src/utils/fetch-server-events.ts": {
@@ -1617,6 +1923,9 @@
       "count": 8
     },
     "typescript/no-unsafe-return": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -1677,11 +1986,19 @@
       "count": 3
     }
   },
+  "packages/bridge-controller/src/utils/swaps.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/bridge-controller/src/utils/swaps.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
     },
     "typescript/no-unsafe-assignment": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -1729,12 +2046,20 @@
       "count": 1
     }
   },
+  "packages/bridge-status-controller/src/__fixtures__/test-utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
   "packages/bridge-status-controller/src/bridge-status-controller.batch-sell.test.ts": {
     "typescript/no-unsafe-call": {
       "count": 1
     },
     "typescript/no-unsafe-return": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     },
     "vitest/no-conditional-in-test": {
       "count": 27
@@ -1791,6 +2116,9 @@
     "typescript/no-unsafe-return": {
       "count": 5
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    },
     "vitest/no-conditional-in-test": {
       "count": 18
     }
@@ -1798,6 +2126,9 @@
   "packages/bridge-status-controller/src/bridge-status-controller.ts": {
     "typescript/consistent-type-imports": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/bridge-status-controller/src/bridge-status-controller.withdraw.test.ts": {
@@ -1951,6 +2282,9 @@
   "packages/bridge-status-controller/src/utils/metrics.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/bridge-status-controller/src/utils/quotes.ts": {
@@ -1968,6 +2302,9 @@
   },
   "packages/bridge-status-controller/src/utils/snaps.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -1991,6 +2328,11 @@
       "count": 2
     },
     "typescript/no-unsafe-return": {
+      "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/utils/transaction.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
@@ -2032,36 +2374,57 @@
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     }
   },
   "packages/chain-agnostic-permission/src/operators/caip-permission-operator-accounts.ts": {
     "typescript/explicit-function-return-type": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/chain-agnostic-permission/src/operators/caip-permission-operator-permittedChains.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
   "packages/chain-agnostic-permission/src/operators/caip-permission-operator-session-scopes.ts": {
     "typescript/explicit-function-return-type": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/chain-agnostic-permission/src/scope/assert.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/chain-agnostic-permission/src/scope/assert.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
   "packages/chain-agnostic-permission/src/scope/authorization.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/chain-agnostic-permission/src/scope/errors.ts": {
@@ -2077,15 +2440,26 @@
   "packages/chain-agnostic-permission/src/scope/filter.ts": {
     "typescript/explicit-function-return-type": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/chain-agnostic-permission/src/scope/supported.ts": {
     "typescript/explicit-function-return-type": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/chain-agnostic-permission/src/scope/transform.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    }
+  },
+  "packages/chain-agnostic-permission/src/scope/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2111,6 +2485,19 @@
     },
     "typescript/return-await": {
       "count": 14
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
+    }
+  },
+  "packages/chomp-api-service/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/claims-controller/src/ClaimsController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/claims-controller/src/ClaimsService.test.ts": {
@@ -2121,6 +2508,14 @@
   "packages/claims-controller/src/ClaimsService.ts": {
     "typescript/no-unsafe-assignment": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/claims-controller/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/claims-controller/src/utils.ts": {
@@ -2136,6 +2531,21 @@
       "count": 2
     }
   },
+  "packages/client-utils/src/mappers/helpers/caip.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/client-utils/src/mappers/helpers/token-metadata.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/client-utils/src/mappers/helpers/transactions.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/client-utils/src/mappers/local-transaction-mapper.test.ts": {
     "vitest/no-conditional-in-test": {
       "count": 19
@@ -2146,6 +2556,11 @@
       "count": 3
     }
   },
+  "packages/client-utils/test/test-helpers.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/compliance-controller/src/ComplianceService.ts": {
     "typescript/return-await": {
       "count": 2
@@ -2153,6 +2568,9 @@
   },
   "packages/config-registry-controller/src/ConfigRegistryController.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2179,6 +2597,9 @@
   "packages/controller-utils/src/abi.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     }
   },
   "packages/controller-utils/src/create-service-policy.test.ts": {
@@ -2192,6 +2613,9 @@
   "packages/controller-utils/src/siwe.ts": {
     "no-undef": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/controller-utils/src/types.ts": {
@@ -2204,6 +2628,9 @@
   },
   "packages/controller-utils/src/util.test.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     },
     "vitest/no-conditional-in-test": {
@@ -2234,6 +2661,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 6
     }
   },
   "packages/core-backend/src/api/ApiPlatformClient.test.ts": {
@@ -2286,12 +2716,20 @@
       "count": 4
     }
   },
+  "packages/core-backend/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/core-backend/src/ws/AccountActivityService.test.ts": {
     "no-unused-vars": {
       "count": 1
     },
     "typescript/no-unsafe-member-access": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/core-backend/src/ws/AccountActivityService.ts": {
@@ -2299,6 +2737,9 @@
       "count": 1
     },
     "typescript/no-unsafe-return": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2334,6 +2775,9 @@
     },
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/core-backend/src/ws/ChannelSubscriptionManager.test.ts": {
@@ -2402,10 +2846,16 @@
   "packages/delegation-controller/src/DelegationController.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/delegation-controller/src/DelegationController.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2433,8 +2883,51 @@
       "count": 3
     }
   },
+  "packages/eip-5792-middleware/src/hooks/capabilities/alternateGasFees.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-5792-middleware/src/hooks/capabilities/atomic.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-5792-middleware/src/hooks/capabilities/auxiliaryFunds.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-5792-middleware/src/hooks/capabilities/gasSponsorship.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/eip-5792-middleware/src/hooks/capabilities/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/eip-5792-middleware/src/hooks/getCallsStatus.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-5792-middleware/src/hooks/getCapabilities.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-5792-middleware/src/hooks/getCapabilities.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/eip-5792-middleware/src/hooks/processSendCalls.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2444,6 +2937,9 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/eip-5792-middleware/src/methods/wallet_getCallsStatus.test.ts": {
@@ -2451,6 +2947,9 @@
       "count": 1
     },
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2470,18 +2969,62 @@
       "count": 1
     }
   },
+  "packages/eip-5792-middleware/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/eip-5792-middleware/src/utils.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/eip-5792-middleware/src/utils.ts": {
     "id-length": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-7702-internal-rpc-middleware/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-7702-internal-rpc-middleware/src/utils.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-7702-internal-rpc-middleware/src/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eip-7702-internal-rpc-middleware/src/wallet_getAccountUpgradeStatus.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/eip-7702-internal-rpc-middleware/src/wallet_upgradeAccount.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
   "packages/eip1193-permission-middleware/src/wallet-getPermissions.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eip1193-permission-middleware/src/wallet-getPermissions.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2493,16 +3036,25 @@
   "packages/eip1193-permission-middleware/src/wallet-requestPermissions.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eip1193-permission-middleware/src/wallet-revokePermissions.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eip1193-permission-middleware/src/wallet-revokePermissions.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-block-tracker/src/MockPollingBlockTracker.ts": {
@@ -2511,46 +3063,103 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-block-tracker/src/PollingBlockTracker.ts": {
     "typescript/prefer-nullish-coalescing": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-block-tracker/tests/withBlockTracker.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-infura/src/create-infura-middleware.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-infura/src/create-infura-middleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-infura/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/block-cache.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/src/block-cache.ts": {
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/block-ref-rewrite.test.ts": {
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/block-ref-rewrite.ts": {
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/block-ref.ts": {
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/block-tracker-inspector.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/src/block-tracker-inspector.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/src/fetch.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 3
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/fetch.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/inflight-cache.test.ts": {
@@ -2561,6 +3170,9 @@
   "packages/eth-json-rpc-middleware/src/inflight-cache.ts": {
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/methods/wallet-get-granted-execution-permissions.test.ts": {
@@ -2569,36 +3181,92 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/methods/wallet-get-granted-execution-permissions.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/methods/wallet-get-supported-execution-permissions.test.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/methods/wallet-get-supported-execution-permissions.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/methods/wallet-request-execution-permissions.test.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/methods/wallet-request-execution-permissions.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/src/methods/wallet-revoke-execution-permission.test.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/methods/wallet-revoke-execution-permission.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/providerAsMiddleware.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/providerAsMiddleware.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/retryOnEmpty.test.ts": {
     "typescript/no-unsafe-argument": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/retryOnEmpty.ts": {
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/utils/cache.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/utils/normalize.test.ts": {
@@ -2612,6 +3280,9 @@
   "packages/eth-json-rpc-middleware/src/utils/normalize.ts": {
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-middleware/src/utils/timeout.ts": {
@@ -2622,16 +3293,30 @@
   "packages/eth-json-rpc-middleware/src/utils/validation.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-middleware/src/utils/validation.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/src/wallet.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/src/wallet.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/test/util/helpers.ts": {
@@ -2643,6 +3328,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-provider/src/index.ts": {
@@ -2663,8 +3351,16 @@
     "typescript/return-await": {
       "count": 5
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 2
+    }
+  },
+  "packages/eth-json-rpc-provider/src/internal-provider.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-json-rpc-provider/src/mock-internal-provider.ts": {
@@ -2676,11 +3372,22 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-json-rpc-provider/src/provider-from-middleware.test.ts": {
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/eth-json-rpc-provider/src/provider-from-middleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/eth-sig-util/src/encryption.test.ts": {
@@ -2703,11 +3410,22 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/eth-sig-util/src/personal-sign.test.ts": {
     "typescript/no-explicit-any": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/eth-sig-util/src/personal-sign.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/eth-sig-util/src/sign-eip7702-authorization.test.ts": {
@@ -2716,11 +3434,17 @@
     },
     "typescript/no-explicit-any": {
       "count": 7
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-sig-util/src/sign-eip7702-authorization.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/eth-sig-util/src/sign-typed-data.test.ts": {
@@ -2753,6 +3477,9 @@
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 18
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     },
     "vitest/no-restricted-matchers": {
       "count": 82
@@ -2788,6 +3515,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 10
     }
   },
   "packages/eth-sig-util/src/utils.test.ts": {
@@ -2796,6 +3526,9 @@
     },
     "typescript/no-unsafe-argument": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/eth-sig-util/src/utils.ts": {
@@ -2810,6 +3543,9 @@
     },
     "typescript/no-explicit-any": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 7
     }
   },
   "packages/foundryup/src/download.ts": {
@@ -2899,6 +3635,9 @@
   "packages/gas-fee-controller/src/GasFeeController.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 7
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/gas-fee-controller/src/GasFeeController.ts": {
@@ -2910,6 +3649,9 @@
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/gas-fee-controller/src/determineGasFeeCalculations.test.ts": {
@@ -2949,6 +3691,9 @@
     "typescript/no-unsafe-member-access": {
       "count": 3
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    },
     "vitest/no-conditional-in-test": {
       "count": 1
     }
@@ -2962,15 +3707,59 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/gator-permissions-controller/src/decodePermission/decodePermission.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/gator-permissions-controller/src/decodePermission/decoders/makePermissionDecoder.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/gator-permissions-controller/src/decodePermission/decoders/makePermissionDecoder.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/gator-permissions-controller/src/decodePermission/enforcerAddresses.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/gator-permissions-controller/src/decodePermission/enforcerAddresses.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/gator-permissions-controller/src/decodePermission/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/gator-permissions-controller/src/decodePermission/utils.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
+      "count": 1
+    }
+  },
+  "packages/gator-permissions-controller/src/decodePermission/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/gator-permissions-controller/src/payeeRule.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2981,12 +3770,28 @@
     "typescript/no-unsafe-member-access": {
       "count": 13
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    },
     "vitest/no-conditional-in-test": {
       "count": 8
     }
   },
   "packages/gator-permissions-controller/src/permissionOnChainStatus.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/gator-permissions-controller/src/redeemerRule.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/gator-permissions-controller/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -2997,6 +3802,14 @@
   },
   "packages/gator-permissions-controller/src/utils.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/gator-permissions-controller/tests/mocks.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -3071,12 +3884,18 @@
     "typescript/return-await": {
       "count": 1
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 2
     }
   },
   "packages/json-rpc-engine/src/JsonRpcEngine.ts": {
     "typescript/return-await": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
@@ -3094,15 +3913,24 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 9
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/json-rpc-engine/src/asV2Middleware.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/json-rpc-engine/src/createAsyncMiddleware.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -3113,12 +3941,18 @@
     "typescript/consistent-type-imports": {
       "count": 3
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 2
     }
   },
   "packages/json-rpc-engine/src/createMethodMiddleware.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -3130,11 +3964,37 @@
   "packages/json-rpc-engine/src/createOriginMiddleware.ts": {
     "typescript/consistent-type-imports": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/json-rpc-engine/src/createScaffoldMiddleware.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/json-rpc-engine/src/createScaffoldMiddleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/json-rpc-engine/src/idRemapMiddleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/json-rpc-engine/src/mergeMiddleware.test.ts": {
     "typescript/no-unsafe-member-access": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/json-rpc-engine/src/mergeMiddleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/json-rpc-engine/src/v2/JsonRpcEngineV2.test.ts": {
@@ -3152,6 +4012,9 @@
     },
     "typescript/return-await": {
       "count": 11
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     },
     "vitest/no-conditional-in-test": {
       "count": 3
@@ -3178,6 +4041,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/json-rpc-engine/src/v2/JsonRpcServer.test.ts": {
@@ -3186,6 +4052,19 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/json-rpc-engine/src/v2/JsonRpcServer.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/json-rpc-engine/src/v2/asLegacyMiddleware.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/json-rpc-engine/src/v2/asLegacyMiddleware.ts": {
@@ -3193,9 +4072,17 @@
       "count": 1
     }
   },
+  "packages/json-rpc-engine/src/v2/compatibility-utils.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/json-rpc-engine/src/v2/compatibility-utils.ts": {
     "typescript/no-unsafe-call": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/json-rpc-engine/src/v2/createMethodMiddleware.test.ts": {
@@ -3213,8 +4100,23 @@
       "count": 3
     }
   },
+  "packages/json-rpc-engine/src/v2/createScaffoldMiddleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/json-rpc-engine/src/v2/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
   "packages/json-rpc-engine/v2.js": {
     "import/unambiguous": {
+      "count": 1
+    }
+  },
+  "packages/json-rpc-middleware-stream/src/createStreamMiddleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -3348,6 +4250,9 @@
     "typescript/return-await": {
       "count": 10
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
+    },
     "vitest/no-conditional-in-test": {
       "count": 5
     }
@@ -3367,6 +4272,14 @@
     },
     "typescript/return-await": {
       "count": 21
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 10
+    }
+  },
+  "packages/keyring-controller/src/VaultTransaction.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/keyring-controller/tests/mocks/mockEncryptor.ts": {
@@ -3378,11 +4291,32 @@
     },
     "typescript/no-unsafe-return": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/keyring-controller/tests/mocks/mockErc4337Keyring.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/keyring-controller/tests/mocks/mockHardwareKeyring.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/keyring-controller/tests/mocks/mockKeyring.ts": {
     "typescript/return-await": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/keyring-controller/tests/mocks/mockShallowKeyring.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/kyc-controller/scripts/mint-ukyc-test-token.ts": {
@@ -3396,15 +4330,114 @@
   "packages/kyc-controller/src/KycController.test.ts": {
     "no-unused-vars": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/kyc-controller/src/KycController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/KycService.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/kyc-controller/src/VendorOnboardingController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/crypto.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/kyc-controller/src/encoding.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/kyc-controller/src/encoding.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/partnerIdentityToken.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/ukyc/deriveClientMaterial.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/kyc-controller/src/ukyc/deriveClientMaterial.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/kyc-controller/src/ukyc/jwtChain.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/kyc-controller/src/ukyc/jwtChain.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/kyc-controller/src/ukyc/localUserSecret.test.ts": {
     "typescript/no-unsafe-argument": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/ukyc/localUserSecret.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/ukyc/sessionAuthorization.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/ukyc/storageAccessToken.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/kyc-controller/src/ukyc/storageAccessToken.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/kyc-controller/src/ukyc/testToken.test.ts": {
     "typescript/no-unsafe-return": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/kyc-controller/src/ukyc/testToken.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/kyc-controller/src/ukyc/wrapEncryptionKey.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/kyc-controller/src/ukyc/wrapEncryptionKey.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -3603,6 +4636,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/message-manager/src/DecryptMessageManager.test.ts": {
@@ -3645,6 +4681,9 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/messenger-cli/src/cli.test.ts": {
@@ -3685,16 +4724,75 @@
   "packages/mfa-recovery-controller/src/MfaRecoveryController.test.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/mfa-recovery-controller/src/MfaRecoveryController.ts": {
     "typescript/return-await": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/mfa-recovery-controller/src/auth-controller-token.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/mfa-recovery-controller/src/auth-controller-token.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/mfa-recovery-controller/src/crypto.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
   "packages/mfa-recovery-controller/src/crypto.ts": {
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 6
+    }
+  },
+  "packages/mfa-recovery-controller/src/identifier-auth.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/mfa-recovery-controller/src/identifier-auth.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
+    }
+  },
+  "packages/mfa-recovery-controller/src/replica-utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/mfa-recovery-controller/src/trusted-identifiers.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/mfa-recovery-controller/src/trusted-identifiers.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
+    }
+  },
+  "packages/mfa-recovery-controller/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/mfa-recovery-controller/tests/stubs.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/money-account-api-data-service/src/money-account-api-data-service.ts": {
@@ -3704,6 +4802,9 @@
   },
   "packages/money-account-balance-service/src/constants.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -3719,6 +4820,9 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     },
     "vitest/no-conditional-in-test": {
       "count": 1
@@ -3742,11 +4846,19 @@
     },
     "typescript/return-await": {
       "count": 7
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/money-account-balance-service/src/requestNormalization.ts": {
     "typescript/consistent-type-imports": {
       "count": 2
+    }
+  },
+  "packages/money-account-balance-service/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/money-account-controller/src/MoneyAccountController.test.ts": {
@@ -3763,6 +4875,9 @@
   "packages/money-account-controller/src/MoneyAccountController.ts": {
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/money-account-controller/src/utils.test.ts": {
@@ -3775,9 +4890,47 @@
       "count": 1
     }
   },
+  "packages/money-account-lifecycle-controller/src/binding-migration.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/money-account-lifecycle-controller/src/binding-migration.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
+    }
+  },
+  "packages/money-account-lifecycle-controller/src/get-money-account-lifecycle.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/money-account-lifecycle-controller/src/money-account-lifecycle-controller.binding-migration.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/money-account-lifecycle-controller/src/money-account-lifecycle-controller.start-migration.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/money-account-lifecycle-controller/src/money-account-lifecycle-controller.ts": {
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/money-account-lifecycle-controller/src/selectors.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/money-account-lifecycle-controller/tests/helpers.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/money-account-mfa-whitelist/src/get-mfa-requirement.test.ts": {
@@ -3829,6 +4982,16 @@
       "count": 1
     }
   },
+  "packages/money-account-utils/src/binding-migration.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/money-account-utils/src/musd.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/money-account-utils/src/transactions.test.ts": {
     "typescript/no-unsafe-argument": {
       "count": 12
@@ -3838,6 +5001,9 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/money-account-utils/src/transactions.ts": {
@@ -3852,6 +5018,14 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/money-account-utils/src/vault-config.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/multichain-account-service/src/MultichainAccountGroup.test.ts": {
@@ -3875,6 +5049,9 @@
       "count": 1
     },
     "typescript/consistent-type-imports": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
@@ -3901,6 +5078,9 @@
     },
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/multichain-account-service/src/analytics/traces.ts": {
@@ -3955,6 +5135,9 @@
     "typescript/return-await": {
       "count": 1
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    },
     "vitest/no-conditional-in-test": {
       "count": 4
     }
@@ -3965,6 +5148,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     }
   },
   "packages/multichain-account-service/src/providers/SnapAccountProvider.test.ts": {
@@ -4104,6 +5290,9 @@
   "packages/multichain-api-middleware/src/handlers/types.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-createSession.test.ts": {
@@ -4115,6 +5304,9 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-createSession.ts": {
@@ -4123,6 +5315,9 @@
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.test.ts": {
@@ -4132,6 +5327,9 @@
   },
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4146,6 +5344,9 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-revokeSession.test.ts": {
@@ -4162,6 +5363,9 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/multichain-api-middleware/src/middlewares/MultichainMiddlewareManager.ts": {
@@ -4198,6 +5402,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/middlewares/multichainMethodCallValidatorMiddleware.test.ts": {
@@ -4211,11 +5418,29 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/multichain-api-middleware/src/sessionCapabilitiesCache.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/multichain-network-controller/src/MultichainNetworkService/AbstractMultichainNetworkService.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/multichain-network-controller/src/MultichainNetworkService/MultichainNetworkService.ts": {
     "typescript/return-await": {
       "count": 1
+    }
+  },
+  "packages/multichain-network-controller/src/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/multichain-transactions-controller/src/MultichainTransactionsController.ts": {
@@ -4232,6 +5457,9 @@
       "count": 2
     },
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4332,8 +5560,16 @@
     }
   },
   "packages/network-connection-banner-controller/src/NetworkConnectionBannerController.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 2
+    }
+  },
+  "packages/network-connection-banner-controller/src/NetworkConnectionBannerController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/network-connection-banner-controller/src/selectors.test.ts": {
@@ -4355,6 +5591,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     }
   },
   "packages/network-controller/src/create-auto-managed-network-client.test.ts": {
@@ -4368,6 +5607,9 @@
     },
     "typescript/no-unsafe-assignment": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/network-controller/src/create-network-client-tests/rpc-endpoint-events.test.ts": {
@@ -4386,6 +5628,19 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/network-controller/src/rpc-service-analytics.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/network-controller/src/rpc-service-analytics.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 6
     }
   },
   "packages/network-controller/src/rpc-service/rpc-service-chain.test.ts": {
@@ -4398,6 +5653,14 @@
   },
   "packages/network-controller/src/rpc-service/rpc-service-chain.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/network-controller/src/rpc-service/rpc-service-requestable.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4418,6 +5681,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/network-controller/src/selectors.test.ts": {
@@ -4428,6 +5694,19 @@
   "packages/network-controller/src/selectors.ts": {
     "typescript/consistent-type-imports": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/network-controller/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/network-controller/tests/NetworkController.analytics.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/network-controller/tests/NetworkController.test.ts": {
@@ -4440,12 +5719,18 @@
     "typescript/no-unsafe-argument": {
       "count": 2
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 161
     }
   },
   "packages/network-controller/tests/helpers.ts": {
     "typescript/consistent-type-imports": {
+      "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
@@ -4470,6 +5755,9 @@
     "typescript/return-await": {
       "count": 2
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-expect": {
       "count": 2
     },
@@ -4489,6 +5777,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/network-controller/tests/network-client/no-block-param.ts": {
@@ -4509,6 +5800,9 @@
     "typescript/no-unsafe-return": {
       "count": 2
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 8
     }
@@ -4523,18 +5817,39 @@
     "typescript/no-unsafe-return": {
       "count": 2
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 16
+    }
+  },
+  "packages/network-enablement-controller/src/NetworkEnablementController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/network-enablement-controller/src/constants.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/network-enablement-controller/src/selectors.ts": {
     "typescript/explicit-function-return-type": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/network-enablement-controller/src/services/Slip44Service.ts": {
     "typescript/no-unsafe-assignment": {
       "count": 1
+    }
+  },
+  "packages/network-enablement-controller/src/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/notification-services-controller/src/NotificationServicesController/NotificationServicesController.test.ts": {
@@ -4622,6 +5937,9 @@
   "packages/passkey-controller/src/PasskeyController.ts": {
     "typescript/return-await": {
       "count": 12
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/passkey-controller/src/ceremony-manager.test.ts": {
@@ -4644,17 +5962,43 @@
       "count": 1
     }
   },
+  "packages/passkey-controller/src/utils/crypto.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/passkey-controller/src/utils/encoding.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/passkey-controller/src/webauthn/match-expected-rp-id.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/passkey-controller/src/webauthn/parse-authenticator-data.test.ts": {
     "typescript/no-unsafe-argument": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     },
     "vitest/no-conditional-in-test": {
       "count": 3
     }
   },
   "packages/passkey-controller/src/webauthn/verify-authentication-response.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 3
+    }
+  },
+  "packages/passkey-controller/src/webauthn/verify-authentication-response.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/passkey-controller/src/webauthn/verify-registration-response.test.ts": {
@@ -4668,15 +6012,29 @@
   "packages/passkey-controller/src/webauthn/verify-registration-response.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/passkey-controller/src/webauthn/verify-signature.ts": {
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/permission-controller/src/Caveat.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/permission-controller/src/Permission.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4702,12 +6060,28 @@
     "typescript/return-await": {
       "count": 6
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    },
     "vitest/no-conditional-in-test": {
       "count": 4
     }
   },
   "packages/permission-controller/src/PermissionController.ts": {
     "typescript/no-unsafe-assignment": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/permission-controller/src/SubjectMetadataController.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/permission-controller/src/SubjectMetadataController.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4727,6 +6101,14 @@
     },
     "typescript/return-await": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/permission-log-controller/src/PermissionLogController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/permission-log-controller/tests/helpers.ts": {
@@ -4734,6 +6116,9 @@
       "count": 1
     },
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4749,6 +6134,19 @@
     },
     "typescript/return-await": {
       "count": 46
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/perps-controller/src/constants/hyperLiquidConfig.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/constants/lighterConfig.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/providers/AggregatedPerpsProvider.ts": {
@@ -4777,6 +6175,9 @@
     },
     "typescript/return-await": {
       "count": 14
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/perps-controller/src/providers/LighterProvider.ts": {
@@ -4785,6 +6186,14 @@
     },
     "typescript/return-await": {
       "count": 19
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/providers/lighter/depositBuilders.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/perps-controller/src/selectors.ts": {
@@ -4794,6 +6203,16 @@
   },
   "packages/perps-controller/src/services/AggregatedOrderBookConnection.ts": {
     "no-useless-return": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/services/DepositService.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/services/FeatureFlagConfigurationService.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4809,6 +6228,9 @@
     },
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/services/HyperLiquidSubscriptionService.ts": {
@@ -4817,6 +6239,9 @@
     },
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/perps-controller/src/services/HyperLiquidWalletService.ts": {
@@ -4825,6 +6250,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/perps-controller/src/services/LighterChaseService.ts": {
@@ -4837,18 +6265,66 @@
       "count": 1
     }
   },
+  "packages/perps-controller/src/services/LighterWalletService.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
   "packages/perps-controller/src/services/MarketDataService.ts": {
     "typescript/return-await": {
+      "count": 2
+    }
+  },
+  "packages/perps-controller/src/services/PerpsAccessService.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/services/TerminalMarketService.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
   "packages/perps-controller/src/services/TradingService.ts": {
     "typescript/return-await": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/types/config.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/types/depositBuilders.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/types/index.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/perps-controller/src/types/perps-types.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/types/token.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/types/transactionTypes.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/utils/errorUtils.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -4866,6 +6342,24 @@
     },
     "no-unused-vars": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/perps-controller/src/utils/hyperLiquidValidation.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/utils/lighterNativeEdit.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/perps-controller/src/utils/marketDataTransform.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/utils/orderCalculations.ts": {
@@ -4877,6 +6371,14 @@
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/utils/perpsAccess.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/utils/rewardsUtils.ts": {
@@ -4887,6 +6389,21 @@
   "packages/perps-controller/src/utils/standaloneInfoClient.ts": {
     "typescript/return-await": {
       "count": 3
+    }
+  },
+  "packages/perps-controller/src/utils/subscriptionFeeWaiver.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/perps-controller/src/utils/transferData.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/tests/e2e/advanced-orders.e2e.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/tests/e2e/hip3-permissioned-dex.e2e.ts": {
@@ -4907,6 +6424,21 @@
       "count": 6
     }
   },
+  "packages/perps-controller/tests/helpers/advancedOrders.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/tests/helpers/agentFixtures.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/tests/helpers/hyperLiquidAccountSignerFixture.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/perps-controller/tests/helpers/hyperLiquidStrategyOrders.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
@@ -4922,12 +6454,22 @@
       "count": 1
     }
   },
+  "packages/perps-controller/tests/src/PerpsController.agent-signing.integration.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/perps-controller/tests/src/PerpsController.recovery-context.test.ts": {
     "typescript/return-await": {
       "count": 6
     },
     "vitest/no-conditional-in-test": {
       "count": 7
+    }
+  },
+  "packages/perps-controller/tests/src/PerpsController.stream-subscriptions.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/tests/src/e2e/advanced-orders.contract.test.ts": {
@@ -4948,9 +6490,15 @@
   "packages/perps-controller/tests/src/providers/HyperLiquidProvider.agent-dispatch-refusal.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/tests/src/providers/HyperLiquidProvider.agent-must-deposit.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 6
     }
@@ -5052,6 +6600,11 @@
     },
     "vitest/no-conditional-in-test": {
       "count": 7
+    }
+  },
+  "packages/perps-controller/tests/src/providers/HyperLiquidProvider.strategy-signer.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/tests/src/providers/HyperLiquidProvider.strategy-twap-and-scale.test.ts": {
@@ -5192,6 +6745,21 @@
     },
     "vitest/no-conditional-in-test": {
       "count": 2
+    }
+  },
+  "packages/perps-controller/tests/src/services/HyperLiquidSubscriptionService.order-reconciliation.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/tests/src/services/HyperLiquidSubscriptionService.stream-owner.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/tests/src/services/HyperLiquidWalletService.account-signer.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/perps-controller/tests/src/services/LighterChaseService.reconciliation.test.ts": {
@@ -5399,6 +6967,9 @@
     },
     "typescript/no-unsafe-argument": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/polling-controller/src/StaticIntervalPollingController.test.ts": {
@@ -5406,9 +6977,22 @@
       "count": 1
     }
   },
+  "packages/polling-controller/src/StaticIntervalPollingController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/polling-controller/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/profile-controller/src/ProfileService.ts": {
     "typescript/return-await": {
       "count": 23
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/profile-metrics-controller/src/ProfileMetricsController.test.ts": {
@@ -5967,6 +7551,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/react-data-query/src/hooks.ts": {
@@ -5989,6 +7576,11 @@
       "count": 1
     }
   },
+  "packages/remote-feature-flag-controller/src/remote-feature-flag-controller-types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/remote-feature-flag-controller/src/remote-feature-flag-controller.test.ts": {
     "vitest/no-conditional-in-test": {
       "count": 10
@@ -5996,6 +7588,19 @@
   },
   "packages/remote-feature-flag-controller/src/remote-feature-flag-controller.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/remote-feature-flag-controller/src/utils/user-segmentation-utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/remote-feature-flag-controller/src/utils/version.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6023,6 +7628,9 @@
   "packages/seedless-onboarding-controller/src/SecretMetadata.ts": {
     "typescript/no-unsafe-assignment": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/seedless-onboarding-controller/src/SeedlessOnboardingController-types.ts": {
@@ -6033,6 +7641,9 @@
   "packages/seedless-onboarding-controller/src/SeedlessOnboardingController.envelope.test.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     }
   },
   "packages/seedless-onboarding-controller/src/SeedlessOnboardingController.test.ts": {
@@ -6047,6 +7658,9 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     },
     "vitest/no-conditional-in-test": {
       "count": 14
@@ -6070,15 +7684,99 @@
     },
     "typescript/return-await": {
       "count": 9
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
+    }
+  },
+  "packages/seedless-onboarding-controller/src/backup-repair/PrimarySrpBackupRepairService.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/seedless-onboarding-controller/src/backup-repair/PrimarySrpBackupRepairService.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/seedless-onboarding-controller/src/envelope/EnvelopeStore.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/seedless-onboarding-controller/src/envelope/envelope-keys.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/seedless-onboarding-controller/src/envelope/envelope-keys.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 6
+    }
+  },
+  "packages/seedless-onboarding-controller/src/state.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/seedless-onboarding-controller/src/utils/analytics.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/seedless-onboarding-controller/src/utils/analytics.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/seedless-onboarding-controller/src/utils/assertions.test.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
+    }
+  },
+  "packages/seedless-onboarding-controller/src/utils/encryption.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/seedless-onboarding-controller/src/utils/encryption.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
+    }
+  },
+  "packages/seedless-onboarding-controller/src/utils/secret-data-utils.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/seedless-onboarding-controller/src/utils/token.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/seedless-onboarding-controller/src/utils/utils.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/seedless-onboarding-controller/src/utils/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
+    }
+  },
+  "packages/seedless-onboarding-controller/tests/__fixtures__/secret-metadata.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/seedless-onboarding-controller/tests/controller-helpers.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6088,11 +7786,22 @@
     },
     "typescript/no-unsafe-argument": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/selected-network-controller/src/SelectedNetworkController.ts": {
     "typescript/explicit-function-return-type": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/selected-network-controller/src/SelectedNetworkMiddleware.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/selected-network-controller/tests/SelectedNetworkController.test.ts": {
@@ -6101,6 +7810,9 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     },
     "vitest/no-conditional-in-test": {
       "count": 1
@@ -6118,6 +7830,9 @@
     "typescript/no-unsafe-member-access": {
       "count": 12
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 4
     }
@@ -6125,6 +7840,14 @@
   "packages/sentinel-api-service/src/sentinel-api-service.ts": {
     "typescript/no-unsafe-assignment": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/sentinel-api-service/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/shield-controller/src/ShieldController.test.ts": {
@@ -6148,6 +7871,11 @@
   "packages/shield-controller/src/shield-api-service.test.ts": {
     "vitest/no-conditional-in-test": {
       "count": 3
+    }
+  },
+  "packages/shield-controller/src/shield-api-service.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/signature-controller/src/SignatureController.test.ts": {
@@ -6185,6 +7913,14 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/signature-controller/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/signature-controller/src/utils/decoding-api.test.ts": {
@@ -6203,6 +7939,16 @@
       "count": 1
     }
   },
+  "packages/signature-controller/src/utils/delegations.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/signature-controller/src/utils/delegations.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/signature-controller/src/utils/normalize.ts": {
     "id-length": {
       "count": 1
@@ -6218,6 +7964,9 @@
     },
     "typescript/no-unsafe-assignment": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
     }
   },
   "packages/signature-controller/src/utils/validation.test.ts": {
@@ -6226,6 +7975,9 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 21
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/signature-controller/src/utils/validation.ts": {
@@ -6249,6 +8001,9 @@
     },
     "typescript/no-unsafe-assignment": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/smart-transactions-controller/src/SmartTransactionsController.test.ts": {
@@ -6269,6 +8024,9 @@
     },
     "typescript/return-await": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/smart-transactions-controller/src/SmartTransactionsController.ts": {
@@ -6292,21 +8050,38 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/smart-transactions-controller/src/featureFlags/feature-flags.ts": {
     "id-length": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/smart-transactions-controller/src/featureFlags/validators.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
   "packages/smart-transactions-controller/src/selectors.ts": {
     "typescript/explicit-function-return-type": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/smart-transactions-controller/src/types.ts": {
     "typescript/no-explicit-any": {
       "count": 7
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/smart-transactions-controller/src/utils.test.ts": {
@@ -6328,6 +8103,9 @@
       "count": 3
     },
     "typescript/prefer-nullish-coalescing": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6376,6 +8154,9 @@
     },
     "typescript/return-await": {
       "count": 10
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/snap-account-service/src/SnapPlatformWatcher.ts": {
@@ -6406,6 +8187,9 @@
   "packages/social-controllers/src/SocialService.ts": {
     "typescript/return-await": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/solana-test-validator-up/src/bin/solana-test-validator-up.ts": {
@@ -6470,8 +8254,16 @@
     }
   },
   "packages/subscription-controller/src/SubscriptionController.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 7
+    }
+  },
+  "packages/subscription-controller/src/SubscriptionController.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/subscription-controller/src/SubscriptionService.test.ts": {
@@ -6491,6 +8283,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/subscription-controller/src/errors.ts": {
@@ -6498,22 +8293,69 @@
       "count": 1
     }
   },
-  "packages/subscription-controller/src/subscription-delegation/SubscriptionDelegationService.ts": {
-    "typescript/return-await": {
+  "packages/subscription-controller/src/money-account-plus-payer-migrator.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
+  "packages/subscription-controller/src/money-account-plus-payer-migrator.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/subscription-controller/src/subscription-delegation/SubscriptionDelegationService.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/subscription-controller/src/subscription-delegation/SubscriptionDelegationService.ts": {
+    "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
   "packages/subscription-controller/src/subscription-delegation/caveats.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
+      "count": 2
+    }
+  },
+  "packages/subscription-controller/src/subscription-delegation/caveats.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/subscription-controller/src/subscription-delegation/fingerprint.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/subscription-controller/src/subscription-delegation/fingerprint.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/subscription-controller/src/subscription-delegation/typed-data.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 2
     }
   },
   "packages/subscription-controller/src/subscription-delegation/types.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/subscription-controller/src/types.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    },
     "vitest/no-conditional-in-test": {
       "count": 1
     }
@@ -6521,6 +8363,9 @@
   "packages/subscription-controller/src/types.ts": {
     "no-redeclare": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/TransactionController.test.ts": {
@@ -6541,6 +8386,9 @@
     },
     "typescript/return-await": {
       "count": 4
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     },
     "vitest/no-conditional-in-test": {
       "count": 9
@@ -6567,6 +8415,9 @@
     },
     "typescript/return-await": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/transaction-controller/src/api/accounts-api.ts": {
@@ -6574,23 +8425,100 @@
       "count": 1
     }
   },
+  "packages/transaction-controller/src/api/simulation-api.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/api/simulation-api.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/errors.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/DefaultGasFeeFlow.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/transaction-controller/src/gas-flows/LineaGasFeeFlow.ts": {
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/MantleLayer1GasFeeFlow.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/MantleLayer1GasFeeFlow.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/OptimismLayer1GasFeeFlow.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/transaction-controller/src/gas-flows/OptimismLayer1GasFeeFlow.ts": {
     "typescript/no-unsafe-assignment": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/OracleLayer1GasFeeFlow.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/transaction-controller/src/gas-flows/OracleLayer1GasFeeFlow.ts": {
     "no-undef": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/transaction-controller/src/gas-flows/RandomisedEstimationsGasFeeFlow.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/ScrollLayer1GasFeeFlow.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/ScrollLayer1GasFeeFlow.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/gas-flows/TestGasFeeFlow.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/helpers/GasFeePoller.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/helpers/GasFeePoller.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6599,6 +8527,14 @@
       "count": 1
     },
     "typescript/no-unsafe-argument": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/helpers/MultichainTrackingHelper.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6614,6 +8550,9 @@
     },
     "typescript/no-unsafe-return": {
       "count": 5
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/helpers/PendingTransactionTracker.ts": {
@@ -6622,10 +8561,36 @@
     },
     "typescript/no-unsafe-assignment": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/helpers/ResimulateHelper.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/helpers/TransactionPoller.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/hooks/CollectPublishHook.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/hooks/ExtraTransactionsPublishHook.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/hooks/ExtraTransactionsPublishHook.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6638,10 +8603,16 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/hooks/SequentialPublishBatchHook.ts": {
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6655,9 +8626,47 @@
       "count": 1
     }
   },
+  "packages/transaction-controller/src/lifecycle/error.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/lifecycle/error.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/lifecycle/init.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/lifecycle/init.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/lifecycle/sign.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/lifecycle/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/transaction-controller/src/types.ts": {
     "id-length": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/utils/balance-changes.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/utils/balance-changes.ts": {
@@ -6678,6 +8687,14 @@
     },
     "typescript/no-unsafe-return": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/balance.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/utils/batch.test.ts": {
@@ -6697,6 +8714,29 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/utils/eip7702.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/utils/eip7702.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/utils/feature-flags.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/feature-flags.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/utils/first-time-interaction.test.ts": {
@@ -6704,7 +8744,30 @@
       "count": 3
     }
   },
+  "packages/transaction-controller/src/utils/first-time-interaction.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/gas-fee-tokens.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/gas-fee-tokens.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/gas-fees.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
   "packages/transaction-controller/src/utils/gas.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    },
     "vitest/no-conditional-in-test": {
       "count": 3
     }
@@ -6718,10 +8781,41 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
+    }
+  },
+  "packages/transaction-controller/src/utils/layer1-gas-fee-flow.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/layer1-gas-fee-flow.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/utils/nonce.test.ts": {
     "no-unused-vars": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/prepare.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/utils/provider.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/provider.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6730,8 +8824,28 @@
       "count": 3
     }
   },
+  "packages/transaction-controller/src/utils/retry.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-controller/src/utils/revert-reason.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/transaction-controller/src/utils/signature.test.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/src/utils/signature.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 4
+    }
+  },
+  "packages/transaction-controller/src/utils/state.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6773,6 +8887,9 @@
     },
     "typescript/no-unsafe-argument": {
       "count": 3
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/utils/utils.ts": {
@@ -6790,11 +8907,17 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 5
     }
   },
   "packages/transaction-controller/src/utils/validation.test.ts": {
     "typescript/no-unsafe-argument": {
       "count": 33
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-controller/src/utils/validation.ts": {
@@ -6806,11 +8929,27 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
+    }
+  },
+  "packages/transaction-controller/tests/JsonRpcRequestMocks.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-controller/tests/LifecycleMocks.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/TransactionPayController.test.ts": {
     "typescript/no-unsafe-member-access": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/actions/update-fiat-payment.test.ts": {
@@ -6821,6 +8960,16 @@
   "packages/transaction-pay-controller/src/actions/update-payment-token.test.ts": {
     "typescript/no-unsafe-call": {
       "count": 6
+    }
+  },
+  "packages/transaction-pay-controller/src/actions/update-payment-token.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/constants.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/helpers/QuoteRefresher.test.ts": {
@@ -6842,14 +8991,32 @@
       "count": 1
     }
   },
+  "packages/transaction-pay-controller/src/helpers/TransactionPayPublishHook.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/transaction-pay-controller/src/strategy/across/AcrossStrategy.test.ts": {
     "no-unused-vars": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/AcrossStrategy.ts": {
     "typescript/return-await": {
       "count": 2
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/across/across-actions.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/across/across-actions.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/across-quotes.test.ts": {
@@ -6859,7 +9026,15 @@
     "typescript/no-unsafe-member-access": {
       "count": 42
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/across/across-quotes.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6872,10 +9047,31 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 30
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/across/across-submit.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/across/perps.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/transactions.test.ts": {
     "no-unused-vars": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/across/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6892,6 +9088,21 @@
       "count": 1
     }
   },
+  "packages/transaction-pay-controller/src/strategy/fiat/constants.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-direct-musd.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-direct-musd.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/transaction-pay-controller/src/strategy/fiat/fiat-quotes.test.ts": {
     "no-undef": {
       "count": 1
@@ -6900,6 +9111,9 @@
       "count": 1
     },
     "typescript/no-unsafe-return": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     },
     "vitest/no-conditional-in-test": {
@@ -6912,15 +9126,64 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-resume.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-resume.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-submit-simple.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-submit-simple.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-submit-with-transaction-data.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-submit-with-transaction-data.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/fiat/fiat-submit.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 45
     }
   },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-submit.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
   "packages/transaction-pay-controller/src/strategy/fiat/fiat-test-funding.test.ts": {
     "typescript/no-unsafe-return": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/fiat-test-funding.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6933,6 +9196,14 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 9
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/fiat/utils.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/RelayStrategy.test.ts": {
@@ -6941,10 +9212,23 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/RelayStrategy.ts": {
     "typescript/return-await": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/relay/constants.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/relay/deposit-step.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6957,10 +9241,16 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 15
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/hyperliquid-withdraw.ts": {
     "typescript/no-unsafe-assignment": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -6970,6 +9260,9 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 221
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     },
     "vitest/no-conditional-in-test": {
       "count": 5
@@ -6987,6 +9280,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-submit-execute.test.ts": {
@@ -6998,6 +9294,14 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 10
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/relay/relay-submit-execute.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-submit.test.ts": {
@@ -7010,8 +9314,16 @@
     "typescript/no-unsafe-member-access": {
       "count": 24
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 4
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/relay/relay-submit.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-validation.test.ts": {
@@ -7020,10 +9332,48 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/relay/relay-validation.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/relay/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/ServerStrategy.ts": {
     "typescript/return-await": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/deposit-step.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/deposit-step.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/lighter.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/lighter.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/perps.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -7036,6 +9386,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-quotes.ts": {
@@ -7043,6 +9396,19 @@
       "count": 1
     },
     "typescript/no-unsafe-member-access": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/server-resume.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/server-resume.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -7058,11 +9424,17 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 32
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-submit.ts": {
     "typescript/return-await": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-validation.test.ts": {
@@ -7071,6 +9443,19 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/strategy/server/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/transaction-pay-controller/src/utils/account.test.ts": {
@@ -7082,6 +9467,24 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 6
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/account.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/chomp.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/chomp.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/feature-flags.test.ts": {
@@ -7093,6 +9496,14 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 117
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/feature-flags.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/gas-payment.test.ts": {
@@ -7113,6 +9524,14 @@
     },
     "typescript/no-unsafe-return": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/gas-payment.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/gas.test.ts": {
@@ -7124,11 +9543,69 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 15
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/gas.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/hyperliquid-activation.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/hyperliquid-activation.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/max-gas-station.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/max-quote.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/max-quote.ts": {
     "typescript/return-await": {
       "count": 8
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/no-op-quote.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/no-op-quote.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/perps.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/perps.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/polymarket/calldata.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/polymarket/constants.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/polymarket/withdraw.test.ts": {
@@ -7140,6 +9617,14 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 24
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/polymarket/withdraw.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/post-quote-payment-override.test.ts": {
@@ -7148,6 +9633,16 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 3
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/post-quote-payment-override.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/post-quote.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/provider.test.ts": {
@@ -7162,6 +9657,14 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 15
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/provider.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/quote-gas.test.ts": {
@@ -7170,6 +9673,14 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 11
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/quote-gas.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/quote-recipient.test.ts": {
@@ -7178,6 +9689,11 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 3
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/quote-recipient.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/quotes.test.ts": {
@@ -7199,6 +9715,9 @@
     "typescript/no-unsafe-return": {
       "count": 21
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    },
     "vitest/no-conditional-in-test": {
       "count": 24
     }
@@ -7209,16 +9728,35 @@
     },
     "typescript/no-unsafe-assignment": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/required-tokens.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/required-tokens.ts": {
     "typescript/no-unsafe-argument": {
       "count": 2
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/second-leg.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 3
+    }
+  },
+  "packages/transaction-pay-controller/src/utils/second-leg.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/simulation.test.ts": {
@@ -7230,10 +9768,16 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 16
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/simulation.ts": {
     "no-unused-vars": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -7265,6 +9809,9 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 69
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
     }
   },
   "packages/transaction-pay-controller/src/utils/token.ts": {
@@ -7273,6 +9820,9 @@
     },
     "typescript/return-await": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 3
     }
   },
   "packages/transaction-pay-controller/src/utils/transaction.test.ts": {
@@ -7288,6 +9838,9 @@
     "typescript/no-unsafe-member-access": {
       "count": 17
     },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 5
     }
@@ -7301,11 +9854,17 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/validation.test.ts": {
     "typescript/no-unsafe-member-access": {
       "count": 23
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/utils/validation.ts": {
@@ -7319,6 +9878,59 @@
       "count": 1
     },
     "typescript/no-unsafe-member-access": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-controller/tests/resume-integration.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-middleware/src/flows/perps/deposit.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-middleware/src/flows/perps/shared.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-pay-middleware/src/flows/perps/withdraw.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-middleware/src/methods/wallet_pay.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-pay-middleware/src/methods/wallet_pay.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-middleware/src/tests/messenger-mock.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-middleware/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 2
+    }
+  },
+  "packages/transaction-pay-middleware/src/utils/feature-flags.test.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
+    }
+  },
+  "packages/transaction-pay-middleware/src/utils/feature-flags.ts": {
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -7431,6 +10043,9 @@
   "packages/wallet/src/Wallet.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/wallet/src/Wallet.ts": {
@@ -7447,6 +10062,9 @@
       "count": 1
     },
     "typescript/return-await": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -7513,6 +10131,9 @@
   "packages/wallet/src/initialization/instances/network-controller/types.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/wallet/src/initialization/instances/passkey-controller/passkey-controller.ts": {
@@ -7522,6 +10143,9 @@
   },
   "packages/wallet/src/initialization/instances/permission-controller/permission-controller.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "utils-reexports/no-restricted-reexports": {
       "count": 1
     }
   },
@@ -7558,6 +10182,11 @@
   "packages/wallet/src/initialization/instances/subscription-controller/subscription-controller.test.ts": {
     "vitest/no-conditional-in-test": {
       "count": 2
+    }
+  },
+  "packages/wallet/src/types.ts": {
+    "utils-reexports/no-restricted-reexports": {
+      "count": 1
     }
   },
   "packages/wallet/src/utilities.ts": {
