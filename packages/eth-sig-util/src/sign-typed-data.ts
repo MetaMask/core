@@ -255,48 +255,35 @@ function normalizeBool(value: unknown): boolean {
  * @returns The parsed address.
  */
 function reallyStrangeAddressToBytes(address: string): Uint8Array {
-  return padStart(
-    bigIntToBytes(reallyStrangeAddressToBigInt(address, 0, address.length)),
-    20,
-  );
+  return padStart(bigIntToBytes(reallyStrangeAddressToBigInt(address)), 20);
 }
 
 /**
- * The maximum number of characters that {@link reallyStrangeAddressToBigInt}
- * parses one character at a time. Longer strings are split in halves.
- */
-const REALLY_STRANGE_ADDRESS_MAX_CHUNK_LENGTH = 256;
-
-/**
- * Parse (part of) an address string to a `bigint`, as described in
+ * Parse an address string to a `bigint`, as described in
  * {@link reallyStrangeAddressToBytes}.
  *
- * Long strings are split in two halves, so that the cost of parsing does not
- * grow quadratically with the length of the string. The result is the same as
- * parsing the string one character at a time.
+ * If a maximum value is given, parsing stops as soon as the absolute value
+ * reaches it. Each character multiplies the value by 10 and adds at most 65448
+ * or subtracts at most 48, so once the absolute value reaches 2^160, it cannot
+ * fall back below it.
  *
  * @param address - The address to parse.
- * @param start - The index of the first character to parse.
- * @param end - The index after the last character to parse.
- * @returns The parsed value. This can be negative for characters below `'0'`.
+ * @param maxValue - The absolute value at which to stop parsing, if any.
+ * @returns The parsed value, which can be negative for characters below `'0'`,
+ * or `undefined` if the absolute value reaches `maxValue`.
  */
+function reallyStrangeAddressToBigInt(address: string): bigint;
 function reallyStrangeAddressToBigInt(
   address: string,
-  start: number,
-  end: number,
-): bigint {
-  if (end - start > REALLY_STRANGE_ADDRESS_MAX_CHUNK_LENGTH) {
-    const middle = Math.floor((start + end) / 2);
-    return (
-      reallyStrangeAddressToBigInt(address, start, middle) *
-        BigInt(10) ** BigInt(end - middle) +
-      reallyStrangeAddressToBigInt(address, middle, end)
-    );
-  }
-
+  maxValue: bigint,
+): bigint | undefined;
+function reallyStrangeAddressToBigInt(
+  address: string,
+  maxValue?: bigint,
+): bigint | undefined {
   let addressValue = BigInt(0);
 
-  for (let i = start; i < end; i++) {
+  for (let i = 0; i < address.length; i++) {
     const character = BigInt(address.charCodeAt(i) - 48);
     addressValue *= BigInt(10);
 
@@ -312,6 +299,13 @@ function reallyStrangeAddressToBigInt(
     } else {
       addressValue += character;
     }
+
+    if (
+      maxValue !== undefined &&
+      (addressValue >= maxValue || addressValue <= -maxValue)
+    ) {
+      return undefined;
+    }
   }
 
   return addressValue;
@@ -321,6 +315,12 @@ function reallyStrangeAddressToBigInt(
  * A `0x`-prefixed, 20-byte hex address.
  */
 const HEX_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/u;
+
+/**
+ * The smallest value that does not fit in an `address`. EIP-712 encodes
+ * addresses as `uint160`.
+ */
+const MAX_ADDRESS_VALUE = BigInt(2) ** BigInt(160);
 
 /**
  * A decimal integer without leading zeros, plus signs or whitespace.
@@ -384,15 +384,12 @@ function coerceAddress(value: unknown): unknown {
       : value;
   }
 
-  const addressValue = reallyStrangeAddressToBigInt(value, 0, value.length);
-  if (addressValue < BigInt(0)) {
+  const addressValue = reallyStrangeAddressToBigInt(value, MAX_ADDRESS_VALUE);
+  if (addressValue === undefined || addressValue < BigInt(0)) {
     return value;
   }
 
-  const addressBytes = bigIntToBytes(addressValue);
-  return addressBytes.length <= 20
-    ? bytesToHex(padStart(addressBytes, 20))
-    : value;
+  return bytesToHex(padStart(bigIntToBytes(addressValue), 20));
 }
 
 /**

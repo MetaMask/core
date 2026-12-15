@@ -212,6 +212,62 @@ const ACCEPTED_VALUES: Record<string, unknown[]> = {
   bool: [true, false, 'true', 'false'],
 };
 
+/**
+ * Non-hex address strings that the encoder parses with each of its character
+ * offsets: characters below `'0'`, digits, uppercase and lowercase letters, and
+ * characters above `'z'`. Their lengths are around the 20-byte limit of an
+ * address, at which normalization stops parsing.
+ */
+const NON_HEX_ADDRESSES = ((): { changed: string[]; unchanged: string[] } => {
+  const characters = [
+    '/',
+    ' ',
+    '0',
+    '7',
+    '9',
+    'A',
+    'F',
+    'Z',
+    'a',
+    'z',
+    '~',
+    'é',
+    '\uffff',
+  ];
+  const strings = [1, 2, 39, 40, 41, 48, 49, 50, 60].flatMap((length) =>
+    characters.map((_, seed) =>
+      Array.from(
+        { length },
+        (_unused, index) =>
+          characters[(seed * 7 + index * index + index) % characters.length],
+      ).join(''),
+    ),
+  );
+
+  return {
+    changed: strings.filter((value) => isSignable(value)),
+    unchanged: strings.filter((value) => !isSignable(value)),
+  };
+})();
+
+/**
+ * Check whether a value of an `address` field can be signed.
+ *
+ * @param value - The value of the field.
+ * @returns Whether the value can be signed.
+ */
+function isSignable(value: string): boolean {
+  try {
+    TypedDataUtils.eip712Hash(
+      buildSingleFieldMessage('address', value),
+      SignTypedDataVersion.V4,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe('TypedDataUtils.normalizeTypedData', () => {
   for (const version of VERSIONS) {
     describe(`${version}`, () => {
@@ -267,6 +323,42 @@ describe('TypedDataUtils.normalizeTypedData', () => {
           'Expected address to be 20 bytes long',
         );
       });
+
+      it('normalizes a long non-hex address in linear time', () => {
+        const spender = '9'.repeat(300_000);
+
+        const start = Date.now();
+        const normalized = TypedDataUtils.normalizeTypedData(
+          buildPermit({ spender }),
+          version,
+        );
+
+        expect(Date.now() - start).toBeLessThan(2_000);
+        expect(normalized.message.spender).toBe(spender);
+      });
+
+      it.each(NON_HEX_ADDRESSES.changed)(
+        'normalizes the non-hex address %j to the address that is signed',
+        (spender) => {
+          const normalized = expectSameHash(buildPermit({ spender }), version);
+
+          expect(normalized.message.spender).toMatch(/^0x[0-9a-f]{40}$/u);
+        },
+      );
+
+      it.each(NON_HEX_ADDRESSES.unchanged)(
+        'does not change the non-hex address %j that cannot be signed',
+        (spender) => {
+          const typedData = buildPermit({ spender });
+
+          expect(TypedDataUtils.normalizeTypedData(typedData, version)).toBe(
+            typedData,
+          );
+          expect(() => TypedDataUtils.eip712Hash(typedData, version)).toThrow(
+            /20 bytes|negative/u,
+          );
+        },
+      );
 
       it('normalizes a decimal spender to the owner address it encodes', () => {
         const owner = '0x6d404afe1a6a07aa3cbcbf9fd027671df628ebfc';
