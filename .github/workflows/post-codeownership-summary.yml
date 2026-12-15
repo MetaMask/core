@@ -63,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Checkout and setup pull request head
-        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           # Use the pull request's copy of the script, so that it works even if
           # the base branch doesn't have the script or has an older version.

@@ -86,7 +86,7 @@ jobs:
 
       # The action installs with an explicit `yarn --immutable`, which Dependabot's lockfile does not always satisfy. Every install in this job has to be free to rewrite it, so do our own.
       - name: Set up environment
-        uses: MetaMask/action-checkout-and-setup@eaf9f8bb4217b5bb48410bdde272f412977fde14
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
           use-mise: true
