@@ -7,6 +7,12 @@ describe('@metamask/multichain-api-middleware', () => {
     expect(Object.keys(allExports)).toMatchInlineSnapshot(`
       [
         "methodHandlers",
+        "classifyDappTransactionError",
+        "DappTransactionErrorCode",
+        "DappTransactionFailurePhase",
+        "isDappTransactionErrorEnvelope",
+        "isDappTransactionMethod",
+        "trackDappTransactionFailed",
         "multichainMethodCallValidatorMiddleware",
         "MultichainMiddlewareManager",
         "MultichainSubscriptionManager",

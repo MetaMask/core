@@ -1,3 +1,4 @@
+import type { AnalyticsControllerTrackEventAction } from '@metamask/analytics-controller';
 import type {
   ExternalScopeString,
   GetSessionScopesActions,
@@ -30,6 +31,11 @@ import type {
   PendingJsonRpcResponse,
 } from '@metamask/utils';
 
+import {
+  isDappTransactionErrorEnvelope,
+  isDappTransactionMethod,
+  trackDappTransactionFailed,
+} from './dapp-transaction-failed-metrics.js';
 import type { Caip25Caveat } from './types.js';
 
 export type WalletInvokeMethodParams = {
@@ -43,6 +49,7 @@ export type WalletInvokeMethodRequest =
   };
 
 export type WalletInvokeMethodActions =
+  | AnalyticsControllerTrackEventAction
   | PermissionControllerGetCaveatAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetStateAction
@@ -137,8 +144,10 @@ async function handleWalletInvokeMethod(
     return next();
   }
 
+  const isDappTransaction = isDappTransactionMethod(wrappedRequest.method);
+
   try {
-    response.result = await messenger.call(
+    const result = await messenger.call(
       'MultichainRoutingService:handleRequest',
       {
         connectedAddresses: scopeObject.accounts,
@@ -149,8 +158,26 @@ async function handleWalletInvokeMethod(
         request: unwrappedRequest,
       },
     );
-  } catch (err) {
-    return end(err);
+    response.result = result;
+
+    if (isDappTransaction && isDappTransactionErrorEnvelope(result)) {
+      trackDappTransactionFailed(messenger, {
+        origin: request.origin,
+        scope,
+        method: wrappedRequest.method,
+        error: result.error,
+      });
+    }
+  } catch (error) {
+    if (isDappTransaction) {
+      trackDappTransactionFailed(messenger, {
+        origin: request.origin,
+        scope,
+        method: wrappedRequest.method,
+        error,
+      });
+    }
+    return end(error);
   }
   return end();
 }
@@ -166,6 +193,7 @@ export type WalletInvokeMethodHandler = MethodHandler<
 export const walletInvokeMethodHandler = {
   implementation: handleWalletInvokeMethod,
   actionNames: [
+    'AnalyticsController:trackEvent',
     'PermissionController:getCaveat',
     'NetworkController:findNetworkClientIdByChainId',
     'NetworkController:getState',

@@ -61,10 +61,13 @@ const createMockedHandler = () => {
   const getAccountContextByAddress = vi.fn();
   const getAccountGroupObject = vi.fn();
   const handleNonEvmRequestForOrigin = vi.fn().mockResolvedValue(null);
+  const trackEvent = vi.fn();
 
   const messenger = new Messenger<string, WalletInvokeMethodActions>({
     namespace: MOCK_ANY_NAMESPACE,
   });
+
+  messenger.registerActionHandler('AnalyticsController:trackEvent', trackEvent);
 
   messenger.registerActionHandler(
     'PermissionController:getCaveat',
@@ -125,6 +128,7 @@ const createMockedHandler = () => {
     getNonEvmSupportedMethods,
     messenger,
     handleNonEvmRequestForOrigin,
+    trackEvent,
     handler,
   };
 };
@@ -154,7 +158,7 @@ describe('wallet_invokeMethod', () => {
           accounts: [],
         },
         'nonevm:scope': {
-          methods: ['foobar'],
+          methods: ['foobar', 'signAndSendTransaction'],
           notifications: [],
           accounts: ['nonevm:scope:0x1'],
         },
@@ -576,6 +580,218 @@ describe('wallet_invokeMethod', () => {
       expect(end).toHaveBeenCalledWith(
         new Error('handleNonEvemRequest failed'),
       );
+    });
+
+    describe('Dapp Transaction Failed event', () => {
+      const createTransactionMethodRequest = (
+        method = 'signAndSendTransaction',
+      ): WalletInvokeMethodRequest => {
+        const request = createMockedRequest();
+        return {
+          ...request,
+          params: {
+            scope: 'nonevm:scope',
+            request: {
+              method,
+              params: {},
+            },
+          },
+        };
+      };
+
+      it('emits the event and ends with the error when the request is rejected with 4001', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const { handler, end, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler(createTransactionMethodRequest());
+
+        expect(end).toHaveBeenCalledWith(error);
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith({
+          name: 'Dapp Transaction Failed',
+          properties: {
+            anonymous: true,
+            failure_phase: 'confirmation',
+            error_code: 'user_rejected',
+            origin: 'http://test.com',
+            chain_id_caip: 'nonevm:scope',
+            method: 'signAndSendTransaction',
+          },
+          sensitiveProperties: {},
+          saveDataRecording: false,
+          hasProperties: true,
+        });
+      });
+
+      it('emits the tagged failure phase and error code when the error provides them', async () => {
+        const { handler, end, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue({
+          code: -32000,
+          data: { failure_phase: 'broadcast', error_code: 'sequence_conflict' },
+        });
+
+        await handler(createTransactionMethodRequest());
+
+        expect(end).toHaveBeenCalled();
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              failure_phase: 'broadcast',
+              error_code: 'sequence_conflict',
+            }),
+          }),
+        );
+      });
+
+      it('emits snap_rpc for an untagged error', async () => {
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue({
+          code: -32000,
+          message: 'boom',
+        });
+
+        await handler(createTransactionMethodRequest());
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              failure_phase: 'snap_rpc',
+              error_code: '-32000',
+            }),
+          }),
+        );
+      });
+
+      it('emits validation for an untagged method not found error', async () => {
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue({ code: -32601 });
+
+        await handler(createTransactionMethodRequest());
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              failure_phase: 'validation',
+              error_code: '-32601',
+            }),
+          }),
+        );
+      });
+
+      it('emits validation for an untagged invalid params error', async () => {
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue({ code: -32602 });
+
+        await handler(createTransactionMethodRequest());
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              failure_phase: 'validation',
+              error_code: '-32602',
+            }),
+          }),
+        );
+      });
+
+      it('emits the event for an error envelope and returns the result unchanged', async () => {
+        const envelope = {
+          error: {
+            code: -32000,
+            data: {
+              failure_phase: 'broadcast',
+              error_code: 'sequence_conflict',
+            },
+          },
+        };
+        const {
+          handler,
+          end,
+          response,
+          handleNonEvmRequestForOrigin,
+          trackEvent,
+        } = createMockedHandler();
+        handleNonEvmRequestForOrigin.mockResolvedValue(envelope);
+
+        await handler(createTransactionMethodRequest());
+
+        expect(response).toStrictEqual({
+          jsonrpc: '2.0',
+          id: 1,
+          result: envelope,
+        });
+        expect(end).toHaveBeenCalledWith();
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              anonymous: true,
+              failure_phase: 'broadcast',
+              error_code: 'sequence_conflict',
+            }),
+          }),
+        );
+      });
+
+      it('does not emit the event for non-transaction methods', async () => {
+        const error = { code: -32000, message: 'boom' };
+        const { handler, end, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler(createTransactionMethodRequest('foobar'));
+
+        expect(end).toHaveBeenCalledWith(error);
+        expect(trackEvent).not.toHaveBeenCalled();
+      });
+
+      it('does not emit the event when the scope method is not authorized', async () => {
+        const { handler, end, trackEvent } = createMockedHandler();
+
+        await handler(createTransactionMethodRequest('signTransaction'));
+
+        expect(end).toHaveBeenCalledWith(providerErrors.unauthorized());
+        expect(trackEvent).not.toHaveBeenCalled();
+      });
+
+      it('does not emit the event when the request succeeds', async () => {
+        const {
+          handler,
+          end,
+          response,
+          handleNonEvmRequestForOrigin,
+          trackEvent,
+        } = createMockedHandler();
+        handleNonEvmRequestForOrigin.mockResolvedValue('0x00');
+
+        await handler(createTransactionMethodRequest());
+
+        expect(response).toStrictEqual({
+          jsonrpc: '2.0',
+          id: 1,
+          result: '0x00',
+        });
+        expect(end).toHaveBeenCalledWith();
+        expect(trackEvent).not.toHaveBeenCalled();
+      });
+
+      it('ends with the error when emitting the event fails', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const { handler, end, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+        trackEvent.mockImplementation(() => {
+          throw new Error('tracking failed');
+        });
+
+        await handler(createTransactionMethodRequest());
+
+        expect(end).toHaveBeenCalledWith(error);
+      });
     });
   });
 });

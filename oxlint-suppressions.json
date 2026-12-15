@@ -4141,9 +4141,6 @@
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-invokeMethod.ts": {
-    "id-denylist": {
-      "count": 1
-    },
     "typescript/explicit-function-return-type": {
       "count": 1
     }
