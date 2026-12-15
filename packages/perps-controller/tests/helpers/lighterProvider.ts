@@ -891,6 +891,10 @@ export function ownershipController(
     deferEligibilityCheck: true,
   });
   controller.activate(provider, mode);
+  // Isolate the ownership probe's transport calls from wallet-selection reads.
+  vi.spyOn(controller, 'refreshRegisteredVenueBalances').mockResolvedValue(
+    undefined,
+  );
   return { controller, host };
 }
 

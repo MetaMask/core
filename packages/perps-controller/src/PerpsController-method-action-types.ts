@@ -103,6 +103,19 @@ export type PerpsControllerGetExchangeAccountStatusAction = {
 };
 
 /**
+ * Refresh the venue balance and registration after a deposit or withdrawal
+ * settles, or retry a failed snapshot read.
+ *
+ * @param params - Explicit provider route.
+ * @returns Whether this refresh confirmed a fresh balance and registration,
+ * failed, or was superseded by a context change or newer update.
+ */
+export type PerpsControllerRefreshVenueAccountAction = {
+  type: `PerpsController:refreshVenueAccount`;
+  handler: PerpsController['refreshVenueAccount'];
+};
+
+/**
  * Report the venue a withdrawal will sign on, using the same provider
  * resolution and the same refusal as `withdraw`.
  *
@@ -610,6 +623,61 @@ export type PerpsControllerWithdrawAction = {
 export type PerpsControllerSubmitLighterTransferAction = {
   type: `PerpsController:submitLighterTransfer`;
   handler: PerpsController['submitLighterTransfer'];
+};
+
+/**
+ * Build the calls and collateral descriptor for a deposit.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerGetDepositDescriptorAction = {
+  type: `PerpsController:getDepositDescriptor`;
+  handler: PerpsController['getDepositDescriptor'];
+};
+
+/**
+ * Build the collateral descriptor for a withdrawal.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerGetWithdrawRequiredAssetAction = {
+  type: `PerpsController:getWithdrawRequiredAsset`;
+  handler: PerpsController['getWithdrawRequiredAsset'];
+};
+
+/**
+ * Update a deposit confirmation for a new amount.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerUpdateDepositAmountAction = {
+  type: `PerpsController:updateDepositAmount`;
+  handler: PerpsController['updateDepositAmount'];
+};
+
+/**
+ * Check whether a confirmation creates a venue account.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerIsDepositAccountCreationAction = {
+  type: `PerpsController:isDepositAccountCreation`;
+  handler: PerpsController['isDepositAccountCreation'];
+};
+
+/**
+ * Calculate the maximum deposit for the available collateral.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerGetMaxDepositAmountAction = {
+  type: `PerpsController:getMaxDepositAmount`;
+  handler: PerpsController['getMaxDepositAmount'];
 };
 
 /**
@@ -2027,6 +2095,7 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetActiveProviderAction
   | PerpsControllerGetAccountSupportAction
   | PerpsControllerGetExchangeAccountStatusAction
+  | PerpsControllerRefreshVenueAccountAction
   | PerpsControllerResolveWithdrawalRouteAction
   | PerpsControllerGetActiveProviderOrNullAction
   | PerpsControllerGetOrderCapabilitiesAction
@@ -2064,6 +2133,11 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetWithdrawalProgressAction
   | PerpsControllerWithdrawAction
   | PerpsControllerSubmitLighterTransferAction
+  | PerpsControllerGetDepositDescriptorAction
+  | PerpsControllerGetWithdrawRequiredAssetAction
+  | PerpsControllerUpdateDepositAmountAction
+  | PerpsControllerIsDepositAccountCreationAction
+  | PerpsControllerGetMaxDepositAmountAction
   | PerpsControllerGetPositionsAction
   | PerpsControllerGetOrderFillsAction
   | PerpsControllerGetPendingManualRecoveriesAction
