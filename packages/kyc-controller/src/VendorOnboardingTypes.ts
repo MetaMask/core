@@ -275,6 +275,11 @@ export type KycClientContext = {
    * kyc-api checks the accepted ids against that country's catalog.
    */
   country?: string;
+  /**
+   * ISO 8601 timestamp of when the user successfully submitted the SumSub flow
+   * on this device.
+   */
+  sumsubSubmittedAt?: string;
 };
 
 /** A step returned by kyc-api. See {@link KYC_STEPS}. */
