@@ -20,38 +20,18 @@ type SignTypedMessageDataV3V4 = {
 };
 
 /**
- * Normalizes the messageData for the eth_signTypedData
+ * Normalizes V3/V4 typed data, so that the values that are displayed and
+ * validated are the values that are signed (see
+ * `TypedDataUtils.normalizeTypedData`). `domain.chainId` and numbers that are
+ * not finite are kept as they were received (see {@link keepChainId} and
+ * {@link stringifyKeepingNonFiniteNumbers}).
  *
- * Callers must validate the typed data with `validateVerifyingContract` first.
- * This ensures that a `verifyingContract` that is rejected without
- * normalization is still rejected.
+ * Callers must check the typed data with `validateVerifyingContract` first.
  *
- * The `0X` prefix of `domain.verifyingContract` is replaced with `0x`. The
- * other values of the typed data are then replaced with the values that are
- * signed for them, as returned by `TypedDataUtils.normalizeTypedData`, so that
- * the values that are displayed and validated are the values that are signed.
- * `domain.chainId` is the exception: it is kept as it was sent, because the
- * chain ID checks of the clients and of `SignatureController` parse it
- * themselves, and normalizing it would change which chain IDs they accept.
- * Its encoding is the same in both formats, so the signature does not change.
- *
- * Typed data that is an object is always returned as a JSON string, as
- * `normalizeTypedMessageParams` of `SignatureController` does, so that the
- * typed data has the same representation whether or not a value is normalized.
- *
- * `JSON.parse` returns `Infinity` for numbers that are too large, such as
- * `1e400`, and `JSON.stringify` serializes them as `null`, which can change
- * whether the typed data can be signed. Typed data that was serialized before
- * normalization was added, because it is an object or has a
- * `domain.verifyingContract`, is still serialized with `JSON.stringify`. Other
- * typed data with a number that is not finite is serialized with
- * {@link stringifyKeepingNonFiniteNumbers}, so that the number is parsed as the
- * same value after normalization.
- *
- * @param messageData - The messageData to normalize.
+ * @param messageData - The typed data, as a JSON string or an object.
  * @param version - The version of the typed data.
- * @returns The normalized messageData as a JSON string, or the original
- * messageData if it is a string that is not changed or cannot be parsed.
+ * @returns The original string if nothing is normalized or it cannot be parsed,
+ * and a JSON string otherwise. Objects are always returned as a JSON string.
  */
 export function normalizeTypedMessage<MessageData extends Json>(
   messageData: MessageData,
@@ -125,7 +105,10 @@ export function parseTypedMessage(data: string): SignTypedMessageDataV3V4 {
 
 /**
  * Restores the `domain.chainId` of the original typed data in the normalized
- * typed data, as described in {@link normalizeTypedMessage}.
+ * typed data. The chain ID checks of the clients and of `SignatureController`
+ * parse `domain.chainId` themselves, so normalizing it would change which chain
+ * IDs they accept. Its encoding is the same in both formats, so the signature
+ * does not change.
  *
  * @param data - The original typed data.
  * @param normalizedData - The normalized typed data.
@@ -184,6 +167,14 @@ function hasNonFiniteNumber(value: unknown): boolean {
  * Serializes a parsed JSON value like `JSON.stringify`, except that numbers
  * that are not finite are serialized as `1e999` or `-1e999` instead of `null`.
  * `JSON.parse` parses these numbers as `Infinity` and `-Infinity` again.
+ *
+ * `JSON.parse` returns `Infinity` for numbers that are too large, such as
+ * `1e400`, and `JSON.stringify` serializes them as `null`, which can change
+ * whether the typed data can be signed. Typed data that was already serialized
+ * before normalization was added, because it is an object or has a
+ * `domain.verifyingContract`, is still serialized with `JSON.stringify`. Other
+ * typed data with a number that is not finite is serialized with this
+ * function, so that the number is parsed as the same value after normalization.
  *
  * @param value - The parsed JSON value.
  * @returns The JSON string.
