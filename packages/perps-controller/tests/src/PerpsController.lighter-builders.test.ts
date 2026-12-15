@@ -24,6 +24,7 @@ import {
 } from '../../src/index.js';
 import type {
   AccountState,
+  PerpsDepositDescriptor,
   PerpsEvmCall,
   PerpsActiveProviderMode,
   PerpsProvider,
@@ -350,15 +351,17 @@ describe('Lighter deposit builders', () => {
     });
     expect(creation.kind).toBe('accountCreation');
     expect(creation.chainId).toBe('eip155:11155111');
-    if (creation.kind === 'accountCreation') {
-      expect(creation.calls[0].to.toLowerCase()).toBe(
-        LIGHTER_BRIDGE_CONFIG.testnet.usdcContract.toLowerCase(),
-      );
-      expect(creation.calls[1].to.toLowerCase()).toBe(
-        LIGHTER_BRIDGE_CONFIG.testnet.bridgeContract.toLowerCase(),
-      );
-    }
-    expect(creation.requiredAsset?.address.toLowerCase()).toBe(
+    const narrowed = creation as Extract<
+      PerpsDepositDescriptor,
+      { kind: 'accountCreation' }
+    >;
+    expect(narrowed.calls[0].to.toLowerCase()).toBe(
+      LIGHTER_BRIDGE_CONFIG.testnet.usdcContract.toLowerCase(),
+    );
+    expect(narrowed.calls[1].to.toLowerCase()).toBe(
+      LIGHTER_BRIDGE_CONFIG.testnet.bridgeContract.toLowerCase(),
+    );
+    expect(narrowed.requiredAsset.address.toLowerCase()).toBe(
       LIGHTER_BRIDGE_CONFIG.testnet.usdcContract.toLowerCase(),
     );
 
@@ -369,9 +372,9 @@ describe('Lighter deposit builders', () => {
       accountExists: true,
     });
     expect(existing.chainId).toBe('eip155:11155111');
-    expect(existing.requiredAsset?.assetId).toBe(
-      LIGHTER_BRIDGE_CONFIG.testnet.assetId,
-    );
+    expect(existing.requiredAsset).toMatchObject({
+      assetId: LIGHTER_BRIDGE_CONFIG.testnet.assetId,
+    });
 
     const withdraw = controller.getWithdrawRequiredAsset({
       providerId,

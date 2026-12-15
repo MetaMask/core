@@ -3320,6 +3320,8 @@ export class LighterProvider implements PerpsProvider {
    * The bridge deployment the confirmation descriptors describe: this
    * provider's own network. Testnet settles against the venue's live
    * Sepolia deployment (see `LIGHTER_BRIDGE_CONFIG`).
+   *
+   * @returns The bridge config for this provider's network.
    */
   get #confirmationBridgeConfig(): (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG] {
     return this.#bridgeConfig;
