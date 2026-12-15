@@ -126,6 +126,7 @@ describe('aggregated account and destructive-operation discovery', () => {
         availableProviders: ['hyperliquid'],
         unavailableProviders: ['lighter'],
       },
+      'lighter',
     );
     expect(clientInstance.getAccountByIndex).not.toHaveBeenCalled();
     unsubscribe();

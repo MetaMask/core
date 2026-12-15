@@ -722,6 +722,7 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(callback).toHaveBeenLastCalledWith(
         expect.objectContaining({ totalBalance: '250' }),
         expect.objectContaining({ unavailableProviders: ['hyperliquid'] }),
+        'lighter',
       );
       stopAggregate();
       stopOriginal();

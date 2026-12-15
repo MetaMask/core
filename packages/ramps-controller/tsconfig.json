@@ -8,6 +8,12 @@
       "path": "../base-controller"
     },
     {
+      "path": "../base-data-service"
+    },
+    {
+      "path": "../controller-utils"
+    },
+    {
       "path": "../messenger"
     },
     {
@@ -17,13 +23,7 @@
       "path": "../remote-feature-flag-controller"
     },
     {
-      "path": "../controller-utils"
-    },
-    {
-      "path": "../utils"
-    },
-    {
-      "path": "../base-data-service"
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

@@ -1,13 +1,13 @@
-import type { HardenedBIP32Node } from '@metamask/key-tree';
-import { SLIP10Node } from '@metamask/key-tree';
 import {
-  assert,
   bytesToHex,
   concatBytes,
   createDataView,
   hexToBytes,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import type { HardenedBIP32Node } from '@metamask/key-tree';
+import { SLIP10Node } from '@metamask/key-tree';
+import { assert } from '@metamask/type-utils';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';

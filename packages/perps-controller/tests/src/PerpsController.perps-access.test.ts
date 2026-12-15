@@ -96,6 +96,16 @@ class FakeLighterProvider {
   disconnect = vi.fn().mockResolvedValue({ success: true });
 
   getPositions = vi.fn().mockResolvedValue([]);
+
+  getAccountState = vi.fn().mockResolvedValue({
+    totalBalance: '25',
+    spendableBalance: '25',
+    unrealizedPnl: '0',
+    marginUsed: '0',
+    returnOnEquity: '0',
+    withdrawableBalance: '25',
+    exchangeAccountStatus: { registered: true, accountIndex: 5 },
+  });
 }
 
 const deferred = (): {
@@ -609,10 +619,22 @@ describe('PerpsController perps access', () => {
       );
     });
 
-    it('removes Lighter when the answer expires in a blocked region', async () => {
-      controller = createController(true);
+    it('removes the Lighter venue and its confirmed state after access expires in a blocked region', async () => {
+      controller = createController(true, {
+        ...getDefaultPerpsControllerState(),
+        activeProvider: 'hyperliquid',
+      });
       await controller.init();
       expect(controller.getProviders().has('lighter')).toBe(true);
+      expect(
+        await controller.refreshVenueAccount({ providerId: 'lighter' }),
+      ).toMatchObject({ status: 'ready' });
+      expect(controller.state.perpsBalances.lighter?.withdrawableBalance).toBe(
+        '25',
+      );
+      expect(controller.state.exchangeAccountStatuses.lighter?.status).toBe(
+        'ready',
+      );
 
       geolocation = 'US';
       vi.setSystemTime(Date.now() + ALLOWED.ttlSeconds * 1000);
@@ -620,10 +642,13 @@ describe('PerpsController perps access', () => {
       await controller.refreshEligibility();
       await settle();
 
-      await vi.waitFor(() =>
-        expect(controller.getProviders().has('lighter')).toBe(false),
-      );
+      await vi.waitFor(() => {
+        expect(controller.getProviders().has('lighter')).toBe(false);
+        expect(controller.state.initializationState).toBe('initialized');
+      });
       expect(controller.state.isEligible).toBe(false);
+      expect(controller.state.perpsBalances.lighter).toBeUndefined();
+      expect(controller.state.exchangeAccountStatuses.lighter).toBeUndefined();
     });
 
     it('starts view-only without a cache until the answer arrives', () => {

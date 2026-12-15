@@ -140,6 +140,14 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.depositValidation.assetIdRequired',
     defaultMessage: 'AssetId is required for deposit validation',
   },
+  [PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID]: {
+    key: 'perps.errors.depositValidation.amountInvalid',
+    defaultMessage: 'Enter a valid deposit amount.',
+  },
+  [PERPS_ERROR_CODES.DEPOSIT_INVALID_CALLDATA]: {
+    key: 'perps.errors.depositValidation.invalidConfirmation',
+    defaultMessage: 'Start a new deposit to continue.',
+  },
   [PERPS_ERROR_CODES.DEPOSIT_AMOUNT_REQUIRED]: {
     key: 'perps.errors.depositValidation.amountRequired',
     defaultMessage: 'Amount is required and must be greater than 0',
