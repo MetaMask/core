@@ -54,12 +54,7 @@ const validateParams = <
     case ChainId.STELLAR:
       return txs.every((tx) => typeof tx === 'string' || isStellarTrade(tx));
     case ChainId.XRPL:
-      return params.quoteResponses.every(
-        ({ trade, approval, resetApproval }) =>
-          isXrplTrade(trade) &&
-          approval === undefined &&
-          resetApproval === undefined,
-      );
+      return txs.every(isXrplTrade);
     case ChainId.TRON:
       return txs.every(isTronTrade);
     default:
