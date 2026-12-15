@@ -47,7 +47,6 @@ import {
   PERFORMANCE_CONFIG,
   PERPS_CONSTANTS,
   PROVIDER_CONFIG,
-  SUBSCRIPTION_CLOID_CONFIG,
   TP_SL_CONFIG,
   WITHDRAWAL_CONSTANTS,
 } from '../constants/perpsConfig.js';
@@ -66,7 +65,6 @@ import {
   getAgentAccountKey,
   isAgentSignerUnavailableError,
 } from '../services/agentSigner.js';
-import { hasErrorInCauseChain } from '../services/causeChain.js';
 import { DexDiscoveryCacheManager } from '../services/DexDiscoveryCacheManager.js';
 import {
   HyperLiquidClientService,
@@ -82,8 +80,6 @@ import {
 } from '../services/TradingReadinessCache.js';
 import type {
   FrontendOrder,
-  OrderType as HyperLiquidOrderType,
-  OrderProcessingStatus,
   SDKOrderParams,
   MetaResponse,
   HyperLiquidAbstractionMode,
@@ -105,15 +101,11 @@ import type {
   CancelOrderResult,
   CancelOrdersResult,
   ChaseOrder,
-  WaitingChaseSettled,
-  ChaseOrderMaxDistanceReached,
-  ChaseOrderStatus,
   CandleData,
   ClosePositionParams,
   ClosePositionsParams,
   ClosePositionsResult,
   CrossLiquidationEstimate,
-  CrossMarginSummary,
   DepositParams,
   DisconnectResult,
   EditOrderParams,
@@ -145,7 +137,6 @@ import type {
   PerpsAgentSigner,
   PerpsPlatformDependencies,
   PerpsProvider,
-  PerpsProviderType,
   PerpsScalePriceLadder,
   LiquidationPriceParams,
   LiveDataConfig,
@@ -162,9 +153,7 @@ import type {
   ScaleOrderChild,
   PerpsMarketData,
   DirectProviderOrderCapabilities,
-  DirectProviderScalePriceLadderUnavailableReason,
   Position,
-  PositionTriggerOrder,
   PublicTrade,
   ReadyToTradeResult,
   SubscribeAccountParams,
@@ -184,11 +173,8 @@ import type {
   TransferBetweenDexsParams,
   TransferBetweenDexsResult,
   TwapOrder,
-  TwapOrderFill,
-  TwapOrderStatus,
   UpdateMarginParams,
   UpdatePositionTPSLParams,
-  PositionTPSLLeg,
   ReplacePositionTPSLLegParams,
   UserHistoryItem,
   WithdrawParams,
@@ -207,7 +193,7 @@ import type {
   SubscribeTradingAgentValidityParams,
 } from '../types/index.js';
 import type { PerpsControllerMessengerBase } from '../types/messenger.js';
-import type { OrderType, StrategyOrderType } from '../types/perps-types.js';
+import type { StrategyOrderType } from '../types/perps-types.js';
 import type {
   ExtendedAssetMeta,
   ExtendedPerpDex,
@@ -255,14 +241,12 @@ import {
   adaptMarketFromSDK,
   adaptOrderFromSDK,
   adaptPositionFromSDK,
-  adaptPositionTriggerOrderFromSDK,
   adaptPublicTradesFromHyperLiquid,
   adaptTpslLinkageToGrouping,
   buildAssetMapping,
   buildHyperLiquidFillId,
   formatHyperLiquidPrice,
   formatHyperLiquidSize,
-  HYPERLIQUID_SCALE_CLOID_MARKER,
   HYPERLIQUID_ZERO_HASH,
   parseAssetName,
   readScaleGroupId,
@@ -290,7 +274,6 @@ import {
   validateOrderParams,
   validateWithdrawalParams,
 } from '../utils/hyperLiquidValidation.js';
-import type { StrategyOrderValidationParams } from '../utils/hyperLiquidValidation.js';
 import { generatePerpsId } from '../utils/idUtils.js';
 import { calculateMaxRemovableMargin } from '../utils/marginAdjustment.js';
 import { transformMarketData } from '../utils/marketDataTransform.js';
@@ -334,1537 +317,152 @@ import {
   markSubscriptionCloid,
   quantizeBuilderFeeTenthsBps,
 } from '../utils/subscriptionFeeWaiver.js';
-// getStreamManagerInstance removed: use this.#deps.streamManager instead
-
-const HISTORICAL_ORDER_TYPE_BY_DETAILED_TYPE = {
-  [DETAILED_ORDER_TYPES.LIMIT]: 'limit',
-  [DETAILED_ORDER_TYPES.MARKET]: 'market',
-  [DETAILED_ORDER_TYPES.STOP_LIMIT]: 'limit',
-  [DETAILED_ORDER_TYPES.STOP_MARKET]: 'market',
-  [DETAILED_ORDER_TYPES.TAKE_PROFIT_LIMIT]: 'limit',
-  [DETAILED_ORDER_TYPES.TAKE_PROFIT_MARKET]: 'market',
-  [DETAILED_ORDER_TYPES.TWAP_SLICE]: 'market',
-  [DETAILED_ORDER_TYPES.VAULT_CLOSE]: 'market',
-  [DETAILED_ORDER_TYPES.SPOT_DUST_CONVERSION]: 'market',
-} as const satisfies Record<HyperLiquidOrderType, Order['orderType']>;
-
-const HISTORICAL_ORDER_STATUS_BY_SDK_STATUS = {
-  open: 'open',
-  filled: 'filled',
-  triggered: 'triggered',
-  canceled: 'canceled',
-  marginCanceled: 'canceled',
-  vaultWithdrawalCanceled: 'canceled',
-  openInterestCapCanceled: 'canceled',
-  selfTradeCanceled: 'canceled',
-  reduceOnlyCanceled: 'canceled',
-  siblingFilledCanceled: 'canceled',
-  delistedCanceled: 'canceled',
-  liquidatedCanceled: 'canceled',
-  outcomeSettledCanceled: 'canceled',
-  scheduledCancel: 'canceled',
-  internalCancel: 'canceled',
-  reduceOnlyRejected: 'canceled',
-  rejected: 'rejected',
-  tickRejected: 'rejected',
-  minTradeNtlRejected: 'rejected',
-  perpMarginRejected: 'rejected',
-  badAloPxRejected: 'rejected',
-  iocCancelRejected: 'rejected',
-  badTriggerPxRejected: 'rejected',
-  marketOrderNoLiquidityRejected: 'rejected',
-  positionIncreaseAtOpenInterestCapRejected: 'rejected',
-  positionFlipAtOpenInterestCapRejected: 'rejected',
-  tooAggressiveAtOpenInterestCapRejected: 'rejected',
-  openInterestIncreaseRejected: 'rejected',
-  insufficientSpotBalanceRejected: 'rejected',
-  oracleRejected: 'rejected',
-  perpMaxPositionRejected: 'rejected',
-  tooManyOpenOrdersRejected: 'rejected',
-} as const satisfies Record<OrderProcessingStatus, Order['status']>;
-
-/**
- * Type guard to check if a status is an object (not a string literal like "waitingForFill")
- * The SDK returns status as a union of object types and string literals.
- *
- * @param status - The current status.
- * @returns The result of the operation.
- */
-const isStatusObject = (status: unknown): status is Record<string, unknown> =>
-  typeof status === 'object' && status !== null;
-
-/**
- * Allocate an unmarked order identity, optionally checking for reuse within a batch.
- *
- * @param allocated - IDs already allocated for protection replacement or restoration.
- * @returns A unique client ID with the subscription layout and no fee flag.
- */
-const createUnmarkedCloid = (allocated?: Set<string>): Hex => {
-  const unmarkedFlags = 0;
-  const flags = unmarkedFlags.toString(16).padStart(2, '0');
-  const entropy = uuidv4()
-    .replace(/-/gu, '')
-    .slice(0, SUBSCRIPTION_CLOID_CONFIG.EntropyHexLength);
-  const cloid: Hex = `0x${SUBSCRIPTION_CLOID_CONFIG.ProgramId}${flags}${entropy}`;
-  if (allocated?.has(cloid)) {
-    throw new Error('Duplicate TP/SL client order identity');
-  }
-  allocated?.add(cloid);
-  return cloid;
-};
-
-type ScaleBulkOrderResponse = {
-  status: 'ok';
-  response: {
-    type: 'order';
-    data: { statuses: unknown[] };
-  };
-};
-
-type ScaleBulkOrderStatus =
-  | { kind: 'accepted'; state: 'resting'; orderId: string }
-  | {
-      kind: 'accepted';
-      state: 'filled';
-      orderId: string;
-      averagePrice: string;
-      filledSize: string;
-    }
-  | { kind: 'accepted'; state: 'waitingForFill' | 'waitingForTrigger' }
-  | { kind: 'error'; error: string };
-
-/**
- * Parse every status the HyperLiquid bulk order API can return for a Scale
- * rung. Unknown or malformed statuses are not exchange rejections.
- *
- * @param status - One status from a bulk order response.
- * @returns The classified status, or undefined when it is malformed.
- */
-const parseScaleBulkOrderStatus = (
-  status: unknown,
-): ScaleBulkOrderStatus | undefined => {
-  if (status === 'waitingForFill' || status === 'waitingForTrigger') {
-    return { kind: 'accepted', state: status };
-  }
-
-  if (!isStatusObject(status) || Object.keys(status).length !== 1) {
-    return undefined;
-  }
-
-  if (hasProperty(status, 'error')) {
-    return typeof status.error === 'string'
-      ? { kind: 'error', error: status.error }
-      : undefined;
-  }
-
-  if (hasProperty(status, 'resting')) {
-    const order = status.resting;
-    if (
-      isStatusObject(order) &&
-      typeof order.oid === 'number' &&
-      Number.isSafeInteger(order.oid) &&
-      order.oid >= 0
-    ) {
-      return {
-        kind: 'accepted',
-        state: 'resting',
-        orderId: order.oid.toString(),
-      };
-    }
-  }
-
-  if (hasProperty(status, 'filled')) {
-    const order = status.filled;
-    if (
-      isStatusObject(order) &&
-      typeof order.oid === 'number' &&
-      Number.isSafeInteger(order.oid) &&
-      order.oid >= 0 &&
-      typeof order.avgPx === 'string' &&
-      new BigNumber(order.avgPx).isFinite() &&
-      new BigNumber(order.avgPx).gt(0) &&
-      typeof order.totalSz === 'string' &&
-      new BigNumber(order.totalSz).isFinite() &&
-      new BigNumber(order.totalSz).gt(0)
-    ) {
-      return {
-        kind: 'accepted',
-        state: 'filled',
-        orderId: order.oid.toString(),
-        averagePrice: order.avgPx,
-        filledSize: order.totalSz,
-      };
-    }
-  }
-
-  return undefined;
-};
-
-/**
- * Recover a structurally valid bulk order response that the pinned SDK wraps
- * in an `ApiRequestError`.
- *
- * @param error - The SDK error thrown by `ExchangeClient.order`.
- * @param expectedStatusCount - Number of Scale rungs submitted.
- * @returns The complete bulk order response, or undefined for any other error.
- */
-const getScaleBulkOrderResponseFromError = (
-  error: unknown,
-  expectedStatusCount: number,
-): ScaleBulkOrderResponse | undefined => {
-  if (
-    !(error instanceof HyperliquidError) ||
-    error.name !== 'ApiRequestError' ||
-    !hasProperty(error, 'response')
-  ) {
-    return undefined;
-  }
-
-  const result = error.response;
-  if (!isStatusObject(result) || result.status !== 'ok') {
-    return undefined;
-  }
-
-  const { response } = result;
-  if (!isStatusObject(response) || response.type !== 'order') {
-    return undefined;
-  }
-
-  const { data } = response;
-  if (!isStatusObject(data)) {
-    return undefined;
-  }
-
-  const { statuses } = data;
-  if (!Array.isArray(statuses) || statuses.length !== expectedStatusCount) {
-    return undefined;
-  }
-
-  return result as ScaleBulkOrderResponse;
-};
-
-/**
- * Read a complete cancel response from an SDK `ApiRequestError`.
- *
- * The SDK throws when any cancel entry is an error, including the benign
- * already-gone response that confirms an order is no longer live.
- *
- * @param error - Error thrown by an exchange cancel method.
- * @param expectedStatusCount - Number of cancel requests submitted.
- * @returns The per-request statuses, or undefined for another error shape.
- */
-const getCancelStatusesFromError = (
-  error: unknown,
-  expectedStatusCount: number,
-): unknown[] | undefined => {
-  if (
-    !(error instanceof HyperliquidError) ||
-    error.name !== 'ApiRequestError' ||
-    !hasProperty(error, 'response')
-  ) {
-    return undefined;
-  }
-
-  const result = error.response;
-  if (!isStatusObject(result) || result.status !== 'ok') {
-    return undefined;
-  }
-  const { response } = result;
-  if (
-    !isStatusObject(response) ||
-    response.type !== 'cancel' ||
-    !isStatusObject(response.data) ||
-    !Array.isArray(response.data.statuses) ||
-    response.data.statuses.length !== expectedStatusCount
-  ) {
-    return undefined;
-  }
-
-  return response.data.statuses;
-};
-
-// The address in HyperLiquid's "User or API Wallet 0x... does not exist."
-const UNKNOWN_WALLET_ADDRESS_PATTERN = /user or api wallet (0x[0-9a-f]{40})/iu;
-
-// The account in HyperLiquid's "Must deposit before performing actions.
-// User: 0x...", which names the main account, not the signer.
-const MUST_DEPOSIT_USER_PATTERN =
-  /must deposit before performing actions\. user: (0x[0-9a-f]{40})/iu;
-
-// Builder fee approval refusals the venue repeats whoever signs, such as a
-// builder without funds: signing the approval again cannot help.
-const BUILDER_FEE_REFUSALS = ['builder has insufficient balance'];
-
-// An agent's L1 signature: the account and network it signed for.
-type AgentSignature = {
-  key: string;
-  account: PerpsAgentAccount;
-  agentAddress: Hex;
-  // The provider lifecycle generation of the wallet that made it.
-  generation?: number;
-  // Whether the venue still lists the agent, asked at most once per
-  // signature (see #findRevokedAgent).
-  approvalCheck?: Promise<boolean>;
-};
-
-// What a wallet adapter, and so the exchange client signing through it, was
-// created for: its network and provider lifecycle generation. It holds the
-// agent signatures it made that the venue has not answered yet, keyed by
-// getSignatureKey.
-type WalletBinding = {
-  isTestnet: boolean;
-  generation: number;
-  unansweredSignatures: Map<string, AgentSignature>;
-};
-
-/**
- * The venue answer an SDK error carries.
- *
- * @param error - The caught error.
- * @returns The answer, or undefined.
- */
-function getVenueAnswer(error: unknown): unknown {
-  return isStatusObject(error) && hasProperty(error, 'response')
-    ? error.response
-    : undefined;
-}
-
-/**
- * A rejection the venue reported in a status entry, carrying the answer it
- * came in, like the error the SDK throws.
- *
- * @param message - The status entry's error.
- * @param answer - The venue answer with the entry.
- * @returns The error.
- */
-function createStatusError(message: string, answer: unknown): Error {
-  return Object.assign(new Error(message), { response: answer });
-}
-
-/**
- * The key a signature is recognized by in an exchange request: its r value,
- * which the SDK sends as is.
- *
- * @param signature - The signature, or its r value.
- * @returns The key.
- */
-function getSignatureKey(signature: string): string {
-  return signature.slice(0, 66).toLowerCase();
-}
-
-/**
- * The venue's refusal of a builder fee approval that signing again cannot
- * fix.
- *
- * @param error - The approval error.
- * @returns The venue's message, or undefined for another error.
- */
-function getBuilderFeeRefusal(error: unknown): string | undefined {
-  const { message } = ensureError(error, 'HyperLiquidProvider.builderFee');
-  const lower = message.toLowerCase();
-  return BUILDER_FEE_REFUSALS.some((refusal) => lower.includes(refusal))
-    ? message
-    : undefined;
-}
-
-/**
- * Retryable child refusals other than a confirmed post-only would-cross
- * rejection, which retries without bound (see `isPostOnlyWouldCrossError`).
- * The would-cross venue phrase itself is owned by the error mappings in
- * `errorUtils.ts`; it must not be listed here too.
- */
-const RETRYABLE_CHASE_PLACEMENT_MARKERS = ['price too far from oracle'];
-
-const CHASE_ORDER_STATUS_RETRY_COUNT = 2;
-const CHASE_ORDER_STATUS_RETRY_DELAY_MS = 100;
-const CHASE_ORDER_STATUS_UNAVAILABLE = 'status_unavailable';
-
-class ChaseOrderStatusUnavailableError extends Error {
-  constructor() {
-    super('Chase order status unavailable');
-    this.name = 'ChaseOrderStatusUnavailableError';
-  }
-}
-
-const isRetryableChasePlacementError = (error: unknown): boolean => {
-  const message = ensureError(
-    error,
-    'HyperLiquidProvider.startChaseSession',
-  ).message.toLowerCase();
-  return RETRYABLE_CHASE_PLACEMENT_MARKERS.some((marker) =>
-    message.includes(marker),
-  );
-};
-
-/**
- * A confirmed post-only would-cross refusal: the venue answered the child
- * submission itself and rejected it outright, so nothing rested on that
- * attempt. This is the one refusal a chase may retry without bound: the
- * session stays active and the next eligible cycle reprices the unfilled
- * amount from the latest book. A network timeout is never a rejection.
- *
- * @param error - The caught submission failure.
- * @returns True when the venue confirmed the order would have matched.
- */
-const isPostOnlyWouldCrossError = (error: unknown): boolean =>
-  normalizeHyperLiquidError(error).errorCode ===
-  PERPS_ERROR_CODES.ORDER_POST_ONLY_WOULD_CROSS;
-
-/**
- * What happened to one order a cancel was asked to remove.
- *
- * `Cancelled` and `Gone` both mean nothing of it is resting, which is all a
- * caller asked for; only `Refused` leaves an order behind.
- */
-const enum CancelChildOutcome {
-  Cancelled = 'cancelled',
-  Gone = 'gone',
-  Refused = 'refused',
-}
-
-const enum HyperLiquidTwapLifecycleStatus {
-  Activated = 'activated',
-  Failed = 'error',
-  Finished = 'finished',
-  Stopped = 'stopped',
-  Terminated = 'terminated',
-  WaitingForTrigger = 'waitingForTrigger',
-}
-
-const enum PerpsTwapLifecycleStatus {
-  Active = 'active',
-  Canceled = 'canceled',
-  Completed = 'completed',
-  CompletedUnderfilled = 'completed_underfilled',
-  Failed = 'failed',
-}
-
-type SdkHyperLiquidTwapHistoryEntry = Awaited<
-  ReturnType<InfoClient['twapHistory']>
->[number];
-
-type HyperLiquidTwapNonFailureLifecycleStatus =
-  | `${HyperLiquidTwapLifecycleStatus.Activated}`
-  | `${HyperLiquidTwapLifecycleStatus.Finished}`
-  | `${HyperLiquidTwapLifecycleStatus.Stopped}`
-  | `${HyperLiquidTwapLifecycleStatus.Terminated}`
-  | `${HyperLiquidTwapLifecycleStatus.WaitingForTrigger}`;
-
-type HyperLiquidTwapFailureLifecycleStatus =
-  `${HyperLiquidTwapLifecycleStatus.Failed}`;
-
-type HyperLiquidTwapHistoryEntry = Omit<
-  SdkHyperLiquidTwapHistoryEntry,
-  'status'
-> & {
-  status:
-    | {
-        status: HyperLiquidTwapNonFailureLifecycleStatus;
-      }
-    | {
-        status: HyperLiquidTwapFailureLifecycleStatus;
-        description: string;
-      };
-};
-
-type HyperLiquidTwapSliceFillEntry = Awaited<
-  ReturnType<InfoClient['userTwapSliceFills']>
->[number];
-
-type ExchangeCancelRequest = { a: number; o: number };
-
-type ExchangeCancelByCloidRequest = { asset: number; cloid: Hex };
-
-type CancelOrderBatchOutcome = {
-  remainingOrderIds: number[];
-  cancelledOrderIds: number[];
-  responseComplete: boolean;
-  // KEYRING_LOCKED when the signer could not sign the request. The venue
-  // reports it per entry, so entries it did cancel still count as cancelled.
-  signerFailure?: Error;
-};
-
-type OrderPlacementOutcome = {
-  orderId: string;
-  state: 'resting' | 'filled';
-};
-
-type TpslOrderPlacementOutcome = {
-  orderId?: string;
-  state: 'resting' | 'filled' | 'waitingForTrigger' | 'rejected' | 'unknown';
-};
-
-type RestorableTpslOrder = {
-  orderId: number;
-  order: SDKOrderParams;
-  chargesMetamaskBuilderFee: boolean;
-};
-
-type TpslProtectionRestorationOutcome = {
-  restoredOrderIds: string[];
-  success: boolean;
-};
-
-/** Restricts a TP/SL write to one leg and chooses how that leg fills. */
-type PositionTpslLegScope = {
-  leg: PositionTPSLLeg;
-  limitPrice?: string;
-  maxSlippageBps?: number;
-};
-
-type BuilderFeeSetupContext = {
-  network: 'testnet' | 'mainnet';
-  userAddress: string;
-  builderAddress: string;
-};
-
-type AccountSupportContext = {
-  lifecycleGeneration: number;
-  network: 'testnet' | 'mainnet';
-  userAddress: string;
-};
-
-type TradingActionContext = {
-  accountContext: AccountSupportContext;
-  builderFeeSetupContext?: BuilderFeeSetupContext;
-};
-
-type BuilderFeeTradingActionContext = TradingActionContext & {
-  builderFeeSetupContext: BuilderFeeSetupContext;
-};
-
-/**
- * Classify one entry of a cancel response.
- *
- * @param status - A single status from the exchange's cancel response.
- * @returns Whether the order was cancelled, was already gone, or still rests.
- */
-const classifyCancelStatus = (status: unknown): CancelChildOutcome => {
-  if (status === 'success') {
-    return CancelChildOutcome.Cancelled;
-  }
-
-  const message =
-    isStatusObject(status) && typeof status.error === 'string'
-      ? status.error
-      : '';
-
-  return normalizeHyperLiquidError(message).errorCode ===
-    PERPS_ERROR_CODES.ORDER_NO_LONGER_OPEN
-    ? CancelChildOutcome.Gone
-    : CancelChildOutcome.Refused;
-};
-
-/**
- * Read the best price on one side of the book, discounting the chase's own
- * order.
- *
- * A chase rests one tick inside the spread, so its own order *is* the best
- * price on its side. Reading the raw book would therefore see the chase's own
- * quote every tick, conclude the touch has not moved, and never re-price —
- * masking exactly the adverse moves the strategy exists to follow. Levels this
- * provider occupies are netted down by what it holds there, and are skipped
- * entirely when nothing else is left on them.
- *
- * "Own" means *every* chase this provider is running on that side, not just the
- * one asking. Two chases on the same side each netting only themselves would
- * read the other as the external touch and improve on it, then improve on the
- * improvement — walking each other toward the opposite side of an unchanged
- * market.
- *
- * The sizes must be what the orders still have resting, not what they were
- * placed for: an order netted at its original size subtracts more than it
- * occupies, which can hide external liquidity sharing the level.
- *
- * Prices are matched by value, not text: an order submitted at "74676" sits on
- * the level the book prints as "74676.0".
- *
- * @param levels - One side of the book, best-first.
- * @param ownByPrice - This provider's own resting size at each numeric price.
- * @returns The best price other participants are showing, or null.
- */
-const readBestExternalPrice = (
-  levels: { px: string; sz: string }[] | undefined,
-  ownByPrice: Map<number, number>,
-): number | null => {
-  for (const level of levels ?? []) {
-    const price = parseFloat(level.px);
-    if (!Number.isFinite(price) || price <= 0) {
-      continue;
-    }
-
-    const size = parseFloat(level.sz) - (ownByPrice.get(price) ?? 0);
-    if (size > 0) {
-      return price;
-    }
-  }
-
-  return null;
-};
-
-/**
- * Narrow order params down to their strategy fields.
- *
- * Both validation entry points forward exactly this group, so a field added to
- * `StrategyOrderValidationParams` reaches both of them or neither.
- *
- * @param params - Order parameters.
- * @returns The strategy fields, as validation takes them.
- */
-const pickStrategyParams = (
-  params: OrderParams,
-): StrategyOrderValidationParams => ({
-  twapDuration: params.twapDuration,
-  twapRandomize: params.twapRandomize,
-  scaleMinPrice: params.scaleMinPrice,
-  scaleMaxPrice: params.scaleMaxPrice,
-  scaleNumOrders: params.scaleNumOrders,
-  scaleSkew: params.scaleSkew,
-  chaseIntervalMs: params.chaseIntervalMs,
-  chaseMaxDurationMs: params.chaseMaxDurationMs,
-  chaseMaxRepricings: params.chaseMaxRepricings,
-  chaseMaxDistanceBps: params.chaseMaxDistanceBps,
-});
-
-/**
- * Check a strategy placement's notional against the minimum the venue will
- * actually apply to it.
- *
- * The per-order minimum is charged against each order the venue receives, and a
- * strategy placement does not send one order:
- *
- * A `twap` is a single instruction the venue slices itself, so it is bounded by
- * the venue's own documented minimum for a TWAP rather than by the per-order
- * minimum that `validateOrder` has already applied.
- *
- * `scale` is deliberately absent. Its rungs are the orders the venue charges
- * the minimum against, and their sizes come from flooring onto the asset's size
- * grid with the remainder landing on the first rung — none of which is knowable
- * without `szDecimals`, which this check does not have. Every approximation
- * available here is unsound in one direction or the other, and the one that was
- * here rejected ladders whose submitted rungs all cleared the minimum.
- * `#buildScaleLadder` applies the exact per-rung check against the real grid
- * sizes, and it runs before anything is signed, so nothing is lost by leaving
- * the question to it.
- *
- * `chase` is absent too: it rests one order at a time, so the per-order minimum
- * the caller has already been checked against is the right bound.
- *
- * @param params - Notional parameters.
- * @param params.orderType - The order placement type.
- * @param params.orderValueUSD - Total notional of the placement, in USD.
- * @returns Validation result with isValid flag and optional error message.
- */
-const validateStrategyNotional = (params: {
-  orderType?: OrderType;
-  orderValueUSD: number;
-}): { isValid: boolean; error?: string } => {
-  const { orderType, orderValueUSD } = params;
-
-  if (orderType === 'twap') {
-    return orderValueUSD < HYPERLIQUID_TWAP_LIMITS.MinNotionalUsd
-      ? {
-          isValid: false,
-          error: PERPS_ERROR_CODES.ORDER_TWAP_NOTIONAL_TOO_SMALL,
-        }
-      : { isValid: true };
-  }
-
-  return { isValid: true };
-};
-
-// Helper method parameter interfaces (module-level for class-dependent methods only)
-type GetAssetInfoParams = {
-  symbol: string;
-  dexName: string | null;
-};
-
-type DexFetchFailureStep = 'metaAndAssetCtxs' | 'allMids';
-
-type DexFetchResult = {
-  dex: string | null;
-  meta: MetaResponse | null;
-  assetCtxs: PerpsAssetCtx[];
-  allMids: Record<string, string>;
-  success: boolean;
-  failedStep?: DexFetchFailureStep;
-  errorMessage?: string;
-};
-
-type DexQueryResult<TResult> = {
-  dex: string | null;
-  data: TResult;
-};
-
-type DexQueryResponse<TResult> = {
-  results: DexQueryResult<TResult>[];
-  failedDexs: { dex: string | null; error: Error }[];
-};
-
-type CachedMarketDataSnapshot = {
-  data: PerpsMarketData[];
-  timestamp: number;
-  contributingDexs: string[];
-  failedDexs: string[];
-};
-
-type GetAssetInfoResult = {
-  assetInfo: MetaResponse['universe'][number];
-  currentPrice: number;
-  meta: MetaResponse;
-};
-
-type PrepareAssetForTradingParams = {
-  symbol: string;
-  assetId: number;
-  leverage?: number;
-  marginMode?: OrderParams['marginMode'];
-  accountContext: AccountSupportContext;
-};
-
-type Hip3TransferInfo = {
-  amount: number;
-  sourceDex: string;
-};
-
-/** Why a Cross estimate is unavailable. */
-type CrossLiquidationUnavailable = Extract<
-  CrossLiquidationEstimate,
-  { status: 'unavailable' }
->;
-
-const crossLiquidationUnavailable = (
-  reason: CrossLiquidationUnavailable['reason'],
-): CrossLiquidationUnavailable => ({ status: 'unavailable', reason });
-
-/** Cross inputs for an order, from the live streams or a venue read. */
-type CrossMarginContext = {
-  status: 'ok';
-  summary: CrossMarginSummary | undefined;
-  spotCollateral: string | undefined;
-  /** The account's open position in the market, if any. */
-  position: Position | undefined;
-  /** Standard HIP-3 DEX only: the DEX's withdrawable balance. */
-  withdrawable?: number;
-};
-
-type Hip3TransferContext = {
-  accountContext: AccountSupportContext;
-  dexName: string;
-  transferInfo: Hip3TransferInfo;
-};
-
-type TwapOrderScope = {
-  network: 'testnet' | 'mainnet';
-  userAddress: string;
-  orderId: string;
-};
-
-type TwapAccountScope = Pick<TwapOrderScope, 'network' | 'userAddress'>;
-
-type TrackedTwapOrder = {
-  symbol: string;
-  hip3Transfer?: Hip3TransferContext;
-  rebalancePromise?: Promise<boolean>;
-};
-
-type ChaseTerminalStatus =
-  | typeof CHASE_ORDER_STATUS.Filled
-  | typeof CHASE_ORDER_STATUS.Canceled
-  | typeof CHASE_ORDER_STATUS.Failed;
-
-type ChaseOrderRemainder = {
-  remainingSize: string | null;
-  terminalStatus: ChaseTerminalStatus | null;
-};
-
-/**
- * @param status - Venue lifecycle state.
- * @param remaining - Size still unfilled.
- * @returns The terminal status (if known) and unfilled size.
- */
-function getChaseRemainder(
-  status: OrderProcessingStatus,
-  remaining: string,
-): ChaseOrderRemainder {
-  const remainingSize = parseFloat(remaining) > 0 ? remaining : null;
-  switch (status) {
-    case 'open':
-    case 'triggered':
-      return { remainingSize, terminalStatus: null };
-    case 'filled':
-      return {
-        remainingSize: null,
-        terminalStatus: CHASE_ORDER_STATUS.Filled,
-      };
-    case 'canceled':
-      return remainingSize === null
-        ? {
-            remainingSize: null,
-            terminalStatus: CHASE_ORDER_STATUS.Filled,
-          }
-        : {
-            remainingSize,
-            terminalStatus: CHASE_ORDER_STATUS.Canceled,
-          };
-    default:
-      return {
-        remainingSize,
-        terminalStatus: CHASE_ORDER_STATUS.Failed,
-      };
-  }
-}
-
-type ChaseTerminalResolution = {
-  remainingSize: string | null;
-  status: ChaseTerminalStatus;
-};
-
-type ChaseRestingOrder = {
-  orderId: string;
-  /** Numeric, so it matches the book level whichever way that prints it. */
-  price: number;
-  size: string;
-};
-
-type OrderCapabilitiesMarketCacheEntry = Readonly<{
-  markets: MarketInfo[];
-  freshAt: number;
-}>;
-
-type AdaptTwapOrderParams = {
-  historyEntry: HyperLiquidTwapHistoryEntry;
-  sliceFills: HyperLiquidTwapSliceFillEntry[];
-  now: number;
-};
-
-type ChaseOrderMaxDistanceReachedHandler = (
-  event: ChaseOrderMaxDistanceReached,
-) => void;
-
-type WaitingChaseSettledHandler = (event: WaitingChaseSettled) => void;
-
-type HyperLiquidProviderOptions = {
-  isTestnet?: boolean;
-  // The controller can replace this provider without mutating its client mode.
-  getCurrentIsTestnet?: () => boolean;
-  hip3Enabled?: boolean;
-  allowlistMarkets?: string[];
-  blocklistMarkets?: string[];
-  priceDeviationLimit?: number;
-  useUnifiedAccount?: boolean;
-  platformDependencies: PerpsPlatformDependencies;
-  messenger: PerpsControllerMessengerBase;
-  initialAssetMapping?: [string, number][];
-  builderAddressTestnet?: string;
-  builderAddressMainnet?: string;
-  subscriptionBuilderAddressTestnet?: string;
-  subscriptionBuilderAddressMainnet?: string;
-  onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
-  /**
-   * Called once when a waiting Chase first rests, ends without resting, or
-   * is discarded during teardown before its submission can be confirmed.
-   */
-  onWaitingChaseSettled?: WaitingChaseSettledHandler;
-  getAgentSigner?: HyperLiquidCredentials['getAgentSigner'];
-  // Whether an account can sign with an agent at all; without it, any
-  // `getAgentSigner` counts as one.
-  hasAgentSource?: (account: PerpsAgentAccount) => boolean;
-  // Told when the venue rejects a resolved agent (revoked or expired).
-  onAgentRejected?: HyperLiquidCredentials['onAgentRejected'];
-};
-
-/** One `subscribeToTradingAgentValidity` reader. */
-type AgentValiditySubscriber = {
-  /** The account and agent of the last read, once known. */
-  account?: PerpsAgentAccount;
-  agentAddress?: Hex;
-  /** Read the validity again. */
-  refresh: () => void;
-  /** Report a venue rejection of the agent. */
-  reject: (agentAddress: Hex) => void;
-};
-
-type HandleHip3PreOrderParams = {
-  accountContext: AccountSupportContext;
-  dexName: string;
-  symbol: string;
-  orderPrice: number;
-  positionSize: number;
-  leverage: number;
-  isBuy: boolean;
-  maxLeverage: number;
-};
-
-type HandleHip3PreOrderResult = {
-  transferInfo: Hip3TransferInfo | null;
-};
-
-type LeverageWriteLedger = {
-  totalStarts: number;
-  startsBySetting: Map<string, number>;
-};
-
-type InFlightLeverageWrite = {
-  promise: Promise<void>;
-  settingKey: string;
-  hadConflictingOverlap: boolean;
-};
-
-type OrderLeverageGuard = {
-  symbol: string;
-  assetId: number;
-  leverage: number;
-  marginMode: MarginMode;
-  accountContext: AccountSupportContext;
-  otherSettingWriteCount: number;
-  appliedLocally: boolean;
-  isStillValidSync: () => boolean;
-};
-
-/**
- * Internal signal thrown at the transport dispatch boundary when an order's
- * leverage guard is invalidated before `transport.request`. Refusing dispatch
- * releases the SDK's per-wallet execution semaphore so the caller can safely
- * send `updateLeverage` and re-sign the order outside the lock.
- */
-class OrderLeverageInvalidatedError extends Error {
-  constructor(symbol: string) {
-    super(`Order leverage invalidated before order dispatch for ${symbol}`);
-    this.name = 'OrderLeverageInvalidatedError';
-  }
-}
-
-type SubmitOrderWithRollbackParams = {
-  orders: SDKOrderParams[];
-  grouping: 'na' | 'normalTpsl' | 'positionTpsl';
-  isHip3Order: boolean;
-  dexName: string | null;
-  transferInfo: Hip3TransferInfo | null;
-  symbol: string;
-  assetId: number;
-  chargesMetamaskBuilderFee: boolean;
-  accountContext: AccountSupportContext;
-  builderFeeSetupContext?: BuilderFeeSetupContext;
-  leverageGuard?: OrderLeverageGuard;
-};
-
-type BuilderOrderContext = { b: string; f: number };
-
-type HandleOrderErrorParams = {
-  error: unknown;
-  symbol: string;
-  orderType: OrderType;
-  isBuy: boolean;
-  reportFailure: boolean;
-};
-
-type GetOrFetchPriceParams = {
-  symbol: string;
-  dexName: string | null;
-};
-
-/**
- * What every strategy placement needs before it can talk to the exchange.
- *
- * The single-order path derives the same values inline; strategy placements
- * share them through `#prepareStrategyPlacement` so the three of them cannot
- * drift apart on validation, readiness, or leverage.
- */
-type StrategyPlacementContext = {
-  accountContext: AccountSupportContext;
-  assetId: number;
-  szDecimals: number;
-  formattedSize: string;
-  builder?: BuilderOrderContext;
-  dexName: string | null;
-  network: 'testnet' | 'mainnet';
-  transferInfo: Hip3TransferInfo | null;
-  userAddress: string;
-  /** The validated ladder a scale placement submits; absent for other types. */
-  ladder?: ScaleLadder;
-  /** Leverage guard from `#prepareAssetForTrading`, re-verified at dispatch. */
-  leverageGuard?: OrderLeverageGuard;
-};
-
-/**
- * A scale placement's rungs, exactly as they will be submitted.
- *
- * Built and checked before anything is signed, so the sizes and prices the
- * venue sees are the ones the minimums were applied to.
- */
-type ScaleLadder = {
-  prices: string[];
-  sizes: string[];
-};
-
-type ScaleOrderIdentity = {
-  groupId: string;
-  clientOrderIds: Hex[];
-};
-
-/**
- * A scale ladder's children, held so the group can be cancelled as one.
- *
- * The group can be rebuilt from open orders because each rung carries the
- * same recoverable group identity in its venue client-order ID.
- */
-type ScaleOrderGroup = {
-  symbol: string;
-  orderIds: string[];
-  clientOrderIds: Hex[];
-};
-
-/**
- * Create one recoverable identity for a Scale ladder and one venue CLOID per
- * rung. HyperLiquid requires every CLOID to be unique, so the last byte holds
- * the rung index while the preceding 15 bytes identify the shared group.
- *
- * The byte right after the Scale marker is reserved for the subscription flag
- * byte and is always zeroed here. Random entropy in that position would set the
- * `fee_reduction_applied` bit roughly half the time, so an unmarked ladder would
- * decode downstream as a waived one.
- *
- * @param count - Number of ladder rungs.
- * @returns The public group handle and venue client order IDs.
- */
-const createScaleOrderIdentity = (count: number): ScaleOrderIdentity => {
-  const groupKey = `${HYPERLIQUID_SCALE_CLOID_MARKER}00${uuidv4()
-    .replace(/-/gu, '')
-    .slice(0, 20)}`;
-  const clientOrderIds = Array.from({ length: count }, (_, index) => {
-    const clientOrderId: Hex = `0x${groupKey}${index
-      .toString(16)
-      .padStart(2, '0')}`;
-    if (!isHexString(clientOrderId)) {
-      throw new Error('Failed to create Scale client order ID');
-    }
-    return clientOrderId;
-  });
-  return { groupId: `scale:${groupKey}`, clientOrderIds };
-};
-
-/**
- * Key for the account and network a chase belongs to.
- *
- * @param context - Account context the chase was placed under.
- * @returns The scope key.
- */
-const getChaseScope = (
-  context: Pick<AccountSupportContext, 'network' | 'userAddress'>,
-): string => `${context.network}:${context.userAddress.toLowerCase()}`;
-
-/** An account's fees as the venue answers. */
-type UserFeesResponse = Awaited<ReturnType<InfoClient['userFees']>>;
-
-/**
- * Delay before another read of a chase that could not be settled.
- *
- * @param followUps - Follow-ups so far.
- * @returns The delay in milliseconds.
- */
-const getChaseFollowUpDelay = (followUps: number): number =>
-  Math.min(
-    STREAM_RETRY_CONFIG.BaseDelayMs * 2 ** followUps,
-    STREAM_RETRY_CONFIG.MaxDelayMs,
-  );
-
-/**
- * A running chase: the order currently resting, and the loop re-pricing it.
- */
-type ChaseSession = {
-  accountContext: AccountSupportContext;
-  symbol: string;
-  assetId: number;
-  isBuy: boolean;
-  szDecimals: number;
-  reduceOnly: boolean;
-  /** Exchange ID of the order resting right now, or null once it is gone. */
-  orderId: string | null;
-  /** Previous child ID while a replacement is between cancel and rest. */
-  replacingOrderId: string | null;
-  /**
-   * Last child ID the caller saw while a refused replacement has not rested,
-   * so cancelling that ID still reaches this chase (and releases its handle if
-   * the chase has ended). Cleared once a replacement rests.
-   */
-  retryingOrderId: string | null;
-  /**
-   * Size the order resting right now was placed for.
-   *
-   * Shrinks as the chase re-prices: a child that partially filled before it was
-   * cancelled leaves less to chase, and re-placing the original size would
-   * execute more than the caller asked for.
-   */
-  size: string;
-  originalSize: string;
-  /**
-   * Settles when an in-flight replacement has finished resting (or failed).
-   * Null while no placement is in flight.
-   *
-   * `orderId` is null throughout placement. A first-rest watch must wait
-   * for the venue response before reporting that a stopped session never rested.
-   */
-  pendingReplacement: Promise<void> | null;
-  /** Price the resting order sits at. */
-  restingPrice: string;
-  arrivalPrice: string;
-  startedAt: number;
-  maxDistanceBps?: number;
-  intervalMs: number;
-  /** Last live remainder refresh used by client-facing snapshots. */
-  lastSnapshotSizeRefreshAt: number;
-  /** The venue pushed a change of the resting child since that refresh. */
-  isRemainderStale?: boolean;
-  /** Child the last refresh read; another one has not been read yet. */
-  refreshedOrderId?: string;
-  /**
-   * Builder fee this chase was quoted at, in tenths of a basis point.
-   *
-   * Captured when the session starts because the rewards discount it reflects
-   * is set around the caller's `placeOrder` and cleared as soon as that returns.
-   * A chase returns immediately, so every replacement runs after the clear and
-   * would otherwise be re-quoted at the undiscounted maximum.
-   */
-  builder?: BuilderOrderContext;
-  /**
-   * Whether this chase's orders carry the subscription cloid marking.
-   *
-   * Captured with {@link builder} and for the same reason: the fee resolution
-   * that decides it is live only around the caller's `placeOrder`, and a chase
-   * returns immediately, so every replacement runs after it is cleared. Without
-   * this a replacement would pay the discounted fee the session captured while
-   * shipping an unmarked cloid, and the fill could not be attributed.
-   */
-  marksSubscriptionCloid?: boolean;
-  /** Manual HIP-3 collateral retained while this session has venue exposure. */
-  hip3Transfer?: Hip3TransferContext;
-  /** Coalesces concurrent terminal cleanup reads for this session. */
-  hip3RebalancePromise?: Promise<boolean>;
-  /** Remove a canceled session once deferred collateral cleanup succeeds. */
-  removeAfterRebalance?: boolean;
-  /**
-   * Child the venue reported gone on cancel whose ending could not be read.
-   * A later read asks the venue again; until then the status stays unchanged.
-   */
-  unresolvedOrderId?: string;
-  /** Exact signed identity of a submission that may have landed without an acknowledgement. */
-  unresolvedSubmission?: { cloid: string; price: string };
-  /** Reads so far that left something of this session to settle. */
-  followUps?: number;
-  /** When the next such read may run. */
-  nextFollowUpAt?: number;
-  /** Absolute deadline, as a `Date.now()` stamp. */
-  deadline: number;
-  maxRepricings: number;
-  repricings: number;
-  /** Replacements the venue refused in a row since one last rested. */
-  replacementRefusals: number;
-  /**
-   * True while a refused replacement waits for the next tick: nothing rests,
-   * but the chase is still running.
-   */
-  replacementRetryDue: boolean;
-  /**
-   * True while the session's first child has never rested: confirmed
-   * would-cross refusals of the initial placement left it waiting for its
-   * next tick, which rests the full approved size. Cleared once a child
-   * rests, so that first rest is not counted as a repricing.
-   */
-  pendingInitialPlacement: boolean;
-  /** True once the session's settle push has been sent, whatever it said. */
-  settledReported: boolean;
-  /** Why this session stopped without a resting child, when the status alone
-   * would read as one that kept a child on the book. */
-  stopReason?: ChaseOrderStatus;
-  /** Cleared when the session stops; null while no tick is pending. */
-  timer: ReturnType<typeof setTimeout> | null;
-  /** False once the chase has stopped re-pricing, whatever the reason. */
-  active: boolean;
-  status: ChaseOrderStatus;
-};
-
-/**
- * Collect the order IDs of every TP/SL child carried by a parent order.
- *
- * HyperLiquid lists `normalTpsl` children both nested under their parent and as
- * top-level entries in `frontendOpenOrders`. Those children protect the pending
- * parent order rather than the position, so callers use this set to exclude them.
- *
- * @param orders - Raw frontend open orders for the account.
- * @returns The set of child order IDs.
- */
-function collectChildOrderIds(orders: FrontendOrder[]): Set<number> {
-  const childOrderIds = new Set<number>();
-
-  orders.forEach((order) => {
-    order.children?.forEach((child) => {
-      childOrderIds.add(child.oid);
-    });
-  });
-
-  return childOrderIds;
-}
-
-/**
- * Group orders by market, so a per-position pass does not rescan every order.
- *
- * @param orders - Raw frontend open orders across all DEXs.
- * @returns Orders keyed by market symbol.
- */
-function groupOrdersBySymbol(
-  orders: FrontendOrder[],
-): Map<string, FrontendOrder[]> {
-  const bySymbol = new Map<string, FrontendOrder[]>();
-
-  orders.forEach((order) => {
-    const existing = bySymbol.get(order.coin);
-    if (existing) {
-      existing.push(order);
-    } else {
-      bySymbol.set(order.coin, [order]);
-    }
-  });
-
-  return bySymbol;
-}
-
-/**
- * Build the trigger-order view of a position: position-bound TP/SL plus
- * standalone (partial) reduce-only triggers on the same market, de-duplicated by
- * order ID and excluding children of pending parent orders.
- *
- * @param params - Collection parameters.
- * @param params.orders - Raw frontend open orders across all DEXs.
- * @param params.position - Position the triggers are attached to.
- * @param params.childOrderIds - Order IDs that belong to a pending parent order.
- * @returns The take profit and stop loss trigger orders for the position.
- */
-function collectPositionTriggerOrders(params: {
-  orders: FrontendOrder[];
-  position: Position;
-  childOrderIds: Set<number>;
-}): {
-  takeProfitOrders: PositionTriggerOrder[];
-  stopLossOrders: PositionTriggerOrder[];
-  takeProfitPrice?: string;
-  stopLossPrice?: string;
-} {
-  const { orders, position, childOrderIds } = params;
-
-  const byOrderId = new Map<string, PositionTriggerOrder>();
-  let takeProfitPrice: string | undefined;
-  let stopLossPrice: string | undefined;
-
-  orders.forEach((rawOrder) => {
-    if (
-      rawOrder.isTrigger &&
-      rawOrder.reduceOnly &&
-      rawOrder.isPositionTpsl === Boolean(TP_SL_CONFIG.UsePositionBoundTpsl)
-    ) {
-      if (rawOrder.orderType.includes('Take Profit')) {
-        takeProfitPrice = rawOrder.triggerPx;
-      } else if (rawOrder.orderType.includes('Stop')) {
-        stopLossPrice = rawOrder.triggerPx;
-      }
-    }
-
-    rawOrder.children?.forEach((childOrder) => {
-      if (
-        !childOrder.isTrigger ||
-        !childOrder.reduceOnly ||
-        childOrder.isPositionTpsl !== Boolean(TP_SL_CONFIG.UsePositionBoundTpsl)
-      ) {
-        return;
-      }
-      if (childOrder.orderType.includes('Take Profit')) {
-        takeProfitPrice = childOrder.triggerPx;
-      } else if (childOrder.orderType.includes('Stop')) {
-        stopLossPrice = childOrder.triggerPx;
-      }
-    });
-
-    if (
-      rawOrder.coin !== position.symbol ||
-      !rawOrder.isTrigger ||
-      !rawOrder.reduceOnly ||
-      childOrderIds.has(rawOrder.oid)
-    ) {
-      return;
-    }
-
-    const triggerOrder = adaptPositionTriggerOrderFromSDK({
-      rawOrder,
-      positionSize: position.size,
-      entryPrice: position.entryPrice,
-    });
-
-    if (triggerOrder && !byOrderId.has(triggerOrder.orderId)) {
-      byOrderId.set(triggerOrder.orderId, triggerOrder);
-    }
-  });
-
-  const triggerOrders = Array.from(byOrderId.values());
-  const takeProfitOrders = triggerOrders.filter(
-    (order) => order.direction === 'take_profit',
-  );
-  const stopLossOrders = triggerOrders.filter(
-    (order) => order.direction !== 'take_profit',
-  );
-
-  const takeProfitSummaryPrice = resolvePositionTriggerSummaryPrice({
-    triggerOrders: takeProfitOrders,
-    scannedPrice: takeProfitPrice,
-  });
-  const stopLossSummaryPrice = resolvePositionTriggerSummaryPrice({
-    triggerOrders: stopLossOrders,
-    scannedPrice: stopLossPrice,
-  });
-
-  return {
-    takeProfitOrders,
-    stopLossOrders,
-    ...(takeProfitSummaryPrice && { takeProfitPrice: takeProfitSummaryPrice }),
-    ...(stopLossSummaryPrice && { stopLossPrice: stopLossSummaryPrice }),
-  };
-}
-
-type HyperLiquidOrderFeeContext =
-  | Readonly<OrderParams>
-  | Readonly<FeeCalculationParams>;
-
-type HyperLiquidOrderFeePolicy = Readonly<{
-  chargesMetamaskBuilderFee: boolean;
-}>;
-
-const MAX_API_FEE_RATE = 1;
-const MAX_API_FEE_DISCOUNT = 1;
-
-/**
- * Fee applicability by canonical order type.
- *
- * The configuration type makes this map exhaustive, so a new order type cannot
- * inherit a builder-fee policy accidentally. HyperLiquid's dedicated TWAP
- * action has no builder field. Every other standalone placement uses an order
- * action that can carry one builder context. This policy is deliberately not a
- * constructor or order input. A future backend policy must be resolved inside
- * the provider from its trusted source rather than accepted from a client.
- */
-const HYPERLIQUID_ORDER_FEE_CONFIG = {
-  market: { chargesMetamaskBuilderFee: true },
-  limit: { chargesMetamaskBuilderFee: true },
-  stop_market: { chargesMetamaskBuilderFee: true },
-  stop_limit: { chargesMetamaskBuilderFee: true },
-  take_profit_market: { chargesMetamaskBuilderFee: true },
-  take_profit_limit: { chargesMetamaskBuilderFee: true },
-  twap: { chargesMetamaskBuilderFee: false },
-  scale: { chargesMetamaskBuilderFee: true },
-  chase: { chargesMetamaskBuilderFee: true },
-} satisfies Record<OrderType, HyperLiquidOrderFeePolicy>;
-
-const MILLISECONDS_PER_MINUTE = 60_000;
-const MILLISECONDS_PER_SECOND = 1_000;
-
-/**
- * How long #ensureReady waits before running the unified-account setup again
- * after its lookup failed on the WebSocket transport. A socket that exhausted
- * its reconnect budget rejects every request until reconnect() or reinit, so
- * retrying on every #ensureReady entry only repeats the same failure.
- */
-const UNIFIED_ACCOUNT_TRANSPORT_RETRY_COOLDOWN_MS = MILLISECONDS_PER_MINUTE;
-
-/**
- * Fixed messages the SDK gives a `WebSocketRequestError` raised on the client
- * side of the socket. Error frames the server sends back for a request carry
- * the server's own text instead.
- */
-const WEBSOCKET_CLIENT_FAILURE_MESSAGES = [
-  'WebSocket connection permanently terminated',
-  'WebSocket connection closed',
-  'Request timed out after',
-  'Request aborted',
-  'Unknown error while making a WebSocket request',
-];
-
-/**
- * Whether the WebSocket transport, rather than the venue or the signer, failed
- * the request. The SDK raises `WebSocketRequestError` for client-side failures
- * (closed or terminated socket, timeout, abort), usually with the cause
- * attached, e.g. the `ReconnectingWebSocketError` (`RECONNECTION_LIMIT`,
- * `TERMINATED_BY_USER`) behind a terminated socket. It also uses
- * `WebSocketRequestError` for error frames the server sends back; those are
- * the venue's answer, have no cause and keep the server's text, so they are
- * not transport errors. The fixed messages cover client-side failures that
- * have no cause, including on engines that ignore `Error` `cause`.
- * `HyperLiquidSubscriptionService` keeps its own check for the same SDK errors
- * on the subscription paths.
- *
- * @param error - The caught error.
- * @returns True when the error, or one in its cause chain, is a WebSocket
- * transport error.
- */
-const isWebSocketTransportError = (error: unknown): boolean =>
-  hasErrorInCauseChain(
-    error,
-    (current) =>
-      current.name === 'ReconnectingWebSocketError' ||
-      (current.name === 'WebSocketRequestError' &&
-        (current.cause !== undefined ||
-          WEBSOCKET_CLIENT_FAILURE_MESSAGES.some((message) =>
-            current.message.startsWith(message),
-          ))),
-  );
-
-/**
- * Normalize the TWAP history timestamp documented in seconds while tolerating
- * an already-millisecond value from a future SDK response.
- *
- * @param timestamp - Venue timestamp in seconds or milliseconds.
- * @returns Timestamp in milliseconds.
- */
-const normalizeTwapHistoryTimestamp = (timestamp: number): number =>
-  timestamp < 1_000_000_000_000
-    ? timestamp * MILLISECONDS_PER_SECOND
-    : timestamp;
-
-const getTwapOrderScopeKey = (params: TwapOrderScope): string =>
-  `${params.network}:${params.userAddress.toLowerCase()}:${params.orderId}`;
-
-const resolveTwapOrderStatus = (
-  historyEntry: HyperLiquidTwapHistoryEntry,
-  executedSize: BigNumber,
-  totalSize: BigNumber,
-): TwapOrderStatus => {
-  switch (historyEntry.status.status) {
-    case HyperLiquidTwapLifecycleStatus.Activated:
-    case HyperLiquidTwapLifecycleStatus.WaitingForTrigger:
-      return PerpsTwapLifecycleStatus.Active;
-    case HyperLiquidTwapLifecycleStatus.Finished:
-      return executedSize.isLessThan(totalSize)
-        ? PerpsTwapLifecycleStatus.CompletedUnderfilled
-        : PerpsTwapLifecycleStatus.Completed;
-    case HyperLiquidTwapLifecycleStatus.Terminated:
-    case HyperLiquidTwapLifecycleStatus.Stopped:
-      return PerpsTwapLifecycleStatus.Canceled;
-    case HyperLiquidTwapLifecycleStatus.Failed:
-      return PerpsTwapLifecycleStatus.Failed;
-    default:
-      // A new venue status is not proof that a schedule stopped. Keep it
-      // non-terminal so collateral cannot be reclaimed from a live TWAP.
-      return PerpsTwapLifecycleStatus.Active;
-  }
-};
-
-/**
- * Whether a venue TWAP history entry can be read as a schedule: a safe,
- * non-negative `twapId` and finite sizes, notional and times. The stream
- * cache (`#adaptTwapOrder`) and the REST lock read both drop the rest, so
- * they agree on which schedules exist.
- *
- * @param entry - One venue TWAP history entry.
- * @returns True when the entry identifies a readable schedule.
- */
-const isReadableTwapHistoryEntry = (
-  entry: HyperLiquidTwapHistoryEntry,
-): entry is HyperLiquidTwapHistoryEntry & { twapId: number } => {
-  const { state, twapId } = entry;
-  return (
-    twapId !== undefined &&
-    Number.isSafeInteger(twapId) &&
-    twapId >= 0 &&
-    new BigNumber(state.sz).isFinite() &&
-    new BigNumber(state.executedSz).isFinite() &&
-    new BigNumber(state.executedNtl).isFinite() &&
-    Number.isFinite(state.timestamp) &&
-    Number.isFinite(entry.time) &&
-    Number.isFinite(state.minutes)
-  );
-};
-
-/**
- * Whether a raw `twapHistory` read shows a live schedule on a market. The
- * latest entry per schedule decides; waiting and unknown venue states count
- * as live. Native TWAP schedules are absent from frontendOpenOrders before a
- * slice rests or fills, so the history is the only REST source for them.
- *
- * @param history - The venue's TWAP history for one wallet.
- * @param symbol - Market symbol, including its DEX route when applicable.
- * @returns True when a schedule on that market has not terminated.
- */
-const hasActiveTwapInHistory = (
-  history: HyperLiquidTwapHistoryEntry[],
-  symbol: string,
-): boolean => {
-  const latestTwaps = new Map<
-    HyperLiquidTwapHistoryEntry['twapId'],
-    HyperLiquidTwapHistoryEntry
-  >();
-  for (const entry of history) {
-    if (entry.state.coin !== symbol || !isReadableTwapHistoryEntry(entry)) {
-      continue;
-    }
-    const previous = latestTwaps.get(entry.twapId);
-    if (
-      !previous ||
-      normalizeTwapHistoryTimestamp(entry.time) >=
-        normalizeTwapHistoryTimestamp(previous.time)
-    ) {
-      latestTwaps.set(entry.twapId, entry);
-    }
-  }
-  return [...latestTwaps.values()].some(
-    (entry) =>
-      resolveTwapOrderStatus(
-        entry,
-        new BigNumber(entry.state.executedSz),
-        new BigNumber(entry.state.sz),
-      ) === PerpsTwapLifecycleStatus.Active,
-  );
-};
-
-const adaptTwapOrderFill = (
-  entry: HyperLiquidTwapSliceFillEntry,
-): TwapOrderFill => ({
-  fillId: entry.fill.tid.toString(),
-  orderId: entry.fill.oid.toString(),
-  side: entry.fill.side === 'B' ? 'buy' : 'sell',
-  price: entry.fill.px,
-  size: entry.fill.sz,
-  fee: entry.fill.fee,
-  feeToken: entry.fill.feeToken,
-  ...(entry.fill.builderFee === undefined
-    ? {}
-    : { builderFee: entry.fill.builderFee }),
-  timestamp: entry.fill.time,
-  transactionHash: entry.fill.hash,
-});
-
-/**
- * Build a normalized readiness failure without exposing venue text.
- *
- * @param error - The failure that prevented trading readiness.
- * @returns A not-ready result with the public error contract.
- */
-function createNotReadyResult(error: unknown): ReadyToTradeResult {
-  const normalizedError = normalizeHyperLiquidError(error);
-  return {
-    ready: false,
-    error: normalizedError.message,
-    errorCode: normalizedError.errorCode,
-    ...(normalizedError.errorDetails === undefined
-      ? {}
-      : { errorDetails: normalizedError.errorDetails }),
-  };
-}
-
-/** Capability lookup result that carries resolved market metadata when ready. */
-type HyperLiquidOrderCapabilityMarket =
-  | Readonly<{ status: 'ready'; market: MarketInfo }>
-  | Readonly<{
-      status: 'unavailable';
-      providerId?: PerpsProviderType;
-      reason: DirectProviderScalePriceLadderUnavailableReason;
-    }>;
+import type {
+  HandleHip3PreOrderParams,
+  HandleHip3PreOrderResult,
+  Hip3TransferContext,
+  Hip3TransferInfo,
+} from './hyperliquid/collateral.js';
+import {
+  HYPERLIQUID_ORDER_FEE_CONFIG,
+  MAX_API_FEE_DISCOUNT,
+  MAX_API_FEE_RATE,
+  getBuilderFeeRefusal,
+} from './hyperliquid/fees.js';
+import type {
+  BuilderFeeSetupContext,
+  BuilderFeeTradingActionContext,
+  BuilderOrderContext,
+  HyperLiquidOrderFeeContext,
+  HyperLiquidOrderFeePolicy,
+  UserFeesResponse,
+} from './hyperliquid/fees.js';
+import type {
+  CachedMarketDataSnapshot,
+  DexFetchFailureStep,
+  DexFetchResult,
+  DexQueryResponse,
+  DexQueryResult,
+  GetAssetInfoParams,
+  GetAssetInfoResult,
+  GetOrFetchPriceParams,
+  HyperLiquidOrderCapabilityMarket,
+  OrderCapabilitiesMarketCacheEntry,
+} from './hyperliquid/markets.js';
+import {
+  CancelChildOutcome,
+  OrderLeverageInvalidatedError,
+  classifyCancelStatus,
+  getCancelStatusesFromError,
+} from './hyperliquid/orders.js';
+import type {
+  CancelOrderBatchOutcome,
+  ExchangeCancelByCloidRequest,
+  ExchangeCancelRequest,
+  HandleOrderErrorParams,
+  InFlightLeverageWrite,
+  LeverageWriteLedger,
+  OrderLeverageGuard,
+  OrderPlacementOutcome,
+  PrepareAssetForTradingParams,
+  SubmitOrderWithRollbackParams,
+} from './hyperliquid/orders.js';
+import {
+  UNIFIED_ACCOUNT_TRANSPORT_RETRY_COOLDOWN_MS,
+  createNotReadyResult,
+  isWebSocketTransportError,
+} from './hyperliquid/readiness.js';
+import {
+  HISTORICAL_ORDER_STATUS_BY_SDK_STATUS,
+  HISTORICAL_ORDER_TYPE_BY_DETAILED_TYPE,
+} from './hyperliquid/reads.js';
+import {
+  createStatusError,
+  getVenueAnswer,
+  isStatusObject,
+} from './hyperliquid/responses.js';
+import { crossLiquidationUnavailable } from './hyperliquid/risk.js';
+import type {
+  CrossLiquidationUnavailable,
+  CrossMarginContext,
+} from './hyperliquid/risk.js';
+import {
+  MUST_DEPOSIT_USER_PATTERN,
+  UNKNOWN_WALLET_ADDRESS_PATTERN,
+  getSignatureKey,
+} from './hyperliquid/session.js';
+import type {
+  AccountSupportContext,
+  AgentSignature,
+  AgentValiditySubscriber,
+  HyperLiquidProviderOptions,
+  TradingActionContext,
+  WalletBinding,
+} from './hyperliquid/session.js';
+import {
+  CHASE_ORDER_STATUS_RETRY_COUNT,
+  CHASE_ORDER_STATUS_RETRY_DELAY_MS,
+  CHASE_ORDER_STATUS_UNAVAILABLE,
+  ChaseOrderStatusUnavailableError,
+  getChaseFollowUpDelay,
+  getChaseRemainder,
+  getChaseScope,
+  isPostOnlyWouldCrossError,
+  isRetryableChasePlacementError,
+  readBestExternalPrice,
+} from './hyperliquid/strategies/chase.js';
+import type {
+  ChaseOrderMaxDistanceReachedHandler,
+  ChaseOrderRemainder,
+  ChaseRestingOrder,
+  ChaseSession,
+  ChaseTerminalResolution,
+  WaitingChaseSettledHandler,
+} from './hyperliquid/strategies/chase.js';
+import {
+  pickStrategyParams,
+  validateStrategyNotional,
+} from './hyperliquid/strategies/placement.js';
+import type { StrategyPlacementContext } from './hyperliquid/strategies/placement.js';
+import {
+  createScaleOrderIdentity,
+  getScaleBulkOrderResponseFromError,
+  parseScaleBulkOrderStatus,
+} from './hyperliquid/strategies/scale.js';
+import type {
+  ScaleBulkOrderResponse,
+  ScaleLadder,
+  ScaleOrderGroup,
+} from './hyperliquid/strategies/scale.js';
+import {
+  HyperLiquidTwapLifecycleStatus,
+  PerpsTwapLifecycleStatus,
+  adaptTwapOrderFill,
+  getTwapOrderScopeKey,
+  hasActiveTwapInHistory,
+  isReadableTwapHistoryEntry,
+  normalizeTwapHistoryTimestamp,
+  resolveTwapOrderStatus,
+} from './hyperliquid/strategies/twap.js';
+import type {
+  AdaptTwapOrderParams,
+  HyperLiquidTwapSliceFillEntry,
+  TrackedTwapOrder,
+  TwapAccountScope,
+} from './hyperliquid/strategies/twap.js';
+import { MILLISECONDS_PER_MINUTE } from './hyperliquid/time.js';
+import {
+  collectChildOrderIds,
+  collectPositionTriggerOrders,
+  createUnmarkedCloid,
+  groupOrdersBySymbol,
+} from './hyperliquid/tpsl.js';
+import type {
+  PositionTpslLegScope,
+  RestorableTpslOrder,
+  TpslOrderPlacementOutcome,
+  TpslProtectionRestorationOutcome,
+} from './hyperliquid/tpsl.js';
 
 /**
  * HyperLiquid provider implementation
@@ -17477,9 +16075,12 @@ export class HyperLiquidProvider implements PerpsProvider {
         return markets;
       }
 
-      // Ensure full initialization including asset mapping
-      // This is deduplicated - concurrent calls wait for the same promise
-      await this.#ensureReady();
+      // Only needs the clients and market metadata. #ensureReady() would also
+      // run the unified account setup, which re-checks the wallet over the
+      // network on every call while the wallet has no Hyperliquid account
+      // (~2 s).
+      await this.#ensureClientsInitialized();
+      this.#clientService.ensureInitialized();
 
       // Path 1: Symbol filtering - group by DEX and fetch in parallel
       if (params?.symbols && params.symbols.length > 0) {
