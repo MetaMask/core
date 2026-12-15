@@ -15,7 +15,7 @@ import {
   createValueLteTerms,
   hashDelegation,
 } from '@metamask/delegation-core';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 
 import type { MoneyAccountUpgradeControllerMessenger } from '../MoneyAccountUpgradeController.js';
 import { equalsIgnoreCase } from './delegation-matchers.js';

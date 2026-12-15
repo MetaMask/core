@@ -889,14 +889,14 @@ describe('AggregatedPerpsProvider', () => {
     const address = '0x1234567890abcdef1234567890abcdef12345678';
     mockLighterProvider.getExchangeAccountStatus = vi
       .fn()
-      .mockResolvedValue({ registered: true, accountIndex: 42 });
+      .mockResolvedValue({ accountIndex: 42, registered: true });
 
     await expect(
       aggregatedProvider.getExchangeAccountStatus({
         address,
         providerId: 'lighter',
       }),
-    ).resolves.toStrictEqual({ registered: true, accountIndex: 42 });
+    ).resolves.toStrictEqual({ accountIndex: 42, registered: true });
     expect(
       mockLighterProvider.getExchangeAccountStatus,
     ).toHaveBeenCalledExactlyOnceWith({

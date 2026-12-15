@@ -1,4 +1,4 @@
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { sha256 } from 'ethereum-cryptography/sha256';
 
 import { deleteFromTrie, insertToTrie, deepCopyPathTrie } from './PathTrie.js';

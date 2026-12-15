@@ -916,7 +916,7 @@ describe('PerpsController default provider', () => {
 
     it('forwards an explicit address to the named venue', async () => {
       const address = '0x1234567890abcdef1234567890abcdef12345678';
-      const status = { registered: true, accountIndex: 42 };
+      const status = { accountIndex: 42, registered: true };
       lighterProvider.getExchangeAccountStatus = vi
         .fn()
         .mockResolvedValue(status);

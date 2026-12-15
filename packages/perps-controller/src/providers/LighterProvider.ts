@@ -3364,7 +3364,7 @@ export class LighterProvider implements PerpsProvider {
     }
     this.#assertTradingAccount(master.accountType);
     this.#assertAccountOwnership(master, address.toLowerCase());
-    return { registered: true, accountIndex: master.index };
+    return { accountIndex: master.index, registered: true };
   }
 
   get #bridgeConfig(): (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG] {

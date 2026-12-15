@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Speed up `HyperLiquidProvider.getMarkets` for wallets without a Hyperliquid account: it no longer runs the unified account setup, whose wallet check was repeated over the network (about 2 s) on every call. Trading actions, `getAccountSupport` and `getMarketDataWithPrices` still run it. ([#12192](https://github.com/MetaMask/core/pull/12192))
 - Stop `PerpsController.init()` from waiting on in-flight standalone HyperLiquid reads: the standalone provider is now retired in the background, so provider creation and the streams gated on it no longer wait on slow startup preloads. ([#12185](https://github.com/MetaMask/core/pull/12185))
 - Discard a pending balance refresh when the same venue’s account stream fails before its first update. ([#12178](https://github.com/MetaMask/core/pull/12178))
 - Sign Lighter perps withdrawals with USDC asset ID 3 and route testnet withdrawals to Sepolia. ([#12178](https://github.com/MetaMask/core/pull/12178))

@@ -508,70 +508,7 @@ describe('Lighter exchange account status', () => {
     },
   );
 
-  it('looks up an explicit address without disturbing the active session or streams', async () => {
-    const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
-    const explicitMaster = {
-      ...ACCOUNT,
-      index: 77,
-      l1Address: explicitAddress.toLowerCase(),
-    };
-    const { provider, clientInstance, getUserAddressMock } = streamProvider();
-    const explicitPayload = {
-      subAccounts: [{ ...explicitMaster, index: 99 }, explicitMaster],
-    };
-    clientInstance.getAccountsByL1Address
-      .mockResolvedValueOnce({ subAccounts: [ACCOUNT] })
-      .mockResolvedValueOnce(explicitPayload)
-      .mockResolvedValueOnce(explicitPayload);
-
-    // Warm the active session cache and open its account stream first.
-    provider.subscribeToAccount({ callback: vi.fn() });
-    await tick();
-    const [socket] = StreamFakeWebSocket.instances;
-    socket.open();
-    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
-      registered: true,
-      accountIndex: ACCOUNT.index,
-    });
-
-    // Checking a different address queries that address directly even when
-    // the active account differs or is deselected.
-    expect(
-      await provider.getExchangeAccountStatus({
-        ...route,
-        address: explicitAddress,
-      }),
-    ).toStrictEqual({
-      registered: true,
-      accountIndex: 77,
-    });
-
-    getUserAddressMock.mockImplementation(() => {
-      throw new Error('no wallet');
-    });
-    expect(
-      await provider.getExchangeAccountStatus({
-        ...route,
-        address: explicitAddress,
-      }),
-    ).toStrictEqual({
-      registered: true,
-      accountIndex: 77,
-    });
-
-    // Active session's cached index remains untouched.
-    getUserAddressMock.mockReturnValue(ACCOUNT.l1Address);
-    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
-      registered: true,
-      accountIndex: ACCOUNT.index,
-    });
-    expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledWith(
-      explicitAddress,
-    );
-    await provider.disconnect();
-  });
-
-  it('leaves session binding, streams, and cached accountIndex untouched on different-address lookup when wallet switches or getUserAddress throws', async () => {
+  it('reads the explicit address’s master index without disturbing the session or stream when the wallet switches or is deselected', async () => {
     const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
     const switchedAddress = '0x9999999999999999999999999999999999999999';
     const explicitMaster = {
@@ -583,8 +520,10 @@ describe('Lighter exchange account status', () => {
     const { provider, clientInstance, getUserAddressMock } = streamProvider();
     clientInstance.getAccountsByL1Address
       .mockResolvedValueOnce({ subAccounts: [ACCOUNT] })
-      .mockResolvedValueOnce({ subAccounts: [explicitMaster] })
-      .mockResolvedValueOnce({ subAccounts: [explicitMaster] });
+      .mockResolvedValueOnce({
+        subAccounts: [{ ...explicitMaster, index: 99 }, explicitMaster],
+      })
+      .mockResolvedValueOnce({ subAccounts: [{ ...ACCOUNT, index: 88 }] });
 
     provider.subscribeToAccount({ callback: accountCallback });
     await tick();
@@ -592,8 +531,8 @@ describe('Lighter exchange account status', () => {
     const closeSpy = vi.spyOn(socket, 'close');
     socket.open();
     expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
-      registered: true,
       accountIndex: ACCOUNT.index,
+      registered: true,
     });
     accountCallback.mockClear();
 
@@ -604,8 +543,8 @@ describe('Lighter exchange account status', () => {
         address: explicitAddress,
       }),
     ).toStrictEqual({
-      registered: true,
       accountIndex: 77,
+      registered: true,
     });
     expect(accountCallback).not.toHaveBeenCalled();
     expect(closeSpy).not.toHaveBeenCalled();
@@ -618,11 +557,11 @@ describe('Lighter exchange account status', () => {
     expect(
       await provider.getExchangeAccountStatus({
         ...route,
-        address: explicitAddress,
+        address: ACCOUNT.l1Address,
       }),
     ).toStrictEqual({
+      accountIndex: 88,
       registered: true,
-      accountIndex: 77,
     });
     expect(accountCallback).not.toHaveBeenCalled();
     expect(closeSpy).not.toHaveBeenCalled();
@@ -631,13 +570,14 @@ describe('Lighter exchange account status', () => {
 
     getUserAddressMock.mockReturnValue(ACCOUNT.l1Address);
     expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
-      registered: true,
       accountIndex: ACCOUNT.index,
+      registered: true,
     });
-    expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledTimes(3);
-    expect(clientInstance.getAccountsByL1Address).not.toHaveBeenCalledWith(
-      switchedAddress,
-    );
+    expect(clientInstance.getAccountsByL1Address.mock.calls).toStrictEqual([
+      [ACCOUNT.l1Address],
+      [explicitAddress],
+      [ACCOUNT.l1Address],
+    ]);
     await provider.disconnect();
   });
 
@@ -653,8 +593,8 @@ describe('Lighter exchange account status', () => {
         address: ACCOUNT.l1Address.toLowerCase(),
       }),
     ).toStrictEqual({
-      registered: true,
       accountIndex: ACCOUNT.index,
+      registered: true,
     });
     expect(
       await provider.getExchangeAccountStatus({
@@ -662,12 +602,12 @@ describe('Lighter exchange account status', () => {
         address: `0x${ACCOUNT.l1Address.slice(2).toUpperCase()}`,
       }),
     ).toStrictEqual({
-      registered: true,
       accountIndex: ACCOUNT.index,
+      registered: true,
     });
     expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
-      registered: true,
       accountIndex: ACCOUNT.index,
+      registered: true,
     });
     expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledTimes(1);
   });
@@ -681,8 +621,8 @@ describe('Lighter exchange account status', () => {
         address: ACCOUNT.l1Address.toLowerCase(),
       }),
     ).toStrictEqual({
-      registered: true,
       accountIndex: ACCOUNT.index,
+      registered: true,
     });
     expect(
       await provider.getExchangeAccountStatus({
@@ -690,8 +630,8 @@ describe('Lighter exchange account status', () => {
         address: ACCOUNT.l1Address,
       }),
     ).toStrictEqual({
-      registered: true,
       accountIndex: ACCOUNT.index,
+      registered: true,
     });
     expect(clientInstance.getAccountByIndex).toHaveBeenCalledExactlyOnceWith(
       ACCOUNT.index,
@@ -723,8 +663,8 @@ describe('Lighter exchange account status', () => {
     });
 
     expect(await statusPromise).toStrictEqual({
-      registered: true,
       accountIndex: 55,
+      registered: true,
     });
     expect(clientInstance.getAccountByIndex).not.toHaveBeenCalled();
     expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledWith(
@@ -750,8 +690,8 @@ describe('Lighter exchange account status', () => {
         .mockImplementationOnce(missing);
 
       expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
-        registered: true,
         accountIndex: ACCOUNT.index,
+        registered: true,
       });
       expect(
         await provider.getExchangeAccountStatus({
@@ -760,8 +700,8 @@ describe('Lighter exchange account status', () => {
         }),
       ).toStrictEqual({ registered: false });
       expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
-        registered: true,
         accountIndex: ACCOUNT.index,
+        registered: true,
       });
     },
   );

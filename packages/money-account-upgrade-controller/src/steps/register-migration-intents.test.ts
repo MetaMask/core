@@ -21,7 +21,7 @@ import type {
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

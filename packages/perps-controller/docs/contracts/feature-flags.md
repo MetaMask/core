@@ -28,7 +28,7 @@ Code: `src/types/platform.ts` `VersionGatedFeatureFlag`, `isVersionGatedFeatureF
 - Once a remote blocked-region list is applied, the fallback list never replaces it.
 - Core never reads the deprecated `perpsPerpTradingGeoBlockedCountries` (no `V2`).
 
-Code: `src/services/FeatureFlagConfigurationService.ts` `refreshHip3Config`, `refreshEligibility`, `setBlockedRegions`; `src/services/DexDiscoveryCacheManager.ts`; `src/constants/hyperLiquidConfig.ts` `MAINNET_HIP3_CONFIG`; `src/PerpsController.ts` `#isLighterProviderEnabled`, `#getMultiProviderModeEnabled`, `#migrateActiveProviderForMultiProviderIfNeeded`, `#refreshMultiProviderModeOnFeatureFlagChange`; `src/services/RewardsIntegrationService.ts` `#isSubscriptionFeeWaiverEnabled`; `src/constants/perpsConfig.ts` `SUBSCRIPTION_FEE_WAIVER_FLAG`; `src/providers/LighterProvider.ts` `#isLighterEnabled`, `#ensureMetaMaskTier`; `src/types/index.ts` `PerpsControllerConfig`
+Code: `src/services/FeatureFlagConfigurationService.ts` `refreshHip3Config`, `refreshEligibility`, `setBlockedRegions`; `src/services/DexDiscoveryCacheManager.ts`; `src/constants/hyperLiquidConfig.ts` `MAINNET_HIP3_CONFIG`; `src/PerpsController.ts` `#isLighterProviderEnabled`, `#getMultiProviderModeEnabled`, `#migrateActiveProviderForMultiProviderIfNeeded`, `#refreshMultiProviderModeOnFeatureFlagChange`; `src/services/RewardsIntegrationService.ts` `#isSubscriptionFeeWaiverEnabled`; `src/constants/perpsConfig.ts` `SUBSCRIPTION_FEE_WAIVER_FLAG`; `src/providers/LighterProvider.ts` `#isLighterEnabled`, `#ensureMetaMaskTier`; `src/types/controllerConfig.ts` `PerpsControllerConfig`
 
 ## Not read by Core
 
