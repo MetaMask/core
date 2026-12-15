@@ -2770,8 +2770,7 @@ export class PerpsController extends BaseController<
       return (
         this.#lifecycleGeneration === lifecycleGeneration &&
         this.state.activeProvider === 'hyperliquid' &&
-        (!capturedActiveProvider ||
-          this.activeProviderInstance === capturedActiveProvider) &&
+        this.activeProviderInstance === capturedActiveProvider &&
         this.state.isTestnet === isTestnet &&
         this.state.hip3ConfigVersion === hip3ConfigVersion &&
         currentAddress?.toLowerCase() === address.toLowerCase()

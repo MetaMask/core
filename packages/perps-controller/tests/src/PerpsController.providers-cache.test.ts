@@ -3567,6 +3567,28 @@ describe('PerpsController', () => {
       ).toStrictEqual(['main', 'xyz']);
     });
 
+    it('discards a standalone snapshot that settles after the active provider is set', async () => {
+      const deferred = createDeferredSnapshot();
+      preloadMockProvider.getUserDataSnapshot = vi
+        .fn()
+        .mockReturnValue(deferred.promise);
+
+      // Started before init: no active provider instance yet (standalone).
+      const standaloneRequest = preloadController.getUserDataSnapshot();
+
+      // Init finishes while the standalone request is still in flight.
+      preloadController.testMarkInitialized();
+      preloadController.testSetProviders(
+        new Map([['hyperliquid', preloadMockProvider]]),
+      );
+
+      deferred.resolve(createUserSnapshot());
+      await expect(standaloneRequest).rejects.toThrow('context changed');
+      expect(
+        preloadController.state.cachedUserDataByProvider['hyperliquid:mainnet'],
+      ).toBeUndefined();
+    });
+
     it('does not coalesce requests across provider instances', async () => {
       const deferred = createDeferredSnapshot();
       preloadMockProvider.getUserDataSnapshot = vi
