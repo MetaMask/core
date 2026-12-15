@@ -38,9 +38,9 @@ runs:
         #   the effect of merging. Used for regular pull requests and the first
         #   pull request in a stack.
         # - Pull request head: Used for the rest of the stack, as GitHub merges
-        #   those into the default branch rather than the previous pull
-        #   request's branch, so `HEAD` includes unrelated changes. Detected
-        #   by the first parent of `HEAD` not being on the base branch.
+        #   those into the previous pull request's merge commit rather than
+        #   the base branch, so `HEAD` includes unrelated changes. Detected by
+        #   the first parent of `HEAD` not being on the base branch.
         if [[ -z "$PR_HEAD_SHA" ]] || git merge-base --is-ancestor "HEAD^1" "refs/remotes/origin/$BASE_REF"; then
           HEAD_COMMIT=$(git rev-parse HEAD)
         else
