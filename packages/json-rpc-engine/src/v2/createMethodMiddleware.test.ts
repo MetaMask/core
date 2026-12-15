@@ -89,7 +89,6 @@ describe('createMethodMiddleware', () => {
 
     const middleware = createMethodMiddleware({
       handlers: { noDeps },
-      hooks: {},
     });
     const engine = JsonRpcEngineV2.create({ middleware: [middleware] });
 
@@ -106,7 +105,6 @@ describe('createMethodMiddleware', () => {
 
     const middleware = createMethodMiddleware({
       handlers: { failing },
-      hooks: {},
     });
     const engine = JsonRpcEngineV2.create({ middleware: [middleware] });
 
@@ -124,7 +122,6 @@ describe('createMethodMiddleware', () => {
     expect(() =>
       createMethodMiddleware({
         handlers: { getValueB },
-        hooks: {},
       }),
     ).toThrow('A messenger is required when a handler declares actionNames.');
   });
