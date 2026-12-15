@@ -89,11 +89,13 @@ const controllerMetadata: StateMetadata<AppReviewControllerState> = {
 const MESSENGER_EXPOSED_METHODS = [
   'recordTrigger',
   'recordBlocker',
-  'getEligiblePrompt',
+  'claimPromptSlot',
+  'releasePromptSlot',
   'recordPromptShown',
   'recordPromptOutcome',
   'recordCompetingPromptShown',
-  'canShowCompetingPrompt',
+  'claimCompetingPromptSlot',
+  'releaseCompetingPromptSlot',
 ] as const;
 
 const APP_REVIEW_SLOT_ID = Symbol('app_review_prompt');
@@ -227,15 +229,20 @@ export class AppReviewController extends BaseController<
   }
 
   /**
+   * Marks the review prompt as shown in the current session.
+   */
+  recordPromptShown(): void {
+    this.#activeSessionPrompt = APP_REVIEW_SLOT_ID;
+  }
+
+  /**
    * Evaluates eligibility without consuming `pendingTrigger` or persisted
    * counters, and claims the in-session slot when eligible.
    *
    * @param onboardingDate - Wallet onboarding timestamp, if known.
    * @returns The eligible prompt payload, or `null`.
    */
-  getEligiblePrompt(
-    onboardingDate?: number | null,
-  ): EligibleReviewPrompt | null {
+  claimPromptSlot(onboardingDate?: number | null): EligibleReviewPrompt | null {
     if (!this.#platform.isEnabled()) {
       return null;
     }
@@ -325,10 +332,13 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Marks the review prompt as shown in the current session.
+   * Releases the review prompt's in-session slot when the claim was not
+   * rendered, so competing prompts are not blocked for the rest of the session.
    */
-  recordPromptShown(): void {
-    this.#activeSessionPrompt = APP_REVIEW_SLOT_ID;
+  releasePromptSlot(): void {
+    if (this.#activeSessionPrompt === APP_REVIEW_SLOT_ID) {
+      this.#activeSessionPrompt = null;
+    }
   }
 
   /**
@@ -381,7 +391,7 @@ export class AppReviewController extends BaseController<
    * @param promptId - Identifier of the competing prompt.
    * @returns `true` if the competing prompt may show.
    */
-  canShowCompetingPrompt(promptId: string): boolean {
+  claimCompetingPromptSlot(promptId: string): boolean {
     const config = this.#competingPrompts.get(promptId);
     if (!config) {
       return true;
@@ -404,5 +414,17 @@ export class AppReviewController extends BaseController<
 
     this.#activeSessionPrompt = promptId;
     return true;
+  }
+
+  /**
+   * Releases a competing prompt's in-session slot when the claim was not
+   * rendered. No-op if another owner holds the slot.
+   *
+   * @param promptId - Identifier of the competing prompt.
+   */
+  releaseCompetingPromptSlot(promptId: string): void {
+    if (this.#activeSessionPrompt === promptId) {
+      this.#activeSessionPrompt = null;
+    }
   }
 }

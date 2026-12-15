@@ -266,7 +266,7 @@ describe('AppReviewController', () => {
     });
   });
 
-  describe('getEligiblePrompt', () => {
+  describe('claimPromptSlot', () => {
     it('returns eligible prompt without consuming pendingTrigger or incrementing shownCount', () => {
       const { controller } = createController();
 
@@ -279,7 +279,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'bridge-1',
       });
 
-      const prompt = controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE);
+      const prompt = controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE);
 
       expect(prompt).toStrictEqual({
         trigger: AppReviewTrigger.BridgeCompleted,
@@ -297,21 +297,21 @@ describe('AppReviewController', () => {
       const { controller } = createController(undefined, platform);
       recordTwoTriggers(controller);
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('treats missing onboardingDate as eligible', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
-      expect(controller.getEligiblePrompt(null)).not.toBeNull();
+      expect(controller.claimPromptSlot(null)).not.toBeNull();
     });
 
     it('returns null if onboarding was less than 2 days ago', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
-      expect(controller.getEligiblePrompt(BASE_TIME - DAY)).toBeNull();
+      expect(controller.claimPromptSlot(BASE_TIME - DAY)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
       expect(controller.state.shownCount).toBe(0);
     });
@@ -323,11 +323,11 @@ describe('AppReviewController', () => {
       const { controller } = createController(undefined, platform);
       recordTwoTriggers(controller);
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
 
       vi.mocked(platform.isNormalInstall).mockReturnValue(true);
       vi.mocked(platform.resolveStoreReviewInfo).mockReturnValue(null);
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('expires pendingTrigger after 24 hours', () => {
@@ -336,7 +336,7 @@ describe('AppReviewController', () => {
 
       advanceTime(DAY + SECOND);
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).toBeNull();
     });
 
@@ -348,7 +348,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-1',
       });
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
       expect(controller.state.shownCount).toBe(0);
     });
@@ -358,7 +358,7 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
@@ -369,7 +369,7 @@ describe('AppReviewController', () => {
       });
       advanceTime(HOUR);
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -378,7 +378,7 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
@@ -390,7 +390,7 @@ describe('AppReviewController', () => {
       });
 
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
     });
 
@@ -399,7 +399,7 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
@@ -410,7 +410,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-3',
       });
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
@@ -421,7 +421,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-4',
       });
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('returns null once maxShowings is reached', () => {
@@ -435,7 +435,7 @@ describe('AppReviewController', () => {
         },
       });
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -449,7 +449,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-3',
       });
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -468,7 +468,7 @@ describe('AppReviewController', () => {
       });
 
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
     });
 
@@ -476,7 +476,7 @@ describe('AppReviewController', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Rated);
@@ -486,14 +486,14 @@ describe('AppReviewController', () => {
         trigger: AppReviewTrigger.SendConfirmed,
         dedupeKey: 'tx-3',
       });
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('ignores unknown prompt outcomes', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
       controller.recordPromptShown();
 
@@ -507,7 +507,7 @@ describe('AppReviewController', () => {
 
     it('returns null when there is no pending trigger', () => {
       const { controller } = createController();
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
   });
 
@@ -520,7 +520,7 @@ describe('AppReviewController', () => {
 
       controller.recordPromptShown();
 
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(false);
       expect(controller.state.pendingTrigger).not.toBeNull();
       expect(controller.state.shownCount).toBe(0);
       expect(controller.state.lastShownAt).toBeNull();
@@ -565,7 +565,7 @@ describe('AppReviewController', () => {
 
       expect(controller.state.shownCount).toBe(1);
       expect(controller.state.dismissedCount).toBe(1);
-      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
+      expect(controller.claimCompetingPromptSlot('promoToast')).toBe(false);
     });
   });
 
@@ -574,10 +574,10 @@ describe('AppReviewController', () => {
       const { controller } = createController(undefined, undefined, {
         feedbackToast: {},
       });
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
     });
 
-    it('atomically blocks competing prompts once getEligiblePrompt claims the session slot and for the configured window after outcome', () => {
+    it('atomically blocks competing prompts once claimPromptSlot claims the session slot and for the configured window after outcome', () => {
       const { controller } = createController(undefined, undefined, {
         feedbackToast: {},
         promoToast: { mutualExclusionMs: 14 * DAY },
@@ -585,28 +585,28 @@ describe('AppReviewController', () => {
 
       recordTwoTriggers(controller);
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
 
       // Even before recordPromptShown is called, concurrent competing prompts are blocked.
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
-      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(false);
+      expect(controller.claimCompetingPromptSlot('promoToast')).toBe(false);
 
-      // Re-checking getEligiblePrompt (e.g. React StrictMode) still succeeds.
+      // Re-checking claimPromptSlot (e.g. React StrictMode) still succeeds.
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
 
       controller.recordPromptShown();
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(false);
 
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(false);
 
       // Default 7-day window elapses for feedbackToast, custom 14-day window still blocks promoToast.
       advanceTime(7 * DAY);
-      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+      expect(controller.claimCompetingPromptSlot('promoToast')).toBe(false);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
     });
 
     it('atomically blocks rating prompt and other registered prompts once a competing prompt claims the session slot', () => {
@@ -616,23 +616,67 @@ describe('AppReviewController', () => {
       });
       recordTwoTriggers(controller);
 
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
       // Re-checking the same prompt (e.g. React StrictMode) still succeeds.
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
 
       // Both the review prompt and other registered prompts are blocked in-session.
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
-      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimCompetingPromptSlot('promoToast')).toBe(false);
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
-    it('does not block competing prompts when getEligiblePrompt returns null', () => {
+    it('does not block competing prompts when claimPromptSlot returns null', () => {
       const { controller } = createController(undefined, undefined, {
         feedbackToast: {},
       });
 
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
-      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
+    });
+
+    it('releases the review prompt slot so competing prompts can claim it again', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
+      recordTwoTriggers(controller);
+
+      expect(
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(false);
+
+      controller.releasePromptSlot();
+
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
+    });
+
+    it('releases a competing prompt slot so the review prompt can claim it again', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
+      recordTwoTriggers(controller);
+
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
+      controller.releaseCompetingPromptSlot('feedbackToast');
+
+      expect(
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+    });
+
+    it('ignores release calls from a non-owner', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
+      recordTwoTriggers(controller);
+
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
+      controller.releasePromptSlot();
+      controller.releaseCompetingPromptSlot('otherToast');
+
+      expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('ignores unregistered prompt IDs without claiming the session slot', () => {
@@ -641,12 +685,14 @@ describe('AppReviewController', () => {
       });
       recordTwoTriggers(controller);
 
-      expect(controller.canShowCompetingPrompt('unregisteredToast')).toBe(true);
+      expect(controller.claimCompetingPromptSlot('unregisteredToast')).toBe(
+        true,
+      );
       controller.recordCompetingPromptShown('unregisteredToast');
 
       // Review prompt is still eligible because unregistered IDs did not claim the slot.
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
     });
 
@@ -657,7 +703,7 @@ describe('AppReviewController', () => {
       recordTwoTriggers(controller);
 
       controller.recordCompetingPromptShown('feedbackToast');
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
@@ -670,7 +716,7 @@ describe('AppReviewController', () => {
         trigger: AppReviewTrigger.SendConfirmed,
         dedupeKey: 'tx-3',
       });
-      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
 
       advanceTime(
         APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.CompetingPromptResponded]
@@ -681,7 +727,7 @@ describe('AppReviewController', () => {
         dedupeKey: 'tx-4',
       });
       expect(
-        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+        controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
     });
   });

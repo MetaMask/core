@@ -3,14 +3,16 @@ export {
   getDefaultAppReviewControllerState,
 } from './AppReviewController.js';
 export type {
-  AppReviewControllerCanShowCompetingPromptAction,
-  AppReviewControllerGetEligiblePromptAction,
+  AppReviewControllerClaimCompetingPromptSlotAction,
+  AppReviewControllerClaimPromptSlotAction,
   AppReviewControllerMethodActions,
   AppReviewControllerRecordBlockerAction,
   AppReviewControllerRecordCompetingPromptShownAction,
   AppReviewControllerRecordPromptOutcomeAction,
   AppReviewControllerRecordPromptShownAction,
   AppReviewControllerRecordTriggerAction,
+  AppReviewControllerReleaseCompetingPromptSlotAction,
+  AppReviewControllerReleasePromptSlotAction,
 } from './AppReviewController-method-action-types.js';
 export {
   APP_REVIEW_BLOCKER_REGISTRY,

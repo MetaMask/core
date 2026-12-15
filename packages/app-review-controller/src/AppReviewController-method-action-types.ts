@@ -31,23 +31,32 @@ export type AppReviewControllerRecordBlockerAction = {
 };
 
 /**
+ * Marks the review prompt as shown in the current session.
+ */
+export type AppReviewControllerRecordPromptShownAction = {
+  type: `AppReviewController:recordPromptShown`;
+  handler: AppReviewController['recordPromptShown'];
+};
+
+/**
  * Evaluates eligibility without consuming `pendingTrigger` or persisted
  * counters, and claims the in-session slot when eligible.
  *
  * @param onboardingDate - Wallet onboarding timestamp, if known.
  * @returns The eligible prompt payload, or `null`.
  */
-export type AppReviewControllerGetEligiblePromptAction = {
-  type: `AppReviewController:getEligiblePrompt`;
-  handler: AppReviewController['getEligiblePrompt'];
+export type AppReviewControllerClaimPromptSlotAction = {
+  type: `AppReviewController:claimPromptSlot`;
+  handler: AppReviewController['claimPromptSlot'];
 };
 
 /**
- * Marks the review prompt as shown in the current session.
+ * Releases the review prompt's in-session slot when the claim was not
+ * rendered, so competing prompts are not blocked for the rest of the session.
  */
-export type AppReviewControllerRecordPromptShownAction = {
-  type: `AppReviewController:recordPromptShown`;
-  handler: AppReviewController['recordPromptShown'];
+export type AppReviewControllerReleasePromptSlotAction = {
+  type: `AppReviewController:releasePromptSlot`;
+  handler: AppReviewController['releasePromptSlot'];
 };
 
 /**
@@ -79,9 +88,20 @@ export type AppReviewControllerRecordCompetingPromptShownAction = {
  * @param promptId - Identifier of the competing prompt.
  * @returns `true` if the competing prompt may show.
  */
-export type AppReviewControllerCanShowCompetingPromptAction = {
-  type: `AppReviewController:canShowCompetingPrompt`;
-  handler: AppReviewController['canShowCompetingPrompt'];
+export type AppReviewControllerClaimCompetingPromptSlotAction = {
+  type: `AppReviewController:claimCompetingPromptSlot`;
+  handler: AppReviewController['claimCompetingPromptSlot'];
+};
+
+/**
+ * Releases a competing prompt's in-session slot when the claim was not
+ * rendered. No-op if another owner holds the slot.
+ *
+ * @param promptId - Identifier of the competing prompt.
+ */
+export type AppReviewControllerReleaseCompetingPromptSlotAction = {
+  type: `AppReviewController:releaseCompetingPromptSlot`;
+  handler: AppReviewController['releaseCompetingPromptSlot'];
 };
 
 /**
@@ -90,8 +110,10 @@ export type AppReviewControllerCanShowCompetingPromptAction = {
 export type AppReviewControllerMethodActions =
   | AppReviewControllerRecordTriggerAction
   | AppReviewControllerRecordBlockerAction
-  | AppReviewControllerGetEligiblePromptAction
   | AppReviewControllerRecordPromptShownAction
+  | AppReviewControllerClaimPromptSlotAction
+  | AppReviewControllerReleasePromptSlotAction
   | AppReviewControllerRecordPromptOutcomeAction
   | AppReviewControllerRecordCompetingPromptShownAction
-  | AppReviewControllerCanShowCompetingPromptAction;
+  | AppReviewControllerClaimCompetingPromptSlotAction
+  | AppReviewControllerReleaseCompetingPromptSlotAction;
