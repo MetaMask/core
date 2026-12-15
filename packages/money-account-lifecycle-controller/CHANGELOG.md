@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `startMigration` now waits for a Money Account upgrade in flight to settle, whatever its outcome, instead of throwing ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- `startMigration` now waits for a Money Account upgrade in flight to settle, whatever its outcome, instead of throwing ([#12183](https://github.com/MetaMask/core/pull/12183))
 
 ## [3.0.0]
 
