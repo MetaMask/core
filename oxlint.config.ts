@@ -3,67 +3,9 @@ import commonjs from '@metamask/oxlint-config-commonjs';
 import nodejs from '@metamask/oxlint-config-nodejs';
 import typescript from '@metamask/oxlint-config-typescript';
 import vitest from '@metamask/oxlint-config-vitest';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 
-/**
- * Reads the names that a file of `@metamask/utils` re-exports from other
- * `@metamask/*` packages (e.g. `export { x } from '@metamask/byte-utils'`),
- * grouped by the package they come from. Aliases are reported under the name
- * consumers import (`export { A as B }` gives `B`).
- *
- * @param path - Path of the file, relative to this config.
- * @returns A map from package name to the names re-exported from it.
- */
-function getReexports(path: string): Map<string, string[]> {
-  const file = fileURLToPath(new URL(path, import.meta.url));
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(file, 'utf8'),
-    ts.ScriptTarget.Latest,
-  );
-
-  const reexports = new Map<string, string[]>();
-  for (const statement of source.statements) {
-    if (
-      ts.isExportDeclaration(statement) &&
-      statement.moduleSpecifier &&
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      statement.moduleSpecifier.text.startsWith('@metamask/') &&
-      statement.exportClause &&
-      ts.isNamedExports(statement.exportClause)
-    ) {
-      const names = reexports.get(statement.moduleSpecifier.text) ?? [];
-      names.push(
-        ...statement.exportClause.elements.map(({ name }) => name.text),
-      );
-      reexports.set(statement.moduleSpecifier.text, names);
-    }
-  }
-
-  return reexports;
-}
-
-/**
- * `no-restricted-imports` paths that forbid importing helpers from
- * `@metamask/utils` that it only re-exports for backwards compatibility. They
- * are derived from the re-exports in `packages/utils`, so they stay accurate
- * as names move, and become empty once the re-exports are removed.
- */
-const utilsReexportPaths = [
-  ...[...getReexports('./packages/utils/src/index.ts')].map(
-    ([packageName, importNames]) => ({
-      name: '@metamask/utils',
-      importNames: [...new Set(importNames)].sort(),
-      message: `Import this from \`${packageName}\` instead of \`@metamask/utils\`.`,
-    }),
-  ),
-  ...[...getReexports('./packages/utils/src/node.ts')].map(([packageName]) => ({
-    name: '@metamask/utils/node',
-    message: `Import from \`${packageName}\` instead of \`@metamask/utils/node\`.`,
-  })),
-];
+import { getUtilsReexportPaths } from './scripts/lib/utils-reexports.ts';
 
 export default createConfig({
   extends: [base],
@@ -182,7 +124,11 @@ export default createConfig({
         // the packages they now live in.
         'eslint/no-restricted-imports': [
           'error',
-          { paths: utilsReexportPaths },
+          {
+            paths: getUtilsReexportPaths(
+              fileURLToPath(new URL('./packages/utils', import.meta.url)),
+            ),
+          },
         ],
       },
     },
