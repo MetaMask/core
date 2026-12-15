@@ -6,6 +6,7 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import { SDK } from '@metamask/profile-sync-controller';
+import { onlineManager } from '@tanstack/query-core';
 import nock from 'nock';
 import { isDeepStrictEqual } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,6 +52,7 @@ describe('ProfileMetricsService', () => {
 
   afterEach(() => {
     nock.cleanAll();
+    onlineManager.setOnline(true);
     vi.useRealTimers();
   });
 
@@ -68,7 +70,10 @@ describe('ProfileMetricsService', () => {
     const mockFetch = vi
       .fn()
       .mockRejectedValueOnce(error)
-      .mockResolvedValue({ ok: true, json: async () => [] });
+      .mockResolvedValue({
+        ok: true,
+        json: async () => [{ expires_in: 60, identifier: 'a', nonce: 'n' }],
+      });
     const { service } = getService({
       options: {
         fetch: mockFetch,
@@ -82,7 +87,9 @@ describe('ProfileMetricsService', () => {
       constructor: ProfileMetricsFetchError,
       cause: error,
     });
-    expect(await service.fetchVerifiedAccounts()).toStrictEqual([]);
+    expect(await service.fetchNonces({ identifiers: ['a'] })).toStrictEqual({
+      a: 'n',
+    });
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
@@ -98,15 +105,49 @@ describe('ProfileMetricsService', () => {
           }),
       ).toThrow('invalid environment configuration');
     });
+  });
 
-    it('allows policy listeners to be disposed', () => {
-      const { service } = getService();
+  describe('BaseDataService integration', () => {
+    it('registers the invalidateQueries action', async () => {
+      const { rootMessenger } = getService();
 
-      expect(() => {
-        service.onRetry(() => undefined).dispose();
-        service.onBreak(() => undefined).dispose();
-        service.onDegraded(() => undefined).dispose();
-      }).not.toThrow();
+      expect(
+        await rootMessenger.call('ProfileMetricsService:invalidateQueries'),
+      ).toBeUndefined();
+    });
+
+    it('publishes no cache events for fetched nonces', async () => {
+      nock(defaultBaseEndpoint)
+        .post('/nonce/batch')
+        .reply(200, [
+          { expires_in: 300, identifier: '0xAddressOne', nonce: 'nonce-one' },
+        ]);
+      const { service, messenger } = getService();
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      await service.fetchNonces({
+        identifiers: ['0xAddressOne'],
+        entropySourceId: 'mock-entropy-source-id',
+      });
+
+      expect(JSON.stringify(publishSpy.mock.calls)).not.toContain(
+        'ProfileMetricsService:cacheUpdated',
+      );
+    });
+
+    it('publishes cacheUpdated after submitting metrics', async () => {
+      nock(defaultBaseEndpoint)
+        .put('/profile/accounts')
+        .reply(200, { data: { success: true } });
+      const { service, messenger } = getService();
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      await service.submitMetrics(createMockRequest());
+
+      expect(publishSpy).toHaveBeenCalledWith(
+        'ProfileMetricsService:cacheUpdated',
+        expect.objectContaining({ objectType: 'mutation' }),
+      );
     });
   });
 
@@ -244,13 +285,11 @@ describe('ProfileMetricsService', () => {
         const { service } = getService({
           options: { fetch: mockFetch, policyOptions: { maxRetries } },
         });
-        service.onRetry(({ delay }) => {
-          vi.advanceTimersByTime(delay);
-        });
 
-        await expect(service.fetchVerifiedAccounts()).rejects.toThrow(
-          HttpError,
-        );
+        await Promise.all([
+          expect(service.fetchVerifiedAccounts()).rejects.toThrow(HttpError),
+          vi.runAllTimersAsync(),
+        ]);
 
         expect(mockFetch).toHaveBeenCalledTimes(attempts);
       },
@@ -265,11 +304,13 @@ describe('ProfileMetricsService', () => {
           json: async () => [],
         });
       const { service } = getService({ options: { fetch: mockFetch } });
-      service.onRetry(({ delay }) => {
-        vi.advanceTimersByTime(delay);
-      });
 
-      expect(await service.fetchVerifiedAccounts()).toStrictEqual([]);
+      const [accounts] = await Promise.all([
+        service.fetchVerifiedAccounts(),
+        vi.runAllTimersAsync(),
+      ]);
+
+      expect(accounts).toStrictEqual([]);
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
@@ -281,16 +322,10 @@ describe('ProfileMetricsService', () => {
       [{ account: '0x123', scopes: ['eip155:0'] }],
       [{ account: '0x123', scopes: ['eip155:0'], verified: 'true' }],
     ])('rejects malformed responses: %j', async (body) => {
-      const { rootMessenger, service } = getService({
-        options: {
-          fetch: vi
-            .fn()
-            .mockResolvedValue({ ok: true, json: async () => body }),
-        },
-      });
-      service.onRetry(({ delay }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => body });
+      const { rootMessenger } = getService({ options: { fetch: mockFetch } });
 
       await expect(
         rootMessenger.call(
@@ -298,6 +333,7 @@ describe('ProfileMetricsService', () => {
           'srp',
         ),
       ).rejects.toThrow('Malformed response');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
     it('wraps rejected fetch calls and preserves the cause', async () => {
@@ -377,78 +413,14 @@ describe('ProfileMetricsService', () => {
       expect(submitMetricsResponse).toBeUndefined();
     });
 
-    it('calls onDegraded listeners if the request takes longer than 5 seconds to resolve', async () => {
-      nock(defaultBaseEndpoint)
+    it('does not retry a failed request, even when retries are enabled', async () => {
+      const scope = nock(defaultBaseEndpoint)
         .put('/profile/accounts')
-        .reply(200, () => {
-          vi.advanceTimersByTime(6000);
-          return {
-            data: {
-              success: true,
-            },
-          };
-        });
-      const { service, rootMessenger } = getService();
-      const onDegradedListener = vi.fn();
-      service.onDegraded(onDegradedListener);
-
-      await rootMessenger.call(
-        'ProfileMetricsService:submitMetrics',
-        createMockRequest(),
-      );
-
-      expect(onDegradedListener).toHaveBeenCalled();
-    });
-
-    it('allows the degradedThreshold to be changed', async () => {
-      nock(defaultBaseEndpoint)
-        .put('/profile/accounts')
-        .reply(200, () => {
-          vi.advanceTimersByTime(1000);
-          return {
-            data: {
-              success: true,
-            },
-          };
-        });
-      const { service, rootMessenger } = getService({
-        options: {
-          policyOptions: { degradedThreshold: 500 },
-        },
-      });
-      const onDegradedListener = vi.fn();
-      service.onDegraded(onDegradedListener);
-
-      await rootMessenger.call(
-        'ProfileMetricsService:submitMetrics',
-        createMockRequest(),
-      );
-
-      expect(onDegradedListener).toHaveBeenCalled();
-    });
-
-    it('does not retry by default when a request fails', async () => {
-      nock(defaultBaseEndpoint).put('/profile/accounts').once().reply(500);
-      const { rootMessenger } = getService();
-
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
-    });
-
-    it('attempts a request that responds with non-200 up to 4 times when retries are enabled, throwing if it never succeeds', async () => {
-      nock(defaultBaseEndpoint).put('/profile/accounts').times(4).reply(500);
-      const { service, rootMessenger } = getService({
+        .once()
+        .reply(500);
+      const { rootMessenger } = getService({
         options: { policyOptions: RETRY_POLICY },
       });
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
 
       await expect(
         rootMessenger.call(
@@ -458,70 +430,23 @@ describe('ProfileMetricsService', () => {
       ).rejects.toThrow(
         `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
       );
+      expect(scope.isDone()).toBe(true);
     });
 
-    it('calls onDegraded listeners when the maximum number of retries is exceeded', async () => {
-      nock(defaultBaseEndpoint).put('/profile/accounts').times(4).reply(500);
-      const { service, rootMessenger } = getService({
-        options: { policyOptions: RETRY_POLICY },
+    it('opens the circuit breaker after the configured number of consecutive failures', async () => {
+      nock(defaultBaseEndpoint).put('/profile/accounts').times(2).reply(500);
+      const { rootMessenger } = getService({
+        options: { policyOptions: { maxConsecutiveFailures: 2 } },
       });
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
-      const onDegradedListener = vi.fn();
-      service.onDegraded(onDegradedListener);
 
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
-      expect(onDegradedListener).toHaveBeenCalled();
-    });
-
-    it('intercepts requests and throws a circuit break error after the 4th failed attempt, running onBreak listeners', async () => {
-      nock(defaultBaseEndpoint).put('/profile/accounts').times(12).reply(500);
-      const { service, rootMessenger } = getService({
-        options: { policyOptions: RETRY_POLICY },
-      });
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
-      const onBreakListener = vi.fn();
-      service.onBreak(onBreakListener);
-
-      // Should make 4 requests
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
-      // Should make 4 requests
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
-      // Should make 4 requests
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
-      // Should not make an additional request (we only mocked 12 requests
-      // above)
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(
+          rootMessenger.call(
+            'ProfileMetricsService:submitMetrics',
+            createMockRequest(),
+          ),
+        ).rejects.toThrow(/failed with status '500'/u);
+      }
       await expect(
         rootMessenger.call(
           'ProfileMetricsService:submitMetrics',
@@ -530,59 +455,128 @@ describe('ProfileMetricsService', () => {
       ).rejects.toThrow(
         'Execution prevented because the circuit breaker is open',
       );
-      expect(onBreakListener).toHaveBeenCalledWith({
-        error: new HttpError(
-          500,
-          `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-        ),
-      });
     });
 
-    it('resumes requests after the circuit break duration passes, returning the API response if the request ultimately succeeds', async () => {
+    it('does not let an open submitMetrics circuit breaker block fetchNonces', async () => {
+      nock(defaultBaseEndpoint)
+        .put('/profile/accounts')
+        .times(2)
+        .reply(500)
+        .post('/nonce/batch')
+        .reply(200, [
+          { expires_in: 300, identifier: '0xAddressOne', nonce: 'nonce' },
+        ]);
+      const { rootMessenger } = getService({
+        options: {
+          policyOptions: { maxRetries: 0, maxConsecutiveFailures: 2 },
+        },
+      });
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(
+          rootMessenger.call(
+            'ProfileMetricsService:submitMetrics',
+            createMockRequest(),
+          ),
+        ).rejects.toThrow(/failed with status '500'/u);
+      }
+
+      expect(
+        await rootMessenger.call('ProfileMetricsService:fetchNonces', {
+          identifiers: ['0xAddressOne'],
+        }),
+      ).toStrictEqual({ '0xAddressOne': 'nonce' });
+    });
+
+    it('does not let an open fetchNonces circuit breaker block submitMetrics', async () => {
+      nock(defaultBaseEndpoint)
+        .post('/nonce/batch')
+        .times(2)
+        .reply(500)
+        .put('/profile/accounts')
+        .reply(200, { data: { success: true } });
+      const { rootMessenger } = getService({
+        options: {
+          policyOptions: { maxRetries: 0, maxConsecutiveFailures: 2 },
+        },
+      });
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(
+          rootMessenger.call('ProfileMetricsService:fetchNonces', {
+            identifiers: ['0xAddressOne'],
+          }),
+        ).rejects.toThrow(/failed with status '500'/u);
+      }
+
+      expect(
+        await rootMessenger.call(
+          'ProfileMetricsService:submitMetrics',
+          createMockRequest(),
+        ),
+      ).toBeUndefined();
+    });
+
+    it('opens the submitMetrics circuit breaker even when fetchNonces succeeds between failures', async () => {
+      nock(defaultBaseEndpoint)
+        .put('/profile/accounts')
+        .times(2)
+        .reply(500)
+        .post('/nonce/batch')
+        .times(2)
+        .reply(200, [
+          { expires_in: 300, identifier: '0xAddressOne', nonce: 'nonce' },
+        ]);
+      const { rootMessenger } = getService({
+        options: {
+          policyOptions: { maxRetries: 0, maxConsecutiveFailures: 2 },
+        },
+      });
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await rootMessenger.call('ProfileMetricsService:fetchNonces', {
+          identifiers: ['0xAddressOne'],
+        });
+        await expect(
+          rootMessenger.call(
+            'ProfileMetricsService:submitMetrics',
+            createMockRequest(),
+          ),
+        ).rejects.toThrow(/failed with status '500'/u);
+      }
+
+      await expect(
+        rootMessenger.call(
+          'ProfileMetricsService:submitMetrics',
+          createMockRequest(),
+        ),
+      ).rejects.toThrow(
+        'Execution prevented because the circuit breaker is open',
+      );
+    });
+
+    it('resumes requests after the circuit break duration passes', async () => {
       const circuitBreakDuration = 5_000;
       nock(defaultBaseEndpoint)
         .put('/profile/accounts')
-        .times(12)
+        .times(2)
         .reply(500)
         .put('/profile/accounts')
-        .reply(200, {
-          data: {
-            success: true,
-          },
-        });
+        .reply(200, { data: { success: true } });
       const { service, rootMessenger } = getService({
         options: {
-          policyOptions: { ...RETRY_POLICY, circuitBreakDuration },
+          policyOptions: { maxConsecutiveFailures: 2, circuitBreakDuration },
         },
       });
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
 
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:submitMetrics',
-          createMockRequest(),
-        ),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/profile/accounts' failed with status '500'`,
-      );
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(
+          rootMessenger.call(
+            'ProfileMetricsService:submitMetrics',
+            createMockRequest(),
+          ),
+        ).rejects.toThrow(/failed with status '500'/u);
+      }
       await expect(
         rootMessenger.call(
           'ProfileMetricsService:submitMetrics',
@@ -592,9 +586,64 @@ describe('ProfileMetricsService', () => {
         'Execution prevented because the circuit breaker is open',
       );
       vi.advanceTimersByTime(circuitBreakDuration);
-      const submitMetricsResponse =
-        await service.submitMetrics(createMockRequest());
-      expect(submitMetricsResponse).toBeUndefined();
+
+      expect(await service.submitMetrics(createMockRequest())).toBeUndefined();
+    });
+
+    it('sends the request even when the query client considers the device offline', async () => {
+      onlineManager.setOnline(false);
+      const scope = nock(defaultBaseEndpoint)
+        .put('/profile/accounts')
+        .reply(200, { data: { success: true } });
+      const { service } = getService();
+
+      await service.submitMetrics(createMockRequest());
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('does not keep rescheduling garbage collection while a request is pending', async () => {
+      nock(defaultBaseEndpoint)
+        .put('/profile/accounts')
+        .reply(200, { data: { success: true } });
+      let releaseToken: (token: string) => void = () => undefined;
+      const { service } = getService({
+        bearerTokenHandler: async () =>
+          await new Promise<string>((resolve) => {
+            releaseToken = resolve;
+          }),
+      });
+      const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+
+      const submission = service.submitMetrics(createMockRequest());
+      await vi.advanceTimersByTimeAsync(120);
+      releaseToken('mock-bearer-token');
+      await submission;
+
+      const zeroDelayTimers = setTimeoutSpy.mock.calls.filter(
+        ([, delay]) => delay === 0,
+      );
+      expect(zeroDelayTimers.length).toBeLessThan(10);
+    });
+
+    it('does not put the metametrics ID or entropy source ID in the published cache events', async () => {
+      nock(defaultBaseEndpoint)
+        .put('/profile/accounts')
+        .reply(200, { data: { success: true } });
+      const { service, messenger } = getService();
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      await service.submitMetrics(createMockRequest());
+
+      const published = publishSpy.mock.calls.filter(([eventType]) =>
+        String(eventType).startsWith('ProfileMetricsService:cacheUpdated'),
+      );
+      expect(published.length).toBeGreaterThan(0);
+      const serialized = JSON.stringify(published);
+      expect(serialized).toContain('"objectType":"mutation"');
+      expect(serialized).not.toContain('mock-meta-metrics-id');
+      expect(serialized).not.toContain('mock-entropy-source-id');
+      expect(serialized).not.toContain('0xMockAccountAddress1');
     });
   });
 
@@ -938,11 +987,11 @@ describe('ProfileMetricsService', () => {
       expect(scope.pendingMocks()).toHaveLength(0);
     });
 
-    it('throws after exhausting retries when the response is short of identifiers', async () => {
+    it('throws without retrying when the response is short of identifiers', async () => {
       const identifiers = ['0xAddressOne', '0xAddressTwo'];
       nock(defaultBaseEndpoint)
         .post('/nonce/batch')
-        .times(4)
+        .once()
         .reply(200, [
           {
             expires_in: 300,
@@ -950,10 +999,7 @@ describe('ProfileMetricsService', () => {
             nonce: 'nonce-for-one',
           },
         ]);
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const { rootMessenger } = getService();
 
       await expect(
         rootMessenger.call('ProfileMetricsService:fetchNonces', {
@@ -964,11 +1010,11 @@ describe('ProfileMetricsService', () => {
       );
     });
 
-    it('throws after exhausting retries when the response returns identifiers we did not request', async () => {
+    it('throws without retrying when the response returns identifiers we did not request', async () => {
       const identifiers = ['0xAddressOne', '0xAddressTwo'];
       nock(defaultBaseEndpoint)
         .post('/nonce/batch')
-        .times(4)
+        .once()
         .reply(200, [
           {
             expires_in: 300,
@@ -981,10 +1027,7 @@ describe('ProfileMetricsService', () => {
             nonce: 'nonce-for-impostor',
           },
         ]);
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const { rootMessenger } = getService();
 
       await expect(
         rootMessenger.call('ProfileMetricsService:fetchNonces', {
@@ -995,11 +1038,11 @@ describe('ProfileMetricsService', () => {
       );
     });
 
-    it('throws after exhausting retries when the response duplicates one identifier in place of another', async () => {
+    it('throws without retrying when the response duplicates one identifier in place of another', async () => {
       const identifiers = ['0xAddressOne', '0xAddressTwo'];
       nock(defaultBaseEndpoint)
         .post('/nonce/batch')
-        .times(4)
+        .once()
         .reply(200, [
           {
             expires_in: 300,
@@ -1012,10 +1055,7 @@ describe('ProfileMetricsService', () => {
             nonce: 'nonce-for-one-b',
           },
         ]);
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const { rootMessenger } = getService();
 
       await expect(
         rootMessenger.call('ProfileMetricsService:fetchNonces', {
@@ -1026,11 +1066,11 @@ describe('ProfileMetricsService', () => {
       );
     });
 
-    it('throws after exhausting retries when the response duplicates an identifier alongside a full set (preventing silent overwrite)', async () => {
+    it('throws without retrying when the response duplicates an identifier alongside a full set (preventing silent overwrite)', async () => {
       const identifiers = ['0xAddressOne', '0xAddressTwo'];
       nock(defaultBaseEndpoint)
         .post('/nonce/batch')
-        .times(4)
+        .once()
         .reply(200, [
           {
             expires_in: 300,
@@ -1048,10 +1088,7 @@ describe('ProfileMetricsService', () => {
             nonce: 'nonce-for-two',
           },
         ]);
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const { rootMessenger } = getService();
 
       await expect(
         rootMessenger.call('ProfileMetricsService:fetchNonces', {
@@ -1062,51 +1099,45 @@ describe('ProfileMetricsService', () => {
       );
     });
 
-    it('throws after exhausting retries when the response body is not an array', async () => {
+    it('throws without retrying when the response body is not an array', async () => {
       const identifiers = ['0xAddressOne'];
       nock(defaultBaseEndpoint)
         .post('/nonce/batch')
-        .times(4)
+        .once()
         .reply(200, { error: 'oops' });
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const { rootMessenger } = getService();
 
       await expect(
         rootMessenger.call('ProfileMetricsService:fetchNonces', {
           identifiers,
         }),
       ).rejects.toThrow(
-        `Malformed response received from '${defaultBaseEndpoint}/nonce/batch'`,
+        /Fetching '.*\/nonce\/batch' returned an unexpected response/u,
       );
     });
 
-    it('throws after exhausting retries when a response entry is missing the `nonce` field', async () => {
+    it('throws without retrying when a response entry is missing the `nonce` field', async () => {
       const identifiers = ['0xAddressOne'];
       nock(defaultBaseEndpoint)
         .post('/nonce/batch')
-        .times(4)
+        .once()
         .reply(200, [{ expires_in: 300, identifier: '0xAddressOne' }]);
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const { rootMessenger } = getService();
 
       await expect(
         rootMessenger.call('ProfileMetricsService:fetchNonces', {
           identifiers,
         }),
       ).rejects.toThrow(
-        `Malformed response received from '${defaultBaseEndpoint}/nonce/batch'`,
+        /Fetching '.*\/nonce\/batch' returned an unexpected response/u,
       );
     });
 
-    it('throws after exhausting retries when a response entry has a non-string `nonce`', async () => {
+    it('throws without retrying when a response entry has a non-string `nonce`', async () => {
       const identifiers = ['0xAddressOne'];
       nock(defaultBaseEndpoint)
         .post('/nonce/batch')
-        .times(4)
+        .once()
         .reply(200, [
           {
             expires_in: 300,
@@ -1114,43 +1145,98 @@ describe('ProfileMetricsService', () => {
             nonce: 12345,
           },
         ]);
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+      const { rootMessenger } = getService();
 
       await expect(
         rootMessenger.call('ProfileMetricsService:fetchNonces', {
           identifiers,
         }),
       ).rejects.toThrow(
-        `Malformed response received from '${defaultBaseEndpoint}/nonce/batch'`,
+        /Fetching '.*\/nonce\/batch' returned an unexpected response/u,
       );
     });
 
-    it('attempts a request that responds with non-200 up to 4 times, throwing if it never succeeds', async () => {
-      nock(defaultBaseEndpoint).post('/nonce/batch').times(4).reply(500);
-      const { service, rootMessenger } = getService();
-      service.onRetry(({ delay }: { delay: number }) => {
-        vi.advanceTimersByTime(delay);
-      });
+    it.each([500, 503])(
+      'attempts a request that responds with %i up to 4 times, throwing if it never succeeds',
+      async (status) => {
+        const scope = nock(defaultBaseEndpoint)
+          .post('/nonce/batch')
+          .times(4)
+          .reply(status);
+        const { rootMessenger } = getService();
 
-      await expect(
-        rootMessenger.call('ProfileMetricsService:fetchNonces', {
-          identifiers: ['0xAddressOne'],
-        }),
-      ).rejects.toThrow(
-        `Fetching '${defaultBaseEndpoint}/nonce/batch' failed with status '500'`,
-      );
+        await Promise.all([
+          expect(
+            rootMessenger.call('ProfileMetricsService:fetchNonces', {
+              identifiers: ['0xAddressOne'],
+            }),
+          ).rejects.toThrow(
+            `Fetching '${defaultBaseEndpoint}/nonce/batch' failed with status '${status}'`,
+          ),
+          vi.runAllTimersAsync(),
+        ]);
+
+        expect(scope.isDone()).toBe(true);
+      },
+    );
+
+    it('does not share nonces between concurrent calls with identical arguments', async () => {
+      const identifiers = ['0xAddressOne'];
+      nock(defaultBaseEndpoint)
+        .post('/nonce/batch')
+        .reply(200, [
+          { expires_in: 300, identifier: '0xAddressOne', nonce: 'nonce-1' },
+        ])
+        .post('/nonce/batch')
+        .reply(200, [
+          { expires_in: 300, identifier: '0xAddressOne', nonce: 'nonce-2' },
+        ]);
+      const { service } = getService();
+
+      const results = await Promise.all([
+        service.fetchNonces({ identifiers, entropySourceId: 'source' }),
+        service.fetchNonces({ identifiers, entropySourceId: 'source' }),
+      ]);
+
+      expect(
+        results.map((nonces) => nonces['0xAddressOne']).sort(),
+      ).toStrictEqual(['nonce-1', 'nonce-2']);
+    });
+
+    it('always requests fresh nonces on sequential calls', async () => {
+      const scope = nock(defaultBaseEndpoint)
+        .post('/nonce/batch')
+        .times(2)
+        .reply(200, [
+          { expires_in: 300, identifier: '0xAddressOne', nonce: 'nonce' },
+        ]);
+      const { service } = getService();
+
+      await service.fetchNonces({ identifiers: ['0xAddressOne'] });
+      await service.fetchNonces({ identifiers: ['0xAddressOne'] });
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('requests nonces even when the query client considers the device offline', async () => {
+      onlineManager.setOnline(false);
+      const scope = nock(defaultBaseEndpoint)
+        .post('/nonce/batch')
+        .reply(200, [
+          { expires_in: 300, identifier: '0xAddressOne', nonce: 'nonce' },
+        ]);
+      const { service } = getService();
+
+      await service.fetchNonces({ identifiers: ['0xAddressOne'] });
+
+      expect(scope.isDone()).toBe(true);
     });
 
     it.each([400, 403, 429])(
       'does not retry a request that responds with %i, throwing immediately',
       async (status) => {
         nock(defaultBaseEndpoint).post('/nonce/batch').once().reply(status);
-        const { service, rootMessenger } = getService();
-        const onRetry = vi.fn();
-        service.onRetry(onRetry);
+        const { rootMessenger } = getService();
 
         await expect(
           rootMessenger.call('ProfileMetricsService:fetchNonces', {
@@ -1159,7 +1245,6 @@ describe('ProfileMetricsService', () => {
         ).rejects.toThrow(
           `Fetching '${defaultBaseEndpoint}/nonce/batch' failed with status '${status}'`,
         );
-        expect(onRetry).not.toHaveBeenCalled();
       },
     );
   });

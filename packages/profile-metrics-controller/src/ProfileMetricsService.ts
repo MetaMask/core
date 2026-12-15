@@ -1,12 +1,16 @@
+import { BaseDataService } from '@metamask/base-data-service';
 import type {
   CreateServicePolicyOptions,
-  ServicePolicy,
-} from '@metamask/controller-utils';
+  DataServiceCacheUpdatedEvent,
+  DataServiceGranularCacheUpdatedEvent,
+  DataServiceInvalidateQueriesAction,
+} from '@metamask/base-data-service';
 import {
   createServicePolicy,
   handleWhen,
   HttpError,
 } from '@metamask/controller-utils';
+import type { ServicePolicy } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import { SDK } from '@metamask/profile-sync-controller';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
@@ -19,8 +23,9 @@ import {
   number,
   string,
   type as structType,
+  validate,
 } from '@metamask/superstruct';
-import type { IDisposable } from 'cockatiel';
+import type { Json } from '@metamask/utils';
 
 import type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
 
@@ -161,6 +166,7 @@ const MESSENGER_EXPOSED_METHODS = [
 ] as const;
 
 /**
+
  * A 4xx response will not change on an immediate retry, so retrying it only
  * adds load on the API. Network errors and 5xx responses stay retryable.
  */
@@ -174,9 +180,17 @@ const DO_NOT_RETRY_CLIENT_ERRORS = handleWhen(
 );
 
 /**
+ * Invalidates cached queries for {@link ProfileMetricsService}.
+ */
+export type ProfileMetricsServiceInvalidateQueriesAction =
+  DataServiceInvalidateQueriesAction<typeof serviceName>;
+
+/**
  * Actions that {@link ProfileMetricsService} exposes to other consumers.
  */
-export type ProfileMetricsServiceActions = ProfileMetricsServiceMethodActions;
+export type ProfileMetricsServiceActions =
+  | ProfileMetricsServiceMethodActions
+  | ProfileMetricsServiceInvalidateQueriesAction;
 
 /**
  * Actions from other messengers that {@link ProfileMetricsService} calls.
@@ -185,9 +199,24 @@ type AllowedActions =
   AuthenticationController.AuthenticationControllerGetBearerTokenAction;
 
 /**
+ * Published when {@link ProfileMetricsService}'s cache is updated.
+ */
+export type ProfileMetricsServiceCacheUpdatedEvent =
+  DataServiceCacheUpdatedEvent<typeof serviceName>;
+
+/**
+ * Published when a key within {@link ProfileMetricsService}'s cache is
+ * updated.
+ */
+export type ProfileMetricsServiceGranularCacheUpdatedEvent =
+  DataServiceGranularCacheUpdatedEvent<typeof serviceName>;
+
+/**
  * Events that {@link ProfileMetricsService} exposes to other consumers.
  */
-export type ProfileMetricsServiceEvents = never;
+export type ProfileMetricsServiceEvents =
+  | ProfileMetricsServiceCacheUpdatedEvent
+  | ProfileMetricsServiceGranularCacheUpdatedEvent;
 
 /**
  * Events from other messengers that {@link ProfileMetricsService} subscribes
@@ -210,47 +239,26 @@ export type ProfileMetricsServiceMessenger = Messenger<
 /**
  * A service for submitting user profile metrics (metrics ID and accounts).
  */
-export class ProfileMetricsService {
-  /**
-   * The name of the service.
-   */
-  readonly name: typeof serviceName;
-
-  /**
-   * The messenger suited for this service.
-   */
-  readonly #messenger: ConstructorParameters<
-    typeof ProfileMetricsService
-  >[0]['messenger'];
-
+export class ProfileMetricsService extends BaseDataService<
+  typeof serviceName,
+  ProfileMetricsServiceMessenger
+> {
   /**
    * A function that can be used to make an HTTP request.
    */
-  readonly #fetch: ConstructorParameters<
-    typeof ProfileMetricsService
-  >[0]['fetch'];
-
-  /**
-   * Policy for `fetchNonces`. Minting new nonces is safe to retry.
-   *
-   * @see {@link createServicePolicy}
-   */
-  readonly #fetchNoncesPolicy: ServicePolicy;
-
-  /**
-   * Policy for `submitMetrics`. Proof payloads embed single-use nonces, so
-   * in-request retries are disabled by default.
-   *
-   * @see {@link createServicePolicy}
-   */
-  readonly #submitMetricsPolicy: ServicePolicy;
-
-  readonly #fetchVerifiedAccountsPolicy: ServicePolicy;
+  readonly #fetch: typeof fetch;
 
   /**
    * The API base URL environment.
    */
   readonly #baseURL: string;
+
+  /**
+   * Policy for `fetchNonces`. Nonces are single use and secret, so they bypass
+   * the data service cache (and the cache events it publishes) and get their
+   * own circuit breaker, separate from `submitMetrics`.
+   */
+  readonly #fetchNoncesPolicy: ServicePolicy;
 
   /**
    * Constructs a new ProfileMetricsService object.
@@ -262,10 +270,12 @@ export class ProfileMetricsService {
    * to pass that; otherwise you can pass an equivalent (such as `fetch` via
    * `node-fetch`).
    * @param args.policyOptions - Options to pass to `createServicePolicy`, which
-   * is used to wrap each request. `submitMetrics` defaults to no retries because
-   * proof nonces are single-use. Later polls fetch new nonces before retrying.
-   * `fetchNonces` and `fetchVerifiedAccounts` use the default retry policy.
-   * After transient nonce failures, normal submissions stay queued.
+   * is used to wrap each request. See {@link CreateServicePolicyOptions}.
+   * `fetchNonces` and `fetchVerifiedAccounts` are retried according to these options: a failed nonce fetch
+   * soft-degrades to a proof-less submit that clears the queue, so retries
+   * here are what preserve proofs across transient errors. `submitMetrics` is
+   * never retried (proof nonces are single-use; the controller poll re-fetches
+   * nonces and retries failed submits). Each has its own circuit breaker.
    * @param args.env - The environment to determine the correct API endpoints.
    */
   constructor({
@@ -279,114 +289,25 @@ export class ProfileMetricsService {
     policyOptions?: CreateServicePolicyOptions;
     env?: SDK.Env;
   }) {
-    this.name = serviceName;
-    this.#messenger = messenger;
+    super({
+      name: serviceName,
+      messenger,
+      policyOptions: {
+        retryFilterPolicy: DO_NOT_RETRY_CLIENT_ERRORS,
+        ...policyOptions,
+      },
+    });
     this.#fetch = fetchFunction;
     this.#fetchNoncesPolicy = createServicePolicy({
       retryFilterPolicy: DO_NOT_RETRY_CLIENT_ERRORS,
       ...policyOptions,
     });
-    // Keep the circuit breaker scaled to the retry count the same way
-    // `createServicePolicy` derives `DEFAULT_MAX_CONSECUTIVE_FAILURES`:
-    // `(1 + maxRetries) * 3` failed attempts ≈ 3 failed `execute()` calls.
-    const submitMaxRetries = policyOptions.maxRetries ?? 0;
-    this.#submitMetricsPolicy = createServicePolicy({
-      retryFilterPolicy: DO_NOT_RETRY_CLIENT_ERRORS,
-      ...policyOptions,
-      maxRetries: submitMaxRetries,
-      maxConsecutiveFailures:
-        policyOptions.maxConsecutiveFailures ?? (1 + submitMaxRetries) * 3,
-    });
-    this.#fetchVerifiedAccountsPolicy = createServicePolicy({
-      retryFilterPolicy: DO_NOT_RETRY_CLIENT_ERRORS,
-      ...policyOptions,
-    });
     this.#baseURL = getAuthUrl(env);
 
-    this.#messenger.registerMethodActionHandlers(
+    this.messenger.registerMethodActionHandlers(
       this,
       MESSENGER_EXPOSED_METHODS,
     );
-  }
-
-  /**
-   * Registers a handler that will be called after a request returns a non-500
-   * response, causing a retry. Primarily useful in tests where timers are being
-   * mocked.
-   *
-   * @param listener - The handler to be called.
-   * @returns An object that can be used to unregister the handler. See
-   * {@link CockatielEvent}.
-   * @see {@link createServicePolicy}
-   */
-  onRetry(listener: Parameters<ServicePolicy['onRetry']>[0]): IDisposable {
-    const fetchDisposable = this.#fetchNoncesPolicy.onRetry(listener);
-    const submitDisposable = this.#submitMetricsPolicy.onRetry(listener);
-    const verifiedDisposable =
-      this.#fetchVerifiedAccountsPolicy.onRetry(listener);
-    return {
-      dispose: (): void => {
-        fetchDisposable.dispose();
-        submitDisposable.dispose();
-        verifiedDisposable.dispose();
-      },
-    };
-  }
-
-  /**
-   * Registers a handler that will be called after a set number of retry rounds
-   * prove that requests to the API endpoint consistently return a 5xx response.
-   *
-   * @param listener - The handler to be called.
-   * @returns An object that can be used to unregister the handler. See
-   * {@link CockatielEvent}.
-   * @see {@link createServicePolicy}
-   */
-  onBreak(listener: Parameters<ServicePolicy['onBreak']>[0]): IDisposable {
-    const fetchDisposable = this.#fetchNoncesPolicy.onBreak(listener);
-    const submitDisposable = this.#submitMetricsPolicy.onBreak(listener);
-    const verifiedDisposable =
-      this.#fetchVerifiedAccountsPolicy.onBreak(listener);
-    return {
-      dispose: (): void => {
-        fetchDisposable.dispose();
-        submitDisposable.dispose();
-        verifiedDisposable.dispose();
-      },
-    };
-  }
-
-  /**
-   * Registers a handler that will be called under one of two circumstances:
-   *
-   * 1. After a set number of retries prove that requests to the API
-   * consistently result in one of the following failures:
-   *    1. A connection initiation error
-   *    2. A connection reset error
-   *    3. A timeout error
-   *    4. A non-JSON response
-   *    5. A 502, 503, or 504 response
-   * 2. After a successful request is made to the API, but the response takes
-   * longer than a set duration to return.
-   *
-   * @param listener - The handler to be called.
-   * @returns An object that can be used to unregister the handler. See
-   * {@link CockatielEvent}.
-   */
-  onDegraded(
-    listener: Parameters<ServicePolicy['onDegraded']>[0],
-  ): IDisposable {
-    const fetchDisposable = this.#fetchNoncesPolicy.onDegraded(listener);
-    const submitDisposable = this.#submitMetricsPolicy.onDegraded(listener);
-    const verifiedDisposable =
-      this.#fetchVerifiedAccountsPolicy.onDegraded(listener);
-    return {
-      dispose: (): void => {
-        fetchDisposable.dispose();
-        submitDisposable.dispose();
-        verifiedDisposable.dispose();
-      },
-    };
   }
 
   /**
@@ -395,9 +316,13 @@ export class ProfileMetricsService {
    * Requests larger than {@link MAX_NONCE_BATCH_SIZE} are split into multiple
    * `POST /api/v2/nonce/batch` calls fired in parallel; the resulting maps are
    * merged into a single record. Each chunk independently goes through the
-   * service policy (retry, circuit-breaker, degraded). If any chunk ultimately
-   * fails, the whole call rejects so the caller can soft-degrade the entire
-   * entropy-source batch consistently.
+   * service policy (retry, circuit-breaker, degraded).
+   *
+   * Nonces are single-use, so concurrent calls with identical arguments are
+   * not deduplicated: every call, and every chunk, makes its own request.
+   *
+   * If any chunk ultimately fails, the whole call rejects so the caller can
+   * soft-degrade the entire entropy-source batch consistently.
    *
    * The returned record is keyed by the auth API's echoed `identifier` field
    * (`response[i].identifier -> response[i].nonce`). The call asserts that
@@ -432,8 +357,8 @@ export class ProfileMetricsService {
 
   /**
    * Mint nonces for a single ≤ {@link MAX_NONCE_BATCH_SIZE}-sized chunk of
-   * identifiers. Wrapped in {@link #fetchNoncesPolicy} for retry / degraded /
-   * circuit semantics.
+   * identifiers. Wrapped in the service policy for retry / degraded / circuit
+   * semantics.
    *
    * @param identifiers - The identifiers in this chunk. Must be 1..MAX_NONCE_BATCH_SIZE.
    * @param entropySourceId - The entropy source ID forwarded to the bearer
@@ -444,87 +369,21 @@ export class ProfileMetricsService {
     identifiers: string[],
     entropySourceId: string | null | undefined,
   ): Promise<Record<string, string>> {
-    return await this.#fetchNoncesPolicy.execute(async () => {
-      const authToken = await this.#messenger.call(
+    const url = new URL(`${this.#baseURL}/nonce/batch`);
+    const json = await this.#fetchNoncesPolicy.execute(async () => {
+      const authToken = await this.messenger.call(
         'AuthenticationController:getBearerToken',
         entropySourceId ?? undefined,
-      );
-      const url = new URL(`${this.#baseURL}/nonce/batch`);
-      const requestOptions: RequestInit = {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ identifiers }),
-        credentials: 'omit',
-      };
-      let localResponse: Response;
-      try {
-        localResponse = await this.#fetch(url, requestOptions);
-      } catch (cause) {
-        throw new ProfileMetricsFetchError(cause);
-      }
-      if (!localResponse.ok) {
-        throw new HttpError(
-          localResponse.status,
-          `Fetching '${url.toString()}' failed with status '${localResponse.status}'`,
-        );
-      }
-      const body: unknown = await localResponse.json();
-      if (!NonceBatchResponseStruct.is(body)) {
-        throw new Error(`Malformed response received from '${url.toString()}'`);
-      }
-      const result: Record<string, string> = {};
-      for (const entry of body) {
-        result[entry.identifier] = entry.nonce;
-      }
-      const echoesRequest =
-        body.length === identifiers.length &&
-        identifiers.every((id) =>
-          Object.prototype.hasOwnProperty.call(result, id),
-        );
-      if (!echoesRequest) {
-        throw new Error(
-          `Fetching '${url.toString()}' returned a response whose identifier set does not match the request`,
-        );
-      }
-      return result;
-    });
-  }
-
-  /**
-   * Reset all circuit breakers so requests can run again without waiting.
-   */
-  resetCircuitBreakers(): void {
-    this.#fetchNoncesPolicy.reset();
-    this.#submitMetricsPolicy.reset();
-    this.#fetchVerifiedAccountsPolicy.reset();
-  }
-
-  /**
-   * Fetch verified accounts for an entropy source using the configured retry policy.
-   *
-   * @param entropySourceId - The entropy source ID used to resolve the bearer token.
-   * Omit or pass `null` to use the primary SRP.
-   * @returns Verified account addresses and scopes.
-   */
-  async fetchVerifiedAccounts(
-    entropySourceId?: string | null,
-  ): Promise<ProfileAccount[]> {
-    return await this.#fetchVerifiedAccountsPolicy.execute(async () => {
-      const authToken = await this.#messenger.call(
-        'AuthenticationController:getBearerToken',
-        entropySourceId ?? undefined,
-      );
-      const url = new URL(
-        `${this.#baseURL}/profile/accounts?verified_only=true`,
       );
       let response: Response;
       try {
         response = await this.#fetch(url, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${authToken}` },
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ identifiers }),
           credentials: 'omit',
         });
       } catch (cause) {
@@ -536,63 +395,146 @@ export class ProfileMetricsService {
           `Fetching '${url.toString()}' failed with status '${response.status}'`,
         );
       }
-      const body: unknown = await response.json();
-      let accounts: ProfileAccount[];
-      try {
-        accounts = create(body, VerifiedAccountsResponseStruct);
-      } catch {
-        throw new Error(`Malformed response received from '${url.toString()}'`);
-      }
-      // The backend may return unverified entries despite verified_only=true.
-      return accounts.filter(({ verified }) => verified);
+      return (await response.json()) as unknown;
     });
+    // Validated outside the policy: a malformed response will not change on
+    // retry, and it says nothing about the health of the endpoint.
+    const [validationError, body] = validate(json, NonceBatchResponseStruct);
+    if (validationError) {
+      throw new Error(
+        `Fetching '${url.toString()}' returned an unexpected response: ${validationError.message}`,
+      );
+    }
+    const result: Record<string, string> = {};
+    for (const entry of body) {
+      result[entry.identifier] = entry.nonce;
+    }
+    const echoesRequest =
+      body.length === identifiers.length &&
+      identifiers.every((id) =>
+        Object.prototype.hasOwnProperty.call(result, id),
+      );
+    if (!echoesRequest) {
+      throw new Error(
+        `Fetching '${url.toString()}' returned a response whose identifier set does not match the request`,
+      );
+    }
+    return result;
+  }
+
+  /**
+   * Close the circuit breakers of `fetchNonces` and `submitMetrics`, so requests
+   * are attempted again right away instead of after the circuit break duration.
+   */
+  resetCircuitBreakers(): void {
+    this.#fetchNoncesPolicy.reset();
+    this.resetCircuitBreaker();
+  }
+
+  /**
+   * Fetch verified accounts for an entropy source.
+   *
+   * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+   * Omit or pass `null` to use the primary SRP.
+   * @returns Verified account addresses and scopes.
+   */
+  async fetchVerifiedAccounts(
+    entropySourceId?: string | null,
+  ): Promise<ProfileAccount[]> {
+    const url = new URL(`${this.#baseURL}/profile/accounts?verified_only=true`);
+    const json = await this.fetchQuery({
+      queryKey: [`${this.name}:fetchVerifiedAccounts`, entropySourceId ?? null],
+      staleTime: 0,
+      gcTime: 0,
+      queryFn: async (): Promise<Json> => {
+        const authToken = await this.messenger.call(
+          'AuthenticationController:getBearerToken',
+          entropySourceId ?? undefined,
+        );
+        let response: Response;
+        try {
+          response = await this.#fetch(url, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${authToken}` },
+            credentials: 'omit',
+          });
+        } catch (cause) {
+          throw new ProfileMetricsFetchError(cause);
+        }
+        if (!response.ok) {
+          throw new HttpError(
+            response.status,
+            `Fetching '${url.toString()}' failed with status '${response.status}'`,
+          );
+        }
+        return (await response.json()) as Json;
+      },
+    });
+    // Validated outside the policy: a malformed response will not change on
+    // retry, and it says nothing about the health of the endpoint.
+    let accounts: ProfileAccount[];
+    try {
+      accounts = create(json, VerifiedAccountsResponseStruct);
+    } catch {
+      throw new Error(`Malformed response received from '${url.toString()}'`);
+    }
+    // The backend may return unverified entries despite verified_only=true.
+    return accounts.filter(({ verified }) => verified);
   }
 
   /**
    * Submit metrics to the API.
    *
+   * The request is never retried, because proof payloads embed single-use
+   * nonces.
+   *
    * @param data - The data to send in the metrics update request.
-   * @returns The response from the API.
    */
   async submitMetrics(data: ProfileMetricsSubmitMetricsRequest): Promise<void> {
-    await this.#submitMetricsPolicy.execute(async () => {
-      const authToken = await this.#messenger.call(
-        'AuthenticationController:getBearerToken',
-        data.entropySourceId ?? undefined,
-      );
-      const url = new URL(`${this.#baseURL}/profile/accounts`);
-      let localResponse: Response;
-      try {
-        localResponse = await this.#fetch(url, {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            metametrics_id: data.metametricsId,
-            accounts: data.accounts.map(({ accountSource, ...account }) => ({
-              ...account,
-              // Omitted rather than sent empty when unknown, per the API spec.
-              ...(accountSource ? { account_source: accountSource } : {}),
-            })),
-          }),
-          // The auth API is stateless (no cookies used)
-          // prevent marketing cookies scoped to
-          // .metamask.io from being forwarded to api which
-          // causes 431 Request Header Fields Too Large errors.
-          credentials: 'omit',
-        });
-      } catch (cause) {
-        throw new ProfileMetricsFetchError(cause);
-      }
-      if (!localResponse.ok) {
-        throw new HttpError(
-          localResponse.status,
-          `Fetching '${url.toString()}' failed with status '${localResponse.status}'`,
+    await this.executeMutation({
+      mutationKey: [`${this.name}:submitMetrics`],
+      // The private query client is never mounted, so a request paused while
+      // offline would never resume and would hold the controller's poll mutex.
+      networkMode: 'always',
+      mutationFn: async () => {
+        const authToken = await this.messenger.call(
+          'AuthenticationController:getBearerToken',
+          data.entropySourceId ?? undefined,
         );
-      }
-      return localResponse;
+        const url = new URL(`${this.#baseURL}/profile/accounts`);
+        let response: Response;
+        try {
+          response = await this.#fetch(url, {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${authToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              metametrics_id: data.metametricsId,
+              accounts: data.accounts.map(({ accountSource, ...account }) => ({
+                ...account,
+                // Omitted rather than sent empty when unknown, per the API spec.
+                ...(accountSource ? { account_source: accountSource } : {}),
+              })),
+            }),
+            // The auth API is stateless (no cookies used)
+            // prevent marketing cookies scoped to
+            // .metamask.io from being forwarded to api which
+            // causes 431 Request Header Fields Too Large errors.
+            credentials: 'omit',
+          });
+        } catch (cause) {
+          throw new ProfileMetricsFetchError(cause);
+        }
+        if (!response.ok) {
+          throw new HttpError(
+            response.status,
+            `Fetching '${url.toString()}' failed with status '${response.status}'`,
+          );
+        }
+        return null;
+      },
     });
   }
 }

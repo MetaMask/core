@@ -20,7 +20,10 @@ export {
 export type {
   ProfileAccount,
   ProfileMetricsServiceActions,
+  ProfileMetricsServiceCacheUpdatedEvent,
   ProfileMetricsServiceEvents,
+  ProfileMetricsServiceGranularCacheUpdatedEvent,
+  ProfileMetricsServiceInvalidateQueriesAction,
   ProfileMetricsServiceMessenger,
   ProfileMetricsSubmitMetricsRequest,
 } from './ProfileMetricsService.js';
