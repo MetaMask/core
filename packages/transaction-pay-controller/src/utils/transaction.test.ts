@@ -51,6 +51,7 @@ const NATIVE_ASSET_ID_MOCK = 'eip155:1/slip44:60';
 const DIRECT_TRANSACTION_MOCK: TransactionMeta = {
   chainId: '0x1',
   id: TRANSACTION_ID_MOCK,
+  networkClientId: 'mainnet',
   status: TransactionStatus.unapproved,
   time: 0,
   txParams: { from: FROM_MOCK, maxFeePerGas: '0x3b9aca00' },
@@ -343,6 +344,7 @@ describe('Transaction Utils', () => {
         assetsInfo: {
           [NATIVE_ASSET_ID_MOCK]: {
             decimals: 18,
+            name: 'Ethereum',
             symbol: 'ETH',
             type: 'native',
           },
