@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Withdraw from Lighter with the venue's USDC asset index (3 per `GET /api/v1/assetDetails` on mainnet and testnet; 1 = ETH, 2 = LIT) instead of the hardcoded 1, which Lighter rejected with `invalid route type`. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Update `LIGHTER_BRIDGE_CONFIG.testnet` to the venue's live testnet L1 deployment (Ethereum Sepolia `eip155:11155111`, contracts per the live `layer1BasicInfo` response); the previous entry was stale devnet data and made testnet confirmation builders unavailable. ([#12172](https://github.com/MetaMask/core/pull/12172))
+
 ### Added
 
 - Seed confirmed per-venue balances, including `withdrawableBalance`, at initialization and wallet changes even when the venue is not active. Refreshing a venue removes its old balance until a new read or stream update confirms it. Provider rebuilds clear balances and registration before reseeding the remaining venues. ([#12172](https://github.com/MetaMask/core/pull/12172))

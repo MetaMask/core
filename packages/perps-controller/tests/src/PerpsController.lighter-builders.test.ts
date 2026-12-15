@@ -10,6 +10,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  LIGHTER_BRIDGE_CONFIG,
   LIGHTER_L1_USDC_ASSET_INDEX,
   LIGHTER_USDC_ASSET_ID,
   LIGHTER_USDC_ASSET_INDEX,
@@ -255,11 +256,15 @@ describe('Lighter deposit builders', () => {
 
     // Byte-for-byte against the recorded golden vectors: the approve spends
     // 25 USDC to the L1 bridge, and the L1 deposit carries the selected
-    // wallet, the L1 asset index (3, distinct from the L2 index 1), the
+    // wallet, the L1 USDC asset index (3 per the venue's assetDetails), the
     // perps route type (0), and 25 USDC in base units.
     expect(approveCall.data).toStrictEqual(GOLDEN_APPROVE_25_USDC);
     expect(depositCall.data).toStrictEqual(GOLDEN_DEPOSIT_25_USDC);
-    expect(LIGHTER_L1_USDC_ASSET_INDEX).not.toBe(LIGHTER_USDC_ASSET_INDEX);
+    // Both ledgers index USDC as 3 (venue assetDetails: 1 = ETH, 2 = LIT,
+    // 3 = USDC on mainnet and testnet); the constants stay separate because
+    // the ledgers index independently.
+    expect(LIGHTER_L1_USDC_ASSET_INDEX).toBe(3);
+    expect(LIGHTER_USDC_ASSET_INDEX).toBe(3);
 
     expect(descriptor.requiredAsset).toStrictEqual({
       address: USDC,
@@ -332,45 +337,69 @@ describe('Lighter deposit builders', () => {
     ).toThrow(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
   });
 
-  it('rejects deposit and withdrawal confirmation builders on unsupported testnet', async () => {
+  it('serves testnet confirmation builders against the live Sepolia deployment', async () => {
     const { controller } = await boot({ isTestnet: true });
     const providerId = 'lighter';
     const amountUsdc = '25';
-    const error = PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE;
-    for (const accountExists of [false, true]) {
-      expect(() =>
-        controller.getDepositDescriptor({
-          providerId,
-          accountAddress: ADDRESS,
-          amountUsdc,
-          accountExists,
-        }),
-      ).toThrow(error);
+
+    const creation = controller.getDepositDescriptor({
+      providerId,
+      accountAddress: ADDRESS,
+      amountUsdc,
+      accountExists: false,
+    });
+    expect(creation.kind).toBe('accountCreation');
+    expect(creation.chainId).toBe('eip155:11155111');
+    if (creation.kind === 'accountCreation') {
+      expect(creation.calls[0].to.toLowerCase()).toBe(
+        LIGHTER_BRIDGE_CONFIG.testnet.usdcContract.toLowerCase(),
+      );
+      expect(creation.calls[1].to.toLowerCase()).toBe(
+        LIGHTER_BRIDGE_CONFIG.testnet.bridgeContract.toLowerCase(),
+      );
     }
-    expect(() =>
-      controller.getWithdrawRequiredAsset({
-        providerId,
-        amountUsdc,
-        tokenAddress: USDC,
-      }),
-    ).toThrow(error);
-    expect(() =>
+    expect(creation.requiredAsset?.address.toLowerCase()).toBe(
+      LIGHTER_BRIDGE_CONFIG.testnet.usdcContract.toLowerCase(),
+    );
+
+    const existing = controller.getDepositDescriptor({
+      providerId,
+      accountAddress: ADDRESS,
+      amountUsdc,
+      accountExists: true,
+    });
+    expect(existing.chainId).toBe('eip155:11155111');
+    expect(existing.requiredAsset?.assetId).toBe(
+      LIGHTER_BRIDGE_CONFIG.testnet.assetId,
+    );
+
+    const withdraw = controller.getWithdrawRequiredAsset({
+      providerId,
+      amountUsdc,
+      tokenAddress: LIGHTER_BRIDGE_CONFIG.testnet.usdcContract,
+    });
+    expect(withdraw.chainId).toBe('eip155:11155111');
+    expect(withdraw.requiredAsset.assetId).toBe(
+      LIGHTER_BRIDGE_CONFIG.testnet.assetId,
+    );
+
+    expect(
       controller.updateDepositAmount({
         providerId,
         amountUsdc,
         nestedCalls: [],
-      }),
-    ).toThrow(error);
-    expect(() =>
+      }).matched,
+    ).toBe(true);
+    expect(
       controller.isDepositAccountCreation({ providerId, nestedCalls: [] }),
-    ).toThrow(error);
+    ).toStrictEqual({ isDepositAccountCreation: false });
     expect(() =>
       controller.getMaxDepositAmount({
         providerId,
         availableBalance: '0x17d7840',
         accountExists: false,
       }),
-    ).toThrow(error);
+    ).not.toThrow();
   });
 
   it.each([false, true])(

@@ -86,14 +86,20 @@ export const LIGHTER_TX_TYPE_MODIFY_ORDER = 17;
 /** L2 transaction type: ApproveIntegrator (authorize a partner's fees). */
 export const LIGHTER_TX_TYPE_APPROVE_INTEGRATOR = 45;
 
-/** USDC collateral asset index on zkLighter (asset indexing starts at 1). */
-export const LIGHTER_USDC_ASSET_INDEX = 1;
+/**
+ * USDC collateral asset index on zkLighter, per the venue's
+ * `GET /api/v1/assetDetails` (identical on mainnet and testnet:
+ * 1 = ETH, 2 = LIT, 3 = USDC). Withdrawals sign this index with the perps
+ * route; sending any other index (for example ETH's 1) is rejected with
+ * `invalid route type`.
+ */
+export const LIGHTER_USDC_ASSET_INDEX = 3;
 
 /**
- * USDC asset index on the ZkLighter Ethereum L1 bridge contract. Distinct
- * from the L2 collateral index {@link LIGHTER_USDC_ASSET_INDEX} (1): the L1
- * `deposit(address,uint16,uint8,uint256)` call takes the bridge's own asset
- * indexing, and encoding the L2 index there reverts on L1.
+ * USDC asset index on the ZkLighter Ethereum L1 bridge contract. Kept
+ * separate from the L2 collateral index {@link LIGHTER_USDC_ASSET_INDEX}
+ * because the two ledgers index assets independently: both are 3 (USDC)
+ * today, but a divergence must not silently corrupt either encoding.
  */
 export const LIGHTER_L1_USDC_ASSET_INDEX = 3;
 
@@ -518,8 +524,9 @@ export function computeLighterMinOrderSize(
 /**
  * L1 bridge facts per network, as reported live by
  * `GET /api/v1/layer1BasicInfo` (contract addresses) and the venue docs
- * (minimums). Mainnet settles against Ethereum L1. The testnet entry is
- * historical devnet data, not a supported bridge deployment.
+ * (minimums). Mainnet settles against Ethereum mainnet L1; testnet settles
+ * against Ethereum Sepolia (the venue's live testnet L1 deployment,
+ * re-verified against `layer1BasicInfo`).
  */
 export const LIGHTER_BRIDGE_CONFIG = {
   mainnet: {
@@ -535,10 +542,11 @@ export const LIGHTER_BRIDGE_CONFIG = {
     minWithdrawUsdc: '1',
   },
   testnet: {
-    chainId: 'eip155:123456',
+    /** Live testnet L1: Ethereum Sepolia (per `layer1BasicInfo`). */
+    chainId: 'eip155:11155111',
     assetId: 'lighter:testnet/perps:usdc',
-    bridgeContract: '0xe034801BC49cCDC79FB683022dA0591C86077261',
-    usdcContract: '0x57382a12EC72eBb1e717b7BB76c78CdDAfE3A396',
+    bridgeContract: '0x8097184DC3855088d3FC70D1573aaB68b8B0bec5',
+    usdcContract: '0x3A89B754Db3a1DD32c84E79823B2A75b5e4c5D6f',
     minDepositUsdc: '1',
     minWithdrawUsdc: '1',
   },

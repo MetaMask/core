@@ -3316,12 +3316,13 @@ export class LighterProvider implements PerpsProvider {
     return LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'];
   }
 
-  get #confirmationBridgeConfig(): typeof LIGHTER_BRIDGE_CONFIG.mainnet {
-    // The historical devnet contracts are not a supported deployment.
-    if (this.#isTestnet) {
-      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
-    }
-    return LIGHTER_BRIDGE_CONFIG.mainnet;
+  /**
+   * The bridge deployment the confirmation descriptors describe: this
+   * provider's own network. Testnet settles against the venue's live
+   * Sepolia deployment (see `LIGHTER_BRIDGE_CONFIG`).
+   */
+  get #confirmationBridgeConfig(): (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG] {
+    return this.#bridgeConfig;
   }
 
   /**
