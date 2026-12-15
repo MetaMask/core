@@ -65,6 +65,7 @@
     "build:only-clean": "rimraf './dist' './tsconfig.build.tsbuildinfo'",
     "changelog:update": "../../scripts/update-changelog.sh @metamask/perps-controller",
     "changelog:validate": "../../scripts/validate-changelog.sh",
+    "jest": "vitest --run",
     "lint:tsconfigs": "node --import ../../scripts/resolver/register.ts ../../scripts/lint-tsconfigs/lint-tsconfigs.ts",
     "lint:tsconfigs:fix": "node --import ../../scripts/resolver/register.ts ../../scripts/lint-tsconfigs/lint-tsconfigs.ts --fix",
     "messenger-action-types:check": "node --import ../../scripts/resolver/register.ts ../../packages/messenger-cli/src/cli.ts --formatter oxfmt --esm --check",
@@ -74,8 +75,7 @@
     "test:clean": "vitest --clearCache",
     "test:coverage": "vitest --coverage",
     "test:verbose": "vitest --reporter=verbose",
-    "test:watch": "vitest --watch",
-    "jest": "vitest --run"
+    "test:watch": "vitest --watch"
   },
   "dependencies": {
     "@metamask/abi-utils": "^3.0.0",
