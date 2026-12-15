@@ -27,7 +27,7 @@ graph TD
     LTS --> LTAPI[LIGHTER_ENDPOINTS]
 ```
 
-Code: `src/PerpsController.ts` `PerpsController`; `src/types/index.ts` `PerpsProvider`; `src/types/platform.ts` `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
+Code: `src/PerpsController.ts` `PerpsController`; `src/types/provider.ts` `PerpsProvider`; `src/types/platform.ts` `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
 
 ## What the controller owns
 
