@@ -11,7 +11,11 @@
     "build:clean": "rimraf dist && yarn build",
     "lint": "printf '%s\\n' 'No lint command'",
     "setup": "yarn install",
-    "test": "node tests"
+    "test": "vitest",
+    "test:clean": "vitest --clearCache",
+    "test:coverage": "vitest --coverage",
+    "test:verbose": "vitest --reporter=verbose",
+    "test:watch": "vitest --watch"
   },
   "license": "ISC",
   "files": [
@@ -31,9 +35,10 @@
     "@metamask/eth-block-tracker": "^16.1.0",
     "@metamask/eth-json-rpc-middleware": "^26.1.0",
     "@metamask/eth-json-rpc-provider": "^7.1.0",
+    "@vitest/coverage-istanbul": "^5.1.2",
     "ganache": "^7.9.2",
-    "sinon": "^15.2.0",
-    "tape": "^5.7.0"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",
