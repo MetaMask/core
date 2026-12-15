@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore(deps): bump the metamask-non-major group across 1 directory with 3 updates ([#12092](https://github.com/MetaMask/core/pull/12092))
+- chore: bump keyring-api to ^24.4.0 and keyring-internal-api to ^12.2.0 ([#12058](https://github.com/MetaMask/core/pull/12058))
+- chore(deps-dev): bump jsdom from 27.4.0 to 31.0.1 ([#11658](https://github.com/MetaMask/core/pull/11658))
+
 ### Changed
 
 - Replace `@metamask/utils` dependency with `@metamask/byte-utils`, `@metamask/error-utils` and `@metamask/type-utils`, importing `Hex`, `Json`, `PublicInterface`, `assert`, `bytesToHex`, `concatBytes`, `createDataView`, `getErrorMessage`, `hexToBytes`, `remove0x` and `stringToBytes` from them ([#12169](https://github.com/MetaMask/core/pull/12169))

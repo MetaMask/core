@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore: bump @noble/hashes to ^2.5.0 ([#12137](https://github.com/MetaMask/core/pull/12137))
+
 ### Added
 
 - Add `sumsubSubmittedAt` to `KycClientContext`, an optional ISO 8601 timestamp of when the user successfully submitted the SumSub flow on this device. `KycService.getStep` sends it as the `sumsubSubmittedAt` query parameter when it is set ([#12200](https://github.com/MetaMask/core/pull/12200))
