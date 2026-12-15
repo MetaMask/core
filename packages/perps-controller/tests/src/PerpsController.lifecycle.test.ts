@@ -1850,6 +1850,42 @@ describe('PerpsController', () => {
       expect(controller.testGetInitialized()).toBe(false);
     });
 
+    it('does not publish restored balances as initialized before confirming the wallet', async () => {
+      const restoredController = new TestablePerpsController({
+        messenger: mockMessenger,
+        infrastructure: mockInfrastructure,
+        state: {
+          perpsBalances: {
+            hyperliquid: {
+              totalBalance: '100',
+              withdrawableBalance: '95',
+              unrealizedPnl: '5',
+              lastUpdated: 1,
+            },
+          },
+        },
+      });
+      const snapshot = createDeferred<AccountState>();
+      mockMarketDataServiceInstance.getAccountState.mockReturnValueOnce(
+        snapshot.promise,
+      );
+
+      await restoredController.init();
+
+      const ready = mockMessenger.publish.mock.calls.flatMap(
+        ([event, state]) =>
+          event === 'PerpsController:stateChanged' &&
+          'initializationState' in state &&
+          state.initializationState === InitializationState.Initialized
+            ? [state.perpsBalances]
+            : [],
+      );
+      expect(ready.length).toBeGreaterThan(0);
+      expect(ready).not.toContainEqual(
+        expect.objectContaining({ hyperliquid: expect.anything() }),
+      );
+    });
+
     it('clears and repopulates the same wallet registration after a network toggle', async () => {
       await controller.init();
       await vi.waitFor(() =>

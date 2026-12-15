@@ -45,6 +45,7 @@ const ADDRESS = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const OTHER_ADDRESS = '0x1234567890123456789012345678901234567890';
 const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 const BRIDGE = '0x3B4D794a66304F130a4Db8F2551B0070dfCf5ca7';
+const ARBITRUM_USDC = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
 
 class TestablePerpsController extends PerpsController {
   public testMarkInitialized(): void {
@@ -267,6 +268,70 @@ describe('Lighter deposit builders', () => {
     });
   });
 
+  it.each([
+    { accountExists: false, amountUsdc: '0', expectedKind: 'accountCreation' },
+    { accountExists: true, amountUsdc: '', expectedKind: 'existingAccount' },
+  ])(
+    'builds a non-submittable draft before the first amount ($expectedKind)',
+    async ({ accountExists, amountUsdc, expectedKind }) => {
+      const { controller } = await boot({});
+      const params = {
+        providerId: 'lighter',
+        accountAddress: ADDRESS,
+        accountExists,
+      } as const;
+      expect(
+        controller.getDepositDescriptor({ ...params, amountUsdc }),
+      ).toStrictEqual({
+        kind: 'draft',
+        chainId: 'eip155:1',
+        calls: [],
+      });
+      expect(
+        controller.getDepositDescriptor({ ...params, amountUsdc: '25' }),
+      ).toMatchObject({
+        kind: expectedKind,
+        requiredAsset: { amount: '0x17d7840' },
+      });
+    },
+  );
+
+  it.each([
+    { tokenAddress: ARBITRUM_USDC, chainId: 'eip155:42161' },
+    { tokenAddress: USDC, chainId: 'eip155:1' },
+  ])(
+    'preserves the $chainId confirmation token while reserving Lighter funds',
+    async ({ tokenAddress, chainId }) => {
+      const { controller } = await boot({});
+      expect(
+        controller.getWithdrawRequiredAsset({
+          providerId: 'lighter',
+          tokenAddress,
+          amountUsdc: '25',
+        }),
+      ).toStrictEqual({
+        chainId,
+        requiredAsset: {
+          address: tokenAddress,
+          amount: '0x17d7840',
+          standard: 'erc20',
+          assetId: LIGHTER_USDC_ASSET_ID,
+        },
+      });
+    },
+  );
+
+  it('rejects an unrelated withdrawal confirmation token', async () => {
+    const { controller } = await boot({});
+    expect(() =>
+      controller.getWithdrawRequiredAsset({
+        providerId: 'lighter',
+        tokenAddress: OTHER_ADDRESS,
+        amountUsdc: '25',
+      }),
+    ).toThrow(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
+  });
+
   it('rejects deposit and withdrawal confirmation builders on unsupported testnet', async () => {
     const { controller } = await boot({ isTestnet: true });
     const providerId = 'lighter';
@@ -321,11 +386,13 @@ describe('Lighter deposit builders', () => {
         ...request,
         amountUsdc: '1',
       });
-      expect(descriptor.requiredAsset.amount).toBe('0xf4240');
-      for (const amountUsdc of ['0', '0.999999']) {
+      expect(descriptor.requiredAsset?.amount).toBe('0xf4240');
+      for (const amountUsdc of ['0.0000001', '0.999999', '-1']) {
         expect(() =>
           controller.getDepositDescriptor({ ...request, amountUsdc }),
         ).toThrow(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
+      }
+      for (const amountUsdc of ['0', '0.999999']) {
         expect(
           controller.updateDepositAmount({
             providerId: 'lighter',
@@ -636,7 +703,7 @@ describe('Lighter deposit builders', () => {
       amountUsdc: '30.0000009',
       accountExists: false,
     });
-    expect(BigInt(floored.requiredAsset.amount)).toBe(30000000n);
+    expect(floored.requiredAsset?.amount).toBe('0x1c9c380');
   });
 
   it('detects Lighter account-creation deposits without hardcoding the selector in clients', async () => {
@@ -749,7 +816,7 @@ describe('Confirmed venue balances and registration', () => {
     ).toStrictEqual({
       status: 'error',
       accountAddress: createMockEvmAccount().address,
-      errorCode: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+      error: PERPS_ERROR_CODES.UNKNOWN_ERROR,
     });
   });
 
@@ -883,25 +950,38 @@ describe('Confirmed venue balances and registration', () => {
     unsubscribe();
   });
 
-  it('reports an explicit snapshot error without discarding the last confirmed balance', async () => {
+  it('hides the prior balance while an inactive venue refresh is loading or failed', async () => {
+    const pending = createDeferred<AccountState>();
     const getAccountState = vi
       .fn<PerpsProvider['getAccountState']>()
       .mockResolvedValueOnce(lightAccountState)
-      .mockRejectedValueOnce(new Error(PERPS_ERROR_CODES.CONNECTION_TIMEOUT));
+      .mockReturnValueOnce(pending.promise);
     const { controller } = await boot({ lighterBehavior: { getAccountState } });
     const params = { providerId: 'lighter' } as const;
     expect(await controller.refreshVenueAccount(params)).toMatchObject({
       status: 'ready',
       registered: true,
     });
-    expect(await controller.refreshVenueAccount(params)).toStrictEqual({
-      status: 'error',
-      accountAddress: createMockEvmAccount().address,
-      errorCode: PERPS_ERROR_CODES.CONNECTION_TIMEOUT,
-    });
     expect(controller.state.perpsBalances.lighter.withdrawableBalance).toBe(
       '95',
     );
+
+    const refresh = controller.refreshVenueAccount(params);
+    expect(controller.state.exchangeAccountStatuses.lighter?.status).toBe(
+      'loading',
+    );
+    expect(controller.state.perpsBalances.lighter).toBeUndefined();
+    await vi.waitFor(() => expect(getAccountState).toHaveBeenCalledTimes(2));
+    pending.reject(new Error(PERPS_ERROR_CODES.CONNECTION_TIMEOUT));
+    expect(await refresh).toStrictEqual({
+      status: 'error',
+      accountAddress: createMockEvmAccount().address,
+      error: PERPS_ERROR_CODES.CONNECTION_TIMEOUT,
+    });
+    expect(controller.state.exchangeAccountStatuses.lighter).toStrictEqual(
+      await refresh,
+    );
+    expect(controller.state.perpsBalances.lighter).toBeUndefined();
   });
 
   it.each([
@@ -959,6 +1039,45 @@ describe('Confirmed venue balances and registration', () => {
       expect(controller.state.perpsBalances.hyperliquid?.totalBalance).toBe(
         '220',
       );
+      unsubscribe();
+    },
+  );
+
+  it.each([
+    { hyperliquid: 'pending', hyperliquidAccount: null },
+    { hyperliquid: 'available', hyperliquidAccount: lightAccountState },
+  ])(
+    'skips the initial Lighter read after its stream fails (HyperLiquid: $hyperliquid)',
+    async ({ hyperliquidAccount }) => {
+      const snapshot = createDeferred<AccountState>();
+      const subscribeLighter = vi.fn<PerpsProvider['subscribeToAccount']>(
+        () => (): void => undefined,
+      );
+      const getAccountState = vi.fn(() => snapshot.promise);
+      const { controller } = await boot({
+        activeProvider: 'aggregated',
+        hyperliquidBehavior: {
+          subscribeToAccount: ({ callback }) => {
+            callback(hyperliquidAccount);
+            return (): void => undefined;
+          },
+        },
+        lighterBehavior: {
+          getAccountState,
+          subscribeToAccount: subscribeLighter,
+        },
+      });
+      const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
+      expect(controller.state.perpsBalances.lighter).toBeUndefined();
+      const refresh = controller.refreshVenueAccount({ providerId: 'lighter' });
+      await vi.waitFor(() => expect(getAccountState).toHaveBeenCalledTimes(1));
+      const [{ onError }] = subscribeLighter.mock.calls[0];
+      expect.assert(onError);
+      onError(new Error('Lighter user_stats snapshot has no stats'));
+      snapshot.resolve(lightAccountState);
+      expect(await refresh).toStrictEqual({ status: 'skipped' });
+      expect(controller.state.perpsBalances.lighter).toBeUndefined();
+      expect(controller.state.exchangeAccountStatuses.lighter).toBeUndefined();
       unsubscribe();
     },
   );
@@ -1133,8 +1252,9 @@ describe('Confirmed venue balances and registration', () => {
     expect(controller.state.exchangeAccountStatuses.lighter).toStrictEqual({
       status: 'error',
       accountAddress: createMockEvmAccount().address,
-      errorCode: PERPS_ERROR_CODES.CONNECTION_TIMEOUT,
+      error: PERPS_ERROR_CODES.CONNECTION_TIMEOUT,
     });
+    expect(controller.state.perpsBalances.lighter).toBeUndefined();
   });
 
   it('keeps the registration query read-only and preserves provider errors', async () => {

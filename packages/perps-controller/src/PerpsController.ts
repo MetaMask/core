@@ -3623,6 +3623,9 @@ export class PerpsController extends BaseController<
 
     this.#detachProviderSubscriptions(!preserveSubscriptions);
 
+    // All provider instances are replaced here, including during access
+    // rebuilds. Restored balances likewise have no verified wallet owner.
+    this.#clearSelectedWalletSnapshot();
     this.update((state) => {
       state.initializationState = InitializationState.Initializing;
       // The previous route is no longer authoritative during reconnection.
@@ -3687,9 +3690,6 @@ export class PerpsController extends BaseController<
         });
         this.#handAccessToProviders();
 
-        if (this.#hasUnverifiedAccountBalances) {
-          this.#clearSelectedWalletSnapshot();
-        }
         this.#scheduleVenueSnapshotRefresh();
 
         this.#debugLog('PerpsController: Providers initialized successfully', {
@@ -10241,6 +10241,7 @@ export class PerpsController extends BaseController<
     const lifecycle = this.#lifecycleGeneration;
     const accountGeneration = this.#selectedAccountGeneration;
     return () =>
+      this.isInitialized &&
       lifecycle === this.#lifecycleGeneration &&
       accountGeneration === this.#selectedAccountGeneration &&
       this.#selectedTradingAddress === address &&
@@ -10281,7 +10282,6 @@ export class PerpsController extends BaseController<
     if (!isCurrent()) {
       return { status: 'skipped' };
     }
-    const previousBalance = this.state.perpsBalances[providerId];
     const loading: ExchangeAccountStatusState = {
       status: 'loading',
       accountAddress,
@@ -10289,6 +10289,7 @@ export class PerpsController extends BaseController<
     const ownsRefresh = (): boolean =>
       this.state.exchangeAccountStatuses[providerId] === loading;
     this.update((state) => {
+      delete state.perpsBalances[providerId];
       state.exchangeAccountStatuses[providerId] = loading;
     });
     let account: AccountState | undefined;
@@ -10319,23 +10320,17 @@ export class PerpsController extends BaseController<
       status = {
         status: 'error',
         accountAddress,
-        errorCode: isPerpsErrorCode(code)
-          ? code
-          : PERPS_ERROR_CODES.UNKNOWN_ERROR,
+        error: isPerpsErrorCode(code) ? code : PERPS_ERROR_CODES.UNKNOWN_ERROR,
       };
     }
-    // Only a newer refresh or observation from this venue can take over
-    // this entry, including overlapping requests for the same wallet.
+    // The identity of the loading entry orders overlapping reads and stream
+    // observations even when there has never been a balance for this venue.
     if (!ownsRefresh()) {
       return { status: 'skipped' };
     }
     const next = isCurrent() ? status : undefined;
-    // A stream can replace or clear the balance without emitting registration.
-    // In that case this REST read cannot report that it refreshed the balance.
     const balance =
-      next &&
-      account &&
-      this.state.perpsBalances[providerId] === previousBalance
+      next?.status === 'ready' && account
         ? {
             totalBalance: account.totalBalance,
             unrealizedPnl: account.unrealizedPnl,
@@ -10355,10 +10350,26 @@ export class PerpsController extends BaseController<
         delete state.exchangeAccountStatuses[providerId];
       }
     });
-    if (next?.status === 'error') {
-      return next;
+    return next ?? { status: 'skipped' };
+  }
+
+  /**
+   * An observation supersedes a pending read even when it carries no balance
+   * or registration. Do not erase an independently confirmed registration.
+   *
+   * @param state - Controller state draft.
+   * @param providerId - Venue that emitted the observation.
+   */
+  #supersedeVenueRefresh(
+    state: PerpsControllerState,
+    providerId: string,
+  ): void {
+    if (
+      isPerpsProviderType(providerId) &&
+      state.exchangeAccountStatuses[providerId]?.status === 'loading'
+    ) {
+      delete state.exchangeAccountStatuses[providerId];
     }
-    return balance && next ? next : { status: 'skipped' };
   }
 
   /**
@@ -10412,6 +10423,7 @@ export class PerpsController extends BaseController<
                 ? this.#reconcileSelectedTradingAddress(accountId)
                 : undefined;
             const ownsState =
+              this.isInitialized &&
               streamAddress !== undefined &&
               streamAddress === selectedAddress &&
               streamAddress === this.#selectedTradingAddress &&
@@ -10459,6 +10471,8 @@ export class PerpsController extends BaseController<
                       accountAddress: streamAddress,
                       updatedAt: timestamp,
                     };
+                  } else {
+                    this.#supersedeVenueRefresh(state, venueId);
                   }
                 };
                 if (account.providerStates) {
@@ -10480,6 +10494,7 @@ export class PerpsController extends BaseController<
                       // The venue's data is unavailable: drop its entry
                       // rather than keep exposing a stale value as live.
                       delete state.perpsBalances[providerId];
+                      this.#supersedeVenueRefresh(state, providerId);
                     }
                     // Keep pending venues' balances only for the same wallet.
                   }
@@ -10517,6 +10532,7 @@ export class PerpsController extends BaseController<
                       providerId === sourceProviderId
                     ) {
                       delete state.perpsBalances[providerId];
+                      this.#supersedeVenueRefresh(state, providerId);
                     }
                   }
                 } else {
@@ -10524,6 +10540,7 @@ export class PerpsController extends BaseController<
                     sourceProviderId ?? nextProvider.protocolId;
                   if (isPerpsProviderType(directVenue)) {
                     delete state.perpsBalances[directVenue];
+                    this.#supersedeVenueRefresh(state, directVenue);
                   }
                 }
               });

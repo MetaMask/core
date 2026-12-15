@@ -3,7 +3,12 @@ import { bytesToHex, isHexAddress } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import {
+  ARBITRUM_MAINNET_CAIP_CHAIN_ID,
+  USDC_ARBITRUM_MAINNET_ADDRESS,
+} from '../../constants/hyperLiquidConfig.js';
+import {
   ERC20_APPROVE_SELECTOR,
+  LIGHTER_FIRST_DEPOSIT_CAP_PERCENT,
   LIGHTER_L1_DEPOSIT_SELECTOR,
   LIGHTER_L1_USDC_ASSET_INDEX,
   LIGHTER_PERPS_ROUTE_TYPE,
@@ -32,7 +37,6 @@ const APPROVE_TYPES = ['address', 'uint256'] as const;
 const DEPOSIT_TYPES = ['address', 'uint16', 'uint8', 'uint256'] as const;
 const UINT256_LIMIT = 2n ** 256n;
 const PERCENT_DENOMINATOR = 100n;
-const FIRST_DEPOSIT_CAP_PERCENT = 90n;
 
 /**
  * Parse and floor a USDC amount to the precision of the L1 collateral token.
@@ -141,15 +145,19 @@ export function buildLighterDepositDescriptor(
   params: DepositDescriptorParams,
   config: BridgeConfig,
 ): PerpsDepositDescriptor {
-  const amount = parseDepositAmount(params.amountUsdc, config);
-  if (amount === null) {
-    throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
-  }
   const recipient = params.accountAddress.toLowerCase();
   if (!isHexAddress(recipient)) {
     throw new Error(PERPS_ERROR_CODES.INVALID_ADDRESS_FORMAT);
   }
   const { chainId, usdcContract, bridgeContract, assetId } = config;
+  const input = params.amountUsdc.trim();
+  if (input === '' || /^0+(\.0+)?$/u.test(input)) {
+    return { kind: 'draft', chainId, calls: [] };
+  }
+  const amount = parseDepositAmount(input, config);
+  if (amount === null) {
+    throw new Error(PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID);
+  }
   const requiredAsset = {
     address: usdcContract,
     amount: toQuantity(amount),
@@ -191,7 +199,17 @@ export function buildLighterWithdrawRequiredAsset(
   params: WithdrawRequiredAssetParams,
   config: BridgeConfig,
 ): PerpsWithdrawRequiredAssetDescriptor {
-  if (params.tokenAddress.toLowerCase() !== config.usdcContract.toLowerCase()) {
+  const tokenAddress = params.tokenAddress.toLowerCase();
+  const confirmationToken = (
+    [
+      { address: config.usdcContract, chainId: config.chainId },
+      {
+        address: USDC_ARBITRUM_MAINNET_ADDRESS,
+        chainId: ARBITRUM_MAINNET_CAIP_CHAIN_ID,
+      },
+    ] as const
+  ).find(({ address }) => address.toLowerCase() === tokenAddress);
+  if (!confirmationToken) {
     throw new Error(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
   }
   const amount = parseUsdc(params.amountUsdc);
@@ -199,9 +217,9 @@ export function buildLighterWithdrawRequiredAsset(
     throw new Error(PERPS_ERROR_CODES.WITHDRAW_AMOUNT_POSITIVE);
   }
   return {
-    chainId: config.chainId,
+    chainId: confirmationToken.chainId,
     requiredAsset: {
-      address: config.usdcContract,
+      address: confirmationToken.address,
       amount: toQuantity(amount),
       standard: 'erc20',
       assetId: config.assetId,
@@ -228,7 +246,7 @@ export function getLighterMaxDepositAmount(
   }
   const max = params.accountExists
     ? available
-    : (available * FIRST_DEPOSIT_CAP_PERCENT) / PERCENT_DENOMINATOR;
+    : (available * LIGHTER_FIRST_DEPOSIT_CAP_PERCENT) / PERCENT_DENOMINATOR;
   if (max < minimum) {
     return {
       errorCode: PERPS_ERROR_CODES.DEPOSIT_MINIMUM_AMOUNT,

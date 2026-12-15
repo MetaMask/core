@@ -554,6 +554,9 @@ export const LIGHTER_BRIDGE_CONFIG = {
   }
 >;
 
+/** Percentage of available collateral a first deposit can use. */
+export const LIGHTER_FIRST_DEPOSIT_CAP_PERCENT = 90n;
+
 /** UpdateLeverage margin-mode codes (types/txtypes constants). */
 export const LIGHTER_MARGIN_MODE_CROSS = 0;
 export const LIGHTER_MARGIN_MODE_ISOLATED = 1;

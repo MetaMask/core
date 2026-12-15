@@ -20,12 +20,19 @@ export type PerpsRequiredAsset = {
   standard: 'erc20';
 };
 
-/** Instructions to create or fund a venue account. */
+/** A non-submittable draft or instructions to create or fund a venue account. */
 export type PerpsDepositDescriptor =
+  | {
+      /** Rebuild with a valid amount before submitting. */
+      kind: 'draft';
+      chainId: CaipChainId;
+      calls: readonly [];
+      requiredAsset?: never;
+    }
   | {
       kind: 'accountCreation';
       chainId: CaipChainId;
-      calls: readonly [PerpsEvmCall, ...PerpsEvmCall[]];
+      calls: readonly [approveCall: PerpsEvmCall, depositCall: PerpsEvmCall];
       requiredAsset: PerpsRequiredAsset;
     }
   | {
@@ -55,11 +62,13 @@ export type PerpsDepositAmountUpdateResult =
 
 export type DepositDescriptorParams = ProviderRoute & {
   accountAddress: string;
+  /** Decimal USDC. An empty or zero amount requests a draft. */
   amountUsdc: string;
   accountExists: boolean;
 };
 
 export type WithdrawRequiredAssetParams = ProviderRoute & {
+  /** Token in the withdrawal confirmation, not the venue collateral address. */
   tokenAddress: string;
   amountUsdc: string;
 };

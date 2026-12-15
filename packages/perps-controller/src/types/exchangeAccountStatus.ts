@@ -23,7 +23,7 @@ export type ExchangeAccountStatus =
  * - `ready`: the venue answered; `registered` distinguishes a confirmed
  *   unregistered account from a confirmed registration, and `accountIndex`
  *   is present when the venue reported one.
- * - `error`: the read failed; `errorCode` is mapped to client copy.
+ * - `error`: the read failed; `error` holds a stable code for client copy.
  *
  * Every branch carries the `accountAddress` the read was issued for, so
  * clients can drop entries belonging to another wallet.
@@ -35,7 +35,7 @@ export type ExchangeAccountStatusState =
       accountAddress: string;
       updatedAt: number;
     })
-  | { status: 'error'; accountAddress: string; errorCode: PerpsErrorCode };
+  | { status: 'error'; accountAddress: string; error: PerpsErrorCode };
 
 /** Selects which registered venue to refresh for the selected wallet. */
 export type RefreshVenueAccountParams = { providerId: PerpsProviderType };
