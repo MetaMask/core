@@ -3555,26 +3555,31 @@ describe('LighterProvider', () => {
   });
 
   describe('deposit and withdrawal routes', () => {
-    it('suppresses deposits until the Lighter bridge call is implemented; withdrawals remain mainnet-only', () => {
-      // Testnet settles on the venue-hosted devnet chain 123456 that the
-      // wallet cannot reach: advertising it made mobile pay-with flows
-      // build a deposit transaction on an unknown chain and fail the
-      // trade ("Invalid chain ID 0x1e240" — found in device validation).
+    it('routes withdrawals to Sepolia or Ethereum and suppresses transfer-only deposits', () => {
       const { provider } = buildProvider();
       expect(provider.getDepositRoutes()).toStrictEqual([]);
-      expect(provider.getWithdrawalRoutes()).toStrictEqual([]);
-      // A caller hint must never override the provider's venue network:
-      // DepositService currently asks for mainnet routes, and advertising
-      // one here would fund mainnet while trading remains on testnet.
+      const sepolia = [
+        {
+          chainId: 'eip155:11155111',
+          assetId:
+            'eip155:11155111/erc20:0x3A89B754Db3a1DD32c84E79823B2A75b5e4c5D6f/default',
+          contractAddress: '0x8097184DC3855088d3FC70D1573aaB68b8B0bec5',
+          constraints: { minAmount: '1' },
+        },
+      ];
+      expect(provider.getWithdrawalRoutes()).toStrictEqual(sepolia);
       expect(provider.getDepositRoutes({ isTestnet: false })).toStrictEqual([]);
       expect(provider.getWithdrawalRoutes({ isTestnet: false })).toStrictEqual(
-        [],
+        sepolia,
       );
 
       const { provider: mainnetProvider } = buildProvider({
         isTestnet: false,
       });
       expect(mainnetProvider.getDepositRoutes()).toStrictEqual([]);
+      expect(
+        mainnetProvider.getWithdrawalRoutes({ isTestnet: true }),
+      ).toStrictEqual(sepolia);
       const [mainnetRoute] = mainnetProvider.getWithdrawalRoutes();
       expect(mainnetRoute.chainId).toBe('eip155:1');
       expect(mainnetRoute.contractAddress).toBe(

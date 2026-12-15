@@ -1,5 +1,7 @@
 import { encode } from '@metamask/abi-utils';
 import type { DelegationResponse } from '@metamask/authenticated-user-storage';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   AddressIdentityResponse,
   ChompApiServiceCreateIntentsV2Action,
@@ -19,8 +21,6 @@ import type {
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import { bytesToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
 import { describe, it, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';

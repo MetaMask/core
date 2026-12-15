@@ -10,7 +10,7 @@ import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
 import type { Infer, Struct } from '@metamask/superstruct';
 import { array, size, string, type, union } from '@metamask/superstruct';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import packageJson from '../package.json';
 import type {
