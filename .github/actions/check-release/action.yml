@@ -22,7 +22,6 @@ runs:
       env:
         BASE_REF: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        STACK_POSITION: ${{ github.event.pull_request.stack.position }}
       run: |
         set -euo pipefail
 
@@ -40,11 +39,12 @@ runs:
         #   pull request in a stack.
         # - Pull request head: Used for the rest of the stack, as GitHub merges
         #   those into the default branch rather than the previous pull
-        #   request's branch, so `HEAD` includes unrelated changes.
-        if [[ -n "$PR_HEAD_SHA" && "${STACK_POSITION:-1}" -gt 1 ]]; then
-          HEAD_COMMIT="$PR_HEAD_SHA"
-        else
+        #   request's branch, so `HEAD` includes unrelated changes. Detected
+        #   by the first parent of `HEAD` not being on the base branch.
+        if [[ -z "$PR_HEAD_SHA" ]] || git merge-base --is-ancestor "HEAD^1" "refs/remotes/origin/$BASE_REF"; then
           HEAD_COMMIT=$(git rev-parse HEAD)
+        else
+          HEAD_COMMIT="$PR_HEAD_SHA"
         fi
 
         MERGE_BASE=$(git merge-base "$HEAD_COMMIT" "refs/remotes/origin/$BASE_REF")
