@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `sumsubSubmittedAt` to `KycClientContext`, an optional ISO 8601 timestamp of when the user successfully submitted the SumSub flow on this device. `KycService.getStep` sends it as the `sumsubSubmittedAt` query parameter when it is set ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
+- `VendorOnboardingController` records `sumsubSubmittedAt` for a vendor when the SumSub flow started by `launchProviderFlow` is submitted, and sends it with every step read ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
+  - It is stored in the vendor's state as `OnboardingVendorState.sumsubSubmittedAt`, and stays `undefined` until a submission happens
+  - An abandoned or failed flow does not set it
+
 ### Changed
 
 - Bump `@noble/ciphers` from `^1.3.0` to `^2.5.0` ([#12138](https://github.com/MetaMask/core/pull/12138))
