@@ -2405,7 +2405,7 @@
   },
   "packages/chain-agnostic-permission/src/scope/assert.test.ts": {
     "no-restricted-imports": {
-      "count": 3
+      "count": 4
     },
     "typescript/consistent-type-imports": {
       "count": 1
