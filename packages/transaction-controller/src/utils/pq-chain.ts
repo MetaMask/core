@@ -83,6 +83,16 @@ export const PQ_CHAINS: Record<Hex, PQChain> = {
     authenticators: {},
     transactionType: PQTransactionType.FlexAuth,
   },
+
+  // Hegota devnet-0, whose only post-quantum verifier is leanSPHINCS.
+  '0x2a0f1895': {
+    authenticators: {
+      'leanSPHINCS Keyring': '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3',
+    },
+    delegator: '0xc8c4f583995aE3D45EdB7C61e0A29DCeEf83Bd2C',
+    keystore: KEYSTORE,
+    transactionType: PQTransactionType.EIP8141,
+  },
 };
 
 /**
