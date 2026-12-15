@@ -304,7 +304,9 @@ export async function updateQuotes(
       return false;
     }
 
-    if (!isTransactionUnapproved(transactionId, messenger)) {
+    const latestTransaction = getTransaction(transactionId, messenger);
+
+    if (latestTransaction?.status !== TransactionStatus.unapproved) {
       log('Transaction is no longer unapproved before persisting results', {
         transactionId,
       });
@@ -323,7 +325,7 @@ export async function updateQuotes(
       messenger,
       quotes: executableQuotes,
       tokens,
-      transaction,
+      transaction: latestTransaction,
     });
 
     log('Calculated totals', { transactionId, totals });

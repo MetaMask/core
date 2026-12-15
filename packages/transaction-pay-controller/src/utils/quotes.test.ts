@@ -360,6 +360,29 @@ describe('Quotes Utils', () => {
       );
     });
 
+    it('uses the latest gas estimate when calculating totals for a no-op quote', async () => {
+      const updating = run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          sourceAmounts: undefined,
+        },
+      });
+
+      const estimatedTransaction: TransactionMeta = {
+        ...TRANSACTION_META_MOCK,
+        gasLimitNoBuffer: '0x5208',
+      };
+      getTransactionMock.mockReturnValue(estimatedTransaction);
+      await updating;
+
+      expect(calculateTotalsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quotes: [],
+          transaction: estimatedTransaction,
+        }),
+      );
+    });
+
     it('stores no-op quote for non-post-quote non-batch transaction when tokens is empty', async () => {
       await run({
         transactionData: {
