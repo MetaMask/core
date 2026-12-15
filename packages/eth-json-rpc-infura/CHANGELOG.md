@@ -12,4 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migrate this package from the `eth-json-rpc-infura` repository into the core monorepo ([#12116](https://github.com/MetaMask/core/pull/12116), [#12121](https://github.com/MetaMask/core/pull/12121))
   - See the [original changelog](https://github.com/MetaMask/eth-json-rpc-infura/blob/main/CHANGELOG.md) for previous releases.
 
+### Fixed
+
+- Preserve the HTTP response status in `error.data.httpStatus` when the deprecated project ID middleware reports a failed HTTP response, including after retry exhaustion.
+
 [Unreleased]: https://github.com/MetaMask/core/

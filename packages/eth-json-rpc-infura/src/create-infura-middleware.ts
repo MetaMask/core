@@ -33,6 +33,11 @@ export type CreateInfuraMiddlewareOptions = {
   headers?: Headers;
 };
 
+type HttpFailure = {
+  httpStatus: number;
+  error: JsonRpcError<{ httpStatus: number } | undefined>;
+};
+
 const log = createModuleLogger(projectLogger, 'create-infura-middleware');
 const RETRIABLE_ERRORS = [
   // ignore server overload errors
@@ -197,6 +202,7 @@ export function createInfuraMiddlewareWithoutRpcService({
   return createAsyncMiddleware(async (req, res) => {
     // retry MAX_ATTEMPTS times, if error matches filter
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let httpFailure: HttpFailure | undefined;
       try {
         // attempt request
         log(
@@ -207,7 +213,17 @@ export function createInfuraMiddlewareWithoutRpcService({
           req,
         );
 
-        await performFetch(network, projectId, headers, req, res, source);
+        httpFailure = await performFetch(
+          network,
+          projectId,
+          headers,
+          req,
+          res,
+          source,
+        );
+        if (httpFailure) {
+          throw httpFailure.error;
+        }
         // request was successful
         break;
       } catch (error) {
@@ -221,6 +237,9 @@ export function createInfuraMiddlewareWithoutRpcService({
             res,
             error,
           );
+          if (httpFailure) {
+            httpFailure.error.data = { httpStatus: httpFailure.httpStatus };
+          }
           throw error;
         }
         // if no more attempts remaining, throw an error
@@ -236,6 +255,15 @@ export function createInfuraMiddlewareWithoutRpcService({
             error,
           )}\n\n`;
           const retriesExhaustedError = new Error(errorMessage);
+          if (httpFailure) {
+            throw rpcErrors.internal({
+              message: errorMessage,
+              data: {
+                cause: retriesExhaustedError,
+                httpStatus: httpFailure.httpStatus,
+              },
+            });
+          }
           throw retriesExhaustedError;
         }
 
@@ -255,8 +283,7 @@ export function createInfuraMiddlewareWithoutRpcService({
 }
 
 /**
- * Makes a request to Infura, updating the given response object if the response
- * has a "successful" status code or throwing an error otherwise.
+ * Makes a request to Infura and updates the response for successful HTTP calls.
  * @param network - A network that Infura supports; plugs into
  * `https://${network}.infura.io`.
  * @param projectId - The Infura project id.
@@ -265,8 +292,8 @@ export function createInfuraMiddlewareWithoutRpcService({
  * @param res - The original response object obtained via the middleware stack.
  * @param source - A descriptor for the entity making the request;
  * tracked by Infura for analytics purposes.
- * @throws an error with a detailed message if the HTTP status code is anywhere
- * outside 2xx, and especially if it is 405, 429, 503, or 504.
+ * @returns The HTTP failure and its mapped RPC error, or undefined on success.
+ * @throws If transport, body reading, or parsing a successful response fails.
  */
 async function performFetch(
   network: InfuraJsonRpcSupportedNetwork,
@@ -275,7 +302,7 @@ async function performFetch(
   req: ExtendedJsonRpcRequest<JsonRpcParams>,
   res: PendingJsonRpcResponse,
   source: string | undefined,
-): Promise<void> {
+): Promise<HttpFailure | undefined> {
   const { fetchUrl, fetchParams } = fetchConfigFromReq({
     network,
     projectId,
@@ -285,22 +312,10 @@ async function performFetch(
   });
   const response = await fetch(fetchUrl, fetchParams);
   const rawData = await response.text();
-  // handle errors
   if (!response.ok) {
-    switch (response.status) {
-      case 405:
-        throw rpcErrors.methodNotFound();
-
-      case 429:
-        throw createRatelimitError();
-
-      case 503:
-      case 504:
-        throw createTimeoutError();
-
-      default:
-        throw createInternalError(rawData);
-    }
+    const { status: httpStatus } = response;
+    // Keep the HTTP status separate until the retry decision is complete.
+    return { httpStatus, error: createHttpError(httpStatus, rawData) };
   }
 
   // special case for now
@@ -308,7 +323,7 @@ async function performFetch(
     // TODO Would this be more correct?
     // delete res.result;
     res.result = null;
-    return;
+    return undefined;
   }
 
   // parse JSON (the shape is not validated: Infura responds with either a
@@ -321,6 +336,27 @@ async function performFetch(
   // finally return result
   res.result = data.result;
   res.error = data.error;
+  return undefined;
+}
+
+/**
+ * Maps a failed HTTP response to the existing JSON-RPC error.
+ * @param status - The HTTP response status.
+ * @param body - The HTTP response body.
+ * @returns The mapped JSON-RPC error.
+ */
+function createHttpError(status: number, body: string): HttpFailure['error'] {
+  switch (status) {
+    case 405:
+      return rpcErrors.methodNotFound();
+    case 429:
+      return createRatelimitError();
+    case 503:
+    case 504:
+      return createTimeoutError();
+    default:
+      return createInternalError(body);
+  }
 }
 
 /**

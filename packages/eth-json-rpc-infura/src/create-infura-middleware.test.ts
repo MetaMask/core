@@ -278,6 +278,166 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
 });
 
 describe('createInfuraMiddleware (given an RPC endpoint)', () => {
+  const request = {
+    id: 1,
+    jsonrpc: '2.0' as const,
+    method: 'eth_chainId',
+  };
+
+  /**
+   * Builds an engine with the legacy Infura middleware.
+   * @param maxAttempts - The maximum number of attempts.
+   * @returns The configured engine.
+   */
+  function makeEngine(maxAttempts = 2) {
+    const engine = new JsonRpcEngine();
+    engine.push(createInfuraMiddleware({ projectId: 'test', maxAttempts }));
+    return engine;
+  }
+
+  it.each([
+    [401, -32603, 'upstream failure'],
+    [405, -32601, 'The method does not exist / is not available.'],
+    [429, -32603, 'Request is being rate limited.'],
+    [500, -32603, 'upstream failure'],
+  ])(
+    'preserves HTTP %i on a non-retried response',
+    async (status, code, message) => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(new Response('upstream failure', { status }));
+      vi.stubGlobal('fetch', fetch);
+
+      const result = await makeEngine().handle(request);
+
+      const serialized: unknown = JSON.parse(JSON.stringify(result));
+      expect(serialized).toMatchObject({
+        error: { code, message, data: { httpStatus: status } },
+      });
+      expect(serialized).toHaveProperty('error.data', {
+        httpStatus: status,
+        cause: null,
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    [503, 504],
+    [504, 503],
+  ])(
+    'preserves the final HTTP status after retrying %i then %i',
+    async (first, last) => {
+      vi.useFakeTimers();
+      try {
+        const fetch = vi
+          .fn()
+          .mockResolvedValueOnce(new Response('', { status: first }))
+          .mockResolvedValueOnce(new Response('', { status: last }));
+        vi.stubGlobal('fetch', fetch);
+
+        const pending = makeEngine().handle(request);
+        await vi.runAllTimersAsync();
+        const result = await pending;
+
+        if (!result || !('error' in result)) {
+          throw new Error('Expected a JSON-RPC error');
+        }
+        expect(result).toMatchObject({
+          error: {
+            code: -32603,
+            message: expect.stringContaining(
+              'All retries exhausted.',
+            ) as string,
+            data: {
+              httpStatus: last,
+              cause: { message: result.error.message },
+            },
+          },
+        });
+        expect(result.error.message).toContain('Gateway timeout');
+        expect(result.error.message).not.toContain('httpStatus');
+        expect(fetch).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('does not add an HTTP status to a transport error', async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error('ECONNRESET'));
+    vi.stubGlobal('fetch', fetch);
+
+    const result = await makeEngine(1).handle(request);
+
+    expect(result).toMatchObject({
+      error: {
+        code: -32603,
+        message: expect.stringContaining('All retries exhausted.') as string,
+      },
+    });
+    expect(result).not.toHaveProperty('error.data.httpStatus');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['HTTP failure then transport failure', true, undefined, 'ECONNRESET'],
+    ['transport failure then HTTP failure', false, 503, 'Gateway timeout'],
+  ])(
+    'reports a status only for the final attempt: %s',
+    async (_label, httpFirst, status, message) => {
+      vi.useFakeTimers();
+      try {
+        const fetch = vi.fn();
+        const response = new Response('', { status: 503 });
+        const error = new Error('ECONNRESET');
+        if (httpFirst) {
+          fetch.mockResolvedValueOnce(response).mockRejectedValueOnce(error);
+        } else {
+          fetch.mockRejectedValueOnce(error).mockResolvedValueOnce(response);
+        }
+        vi.stubGlobal('fetch', fetch);
+
+        const pending = makeEngine().handle(request);
+        await vi.runAllTimersAsync();
+        const result = await pending;
+
+        expect(result).toMatchObject({
+          error: {
+            code: -32603,
+            message: expect.stringContaining(message) as string,
+          },
+        });
+        if (status === undefined) {
+          expect(result).not.toHaveProperty('error.data.httpStatus');
+        } else {
+          expect(result).toHaveProperty('error.data.httpStatus', status);
+        }
+        expect(fetch).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('passes through a JSON-RPC error returned in an HTTP 200 response', async () => {
+    const error = { code: -32000, message: 'RPC error', data: { detail: 1 } };
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ id: request.id, jsonrpc: request.jsonrpc, error }),
+        ),
+    );
+
+    expect(await makeEngine().handle(request)).toStrictEqual({
+      id: request.id,
+      jsonrpc: request.jsonrpc,
+      error,
+    });
+  });
+
   it('throws when an empty set of options is given', () => {
     expect(() =>
       // @ts-expect-error Intentionally passing invalid options.
