@@ -150,6 +150,19 @@ import { carryProviderErrorCause } from '../utils/errorContext.js';
 import { ensureError } from '../utils/errorUtils.js';
 import { hasFeeSetter } from '../utils/feeSupport.js';
 
+/** Account subscription with the source of each new observation for Core's state updates. */
+export type AggregatedAccountSubscriptionParams = Omit<
+  SubscribeAccountParams,
+  'callback'
+> & {
+  callback: (
+    ...args: [
+      ...Parameters<SubscribeAccountParams['callback']>,
+      sourceProviderId?: PerpsProviderType,
+    ]
+  ) => void;
+};
+
 /** A venue read whose price or metadata can expire before it reaches the caller. */
 export type VenueMarketData =
   | PerpsMarketData[]
@@ -2414,7 +2427,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * @param params - Subscription parameters including callback and account ID.
    * @returns A cleanup function covering every venue subscription.
    */
-  subscribeToAccount(params: SubscribeAccountParams): () => void {
+  subscribeToAccount(params: AggregatedAccountSubscriptionParams): () => void {
     // Single-venue aggregation keeps the direct stream shape: the emission
     // carries top-level `providerId` and venue-local fields, so a REST read
     // and a stream update have the same contract when one venue is loaded

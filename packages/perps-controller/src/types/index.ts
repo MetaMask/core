@@ -2604,15 +2604,11 @@ export type SubscribeAvailableToTradeParams = {
 };
 
 export type SubscribeAccountParams = {
-  /**
-   * Multi-venue streams include completeness metadata even for null accounts.
-   * The aggregation wrapper also identifies the venue that triggered the
-   * delivery; other venues in the aggregate are cached, not newly observed.
-   */
+  /** Aggregated streams include completeness metadata even when account is null,
+   * so consumers can distinguish pending venues from unavailable ones. */
   callback: (
     account: AccountState | null,
     aggregate?: AccountAggregateMetadata,
-    sourceProviderId?: PerpsProviderType,
   ) => void;
   /**
    * Receives a failure to open the stream or to read its first value. The

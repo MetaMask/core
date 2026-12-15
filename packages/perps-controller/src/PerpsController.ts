@@ -61,6 +61,7 @@ import type { PerpsControllerMethodActions } from './PerpsController-method-acti
 import type { PerpsErrorCode } from './perpsErrorCodes.js';
 import { isPerpsErrorCode, PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
+import type { AggregatedAccountSubscriptionParams } from './providers/AggregatedPerpsProvider.js';
 import { HyperLiquidProvider } from './providers/HyperLiquidProvider.js';
 import { isPerpsProviderType } from './routing/isPerpsProviderType.js';
 import { resolveTradeConfigProviderKey } from './routing/resolveTradeConfigProviderKey.js';
@@ -10402,7 +10403,7 @@ export class PerpsController extends BaseController<
                 this.messenger,
               )?.address.toLowerCase()
             : getCaipAccountAddress(accountId);
-        const subscriptionParams: SubscribeAccountParams = {
+        const subscriptionParams: AggregatedAccountSubscriptionParams = {
           ...params,
           callback: (account, aggregate, sourceProviderId) => {
             const selectedAddress =
