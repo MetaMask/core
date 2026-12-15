@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
-- Deprecate the helpers re-exported from `@metamask/byte-utils`, `@metamask/type-utils`, `@metamask/error-utils` and `@metamask/node-utils`, including everything exported from `@metamask/utils/node` ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Deprecate the helpers re-exported from `@metamask/byte-utils`, `@metamask/type-utils`, `@metamask/error-utils` and `@metamask/node-utils`, including everything exported from `@metamask/utils/node` ([#12181](https://github.com/MetaMask/core/pull/12181))
   - Import them from the packages they live in instead. The re-exports will be removed in a future major version.
 
 ## [12.1.0]
