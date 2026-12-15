@@ -86,21 +86,10 @@ export const LIGHTER_TX_TYPE_MODIFY_ORDER = 17;
 /** L2 transaction type: ApproveIntegrator (authorize a partner's fees). */
 export const LIGHTER_TX_TYPE_APPROVE_INTEGRATOR = 45;
 
-/**
- * USDC collateral asset index on zkLighter, per the venue's
- * `GET /api/v1/assetDetails` (identical on mainnet and testnet:
- * 1 = ETH, 2 = LIT, 3 = USDC). Withdrawals sign this index with the perps
- * route; sending any other index (for example ETH's 1) is rejected with
- * `invalid route type`.
- */
+/** USDC asset ID for L2 withdrawals, reported by assetDetails on both networks. */
 export const LIGHTER_USDC_ASSET_INDEX = 3;
 
-/**
- * USDC asset index on the ZkLighter Ethereum L1 bridge contract. Kept
- * separate from the L2 collateral index {@link LIGHTER_USDC_ASSET_INDEX}
- * because the two ledgers index assets independently: both are 3 (USDC)
- * today, but a divergence must not silently corrupt either encoding.
- */
+/** The L1 bridge deposit uses the same USDC index as L2 withdrawals. */
 export const LIGHTER_L1_USDC_ASSET_INDEX = 3;
 
 /** Perps route type passed to the ZkLighter L1 `deposit` call. */
@@ -524,9 +513,7 @@ export function computeLighterMinOrderSize(
 /**
  * L1 bridge facts per network, as reported live by
  * `GET /api/v1/layer1BasicInfo` (contract addresses) and the venue docs
- * (minimums). Mainnet settles against Ethereum mainnet L1; testnet settles
- * against Ethereum Sepolia (the venue's live testnet L1 deployment,
- * re-verified against `layer1BasicInfo`).
+ * (minimums). Mainnet settles on Ethereum and testnet on Sepolia.
  */
 export const LIGHTER_BRIDGE_CONFIG = {
   mainnet: {
@@ -542,7 +529,6 @@ export const LIGHTER_BRIDGE_CONFIG = {
     minWithdrawUsdc: '1',
   },
   testnet: {
-    /** Live testnet L1: Ethereum Sepolia (per `layer1BasicInfo`). */
     chainId: 'eip155:11155111',
     assetId: 'lighter:testnet/perps:usdc',
     bridgeContract: '0x8097184DC3855088d3FC70D1573aaB68b8B0bec5',

@@ -3316,16 +3316,6 @@ export class LighterProvider implements PerpsProvider {
     return LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'];
   }
 
-  /**
-   * The bridge deployment the confirmation descriptors describe: this
-   * provider's own network. Testnet settles against the venue's live
-   * Sepolia deployment (see `LIGHTER_BRIDGE_CONFIG`).
-   *
-   * @returns The bridge config for this provider's network.
-   */
-  get #confirmationBridgeConfig(): (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG] {
-    return this.#bridgeConfig;
-  }
 
   /**
    * Build the calls and collateral descriptor for a deposit.
@@ -3336,10 +3326,7 @@ export class LighterProvider implements PerpsProvider {
   getDepositDescriptor(
     params: DepositDescriptorParams,
   ): PerpsDepositDescriptor {
-    return buildLighterDepositDescriptor(
-      params,
-      this.#confirmationBridgeConfig,
-    );
+    return buildLighterDepositDescriptor(params, this.#bridgeConfig);
   }
 
   /**
@@ -3351,10 +3338,7 @@ export class LighterProvider implements PerpsProvider {
   getWithdrawRequiredAsset(
     params: WithdrawRequiredAssetParams,
   ): PerpsWithdrawRequiredAssetDescriptor {
-    return buildLighterWithdrawRequiredAsset(
-      params,
-      this.#confirmationBridgeConfig,
-    );
+    return buildLighterWithdrawRequiredAsset(params, this.#bridgeConfig);
   }
 
   /**
@@ -3366,7 +3350,7 @@ export class LighterProvider implements PerpsProvider {
   updateDepositAmount(
     params: UpdateDepositAmountParams,
   ): PerpsDepositAmountUpdateResult {
-    return updateLighterDepositAmount(params, this.#confirmationBridgeConfig);
+    return updateLighterDepositAmount(params, this.#bridgeConfig);
   }
 
   /**
@@ -3378,10 +3362,7 @@ export class LighterProvider implements PerpsProvider {
   isDepositAccountCreation(
     params: IsDepositAccountCreationParams,
   ): IsDepositAccountCreationResult {
-    return isLighterDepositAccountCreation(
-      params,
-      this.#confirmationBridgeConfig,
-    );
+    return isLighterDepositAccountCreation(params, this.#bridgeConfig);
   }
 
   /**
@@ -3393,7 +3374,7 @@ export class LighterProvider implements PerpsProvider {
   getMaxDepositAmount(
     params: GetMaxDepositAmountParams,
   ): GetMaxDepositAmountResult {
-    return getLighterMaxDepositAmount(params, this.#confirmationBridgeConfig);
+    return getLighterMaxDepositAmount(params, this.#bridgeConfig);
   }
 
   /**
@@ -23906,27 +23887,6 @@ export class LighterProvider implements PerpsProvider {
   // Asset Routes
   // ============================================================================
 
-  /**
-   * The venue's USDC bridge route for the active network, in AssetRoute
-   * shape. Facts sourced live from `layer1BasicInfo` + venue docs (see
-   * LIGHTER_BRIDGE_CONFIG).
-   *
-   * @param minAmount - Which venue minimum applies (deposit vs withdrawal).
-   * @returns Single-element route list.
-   */
-  readonly #bridgeRoute = (minAmount: string): AssetRoute[] => {
-    // Only mainnet has a supported bridge route.
-    const bridge = LIGHTER_BRIDGE_CONFIG.mainnet;
-    return [
-      {
-        assetId: `${bridge.chainId}/erc20:${bridge.usdcContract}/default`,
-        chainId: bridge.chainId,
-        contractAddress: bridge.bridgeContract,
-        constraints: { minAmount },
-      },
-    ];
-  };
-
   getDepositRoutes(_params?: GetSupportedPathsParams): AssetRoute[] {
     // DepositService currently builds an ERC-20 transfer, while Lighter
     // requires approval plus a call to the bridge proxy's deposit method.
@@ -23937,10 +23897,15 @@ export class LighterProvider implements PerpsProvider {
 
   getWithdrawalRoutes(params?: GetSupportedPathsParams): AssetRoute[] {
     const isTestnet = this.#isTestnet || params?.isTestnet === true;
-    if (isTestnet) {
-      return [];
-    }
-    return this.#bridgeRoute(LIGHTER_BRIDGE_CONFIG.mainnet.minWithdrawUsdc);
+    const bridge = LIGHTER_BRIDGE_CONFIG[isTestnet ? 'testnet' : 'mainnet'];
+    return [
+      {
+        assetId: `${bridge.chainId}/erc20:${bridge.usdcContract}/default`,
+        chainId: bridge.chainId,
+        contractAddress: bridge.bridgeContract,
+        constraints: { minAmount: bridge.minWithdrawUsdc },
+      },
+    ];
   }
 
   // ============================================================================

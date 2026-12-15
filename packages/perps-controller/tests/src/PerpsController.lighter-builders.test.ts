@@ -10,7 +10,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  LIGHTER_BRIDGE_CONFIG,
   LIGHTER_L1_USDC_ASSET_INDEX,
   LIGHTER_USDC_ASSET_ID,
   LIGHTER_USDC_ASSET_INDEX,
@@ -24,7 +23,6 @@ import {
 } from '../../src/index.js';
 import type {
   AccountState,
-  PerpsDepositDescriptor,
   PerpsEvmCall,
   PerpsActiveProviderMode,
   PerpsProvider,
@@ -257,13 +255,10 @@ describe('Lighter deposit builders', () => {
 
     // Byte-for-byte against the recorded golden vectors: the approve spends
     // 25 USDC to the L1 bridge, and the L1 deposit carries the selected
-    // wallet, the L1 USDC asset index (3 per the venue's assetDetails), the
+    // wallet, the USDC asset index (3 on both L1 and L2), the
     // perps route type (0), and 25 USDC in base units.
     expect(approveCall.data).toStrictEqual(GOLDEN_APPROVE_25_USDC);
     expect(depositCall.data).toStrictEqual(GOLDEN_DEPOSIT_25_USDC);
-    // Both ledgers index USDC as 3 (venue assetDetails: 1 = ETH, 2 = LIT,
-    // 3 = USDC on mainnet and testnet); the constants stay separate because
-    // the ledgers index independently.
     expect(LIGHTER_L1_USDC_ASSET_INDEX).toBe(3);
     expect(LIGHTER_USDC_ASSET_INDEX).toBe(3);
 
@@ -338,71 +333,70 @@ describe('Lighter deposit builders', () => {
     ).toThrow(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
   });
 
-  it('serves testnet confirmation builders against the live Sepolia deployment', async () => {
-    const { controller } = await boot({ isTestnet: true });
-    const providerId = 'lighter';
-    const amountUsdc = '25';
-
-    const creation = controller.getDepositDescriptor({
-      providerId,
+  it('builds Sepolia confirmations and routes withdrawals to the same bridge', async () => {
+    const { controller } = await boot({
+      isTestnet: true,
+      activeProvider: 'lighter',
+    });
+    const tokenAddress = '0x3A89B754Db3a1DD32c84E79823B2A75b5e4c5D6f';
+    const bridge = '0x8097184DC3855088d3FC70D1573aaB68b8B0bec5';
+    const request = {
+      providerId: 'lighter',
       accountAddress: ADDRESS,
-      amountUsdc,
+      amountUsdc: '25',
+    } as const;
+    const { calls, chainId } = controller.getDepositDescriptor({
+      ...request,
       accountExists: false,
     });
-    expect(creation.kind).toBe('accountCreation');
-    expect(creation.chainId).toBe('eip155:11155111');
-    const narrowed = creation as Extract<
-      PerpsDepositDescriptor,
-      { kind: 'accountCreation' }
-    >;
-    expect(narrowed.calls[0].to.toLowerCase()).toBe(
-      LIGHTER_BRIDGE_CONFIG.testnet.usdcContract.toLowerCase(),
-    );
-    expect(narrowed.calls[1].to.toLowerCase()).toBe(
-      LIGHTER_BRIDGE_CONFIG.testnet.bridgeContract.toLowerCase(),
-    );
-    expect(narrowed.requiredAsset.address.toLowerCase()).toBe(
-      LIGHTER_BRIDGE_CONFIG.testnet.usdcContract.toLowerCase(),
-    );
-
+    expect(chainId).toBe('eip155:11155111');
+    expect(calls).toMatchObject([
+      {
+        to: tokenAddress,
+        data: GOLDEN_APPROVE_25_USDC.replace(
+          BRIDGE.slice(2).toLowerCase(),
+          bridge.slice(2).toLowerCase(),
+        ),
+      },
+      { to: bridge, data: GOLDEN_DEPOSIT_25_USDC },
+    ]);
     const existing = controller.getDepositDescriptor({
-      providerId,
-      accountAddress: ADDRESS,
-      amountUsdc,
+      ...request,
       accountExists: true,
     });
-    expect(existing.chainId).toBe('eip155:11155111');
     expect(existing.requiredAsset).toMatchObject({
-      assetId: LIGHTER_BRIDGE_CONFIG.testnet.assetId,
+      address: tokenAddress,
+      assetId: 'lighter:testnet/perps:usdc',
     });
-
-    const withdraw = controller.getWithdrawRequiredAsset({
-      providerId,
-      amountUsdc,
-      tokenAddress: LIGHTER_BRIDGE_CONFIG.testnet.usdcContract,
-    });
-    expect(withdraw.chainId).toBe('eip155:11155111');
-    expect(withdraw.requiredAsset).toMatchObject({
-      assetId: LIGHTER_BRIDGE_CONFIG.testnet.assetId,
-    });
-
     expect(
-      controller.updateDepositAmount({
-        providerId,
-        amountUsdc,
-        nestedCalls: [],
-      }).matched,
+      controller.getWithdrawRequiredAsset({ ...request, tokenAddress }),
+    ).toStrictEqual({ chainId, requiredAsset: existing.requiredAsset });
+    for (const mainnetToken of [USDC, ARBITRUM_USDC]) {
+      expect(() =>
+        controller.getWithdrawRequiredAsset({
+          ...request,
+          tokenAddress: mainnetToken,
+        }),
+      ).toThrow(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
+    }
+    expect(controller.getWithdrawalRoutes()).toMatchObject([
+      { chainId, contractAddress: bridge },
+    ]);
+    expect(
+      controller.isDepositAccountCreation({
+        providerId: 'lighter',
+        nestedCalls: calls,
+      }).isDepositAccountCreation,
     ).toBe(true);
     expect(
-      controller.isDepositAccountCreation({ providerId, nestedCalls: [] }),
-    ).toStrictEqual({ isDepositAccountCreation: false });
-    expect(() =>
-      controller.getMaxDepositAmount({
-        providerId,
-        availableBalance: '0x17d7840',
-        accountExists: false,
-      }),
-    ).not.toThrow();
+      controller.updateDepositAmount({ ...request, nestedCalls: calls }),
+    ).toMatchObject({
+      matched: true,
+      updates: [
+        { transactionData: calls[0]?.data },
+        { transactionData: calls[1]?.data },
+      ],
+    });
   });
 
   it.each([false, true])(
@@ -1113,6 +1107,30 @@ describe('Confirmed venue balances and registration', () => {
       unsubscribe();
     },
   );
+
+  it('skips an initially empty direct refresh after a stream setup error', async () => {
+    const snapshot = createDeferred<AccountState>();
+    const subscribeToAccount = vi.fn<PerpsProvider['subscribeToAccount']>(
+      () => (): void => undefined,
+    );
+    const { controller } = await boot({
+      activeProvider: 'lighter',
+      lighterBehavior: {
+        getAccountState: () => snapshot.promise,
+        subscribeToAccount,
+      },
+    });
+    const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
+    const refresh = controller.refreshVenueAccount({ providerId: 'lighter' });
+    const [{ onError }] = subscribeToAccount.mock.calls[0];
+    expect.assert(onError);
+    onError(new Error('Lighter user_stats snapshot has no stats'));
+    snapshot.resolve(lightAccountState);
+    expect(await refresh).toStrictEqual({ status: 'skipped' });
+    expect(controller.state.perpsBalances.lighter).toBeUndefined();
+    expect(controller.state.exchangeAccountStatuses.lighter).toBeUndefined();
+    unsubscribe();
+  });
 
   it('reports a refresh as skipped when the direct stream clears its balance while the read is pending', async () => {
     const snapshot = createDeferred<AccountState>();
