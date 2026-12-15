@@ -10414,20 +10414,38 @@ export class PerpsController extends BaseController<
                 this.messenger,
               )?.address.toLowerCase()
             : getCaipAccountAddress(accountId);
+        const ownsSelection = (address: string): boolean =>
+          this.activeProviderInstance === nextProvider &&
+          this.#reconcileSelectedTradingAddress(accountId) === address &&
+          this.isInitialized &&
+          this.#selectedTradingAddress === address &&
+          this.activeProviderInstance === nextProvider;
+        // Multi-venue streams report unavailability in the aggregate callback.
+        // A direct stream can fail before it emits even a null snapshot.
+        const venues =
+          nextProvider instanceof AggregatedPerpsProvider
+            ? nextProvider.getProviderIds()
+            : [nextProvider.protocolId];
+        const supersedePendingRead = (): void => {
+          if (
+            venues.length === 1 &&
+            streamAddress !== undefined &&
+            ownsSelection(streamAddress)
+          ) {
+            this.update((state) =>
+              this.#supersedeVenueRefresh(state, venues[0]),
+            );
+          }
+        };
         const subscriptionParams: AggregatedAccountSubscriptionParams = {
           ...params,
+          onError: (error) => {
+            supersedePendingRead();
+            params.onError?.(error);
+          },
           callback: (account, aggregate, sourceProviderId) => {
-            const selectedAddress =
-              this.activeProviderInstance === nextProvider &&
-              streamAddress !== undefined
-                ? this.#reconcileSelectedTradingAddress(accountId)
-                : undefined;
             const ownsState =
-              this.isInitialized &&
-              streamAddress !== undefined &&
-              streamAddress === selectedAddress &&
-              streamAddress === this.#selectedTradingAddress &&
-              this.activeProviderInstance === nextProvider;
+              streamAddress !== undefined && ownsSelection(streamAddress);
             if (ownsState && account) {
               this.update((state) => {
                 state.accountState = account;
@@ -10560,6 +10578,8 @@ export class PerpsController extends BaseController<
             error.message === PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE
           ) {
             subscriptionParams.callback(null);
+          } else {
+            supersedePendingRead();
           }
           throw error;
         }

@@ -8,13 +8,13 @@ import {
 } from '../../constants/hyperLiquidConfig.js';
 import {
   ERC20_APPROVE_SELECTOR,
+  LIGHTER_BRIDGE_CONFIG,
   LIGHTER_FIRST_DEPOSIT_CAP_PERCENT,
   LIGHTER_L1_DEPOSIT_SELECTOR,
   LIGHTER_L1_USDC_ASSET_INDEX,
   LIGHTER_PERPS_ROUTE_TYPE,
   LIGHTER_USDC_DECIMALS,
 } from '../../constants/lighterConfig.js';
-import type { LIGHTER_BRIDGE_CONFIG } from '../../constants/lighterConfig.js';
 import { PERPS_ERROR_CODES } from '../../perpsErrorCodes.js';
 import type {
   DepositDescriptorParams,
@@ -208,7 +208,12 @@ export function buildLighterWithdrawRequiredAsset(
         chainId: ARBITRUM_MAINNET_CAIP_CHAIN_ID,
       },
     ] as const
-  ).find(({ address }) => address.toLowerCase() === tokenAddress);
+  ).find(
+    ({ address, chainId }) =>
+      address.toLowerCase() === tokenAddress &&
+      (chainId === config.chainId ||
+        config.chainId === LIGHTER_BRIDGE_CONFIG.mainnet.chainId),
+  );
   if (!confirmationToken) {
     throw new Error(PERPS_ERROR_CODES.WITHDRAW_ASSET_NOT_SUPPORTED);
   }
