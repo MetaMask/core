@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `sumsubSubmittedAt` to `KycClientContext`, an optional ISO 8601 timestamp of when the user successfully submitted the SumSub flow on this device. `KycService.getStep` sends it as the `sumsubSubmittedAt` query parameter when it is set ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
-- `VendorOnboardingController` records `sumsubSubmittedAt` for a vendor when the SumSub flow started by `launchProviderFlow` is submitted, and sends it with every step read ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
+- Add `sumsubSubmittedAt` to `KycClientContext`, an optional ISO 8601 timestamp of when the user successfully submitted the SumSub flow on this device. `KycService.getStep` sends it as the `sumsubSubmittedAt` query parameter when it is set ([#XXXX](https://github.com/MetaMask/core/pull/12200))
+- `VendorOnboardingController` records `sumsubSubmittedAt` for a vendor when the SumSub flow started by `launchProviderFlow` is submitted, and sends it with every step read ([#XXXX](https://github.com/MetaMask/core/pull/12200))
   - It is stored in the vendor's state as `OnboardingVendorState.sumsubSubmittedAt`, and stays `undefined` until a submission happens
   - An abandoned or failed flow does not set it
 
