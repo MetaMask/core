@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Remove the `createFormatters`, `getKeyByValue`, `isTokenDetectionSupportedForNetwork`, `SINGLE_CALL_BALANCES_ADDRESS_BY_CHAINID` and `SUPPORTED_CHAIN_IDS` exports ([#11959](https://github.com/MetaMask/core/pull/11959))
 - Remove the dependencies `@metamask/contract-metadata`, `@metamask/eth-query`, `@metamask/multichain-account-service`, `@metamask/network-enablement-controller`, `@metamask/profile-sync-controller`, `@metamask/storage-service`, `@tanstack/query-core` and `bitcoin-address-validation` ([#11959](https://github.com/MetaMask/core/pull/11959))
 
+### Fixed
+
+- Decode plain JSON `data:` NFT token URIs that contain a literal `%` sign (for example `"100% on-chain"` or an unencoded SVG image with `width='100%'`) instead of falling back to empty metadata ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+  - `parseJsonDataUri` now keeps a `%` that is not followed by two hex digits as a literal `%`, matching how `fetch` decodes `data:` URLs
+
 ## [113.3.6]
 
 ### Changed
