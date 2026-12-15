@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@scure/base` from `^1.2.6` to `^2.4.0` ([#10596](https://github.com/MetaMask/core/pull/10596))
 
+### Fixed
+
+- Fix seed derivation when a BIP-39 mnemonic `Uint8Array` is a view into a larger buffer ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - `mnemonicToSeed` and `SLIP10Node.fromDerivationPath` now read word indices using the view's `byteOffset` and length, so a mnemonic that does not own its underlying `ArrayBuffer` (including a Node.js `Buffer` from the shared pool) derives the same seed as the equivalent standalone array.
+
 ## [11.0.0]
 
 ### Changed
