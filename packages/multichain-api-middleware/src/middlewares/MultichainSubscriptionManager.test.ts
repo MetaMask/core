@@ -70,7 +70,12 @@ describe('MultichainSubscriptionManager', () => {
 
   beforeEach(() => {
     mockSubscriptionManager = createMockSubscriptionManager();
-    MockCreateSubscriptionManager.mockReturnValue(mockSubscriptionManager);
+    // Type assertion: the mock only implements the methods that the manager uses.
+    MockCreateSubscriptionManager.mockReturnValue(
+      mockSubscriptionManager as unknown as ReturnType<
+        typeof createSubscriptionMiddleware
+      >,
+    );
   });
 
   it('should not create a new subscriptionManager if one matches the passed in subscriptionKey', () => {
