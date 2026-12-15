@@ -273,9 +273,6 @@
     }
   },
   "packages/address-book-controller/src/AddressBookController.test.ts": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/explicit-function-return-type": {
       "count": 1
     }
@@ -283,9 +280,6 @@
   "packages/address-book-controller/src/AddressBookController.ts": {
     "no-param-reassign": {
       "count": 2
-    },
-    "no-restricted-imports": {
-      "count": 1
     },
     "typescript/explicit-function-return-type": {
       "count": 3
@@ -3633,18 +3627,12 @@
     }
   },
   "packages/gas-fee-controller/src/GasFeeController.test.ts": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/explicit-function-return-type": {
       "count": 7
     }
   },
   "packages/gas-fee-controller/src/GasFeeController.ts": {
     "id-length": {
-      "count": 1
-    },
-    "no-restricted-imports": {
       "count": 1
     },
     "typescript/explicit-function-return-type": {
@@ -4631,9 +4619,6 @@
     "id-denylist": {
       "count": 2
     },
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/explicit-function-return-type": {
       "count": 19
     },
@@ -4672,9 +4657,6 @@
   "packages/message-manager/src/utils.ts": {
     "id-length": {
       "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 3
     },
     "no-undef": {
       "count": 1
@@ -6149,6 +6131,11 @@
       "count": 1
     }
   },
+  "packages/perps-controller/src/controller/state.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
   "packages/perps-controller/src/providers/AggregatedPerpsProvider.ts": {
     "typescript/no-unsafe-assignment": {
       "count": 1
@@ -6328,12 +6315,17 @@
       "count": 1
     }
   },
+  "packages/perps-controller/src/types/controllerConfig.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
   "packages/perps-controller/src/types/depositBuilders.ts": {
     "no-restricted-imports": {
       "count": 1
     }
   },
-  "packages/perps-controller/src/types/index.ts": {
+  "packages/perps-controller/src/types/funds.ts": {
     "no-restricted-imports": {
       "count": 1
     }
@@ -6346,6 +6338,16 @@
   "packages/perps-controller/src/types/platform.ts": {
     "no-restricted-imports": {
       "count": 2
+    }
+  },
+  "packages/perps-controller/src/types/provider.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/types/reads.ts": {
+    "no-restricted-imports": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/types/streams.ts": {
@@ -7816,6 +7818,16 @@
     }
   },
   "packages/seedless-onboarding-controller/tests/controller-helpers.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "packages/seedless-onboarding-controller/tests/mocks/envelopeKeys.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "packages/seedless-onboarding-controller/tests/mocks/toprfEncryptor.ts": {
     "no-restricted-imports": {
       "count": 1
     }
