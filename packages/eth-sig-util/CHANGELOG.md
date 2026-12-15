@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a hybrid `x25519-mlkem768-hkdf-xsalsa20-poly1305` encryption version that protects messages against a future quantum computer by combining X25519 with an independent ML-KEM-768 key
+- Add `generateMlKemEncryptionKeyPair`, `getHybridEncryptionPublicKey`, and the `HYBRID_ENCRYPTION_VERSION` constant for the hybrid encryption version
+
 ## [11.0.0]
 
 ### Changed
