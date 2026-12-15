@@ -25,7 +25,7 @@ Mobile's hooks, enrichment, local values and A/B registry are in [metamask-mobil
 | `SearchResultTapped`       | `Perp Search Result Tapped`       | Clients                                      |
 | `SearchAbandoned`          | `Perp Search Abandoned`           | Clients                                      |
 
-Code: `src/types/index.ts` `PerpsAnalyticsEvent`
+Code: `src/types/platform.ts` `PerpsAnalyticsEvent`
 
 ## How Core emits
 
@@ -34,7 +34,7 @@ Code: `src/types/index.ts` `PerpsAnalyticsEvent`
 - `asset` is the order's `symbol`. `completion_duration` is measured with the injected `performance.now()`, in milliseconds.
 - Core adds no `timestamp` to its events.
 
-Code: `src/types/index.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/PerpsController.ts` `#getMetrics`; `src/services/TradingService.ts`; `src/services/AccountService.ts`
+Code: `src/types/platform.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/PerpsController.ts` `#getMetrics`; `src/services/TradingService.ts`; `src/services/AccountService.ts`
 
 ## Shared property groups
 
@@ -188,7 +188,7 @@ Code: `src/providers/HyperLiquidProvider.ts` `#ensureUnifiedAccountEnabled`; `sr
 
 Core defines no property pairing for `Perp Screen Viewed`, `Perp Error`, `Perp Transaction Considered`, `Perp Trade Quote Received` or the three search events. Clients build them from the shared constants below.
 
-Code: `src/types/index.ts` `PerpsAnalyticsEvent`
+Code: `src/types/platform.ts` `PerpsAnalyticsEvent`
 
 ## Property keys
 

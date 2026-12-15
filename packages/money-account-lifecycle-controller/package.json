@@ -1,6 +1,6 @@
 {
   "name": "@metamask/money-account-lifecycle-controller",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Manages the money account’s life cycle",
   "keywords": [
     "Ethereum",
