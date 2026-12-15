@@ -7,10 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [30.0.0]
+
 ### Added
 
 - Add the public constant `LIGHTER_FIRST_DEPOSIT_CAP_PERCENT` (`bigint`, `90n`) in `lighterConfig.ts`: the percentage of available collateral a first Lighter deposit may use, consumed by the max-deposit calculation. It is a `bigint`, not a plain `number`, so callers doing percent math must use `BigInt` semantics. ([#12172](https://github.com/MetaMask/core/pull/12172))
-
 - Seed confirmed per-venue balances, including `withdrawableBalance`, at initialization and wallet changes even when the venue is not active. Refreshing a venue removes its old balance until a new read or stream update confirms it. Provider rebuilds clear balances and registration before reseeding the remaining venues. ([#12172](https://github.com/MetaMask/core/pull/12172))
 - Publish non-persisted `exchangeAccountStatuses` for the selected wallet (`loading`, `ready`, or `error` with a stable code in `error`). Entries refill after account, network, and provider changes. `refreshVenueAccount` refreshes both balance and registration after a deposit or withdrawal settles, or retries a failed read. It reports `ready`, `error`, or `skipped` if superseded. It rejects with `NO_ACCOUNT_SELECTED` if no wallet is selected. `getExchangeAccountStatus` remains a read-only query. ([#12172](https://github.com/MetaMask/core/pull/12172))
 - Add provider-routed `getDepositDescriptor`, `getWithdrawRequiredAsset`, `updateDepositAmount`, `isDepositAccountCreation`, and `getMaxDepositAmount` actions. Lighter confirmations are mainnet-only; these actions reject testnet with `PROVIDER_NOT_AVAILABLE`. Empty and zero amounts produce a non-submittable draft that clients must rebuild with a valid amount. Withdrawal descriptors keep the Ethereum or Arbitrum USDC confirmation token and identify Lighter as the balance source. MAX applies the first-deposit cap and reports `DEPOSIT_MINIMUM_AMOUNT` with the minimum when the balance cannot fund a deposit. Invalid edits return a blocking error code instead of reusing old calldata. ([#12172](https://github.com/MetaMask/core/pull/12172))
@@ -20,7 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **BREAKING:** `PerpsControllerState` now requires the `exchangeAccountStatuses` map. Complete typed fixtures should spread `getDefaultPerpsControllerState()` or set `exchangeAccountStatuses: {}`. Persisted and partial constructor state can still omit the map. ([#12172](https://github.com/MetaMask/core/pull/12172))
-
 - Match abort errors anywhere in an error's `cause` chain: `isAbortError` now also returns true when the original abort rides as the `cause` of an SDK transport error (for example an `HttpRequestError` wrapping "Request aborted"), not only when the abort is the caught error itself. ([#12105](https://github.com/MetaMask/core/pull/12105))
 
 ### Fixed
@@ -66,7 +66,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `LighterClientService.changeAccountTier`: move an account to another tier with `POST /api/v1/changeAccountTier`, form-encoded and authenticated with the account's own auth token. The request tier must carry a venue-confirmed `new_tier` value (the MetaMask Base tier's value is `metamask`); tiers without one are refused locally. The tier mapping now classifies the venue's `metamask` tier value as `metamask_base`. ([#12063](https://github.com/MetaMask/core/pull/12063))
 - Add the optional `httpStatus` field on `LighterApiError`, carrying the HTTP status of the response that produced the error alongside its application `code`. ([#12064](https://github.com/MetaMask/core/pull/12064))
 - Add the Lighter MetaMask tier move: when the Lighter provider is enabled for the user (the client's local `providerCredentials.lighter.enabled` override, else the version-gated remote `perpsLighterProviderEnabled` flag with a venue signer bridge), the provider moves a Standard-tier account to the MetaMask Base tier through `changeAccountTier` right after its signer becomes ready. The move never blocks or fails trading: only a confirmed Standard tier is moved (Plus, Premium, MetaMask tiers and VIP are skipped), fee collector accounts are never moved (one collector wallet per client — Terminal, Mobile, Extension — skipped as one union on every network), the per-account outcome persists in the disk cache with exponential backoff and a day-long hold after a venue 4xx refusal, the endpoint's ~8 calls/minute budget is respected, failures report under the `account_tier_change` error action without ever logging the auth token, and an acceptance force-refreshes the tier snapshot. ([#12064](https://github.com/MetaMask/core/pull/12064))
-
 - Add optional `providerId` attribution to aggregated funding and ledger updates, and expose the attribution on `UserHistoryItem`. ([#11986](https://github.com/MetaMask/core/pull/11986))
 - Add `throwOnUnavailable` to fills, cached fills, funding, user history, and non-funding ledger reads. Best-effort reads remain the default. ([#11986](https://github.com/MetaMask/core/pull/11986))
   - Aggregated strict reads throw the exported `HistoryDiscoveryError` with successful rows and per-venue error codes. Narrow `error.partial.method` for typed healthy rows; a shared venue failure code is also the top-level code.
@@ -2147,7 +2146,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...HEAD
+[30.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.1...@metamask/perps-controller@30.0.0
 [29.1.1]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.0...@metamask/perps-controller@29.1.1
 [29.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.0.0...@metamask/perps-controller@29.1.0
 [29.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@28.0.0...@metamask/perps-controller@29.0.0
