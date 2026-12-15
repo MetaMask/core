@@ -13,7 +13,7 @@ import {
   stringToBytes,
 } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 
 import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
 

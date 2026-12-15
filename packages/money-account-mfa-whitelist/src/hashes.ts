@@ -8,7 +8,7 @@ import {
 } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
 import { hashDelegation } from '@metamask/delegation-core';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 
 import { DELEGATION_TYPES } from './constants.js';
 import type { DelegationMessage } from './delegation.js';
