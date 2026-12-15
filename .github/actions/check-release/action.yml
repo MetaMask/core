@@ -33,9 +33,20 @@ runs:
           BASE_REF="${BASH_REMATCH[1]}"
         fi
 
-        # For `pull_request` events, `HEAD` is a merge commit that also contains
-        # changes from the default branch, so use the pull request head instead.
-        HEAD_COMMIT="${PR_HEAD_SHA:-$(git rev-parse HEAD)}"
+        # Which commit to compare against the base branch:
+        # - `HEAD`: The merge of the pull request into its base, which shows
+        #   the effect of merging. Used for regular pull requests and the first
+        #   pull request in a stack.
+        # - Pull request head: Used for the rest of the stack, as GitHub merges
+        #   those into the previous pull request's merge commit rather than
+        #   the base branch, so `HEAD` includes unrelated changes. Detected by
+        #   the first parent of `HEAD` not being on the base branch.
+        if [[ -z "$PR_HEAD_SHA" ]] || git merge-base --is-ancestor "HEAD^1" "refs/remotes/origin/$BASE_REF"; then
+          HEAD_COMMIT=$(git rev-parse HEAD)
+        else
+          HEAD_COMMIT="$PR_HEAD_SHA"
+        fi
+
         MERGE_BASE=$(git merge-base "$HEAD_COMMIT" "refs/remotes/origin/$BASE_REF")
         echo "HEAD_COMMIT=$HEAD_COMMIT" >> "$GITHUB_OUTPUT"
         echo "MERGE_BASE=$MERGE_BASE" >> "$GITHUB_OUTPUT"

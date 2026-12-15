@@ -16075,9 +16075,12 @@ export class HyperLiquidProvider implements PerpsProvider {
         return markets;
       }
 
-      // Ensure full initialization including asset mapping
-      // This is deduplicated - concurrent calls wait for the same promise
-      await this.#ensureReady();
+      // Only needs the clients and market metadata. #ensureReady() would also
+      // run the unified account setup, which re-checks the wallet over the
+      // network on every call while the wallet has no Hyperliquid account
+      // (~2 s).
+      await this.#ensureClientsInitialized();
+      this.#clientService.ensureInitialized();
 
       // Path 1: Symbol filtering - group by DEX and fetch in parallel
       if (params?.symbols && params.symbols.length > 0) {

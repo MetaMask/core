@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `bytesToHex`, `concatBytes`, `Hex`, `hexToBytes`, `hexToNumber`, `isObject`, `isStrictHexString`, `numberToBytes` and `stringToBytes` from them ([#12168](https://github.com/MetaMask/core/pull/12168))
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
 - Bump `@metamask/delegation-core` from `^2.2.1` to `^3.0.0` ([#12004](https://github.com/MetaMask/core/pull/12004))
+- Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 
 ## [0.4.0]
 

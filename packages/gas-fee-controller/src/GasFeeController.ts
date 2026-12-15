@@ -3,6 +3,7 @@ import type {
   ControllerStateChangeEvent,
   StateMetadata,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   convertHexToDecimal,
   safelyExecute,
@@ -20,7 +21,6 @@ import type {
   ProviderProxy,
 } from '@metamask/network-controller';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
-import type { Hex } from '@metamask/utils';
 import { v1 as random } from 'uuid';
 
 import determineGasFeeCalculations from './determineGasFeeCalculations.js';

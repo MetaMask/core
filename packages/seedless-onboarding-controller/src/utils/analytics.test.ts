@@ -2,8 +2,8 @@ import type { AnalyticsTrackingEvent } from '@metamask/analytics-controller';
 import { EncAccountDataType } from '@metamask/toprf-secure-backup';
 import type { FetchedSecretDataItem } from '@metamask/toprf-secure-backup';
 import { bigIntToHex, bytesToHex, stringToBytes } from '@metamask/utils';
-import { hmac } from '@noble/hashes/hmac';
-import { sha256 } from '@noble/hashes/sha256';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 import type { Mock } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
