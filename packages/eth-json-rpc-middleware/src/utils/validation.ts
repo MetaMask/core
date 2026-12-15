@@ -252,7 +252,8 @@ export function validateTypedDataForPrototypePollution(data: string): void {
  * - The string "cosmos" (as it is hard-coded in some Cosmos ecosystem's EVM adapters)
  * - An empty string
  *
- * Typed data that cannot be parsed is not checked.
+ * Other values, including values that are not strings, are invalid. Typed data
+ * that cannot be parsed is not checked.
  *
  * @param data - The typed data, as a JSON string or an object.
  * @returns Whether the verifyingContract is valid, or the typed data cannot be
@@ -272,7 +273,8 @@ export function isValidVerifyingContract(data: Json): boolean {
   return (
     !verifyingContract ||
     (verifyingContract as string) === 'cosmos' ||
-    isValidHexAddress(normalizeContractAddress(verifyingContract))
+    (typeof verifyingContract === 'string' &&
+      isValidHexAddress(normalizeContractAddress(verifyingContract)))
   );
 }
 

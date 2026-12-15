@@ -232,6 +232,10 @@ describe('Validation Utils', () => {
       [undefined, true],
       ['0x1234', false],
       ['917551056842671309452305380979543736893630245704', false],
+      [1, false],
+      [true, false],
+      [{ address: '0xae7ab96520de3a18e5e111b5eaab095312d7fe84' }, false],
+      [['0xae7ab96520de3a18e5e111b5eaab095312d7fe84'], false],
     ])('returns the validity of %j', (verifyingContract, expected) => {
       expect(
         isValidVerifyingContract(
@@ -270,6 +274,8 @@ describe('Validation Utils', () => {
     it.each([
       ['a decimal string', '917551056842671309452305380979543736893630245704'],
       ['a short hex string', '0x1234'],
+      ['a number', 1],
+      ['an object', { address: '0x1234' }],
     ])('throws for %s', (_, verifyingContract) => {
       expect(() =>
         validateVerifyingContract({ domain: { verifyingContract } }),

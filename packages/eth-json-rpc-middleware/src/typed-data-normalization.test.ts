@@ -266,6 +266,23 @@ describe('createTypedDataNormalizationMiddleware', () => {
         },
       );
 
+      it.each([1, true, { address: '0x1234' }])(
+        'does not change typed data with the verifying contract %j that is not a string',
+        async (verifyingContract) => {
+          const { engine, requests } = createEngine();
+          const typedData = JSON.stringify({
+            ...buildPermit({ spender: '0x0' }),
+            domain: { ...buildPermit().domain, verifyingContract },
+          });
+
+          await engine.handle(
+            ...createHandleParams({ method, params: [ACCOUNT, typedData] }),
+          );
+
+          expect(requests[0].params).toStrictEqual([ACCOUNT, typedData]);
+        },
+      );
+
       it('does not change typed data that is an object with an invalid verifying contract', async () => {
         const { engine, requests } = createEngine();
         const typedData = {
