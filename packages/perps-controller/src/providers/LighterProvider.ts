@@ -3316,7 +3316,6 @@ export class LighterProvider implements PerpsProvider {
     return LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'];
   }
 
-
   /**
    * Build the calls and collateral descriptor for a deposit.
    *

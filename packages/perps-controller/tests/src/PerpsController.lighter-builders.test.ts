@@ -1084,16 +1084,15 @@ describe('Confirmed venue balances and registration', () => {
       lighterBehavior: {},
     });
     const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
-    const [{ callback: emitHyperLiquid }] =
-      subscribeHyperLiquid.mock.calls[0];
+    const [{ callback: emitHyperLiquid }] = subscribeHyperLiquid.mock.calls[0];
 
     const refresh = controller.refreshVenueAccount({
       providerId: 'hyperliquid',
     });
     await vi.waitFor(() => expect(getAccountState).toHaveBeenCalledTimes(1));
-    expect(
-      controller.state.exchangeAccountStatuses.hyperliquid,
-    ).toMatchObject({ status: 'loading' });
+    expect(controller.state.exchangeAccountStatuses.hyperliquid).toMatchObject({
+      status: 'loading',
+    });
 
     // A HyperLiquid stream update carries no exchangeAccountStatus.
     emitHyperLiquid({
@@ -1159,7 +1158,10 @@ describe('Confirmed venue balances and registration', () => {
       snapshot.resolve(lightAccountState);
       // The stream failure supersedes the read's balance claim, but the
       // successful REST read still publishes the registration.
-      expect(await refresh).toMatchObject({ status: 'ready', registered: true });
+      expect(await refresh).toMatchObject({
+        status: 'ready',
+        registered: true,
+      });
       expect(controller.state.perpsBalances.lighter).toBeUndefined();
       expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
         status: 'ready',

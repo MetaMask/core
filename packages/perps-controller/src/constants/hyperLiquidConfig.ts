@@ -21,6 +21,11 @@ import {
   TRIGGER_ORDER_TYPES,
 } from '../utils/orderTypes.js';
 import {
+  ARBITRUM_MAINNET_CAIP_CHAIN_ID,
+  USDC_ARBITRUM_MAINNET_ADDRESS,
+  USDC_ETHEREUM_MAINNET_ADDRESS,
+} from './evmAssets.js';
+import {
   CHASE_ORDER_CONFIG,
   HYPERLIQUID_TWAP_LIMITS,
   PROVIDER_CONFIG,
@@ -62,13 +67,8 @@ export const TOKEN_DECIMALS = 18;
 // Network constants
 export const ARBITRUM_SEPOLIA_CHAIN_ID = '0x66eee'; // 421614 in decimal
 
-// USDC token addresses
-// Shared EVM asset facts live in the provider-neutral evmAssets module.
-import {
-  ARBITRUM_MAINNET_CAIP_CHAIN_ID,
-  USDC_ARBITRUM_MAINNET_ADDRESS,
-  USDC_ETHEREUM_MAINNET_ADDRESS,
-} from './evmAssets.js';
+// USDC token addresses. Shared EVM asset facts live in the
+// provider-neutral evmAssets module.
 export {
   ARBITRUM_MAINNET_CAIP_CHAIN_ID,
   USDC_ARBITRUM_MAINNET_ADDRESS,

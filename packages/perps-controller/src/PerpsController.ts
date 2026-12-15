@@ -10361,7 +10361,8 @@ export class PerpsController extends BaseController<
    * Balance claims the stream superseded, keyed by the superseded read's
    * loading marker. Registration ownership is independent of this set.
    */
-  #supersededRefreshBalances = new WeakSet<ExchangeAccountStatusState>();
+  readonly #supersededRefreshBalances =
+    new WeakSet<ExchangeAccountStatusState>();
 
   /**
    * A stream observation supersedes the pending read's BALANCE claim even
@@ -10370,11 +10371,12 @@ export class PerpsController extends BaseController<
    * separate — the marker stays, so the read's registration result still
    * publishes when the read completes.
    *
-   * @param state - Controller state draft.
+   * @param _state - Controller state draft (nested objects are cloned; the
+   * live state entry is read instead).
    * @param providerId - Venue that emitted the observation.
    */
   #supersedeVenueRefresh(
-    state: PerpsControllerState,
+    _state: PerpsControllerState,
     providerId: string,
   ): void {
     if (!isPerpsProviderType(providerId)) {
