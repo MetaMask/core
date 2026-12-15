@@ -5,13 +5,13 @@
       "path": "../base-controller"
     },
     {
+      "path": "../byte-utils"
+    },
+    {
       "path": "../controller-utils"
     },
     {
       "path": "../messenger"
-    },
-    {
-      "path": "../utils"
     }
   ],
   "include": ["../../types", "./src"]

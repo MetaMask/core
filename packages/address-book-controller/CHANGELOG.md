@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Replace `@metamask/utils` dependency with `@metamask/byte-utils`, importing `Hex` from it ([#12167](https://github.com/MetaMask/core/pull/12167))
+
 ## [8.1.0]
 
 ### Added
