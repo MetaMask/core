@@ -29,10 +29,7 @@ export default defineConfig({
       provider: 'istanbul',
 
       // The files to include in the coverage report.
-      include: ['*.js'],
-
-      // The files to exclude from the coverage report.
-      exclude: ['vitest.config.mts'],
+      include: ['src/**/*.js'],
 
       // Coverage thresholds. If the coverage is below these thresholds, the
       // test will fail.
