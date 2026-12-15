@@ -1,4 +1,5 @@
 import { bytesToHex } from '@noble/hashes/utils';
+import { createBase58check } from '@scure/base';
 import { sha256 } from 'ethereum-cryptography/sha256';
 
 import { deleteFromTrie, insertToTrie, deepCopyPathTrie } from './PathTrie.js';
@@ -23,6 +24,67 @@ import type {
 } from './types.js';
 
 const DEFAULT_TOLERANCE = 3;
+
+const TRON_ADDRESS_PAYLOAD_LENGTH = 21;
+const TRON_MAINNET_PREFIX = 0x41;
+const base58Check = createBase58check(sha256);
+
+/**
+ * CAIP-19 asset namespaces for non-EVM fungible tokens that can be scanned via
+ * `PhishingController:bulkScanTokens`.
+ */
+export const SCANNABLE_NON_EVM_ASSET_NAMESPACES = [
+  'token',
+  'trc20',
+  'asset',
+] as const;
+
+export type ScannableNonEvmAssetNamespace =
+  (typeof SCANNABLE_NON_EVM_ASSET_NAMESPACES)[number];
+
+/**
+ * Determines whether a CAIP-19 asset namespace represents a scannable non-EVM
+ * fungible token (Solana `token`, Tron `trc20`, Stellar `asset`).
+ *
+ * @param assetNamespace - The CAIP-19 asset namespace.
+ * @returns `true` if the namespace is supported for non-EVM token scanning.
+ */
+export const isScannableNonEvmAssetNamespace = (
+  assetNamespace: string,
+): assetNamespace is ScannableNonEvmAssetNamespace =>
+  (SCANNABLE_NON_EVM_ASSET_NAMESPACES as readonly string[]).includes(
+    assetNamespace,
+  );
+
+/**
+ * Converts a Tron base58check address (e.g. `TR7NHqje...`) to its 20-byte
+ * `0x`-prefixed lowercase hex form (e.g. `0xa614f803...`). The Security Alerts
+ * bulk token scan returns results keyed by this hex form, so this is used to
+ * find a base58 token's result in the response. The request itself still uses
+ * base58.
+ *
+ * @param address - The Tron base58check address to decode.
+ * @returns The `0x`-prefixed lowercase hex address, or `null` if invalid.
+ */
+export const tronBase58ToHex = (address: string): string | null => {
+  if (!address.startsWith('T')) {
+    return null;
+  }
+
+  try {
+    const payload = base58Check.decode(address);
+    if (
+      payload.length !== TRON_ADDRESS_PAYLOAD_LENGTH ||
+      payload[0] !== TRON_MAINNET_PREFIX
+    ) {
+      return null;
+    }
+
+    return `0x${bytesToHex(payload.slice(1))}`;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Fetches current epoch time in seconds.

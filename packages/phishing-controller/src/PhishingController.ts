@@ -79,6 +79,7 @@ import {
   getAddressScanSupportedChain,
   isApprovalSupportedChain,
   isTokenScanSupportedChain,
+  tronBase58ToHex,
 } from './utils.js';
 
 export const PHISHING_CONFIG_BASE_URL =
@@ -1684,13 +1685,23 @@ export class PhishingController extends BaseController<
           const normalizedAddress = caseSensitive
             ? tokenAddress
             : tokenAddress.toLowerCase();
-          const tokenResult = apiResponse.results[normalizedAddress];
+
+          let tokenResult = apiResponse.results[normalizedAddress];
+
+          // Security Alerts API keys Tron results by 20-byte `0x...` hex
+          // address rather than the base58 `T...` address sent in the request.
+          if (!tokenResult && chain === 'tron') {
+            const hexAddress = tronBase58ToHex(normalizedAddress);
+            if (hexAddress) {
+              tokenResult = apiResponse.results[hexAddress];
+            }
+          }
 
           if (tokenResult?.result_type) {
             const result = {
               result_type: tokenResult.result_type,
               chain: tokenResult.chain || normalizedChainId,
-              address: tokenResult.address || normalizedAddress,
+              address: normalizedAddress,
             };
 
             // Update cache

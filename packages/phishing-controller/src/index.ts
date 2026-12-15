@@ -34,10 +34,14 @@ export {
 export type { CacheEntry } from './CacheManager.js';
 export {
   PHISHING_DETECTION_PATH_BASED_ROOT_DOMAINS,
+  SCANNABLE_NON_EVM_ASSET_NAMESPACES,
+  buildCacheKey,
   getPhishingDetectionScanUrlParam,
   isAddressScanSupportedChainId,
   isPhishingDetectionPathBasedHostname,
+  isScannableNonEvmAssetNamespace,
 } from './utils.js';
+export type { ScannableNonEvmAssetNamespace } from './utils.js';
 export {
   extractSignatureAddresses,
   DEFAULT_MAX_SIGNATURE_ADDRESSES,

@@ -18,14 +18,17 @@ import {
   isAddressScanSupportedChain,
   isAddressScanSupportedChainId,
   isPhishingDetectionPathBasedHostname,
+  isScannableNonEvmAssetNamespace,
   isTokenScanSupportedChain,
   matchPartsAgainstList,
   processConfigs,
   processDomainList,
   resolveChainName,
   roundToNearestMinute,
+  SCANNABLE_NON_EVM_ASSET_NAMESPACES,
   sha256Hash,
   splitCacheHits,
+  tronBase58ToHex,
   validateConfig,
 } from './utils.js';
 
@@ -1481,5 +1484,48 @@ describe('getHostnameAndPathComponents', () => {
   ])('parses %s correctly', (input, expected) => {
     const result = getHostnameAndPathComponents(input);
     expect(result).toStrictEqual(expected);
+  });
+});
+
+describe('isScannableNonEvmAssetNamespace', () => {
+  it.each(SCANNABLE_NON_EVM_ASSET_NAMESPACES)(
+    'returns true for %s',
+    (namespace) => {
+      expect(isScannableNonEvmAssetNamespace(namespace)).toBe(true);
+    },
+  );
+
+  it.each(['trc10', 'slip44', 'erc20', 'erc721', 'nft', ''])(
+    'returns false for %s',
+    (namespace) => {
+      expect(isScannableNonEvmAssetNamespace(namespace)).toBe(false);
+    },
+  );
+});
+
+describe('tronBase58ToHex', () => {
+  it.each([
+    [
+      'TTWTMq3jRedLJ8paJLCKvFTgkteSNdSiEy',
+      '0xc06304c878cedf476af0b52fd921defc7aa3d7cd',
+    ],
+    [
+      'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+      '0xa614f803b6fd780986a42c78ec9c7f77e6ded13c',
+    ],
+  ])('decodes valid Tron base58check address %s', (base58, expectedHex) => {
+    expect(tronBase58ToHex(base58)).toBe(expectedHex);
+  });
+
+  it.each([
+    ['empty string', ''],
+    ['already hex', '0xa614f803b6fd780986a42c78ec9c7f77e6ded13c'],
+    ['TRC-10 numeric ID', '1002000'],
+    ['non-T prefix', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'],
+    ['invalid base58 character', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj0O'],
+    ['bad checksum', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u'],
+    ['too short', 'TR7NHqje'],
+  ])('returns null for %s', (_label, input) => {
+    expect(tronBase58ToHex(input)).toBeNull();
   });
 });
