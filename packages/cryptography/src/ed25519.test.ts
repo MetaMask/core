@@ -1,4 +1,4 @@
-import { bytesToHex, hexToBytes, stringToBytes } from '@metamask/utils';
+import { bytesToHex, hexToBytes, stringToBytes } from '@metamask/byte-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { generateKeyPair, getPublicKey, sign, verify } from './ed25519.js';

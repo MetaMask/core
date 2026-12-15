@@ -1,10 +1,10 @@
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   createExactExecutionBatchTerms,
   decodeExactExecutionBatchTerms,
   decodeExactExecutionTerms,
 } from '@metamask/delegation-core';
-import { bytesToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import {
   ERC20_APPROVE_SELECTOR,

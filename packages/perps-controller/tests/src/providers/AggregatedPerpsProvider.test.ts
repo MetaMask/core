@@ -4173,12 +4173,16 @@ describe('AggregatedPerpsProvider', () => {
       hlCallback(null);
       lighterCallback(null);
 
-      expect(callback).toHaveBeenCalledWith(null, {
-        status: 'partial',
-        availableProviders: [],
-        unavailableProviders: [],
-        pendingProviders: ['hyperliquid', 'lighter'],
-      });
+      expect(callback).toHaveBeenLastCalledWith(
+        null,
+        {
+          status: 'partial',
+          availableProviders: [],
+          unavailableProviders: [],
+          pendingProviders: ['hyperliquid', 'lighter'],
+        },
+        'lighter',
+      );
     });
 
     it('keeps the direct stream shape when only one venue is registered', () => {
@@ -4231,7 +4235,7 @@ describe('AggregatedPerpsProvider', () => {
         mockHLProvider.subscribeToAccount.mock.calls[0][0].callback;
       hlCallback(null);
 
-      expect(callback).toHaveBeenCalledWith(null);
+      expect(callback).toHaveBeenCalledWith(null, undefined, 'hyperliquid');
     });
 
     it('keeps both venue subscriptions when the routing default changes', () => {
@@ -4271,12 +4275,16 @@ describe('AggregatedPerpsProvider', () => {
       const unsubscribe = aggregatedProvider.subscribeToAccount({ callback });
 
       expect(hlCleanup).not.toHaveBeenCalled();
-      expect(callback).toHaveBeenLastCalledWith(null, {
-        status: 'partial',
-        availableProviders: [],
-        unavailableProviders: ['lighter'],
-        pendingProviders: ['hyperliquid'],
-      });
+      expect(callback).toHaveBeenLastCalledWith(
+        null,
+        {
+          status: 'partial',
+          availableProviders: [],
+          unavailableProviders: ['lighter'],
+          pendingProviders: ['hyperliquid'],
+        },
+        'lighter',
+      );
       unsubscribe();
       expect(hlCleanup).toHaveBeenCalledTimes(1);
     });

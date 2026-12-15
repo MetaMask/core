@@ -1,3 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import type { AddressIdentityResponse } from '@metamask/chomp-api-service';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
@@ -5,8 +7,6 @@ import type {
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
-import { bytesToHex, stringToBytes } from '@metamask/utils';
 import { describe, it, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

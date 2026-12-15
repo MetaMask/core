@@ -3,7 +3,7 @@
   "include": ["../../types", "./src"],
   "references": [
     {
-      "path": "../utils"
+      "path": "../type-utils"
     }
   ]
 }

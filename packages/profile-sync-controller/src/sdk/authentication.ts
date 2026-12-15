@@ -1,4 +1,4 @@
-import type { PublicInterface } from '@metamask/utils';
+import type { PublicInterface } from '@metamask/type-utils';
 import type { Eip1193Provider } from 'ethers';
 
 import type { Env } from '../shared/env.js';

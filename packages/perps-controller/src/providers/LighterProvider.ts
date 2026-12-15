@@ -168,6 +168,18 @@ import type {
 import { LighterWalletService } from '../services/LighterWalletService.js';
 import { MarketChangeDetector } from '../services/MarketChangeDetector.js';
 import type {
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+} from '../types/depositBuilders.js';
+import type {
   ScaleOrderGroup,
   GetScalePriceLadderParams,
   PerpsScalePriceLadder,
@@ -411,6 +423,13 @@ import {
 } from '../utils/orderTypes.js';
 import { assertExpectedPosition } from '../utils/positionProtection.js';
 import { quantizeBuilderFeeTenthsBps } from '../utils/subscriptionFeeWaiver.js';
+import {
+  buildLighterDepositDescriptor,
+  buildLighterWithdrawRequiredAsset,
+  getLighterMaxDepositAmount,
+  isLighterDepositAccountCreation,
+  updateLighterDepositAmount,
+} from './lighter/depositBuilders.js';
 
 type BatchOutcome = { success: boolean; error?: string };
 type LighterBatchIntent = {
@@ -3346,6 +3365,87 @@ export class LighterProvider implements PerpsProvider {
     this.#assertTradingAccount(master.accountType);
     this.#assertAccountOwnership(master, address.toLowerCase());
     return { registered: true, accountIndex: master.index };
+  }
+
+  get #bridgeConfig(): (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG] {
+    return LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'];
+  }
+
+  get #confirmationBridgeConfig(): typeof LIGHTER_BRIDGE_CONFIG.mainnet {
+    // Pay resolves Lighter account indices and quote destinations on mainnet only.
+    if (this.#isTestnet) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
+    }
+    return LIGHTER_BRIDGE_CONFIG.mainnet;
+  }
+
+  /**
+   * Build the calls and collateral descriptor for a deposit.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getDepositDescriptor(
+    params: DepositDescriptorParams,
+  ): PerpsDepositDescriptor {
+    return buildLighterDepositDescriptor(
+      params,
+      this.#confirmationBridgeConfig,
+    );
+  }
+
+  /**
+   * Build the collateral descriptor for a withdrawal.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getWithdrawRequiredAsset(
+    params: WithdrawRequiredAssetParams,
+  ): PerpsWithdrawRequiredAssetDescriptor {
+    return buildLighterWithdrawRequiredAsset(
+      params,
+      this.#confirmationBridgeConfig,
+    );
+  }
+
+  /**
+   * Update a deposit confirmation for a new amount.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  updateDepositAmount(
+    params: UpdateDepositAmountParams,
+  ): PerpsDepositAmountUpdateResult {
+    return updateLighterDepositAmount(params, this.#confirmationBridgeConfig);
+  }
+
+  /**
+   * Check whether a confirmation creates a venue account.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  isDepositAccountCreation(
+    params: IsDepositAccountCreationParams,
+  ): IsDepositAccountCreationResult {
+    return isLighterDepositAccountCreation(
+      params,
+      this.#confirmationBridgeConfig,
+    );
+  }
+
+  /**
+   * Calculate the maximum deposit for the available collateral.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getMaxDepositAmount(
+    params: GetMaxDepositAmountParams,
+  ): GetMaxDepositAmountResult {
+    return getLighterMaxDepositAmount(params, this.#confirmationBridgeConfig);
   }
 
   /**
@@ -19958,10 +20058,7 @@ export class LighterProvider implements PerpsProvider {
       // Enforce the advertised route minimum: getWithdrawalRoutes reports
       // minWithdrawUsdc, and signing below it would either burn a nonce on
       // a venue rejection or strand dust.
-      const minWithdraw = parseFloat(
-        LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet']
-          .minWithdrawUsdc,
-      );
+      const minWithdraw = parseFloat(this.#bridgeConfig.minWithdrawUsdc);
       if (amount < minWithdraw) {
         return {
           success: false,
@@ -21042,10 +21139,7 @@ export class LighterProvider implements PerpsProvider {
       return { isValid: false, error: 'Withdrawal amount must be positive' };
     }
     // Advertised route-minimum parity with withdraw.
-    const minWithdraw = parseFloat(
-      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet']
-        .minWithdrawUsdc,
-    );
+    const minWithdraw = parseFloat(this.#bridgeConfig.minWithdrawUsdc);
     if (amount < minWithdraw) {
       return {
         isValid: false,
@@ -23870,28 +23964,6 @@ export class LighterProvider implements PerpsProvider {
   // Asset Routes
   // ============================================================================
 
-  /**
-   * The venue's USDC bridge route for the active network, in AssetRoute
-   * shape. Facts sourced live from `layer1BasicInfo` + venue docs (see
-   * LIGHTER_BRIDGE_CONFIG).
-   *
-   * @param minAmount - Which venue minimum applies (deposit vs withdrawal).
-   * @returns Single-element route list.
-   */
-  readonly #bridgeRoute = (minAmount: string): AssetRoute[] => {
-    // Only the MAINNET bridge is ever advertised: the effective-testnet
-    // branches return [] before reaching here (devnet L1 unreachable).
-    const bridge = LIGHTER_BRIDGE_CONFIG.mainnet;
-    return [
-      {
-        assetId: `${bridge.chainId}/erc20:${bridge.usdcContract}/default`,
-        chainId: bridge.chainId,
-        contractAddress: bridge.bridgeContract,
-        constraints: { minAmount },
-      },
-    ];
-  };
-
   getDepositRoutes(_params?: GetSupportedPathsParams): AssetRoute[] {
     // DepositService currently builds an ERC-20 transfer, while Lighter
     // requires approval plus a call to the bridge proxy's deposit method.
@@ -23901,12 +23973,16 @@ export class LighterProvider implements PerpsProvider {
   }
 
   getWithdrawalRoutes(params?: GetSupportedPathsParams): AssetRoute[] {
-    // Same devnet-L1 reality and fail-closed network binding as deposits.
     const isTestnet = this.#isTestnet || params?.isTestnet === true;
-    if (isTestnet) {
-      return [];
-    }
-    return this.#bridgeRoute(LIGHTER_BRIDGE_CONFIG.mainnet.minWithdrawUsdc);
+    const bridge = LIGHTER_BRIDGE_CONFIG[isTestnet ? 'testnet' : 'mainnet'];
+    return [
+      {
+        assetId: `${bridge.chainId}/erc20:${bridge.usdcContract}/default`,
+        chainId: bridge.chainId,
+        contractAddress: bridge.bridgeContract,
+        constraints: { minAmount: bridge.minWithdrawUsdc },
+      },
+    ];
   }
 
   // ============================================================================
