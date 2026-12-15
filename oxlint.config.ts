@@ -3,12 +3,11 @@ import commonjs from '@metamask/oxlint-config-commonjs';
 import nodejs from '@metamask/oxlint-config-nodejs';
 import typescript from '@metamask/oxlint-config-typescript';
 import vitest from '@metamask/oxlint-config-vitest';
-import { fileURLToPath } from 'node:url';
-
-import { getUtilsReexportPaths } from './scripts/lib/utils-reexports.ts';
 
 export default createConfig({
   extends: [base],
+
+  jsPlugins: ['./scripts/lib/oxlint-plugin-utils-reexports.ts'],
 
   ignorePatterns: [
     '**/.docusaurus',
@@ -122,14 +121,7 @@ export default createConfig({
         // These helpers moved out of `@metamask/utils` and are only still
         // re-exported from it for backwards compatibility. Import them from
         // the packages they now live in.
-        'eslint/no-restricted-imports': [
-          'error',
-          {
-            paths: getUtilsReexportPaths(
-              fileURLToPath(new URL('./packages/utils', import.meta.url)),
-            ),
-          },
-        ],
+        'utils-reexports/no-restricted-reexports': 'error',
       },
     },
 

@@ -5,7 +5,7 @@ import ts from 'typescript';
 /**
  * A `no-restricted-imports` path entry.
  */
-type RestrictedPath = {
+export type RestrictedPath = {
   name: string;
   importNames: string[];
   message: string;
