@@ -9,14 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [30.0.0]
 
-### Uncategorized
-
-- refactor(perps-controller): move controller state and messenger types into their own files ([#12162](https://github.com/MetaMask/core/pull/12162))
-- refactor(perps-controller): split order, position, account and risk types into their own files ([#12160](https://github.com/MetaMask/core/pull/12160))
-- refactor(perps-controller): split platform, stream and access types into their own files ([#12150](https://github.com/MetaMask/core/pull/12150))
-- refactor(perps-controller): move HyperLiquid helpers and types into providers/hyperliquid ([#12163](https://github.com/MetaMask/core/pull/12163))
-- test(perps-controller): add architecture and public API checks ([#12148](https://github.com/MetaMask/core/pull/12148))
-
 ### Added
 
 - Add the public constant `LIGHTER_FIRST_DEPOSIT_CAP_PERCENT` (`bigint`, `90n`) in `lighterConfig.ts`: the percentage of available collateral a first Lighter deposit may use, consumed by the max-deposit calculation. It is a `bigint`, not a plain `number`, so callers doing percent math must use `BigInt` semantics. ([#12172](https://github.com/MetaMask/core/pull/12172))
