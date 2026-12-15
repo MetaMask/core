@@ -379,9 +379,9 @@ describe('Lighter deposit builders', () => {
       tokenAddress: LIGHTER_BRIDGE_CONFIG.testnet.usdcContract,
     });
     expect(withdraw.chainId).toBe('eip155:11155111');
-    expect(withdraw.requiredAsset.assetId).toBe(
-      LIGHTER_BRIDGE_CONFIG.testnet.assetId,
-    );
+    expect(withdraw.requiredAsset).toMatchObject({
+      assetId: LIGHTER_BRIDGE_CONFIG.testnet.assetId,
+    });
 
     expect(
       controller.updateDepositAmount({

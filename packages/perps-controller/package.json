@@ -74,7 +74,8 @@
     "test:clean": "vitest --clearCache",
     "test:coverage": "vitest --coverage",
     "test:verbose": "vitest --reporter=verbose",
-    "test:watch": "vitest --watch"
+    "test:watch": "vitest --watch",
+    "jest": "vitest --run"
   },
   "dependencies": {
     "@metamask/abi-utils": "^3.0.0",
