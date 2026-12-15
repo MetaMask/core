@@ -1352,6 +1352,7 @@ describe('KycService', () => {
         vendorTermsAcceptedLocally: true,
         acceptedDisclaimerIds: ['kalshi_privacy_policy'],
         country: 'USA',
+        sumsubSubmittedAt: '2026-12-15T21:20:00.000Z',
       });
 
       expect(queries).toMatchInlineSnapshot(`
@@ -1359,6 +1360,7 @@ describe('KycService', () => {
           {
             "acceptedDisclaimerIds": "kalshi_privacy_policy",
             "country": "USA",
+            "sumsubSubmittedAt": "2026-12-15T21:20:00.000Z",
             "vendorTermsAcceptedLocally": "true",
           },
         ]
