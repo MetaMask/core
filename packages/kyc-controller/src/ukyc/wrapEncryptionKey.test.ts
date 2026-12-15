@@ -1,6 +1,6 @@
 import { generateKeyPair } from '@metamask/cryptography/x25519';
 import { areUint8ArraysEqual } from '@metamask/utils';
-import { xsalsa20poly1305 } from '@noble/ciphers/salsa';
+import { xsalsa20poly1305 } from '@noble/ciphers/salsa.js';
 import { describe, expect, it } from 'vitest';
 
 import { base64UrlToBytes, toBase64Url } from '../encoding.js';
