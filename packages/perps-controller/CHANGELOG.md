@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Withdraw from Lighter with the venue's USDC asset index (3 per `GET /api/v1/assetDetails` on mainnet and testnet; 1 = ETH, 2 = LIT) instead of the hardcoded 1, which Lighter rejected with `invalid route type`. ([#12172](https://github.com/MetaMask/core/pull/12172))
 - Update `LIGHTER_BRIDGE_CONFIG.testnet` to the venue's live testnet L1 deployment (Ethereum Sepolia `eip155:11155111`, contracts per the live `layer1BasicInfo` response); the previous entry was stale devnet data and made testnet confirmation builders unavailable. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Add the public constant `LIGHTER_FIRST_DEPOSIT_CAP_PERCENT` (`bigint`, `90n`): the percentage of available collateral a first Lighter deposit may use, consumed by the max-deposit calculation. It is a `bigint`, not a plain `number`, so callers doing percent math must use `BigInt` semantics. ([#12172](https://github.com/MetaMask/core/pull/12172))
 
 ### Added
 

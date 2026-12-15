@@ -1069,11 +1069,67 @@ describe('Confirmed venue balances and registration', () => {
     },
   );
 
+  it('publishes the ready registration and preserves the streamed balance when a HyperLiquid update lands during its own pending REST read', async () => {
+    const snapshot = createDeferred<AccountState>();
+    const subscribeHyperLiquid = vi.fn<PerpsProvider['subscribeToAccount']>(
+      () => (): void => undefined,
+    );
+    const getAccountState = vi.fn(() => snapshot.promise);
+    const { controller } = await boot({
+      activeProvider: 'hyperliquid',
+      hyperliquidBehavior: {
+        getAccountState,
+        subscribeToAccount: subscribeHyperLiquid,
+      },
+      lighterBehavior: {},
+    });
+    const unsubscribe = controller.subscribeToAccount({ callback: vi.fn() });
+    const [{ callback: emitHyperLiquid }] =
+      subscribeHyperLiquid.mock.calls[0];
+
+    const refresh = controller.refreshVenueAccount({
+      providerId: 'hyperliquid',
+    });
+    await vi.waitFor(() => expect(getAccountState).toHaveBeenCalledTimes(1));
+    expect(
+      controller.state.exchangeAccountStatuses.hyperliquid,
+    ).toMatchObject({ status: 'loading' });
+
+    // A HyperLiquid stream update carries no exchangeAccountStatus.
+    emitHyperLiquid({
+      ...lightAccountState,
+      totalBalance: '200',
+      withdrawableBalance: '190',
+      exchangeAccountStatus: undefined,
+    });
+
+    // The REST read completes with an older balance than the stream.
+    snapshot.resolve({
+      ...lightAccountState,
+      totalBalance: '100',
+      withdrawableBalance: '95',
+      exchangeAccountStatus: undefined,
+    });
+    expect(await refresh).toMatchObject({ status: 'ready', registered: true });
+
+    // The registration publishes (the marker survived) while the streamed
+    // balance keeps ownership: the older REST snapshot never overwrites it.
+    expect(controller.state.exchangeAccountStatuses.hyperliquid).toMatchObject({
+      status: 'ready',
+      registered: true,
+    });
+    expect(controller.state.perpsBalances.hyperliquid).toMatchObject({
+      totalBalance: '200',
+      withdrawableBalance: '190',
+    });
+    unsubscribe();
+  });
+
   it.each([
     { hyperliquid: 'pending', hyperliquidAccount: null },
     { hyperliquid: 'available', hyperliquidAccount: lightAccountState },
   ])(
-    'skips the initial Lighter read after its stream fails (HyperLiquid: $hyperliquid)',
+    'publishes the registration but keeps the balance suppressed when the Lighter stream fails during its read (HyperLiquid: $hyperliquid)',
     async ({ hyperliquidAccount }) => {
       const snapshot = createDeferred<AccountState>();
       const subscribeLighter = vi.fn<PerpsProvider['subscribeToAccount']>(
@@ -1101,14 +1157,19 @@ describe('Confirmed venue balances and registration', () => {
       expect.assert(onError);
       onError(new Error('Lighter user_stats snapshot has no stats'));
       snapshot.resolve(lightAccountState);
-      expect(await refresh).toStrictEqual({ status: 'skipped' });
+      // The stream failure supersedes the read's balance claim, but the
+      // successful REST read still publishes the registration.
+      expect(await refresh).toMatchObject({ status: 'ready', registered: true });
       expect(controller.state.perpsBalances.lighter).toBeUndefined();
-      expect(controller.state.exchangeAccountStatuses.lighter).toBeUndefined();
+      expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
+        status: 'ready',
+        registered: true,
+      });
       unsubscribe();
     },
   );
 
-  it('skips an initially empty direct refresh after a stream setup error', async () => {
+  it('publishes the registration while keeping the balance suppressed when the stream setup fails before the initial read', async () => {
     const snapshot = createDeferred<AccountState>();
     const subscribeToAccount = vi.fn<PerpsProvider['subscribeToAccount']>(
       () => (): void => undefined,
@@ -1126,13 +1187,18 @@ describe('Confirmed venue balances and registration', () => {
     expect.assert(onError);
     onError(new Error('Lighter user_stats snapshot has no stats'));
     snapshot.resolve(lightAccountState);
-    expect(await refresh).toStrictEqual({ status: 'skipped' });
+    // The stream failure supersedes the read's balance claim; the REST
+    // read's registration still publishes.
+    expect(await refresh).toMatchObject({ status: 'ready', registered: true });
     expect(controller.state.perpsBalances.lighter).toBeUndefined();
-    expect(controller.state.exchangeAccountStatuses.lighter).toBeUndefined();
+    expect(controller.state.exchangeAccountStatuses.lighter).toMatchObject({
+      status: 'ready',
+      registered: true,
+    });
     unsubscribe();
   });
 
-  it('reports a refresh as skipped when the direct stream clears its balance while the read is pending', async () => {
+  it('publishes the registration while keeping the balance cleared when the direct stream clears it during the read', async () => {
     const snapshot = createDeferred<AccountState>();
     const subscribeToAccount = vi.fn<PerpsProvider['subscribeToAccount']>(
       () => (): void => undefined,
@@ -1151,7 +1217,7 @@ describe('Confirmed venue balances and registration', () => {
     const [{ callback: emitAccount }] = subscribeToAccount.mock.calls[0];
     emitAccount(null);
     snapshot.resolve(lightAccountState);
-    expect(await refresh).toStrictEqual({ status: 'skipped' });
+    expect(await refresh).toMatchObject({ status: 'ready', registered: true });
     expect(controller.state.perpsBalances.lighter).toBeUndefined();
     unsubscribe();
   });

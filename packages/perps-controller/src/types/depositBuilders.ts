@@ -77,6 +77,13 @@ export type UpdateDepositAmountParams = ProviderRoute & {
   accountAddress?: string;
   amountUsdc: string;
   nestedCalls: readonly PerpsEvmCall[];
+  /**
+   * The deposit descriptor's discriminant the confirmation was built from.
+   * A `'draft'` descriptor (no valid amount yet) never matches: the
+   * documented contract requires rebuilding the draft after the user enters
+   * a valid amount, so the updater must not silently succeed on it.
+   */
+  descriptorKind?: PerpsDepositDescriptor['kind'];
 };
 
 export type IsDepositAccountCreationParams = ProviderRoute & {

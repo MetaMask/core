@@ -1246,6 +1246,11 @@ PERPS_EVENT_PROPERTY (value)
 PERPS_EVENT_VALUE (value)
 PerpsMaxSlippageSource (type)
 
+## ./constants/evmAssets
+ARBITRUM_MAINNET_CAIP_CHAIN_ID (value)
+USDC_ARBITRUM_MAINNET_ADDRESS (value)
+USDC_ETHEREUM_MAINNET_ADDRESS (value)
+
 ## ./constants/hyperLiquidConfig
 ARBITRUM_MAINNET_CAIP_CHAIN_ID (value)
 ARBITRUM_MAINNET_CHAIN_ID (value)

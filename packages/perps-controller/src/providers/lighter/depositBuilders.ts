@@ -5,7 +5,7 @@ import type { Hex } from '@metamask/utils';
 import {
   ARBITRUM_MAINNET_CAIP_CHAIN_ID,
   USDC_ARBITRUM_MAINNET_ADDRESS,
-} from '../../constants/hyperLiquidConfig.js';
+} from '../../constants/evmAssets.js';
 import {
   ERC20_APPROVE_SELECTOR,
   LIGHTER_BRIDGE_CONFIG,
@@ -273,7 +273,13 @@ export function updateLighterDepositAmount(
   params: UpdateDepositAmountParams,
   config: BridgeConfig,
 ): PerpsDepositAmountUpdateResult {
-  const { nestedCalls, accountAddress } = params;
+  const { nestedCalls, accountAddress, descriptorKind } = params;
+  if (descriptorKind === 'draft') {
+    // A draft descriptor has no valid amount: rebuild it instead of
+    // re-encoding (the empty call list would otherwise match as an
+    // existing-account deposit).
+    return { matched: false };
+  }
   const depositIndex = nestedCalls.findIndex((call) =>
     isBridgeDeposit(call, config),
   );

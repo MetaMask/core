@@ -10329,8 +10329,12 @@ export class PerpsController extends BaseController<
       return { status: 'skipped' };
     }
     const next = isCurrent() ? status : undefined;
+    // The REST snapshot's balance is older than any stream observation that
+    // landed during the read: the stream keeps balance ownership, and only
+    // the registration result publishes.
+    const balanceSuperseded = this.#supersededRefreshBalances.has(loading);
     const balance =
-      next?.status === 'ready' && account
+      next?.status === 'ready' && account && !balanceSuperseded
         ? {
             totalBalance: account.totalBalance,
             unrealizedPnl: account.unrealizedPnl,
@@ -10354,8 +10358,17 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * An observation supersedes a pending read even when it carries no balance
-   * or registration. Do not erase an independently confirmed registration.
+   * Balance claims the stream superseded, keyed by the superseded read's
+   * loading marker. Registration ownership is independent of this set.
+   */
+  #supersededRefreshBalances = new WeakSet<ExchangeAccountStatusState>();
+
+  /**
+   * A stream observation supersedes the pending read's BALANCE claim even
+   * when it carries no balance or registration: the streamed balance is
+   * newer than the in-flight REST snapshot. Registration ownership is
+   * separate — the marker stays, so the read's registration result still
+   * publishes when the read completes.
    *
    * @param state - Controller state draft.
    * @param providerId - Venue that emitted the observation.
@@ -10364,11 +10377,14 @@ export class PerpsController extends BaseController<
     state: PerpsControllerState,
     providerId: string,
   ): void {
-    if (
-      isPerpsProviderType(providerId) &&
-      state.exchangeAccountStatuses[providerId]?.status === 'loading'
-    ) {
-      delete state.exchangeAccountStatuses[providerId];
+    if (!isPerpsProviderType(providerId)) {
+      return;
+    }
+    // The update draft clones nested objects: key the supersession on the
+    // live state's marker, which is the identity `ownsRefresh()` checks.
+    const pending = this.state.exchangeAccountStatuses[providerId];
+    if (pending?.status === 'loading') {
+      this.#supersededRefreshBalances.add(pending);
     }
   }
 
