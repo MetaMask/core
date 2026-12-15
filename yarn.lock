@@ -7640,7 +7640,6 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@types/deep-freeze-strict": "npm:^1.1.0"
     "@types/lodash-es": "npm:^4.17.12"
-    "@types/node-fetch": "npm:^2.6.13"
     "@typescript/native": "npm:typescript@^7.0.2"
     "@vitest/spy": "npm:5.1.2"
     cockatiel: "npm:^3.2.1"
@@ -11982,16 +11981,6 @@ __metadata:
   version: 0.7.34
   resolution: "@types/ms@npm:0.7.34"
   checksum: 10/f38d36e7b6edecd9badc9cf50474159e9da5fa6965a75186cceaf883278611b9df6669dc3a3cc122b7938d317b68a9e3d573d316fcb35d1be47ec9e468c6bd8a
-  languageName: node
-  linkType: hard
-
-"@types/node-fetch@npm:^2.6.13":
-  version: 2.6.13
-  resolution: "@types/node-fetch@npm:2.6.13"
-  dependencies:
-    "@types/node": "npm:*"
-    form-data: "npm:^4.0.4"
-  checksum: 10/944d52214791ebba482ca1393a4f0d62b0dbac5f7343ff42c128b75d5356d8bcefd4df77771b55c1acd19d118e16e9bd5d2792819c51bc13402d1c87c0975435
   languageName: node
   linkType: hard
 
@@ -17399,7 +17388,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"form-data@npm:^4.0.4, form-data@npm:^4.0.6":
+"form-data@npm:^4.0.6":
   version: 4.0.7
   resolution: "form-data@npm:4.0.7"
   dependencies:

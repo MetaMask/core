@@ -321,6 +321,16 @@ describe('createUIQueryClient', () => {
     service.destroy();
   });
 
+  it('ignores mutations that have no mutation key', async () => {
+    const { clientA: client } = createClients();
+
+    const observer = new TanStackQueryMutationObserver<string>(client, {
+      mutationFn: async (): Promise<string> => 'done',
+    });
+
+    expect(await observer.mutate()).toBe('done');
+  });
+
   it('assigns each mutation a distinct `globalId` so concurrent mutations sharing a key stay independent', async () => {
     const { clientA: client, service } = createClients();
 
