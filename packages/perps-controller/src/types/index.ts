@@ -14,6 +14,19 @@ import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { LighterProvider } from '../providers/LighterProvider.js';
 import type { HyperLiquidMarginTier } from '../utils/hyperLiquidPositionPreview.js';
 import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
+import type {
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+} from './depositBuilders.js';
+import type { ExchangeAccountStatus } from './exchangeAccountStatus.js';
 import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   CandleData,
@@ -24,6 +37,9 @@ import type {
   TriggerDirection,
   TriggerOrderType,
 } from './perps-types.js';
+import type { PerpsProviderType } from './provider.js';
+
+export type { PerpsProviderType } from './provider.js';
 
 /**
  * Connection states for WebSocket management.
@@ -3922,11 +3938,6 @@ export type GetAccountSupportParams = {
 /** Selects the venue whose registration should be checked. */
 export type GetExchangeAccountStatusParams = { providerId: PerpsProviderType };
 
-/** The selected wallet's venue registration and, when applicable, master index. */
-export type ExchangeAccountStatus =
-  | { registered: true; accountIndex?: number }
-  | { registered: false };
-
 /**
  * Selects the provider route whose withdrawal destination should be resolved.
  * Accepts the same optional route `withdraw` accepts.
@@ -3974,6 +3985,31 @@ export type PerpsProvider = {
   getExchangeAccountStatus?(
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus>;
+
+  /** Build the calls and collateral descriptor for a deposit. Optional. */
+  getDepositDescriptor?(
+    params: DepositDescriptorParams,
+  ): PerpsDepositDescriptor;
+
+  /** Build the collateral descriptor for a withdrawal. Optional. */
+  getWithdrawRequiredAsset?(
+    params: WithdrawRequiredAssetParams,
+  ): PerpsWithdrawRequiredAssetDescriptor;
+
+  /** Update a deposit confirmation for a new amount. Optional. */
+  updateDepositAmount?(
+    params: UpdateDepositAmountParams,
+  ): PerpsDepositAmountUpdateResult;
+
+  /** Check whether a confirmation creates a venue account. Optional. */
+  isDepositAccountCreation?(
+    params: IsDepositAccountCreationParams,
+  ): IsDepositAccountCreationResult;
+
+  /** Calculate the maximum deposit for the available collateral. Optional. */
+  getMaxDepositAmount?(
+    params: GetMaxDepositAmountParams,
+  ): GetMaxDepositAmountResult;
 
   /**
    * Return order capabilities for the provider/market route. Providers may
@@ -4456,12 +4492,6 @@ export type PerpsProvider = {
 // ============================================================================
 
 /**
- * Provider identifier type for multi-provider support.
- * Add new providers here as they are implemented.
- */
-export type PerpsProviderType = 'hyperliquid' | 'lighter';
-
-/**
  * Active provider mode for PerpsController state.
  * - Direct providers: 'hyperliquid', 'lighter'
  * - 'aggregated': Multi-provider aggregation mode
@@ -4581,6 +4611,18 @@ export type AggregatedAccountState = {
 // ============================================================================
 
 /**
+ * Severity levels accepted by platform loggers, mirroring Sentry's severity
+ * scale. Consumers that do not forward the field keep their own default.
+ */
+export type PerpsErrorLevel =
+  | 'fatal'
+  | 'error'
+  | 'warning'
+  | 'log'
+  | 'info'
+  | 'debug';
+
+/**
  * Injectable logger interface for error reporting.
  * Allows core package to be platform-agnostic (mobile: Sentry, extension: different impl)
  */
@@ -4588,6 +4630,17 @@ export type PerpsLogger = {
   error(
     error: Error,
     options?: {
+      /**
+       * Severity the consumer's logger should report the error at. Omitted
+       * means the consumer's default (typically `error`); consumers that do
+       * not forward the field keep their existing behaviour.
+       */
+      level?: PerpsErrorLevel;
+      /**
+       * Sentry fingerprint for consumers that forward it, letting a caller
+       * group related reports away from the default stack-trace grouping.
+       */
+      fingerprint?: string[];
       tags?: Record<string, string | number>;
       context?: { name: string; data: Record<string, unknown> };
       extras?: Record<string, unknown>;
@@ -5406,3 +5459,26 @@ export type {
   PredictedFundingsResponse,
   SpotMetaResponse,
 } from './hyperliquid-types.js';
+
+export type {
+  ExchangeAccountStatus,
+  ExchangeAccountStatusState,
+  RefreshVenueAccountParams,
+  RefreshVenueAccountResult,
+} from './exchangeAccountStatus.js';
+
+export type {
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+  PerpsCalldataUpdate,
+  PerpsEvmCall,
+  PerpsRequiredAsset,
+} from './depositBuilders.js';

@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import {
   ANY_BENEFICIARY,
   ROOT_AUTHORITY,
@@ -8,8 +9,7 @@ import {
   decodeERC20TransferAmountTerms,
   decodeRedeemerTerms,
 } from '@metamask/delegation-core';
-import { isObject } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
 
 import { DELEGATION_TYPES } from './constants.js';
 import {

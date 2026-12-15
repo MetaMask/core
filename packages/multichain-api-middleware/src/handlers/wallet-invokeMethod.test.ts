@@ -1,8 +1,13 @@
 import * as chainAgnosticPermissionModule from '@metamask/chain-agnostic-permission';
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import { MultichainNetwork } from '@metamask/multichain-transactions-controller';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { WalletInvokeMethodRequest } from './wallet-invokeMethod.js';
+import type {
+  WalletInvokeMethodActions,
+  WalletInvokeMethodRequest,
+} from './wallet-invokeMethod.js';
 import { walletInvokeMethodHandler } from './wallet-invokeMethod.js';
 
 const { Caip25CaveatType, Caip25EndowmentPermissionName } =
@@ -53,18 +58,62 @@ const createMockedHandler = () => {
     .fn()
     .mockReturnValue('selectedNetworkClientId');
   const getNonEvmSupportedMethods = vi.fn().mockReturnValue([]);
-  const sortAccountIdsByLastSelected = vi.fn((accounts) => accounts);
+  const getAccountContextByAddress = vi.fn();
+  const getAccountGroupObject = vi.fn();
   const handleNonEvmRequestForOrigin = vi.fn().mockResolvedValue(null);
+
+  const messenger = new Messenger<string, WalletInvokeMethodActions>({
+    namespace: MOCK_ANY_NAMESPACE,
+  });
+
+  messenger.registerActionHandler(
+    'PermissionController:getCaveat',
+    getCaveatForOrigin,
+  );
+
+  messenger.registerActionHandler(
+    'NetworkController:findNetworkClientIdByChainId',
+    findNetworkClientIdByChainId,
+  );
+
+  messenger.registerActionHandler(
+    'NetworkController:getState',
+    () =>
+      ({
+        selectedNetworkClientId: getSelectedNetworkClientId(),
+      }) as never,
+  );
+
+  messenger.registerActionHandler(
+    'MultichainRoutingService:getSupportedMethods',
+    getNonEvmSupportedMethods,
+  );
+
+  messenger.registerActionHandler(
+    'AccountTreeController:getAccountContextByAddress',
+    getAccountContextByAddress,
+  );
+
+  messenger.registerActionHandler(
+    'AccountTreeController:getAccountGroupObject',
+    getAccountGroupObject,
+  );
+
+  messenger.registerActionHandler(
+    'MultichainRoutingService:handleRequest',
+    handleNonEvmRequestForOrigin,
+  );
+
   const response = { jsonrpc: '2.0' as const, id: 1 };
   const handler = (request: WalletInvokeMethodRequest) =>
-    walletInvokeMethodHandler.implementation(request, response, next, end, {
-      getCaveatForOrigin,
-      findNetworkClientIdByChainId,
-      getSelectedNetworkClientId,
-      getNonEvmSupportedMethods,
-      sortAccountIdsByLastSelected,
-      handleNonEvmRequestForOrigin,
-    });
+    walletInvokeMethodHandler.implementation(
+      request,
+      response,
+      next,
+      end,
+      undefined as never,
+      messenger,
+    );
 
   return {
     response,
@@ -74,7 +123,7 @@ const createMockedHandler = () => {
     findNetworkClientIdByChainId,
     getSelectedNetworkClientId,
     getNonEvmSupportedMethods,
-    sortAccountIdsByLastSelected,
+    messenger,
     handleNonEvmRequestForOrigin,
     handler,
   };
@@ -134,6 +183,7 @@ describe('wallet_invokeMethod', () => {
     const { handler, getCaveatForOrigin } = createMockedHandler();
     await handler(request);
     expect(getCaveatForOrigin).toHaveBeenCalledWith(
+      'http://test.com',
       Caip25EndowmentPermissionName,
       Caip25CaveatType,
     );
@@ -141,8 +191,7 @@ describe('wallet_invokeMethod', () => {
 
   it('gets the session scopes from the CAIP-25 caveat value', async () => {
     const request = createMockedRequest();
-    const { handler, getNonEvmSupportedMethods, sortAccountIdsByLastSelected } =
-      createMockedHandler();
+    const { handler, messenger } = createMockedHandler();
     await handler(request);
     expect(chainAgnosticPermissionModule.getSessionScopes).toHaveBeenCalledWith(
       {
@@ -164,19 +213,14 @@ describe('wallet_invokeMethod', () => {
         },
         isMultichainOrigin: true,
       },
-      {
-        getNonEvmSupportedMethods,
-        sortAccountIdsByLastSelected,
-      },
+      messenger,
     );
   });
 
   it('throws an unauthorized error when there is no CAIP-25 endowment permission', async () => {
     const request = createMockedRequest();
     const { handler, getCaveatForOrigin, end } = createMockedHandler();
-    getCaveatForOrigin.mockImplementation(() => {
-      throw new Error('permission not found');
-    });
+    getCaveatForOrigin.mockReturnValue(undefined);
     await handler(request);
     expect(end).toHaveBeenCalledWith(providerErrors.unauthorized());
   });
@@ -391,6 +435,66 @@ describe('wallet_invokeMethod', () => {
     });
   });
 
+  it('authorizes non-EVM methods based on the routing service supported methods', async () => {
+    const request = createMockedRequest();
+    const {
+      handler,
+      getCaveatForOrigin,
+      getNonEvmSupportedMethods,
+      handleNonEvmRequestForOrigin,
+      response,
+      end,
+    } = createMockedHandler();
+    vi.mocked(chainAgnosticPermissionModule.getSessionScopes).mockRestore();
+    getCaveatForOrigin.mockReturnValue({
+      value: {
+        requiredScopes: {},
+        optionalScopes: { [MultichainNetwork.Solana]: { accounts: [] } },
+      },
+    });
+    getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
+    handleNonEvmRequestForOrigin.mockResolvedValue('0x00');
+
+    await handler({
+      ...request,
+      params: {
+        scope: MultichainNetwork.Solana,
+        request: { method: 'signAndSendTransaction', params: {} },
+      },
+    });
+
+    expect(response).toStrictEqual({
+      jsonrpc: '2.0',
+      id: 1,
+      result: '0x00',
+    });
+    expect(end).toHaveBeenCalledWith();
+  });
+
+  it('rejects non-EVM methods that the routing service does not support', async () => {
+    const request = createMockedRequest();
+    const { handler, getCaveatForOrigin, getNonEvmSupportedMethods, end } =
+      createMockedHandler();
+    vi.mocked(chainAgnosticPermissionModule.getSessionScopes).mockRestore();
+    getCaveatForOrigin.mockReturnValue({
+      value: {
+        requiredScopes: {},
+        optionalScopes: { [MultichainNetwork.Solana]: { accounts: [] } },
+      },
+    });
+    getNonEvmSupportedMethods.mockReturnValue([]);
+
+    await handler({
+      ...request,
+      params: {
+        scope: MultichainNetwork.Solana,
+        request: { method: 'signAndSendTransaction', params: {} },
+      },
+    });
+
+    expect(end).toHaveBeenCalledWith(providerErrors.unauthorized());
+  });
+
   describe('non-evm scope', () => {
     it('forwards the unwrapped CAIP-27 request for authorized non-evm scopes to handleNonEvmRequestForOrigin', async () => {
       const request = createMockedRequest();
@@ -410,6 +514,7 @@ describe('wallet_invokeMethod', () => {
 
       expect(handleNonEvmRequestForOrigin).toHaveBeenCalledWith({
         connectedAddresses: ['nonevm:scope:0x1'],
+        origin: 'http://test.com',
         scope: 'nonevm:scope',
         request: {
           id: 0,

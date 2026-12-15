@@ -71,10 +71,17 @@ type CreateMethodMiddlewareBaseOptions<
   Handlers extends Record<string, AnyMethodHandler>,
 > = {
   handlers: Handlers;
-  hooks: [HandlerHooks<Handlers[keyof Handlers]>] extends [never]
-    ? Record<string, never>
-    : UnionToIntersection<HandlerHooks<Handlers[keyof Handlers]>>;
-};
+} & ([HandlerHooks<Handlers[keyof Handlers]>] extends [never]
+  ? {
+      /**
+       * The hooks to be used by the handlers. May be omitted if no handler
+       * requires hooks.
+       */
+      hooks?: Record<string, never>;
+    }
+  : {
+      hooks: UnionToIntersection<HandlerHooks<Handlers[keyof Handlers]>>;
+    });
 
 /**
  * Options for {@link createMethodMiddleware}.
@@ -112,7 +119,7 @@ export function createMethodMiddleware<
   options: CreateMethodMiddlewareOptions<Handlers>,
 ): JsonRpcMiddleware<JsonRpcRequest, Json, Context> {
   const { messenger: rootMessenger } = options;
-  const allHooks = options.hooks as Record<string, unknown>;
+  const allHooks = (options.hooks ?? {}) as Record<string, unknown>;
 
   const expectedHookNames = new Set(
     Object.values(options.handlers).flatMap((handler) =>

@@ -6,6 +6,8 @@
  * (https://apidocs.lighter.xyz) and lighter-python `endpoint_profiles.py`.
  */
 
+import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+
 import type {
   LighterEndpoints,
   LighterNetwork,
@@ -84,8 +86,29 @@ export const LIGHTER_TX_TYPE_MODIFY_ORDER = 17;
 /** L2 transaction type: ApproveIntegrator (authorize a partner's fees). */
 export const LIGHTER_TX_TYPE_APPROVE_INTEGRATOR = 45;
 
-/** USDC collateral asset index on zkLighter (asset indexing starts at 1). */
-export const LIGHTER_USDC_ASSET_INDEX = 1;
+/** USDC asset ID for L2 withdrawals, reported by assetDetails on both networks. */
+export const LIGHTER_USDC_ASSET_INDEX = 3;
+
+/** USDC index in the L1 bridge ABI, independent of the L2 asset catalog. */
+export const LIGHTER_L1_USDC_ASSET_INDEX = 3;
+
+/** Perps route type passed to the ZkLighter L1 `deposit` call. */
+export const LIGHTER_PERPS_ROUTE_TYPE = 0;
+
+/** USDC base units per whole token (ERC-20 decimals on Ethereum mainnet). */
+export const LIGHTER_USDC_DECIMALS = 6;
+
+/**
+ * CAIP-19 asset identifier of Lighter's perps USDC balance, as MetaMask Pay
+ * treats it as a source asset for withdrawals and existing-account deposits.
+ */
+export const LIGHTER_USDC_ASSET_ID = 'lighter:mainnet/perps:usdc';
+
+/** ZkLighter L1 `deposit(address,uint16,uint8,uint256)` selector. */
+export const LIGHTER_L1_DEPOSIT_SELECTOR = '0x8a857083';
+
+/** ERC-20 `approve(address,uint256)` selector. */
+export const ERC20_APPROVE_SELECTOR = '0x095ea7b3';
 
 /**
  * Candle resolutions Lighter serves natively (subset of CandlePeriod values).
@@ -490,13 +513,13 @@ export function computeLighterMinOrderSize(
 /**
  * L1 bridge facts per network, as reported live by
  * `GET /api/v1/layer1BasicInfo` (contract addresses) and the venue docs
- * (minimums). Mainnet settles against Ethereum L1; testnet runs on a
- * venue-hosted devnet L1 (chain id 123456), so its route is informational.
+ * (minimums). Mainnet settles on Ethereum and testnet on Sepolia.
  */
 export const LIGHTER_BRIDGE_CONFIG = {
   mainnet: {
     /** CAIP-2 chain the bridge contract lives on (Ethereum mainnet). */
     chainId: 'eip155:1',
+    assetId: LIGHTER_USDC_ASSET_ID,
     /** ZkLighter L1 contract (deposits via `deposit`, selector 0x8a857083). */
     bridgeContract: '0x3B4D794a66304F130a4Db8F2551B0070dfCf5ca7',
     /** Canonical Ethereum USDC. */
@@ -506,13 +529,27 @@ export const LIGHTER_BRIDGE_CONFIG = {
     minWithdrawUsdc: '1',
   },
   testnet: {
-    chainId: 'eip155:123456',
-    bridgeContract: '0xe034801BC49cCDC79FB683022dA0591C86077261',
-    usdcContract: '0x57382a12EC72eBb1e717b7BB76c78CdDAfE3A396',
+    chainId: 'eip155:11155111',
+    assetId: 'lighter:testnet/perps:usdc',
+    bridgeContract: '0x8097184DC3855088d3FC70D1573aaB68b8B0bec5',
+    usdcContract: '0x3A89B754Db3a1DD32c84E79823B2A75b5e4c5D6f',
     minDepositUsdc: '1',
     minWithdrawUsdc: '1',
   },
-} as const;
+} as const satisfies Record<
+  LighterNetwork,
+  {
+    chainId: CaipChainId;
+    assetId: CaipAssetType;
+    bridgeContract: Hex;
+    usdcContract: Hex;
+    minDepositUsdc: string;
+    minWithdrawUsdc: string;
+  }
+>;
+
+/** Percentage of available collateral a first deposit can use. */
+export const LIGHTER_FIRST_DEPOSIT_CAP_PERCENT = 90n;
 
 /** UpdateLeverage margin-mode codes (types/txtypes constants). */
 export const LIGHTER_MARGIN_MODE_CROSS = 0;

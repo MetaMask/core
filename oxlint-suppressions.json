@@ -4110,16 +4110,10 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-createSession.ts": {
     "id-denylist": {
-      "count": 1
-    },
-    "typescript/explicit-function-return-type": {
       "count": 1
     },
     "typescript/prefer-nullish-coalescing": {
@@ -4129,9 +4123,6 @@
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.ts": {
@@ -4142,9 +4133,6 @@
   "packages/multichain-api-middleware/src/handlers/wallet-invokeMethod.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 3
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-invokeMethod.ts": {
@@ -4165,9 +4153,6 @@
   },
   "packages/multichain-api-middleware/src/handlers/wallet-revokeSession.ts": {
     "id-denylist": {
-      "count": 1
-    },
-    "typescript/consistent-type-imports": {
       "count": 1
     },
     "typescript/explicit-function-return-type": {
@@ -4850,11 +4835,6 @@
   "packages/perps-controller/src/services/MarketDataService.ts": {
     "typescript/return-await": {
       "count": 2
-    }
-  },
-  "packages/perps-controller/src/services/TerminalMarketService.ts": {
-    "typescript/return-await": {
-      "count": 1
     }
   },
   "packages/perps-controller/src/services/TradingService.ts": {
