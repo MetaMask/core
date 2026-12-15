@@ -55,6 +55,9 @@ function createPlatformHooks(
 function createController(
   state?: ConstructorParameters<typeof AppReviewController>[0]['state'],
   platform: AppReviewPlatformHooks = createPlatformHooks(),
+  competingPrompts?: ConstructorParameters<
+    typeof AppReviewController
+  >[0]['competingPrompts'],
 ): {
   controller: AppReviewController;
   messenger: AppReviewControllerMessenger;
@@ -89,6 +92,7 @@ function createController(
     messenger,
     state,
     platform,
+    competingPrompts,
   });
 
   return { controller, messenger, rootMessenger, platform };
@@ -508,13 +512,15 @@ describe('AppReviewController', () => {
   });
 
   describe('recordPromptShown and recordPromptOutcome', () => {
-    it('blocks SurveyToast in-session without consuming pendingTrigger or counters on recordPromptShown', () => {
-      const { controller } = createController();
+    it('blocks competing prompts in-session without consuming pendingTrigger or counters on recordPromptShown', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
       recordTwoTriggers(controller);
 
       controller.recordPromptShown();
 
-      expect(controller.canShowSurveyToast()).toBe(false);
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
       expect(controller.state.pendingTrigger).not.toBeNull();
       expect(controller.state.shownCount).toBe(0);
       expect(controller.state.lastShownAt).toBeNull();
@@ -547,42 +553,119 @@ describe('AppReviewController', () => {
       expect(controller.state.lastShownAt).toBe(BASE_TIME);
       expect(controller.state.hasRated).toBe(true);
     });
+
+    it('records outcome without clearing another prompt session slot', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+        promoToast: {},
+      });
+
+      controller.recordCompetingPromptShown('feedbackToast');
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
+
+      expect(controller.state.shownCount).toBe(1);
+      expect(controller.state.dismissedCount).toBe(1);
+      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
+    });
   });
 
-  describe('SurveyToast mutual exclusion', () => {
-    it('blocks SurveyToast while prompt is shown and for 7 days after outcome', () => {
-      const { controller } = createController();
-      expect(controller.canShowSurveyToast()).toBe(true);
+  describe('Competing prompt mutual exclusion', () => {
+    it('allows a registered competing prompt when no prompt has been shown', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+    });
+
+    it('atomically blocks competing prompts once getEligiblePrompt claims the session slot and for the configured window after outcome', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+        promoToast: { mutualExclusionMs: 14 * DAY },
+      });
 
       recordTwoTriggers(controller);
       expect(
         controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
       ).not.toBeNull();
-      controller.recordPromptShown();
 
-      expect(controller.canShowSurveyToast()).toBe(false);
+      // Even before recordPromptShown is called, concurrent competing prompts are blocked.
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
+      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
+
+      // Re-checking getEligiblePrompt (e.g. React StrictMode) still succeeds.
+      expect(
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+
+      controller.recordPromptShown();
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
 
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
-      expect(controller.canShowSurveyToast()).toBe(false);
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(false);
 
+      // Default 7-day window elapses for feedbackToast, custom 14-day window still blocks promoToast.
       advanceTime(7 * DAY);
-      expect(controller.canShowSurveyToast()).toBe(true);
+      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
     });
 
-    it('blocks rating prompt in the same session when SurveyToast is shown', () => {
-      const { controller } = createController();
+    it('atomically blocks rating prompt and other registered prompts once a competing prompt claims the session slot', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+        promoToast: {},
+      });
       recordTwoTriggers(controller);
 
-      controller.recordSurveyToastShown();
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+      // Re-checking the same prompt (e.g. React StrictMode) still succeeds.
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+
+      // Both the review prompt and other registered prompts are blocked in-session.
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.canShowCompetingPrompt('promoToast')).toBe(false);
+      expect(controller.state.pendingTrigger).not.toBeNull();
+    });
+
+    it('does not block competing prompts when getEligiblePrompt returns null', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
+
+      expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
+      expect(controller.canShowCompetingPrompt('feedbackToast')).toBe(true);
+    });
+
+    it('ignores unregistered prompt IDs without claiming the session slot', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
+      recordTwoTriggers(controller);
+
+      expect(controller.canShowCompetingPrompt('unregisteredToast')).toBe(true);
+      controller.recordCompetingPromptShown('unregisteredToast');
+
+      // Review prompt is still eligible because unregistered IDs did not claim the slot.
+      expect(
+        controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+    });
+
+    it('blocks rating prompt in the same session when recordCompetingPromptShown is called', () => {
+      const { controller } = createController(undefined, undefined, {
+        feedbackToast: {},
+      });
+      recordTwoTriggers(controller);
+
+      controller.recordCompetingPromptShown('feedbackToast');
       expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
     });
 
-    it('blocks rating prompt while SurveyToastResponded blocker is active', () => {
+    it('blocks rating prompt while CompetingPromptResponded blocker is active', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
-      controller.recordBlocker(AppReviewBlocker.SurveyToastResponded);
+      controller.recordBlocker(AppReviewBlocker.CompetingPromptResponded);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SendConfirmed,
         dedupeKey: 'tx-3',
@@ -590,7 +673,7 @@ describe('AppReviewController', () => {
       expect(controller.getEligiblePrompt(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
 
       advanceTime(
-        APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.SurveyToastResponded]
+        APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.CompetingPromptResponded]
           .suppressMs,
       );
       controller.recordTrigger({

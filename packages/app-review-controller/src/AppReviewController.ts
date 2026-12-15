@@ -92,28 +92,39 @@ const MESSENGER_EXPOSED_METHODS = [
   'getEligiblePrompt',
   'recordPromptShown',
   'recordPromptOutcome',
-  'recordSurveyToastShown',
-  'canShowSurveyToast',
+  'recordCompetingPromptShown',
+  'canShowCompetingPrompt',
 ] as const;
+
+const APP_REVIEW_SLOT_ID = Symbol('app_review_prompt');
 
 /**
  * Central platform-agnostic controller owning eligibility, frequency caps,
  * blocker windows, and pending review triggers for in-app store rating prompts.
- * Host clients (Extension, Mobile) inject feature-flag, install, and store
- * resolution hooks via `platform`.
+ * Host clients (Extension, Mobile) inject feature-flag, install, store
+ * resolution hooks via `platform`, and optional competing prompts via
+ * `competingPrompts`.
  */
 export class AppReviewController extends BaseController<
   typeof APP_REVIEW_CONTROLLER_NAME,
   AppReviewControllerState,
   AppReviewControllerMessenger
 > {
-  #surveyShownInSession = false;
+  #activeSessionPrompt: string | typeof APP_REVIEW_SLOT_ID | null = null;
 
-  #promptShownInSession = false;
+  readonly #competingPrompts: ReadonlyMap<
+    string,
+    { mutualExclusionMs: number }
+  >;
 
   readonly #platform: AppReviewPlatformHooks;
 
-  constructor({ messenger, state = {}, platform }: AppReviewControllerOptions) {
+  constructor({
+    messenger,
+    state = {},
+    platform,
+    competingPrompts = {},
+  }: AppReviewControllerOptions) {
     super({
       name: APP_REVIEW_CONTROLLER_NAME,
       metadata: controllerMetadata,
@@ -125,6 +136,16 @@ export class AppReviewController extends BaseController<
     });
 
     this.#platform = platform;
+    this.#competingPrompts = new Map(
+      Object.entries(competingPrompts).map(([promptId, config]) => [
+        promptId,
+        {
+          mutualExclusionMs:
+            config.mutualExclusionMs ??
+            APP_REVIEW_DEFAULTS.defaultMutualExclusionMs,
+        },
+      ]),
+    );
 
     this.messenger.registerMethodActionHandlers(
       this,
@@ -206,9 +227,8 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Evaluates eligibility without consuming the pending trigger or mutating
-   * display counters. Call {@link recordPromptShown} once the UI actually
-   * renders the prompt.
+   * Evaluates eligibility without consuming `pendingTrigger` or persisted
+   * counters, and claims the in-session slot when eligible.
    *
    * @param onboardingDate - Wallet onboarding timestamp, if known.
    * @returns The eligible prompt payload, or `null`.
@@ -271,7 +291,10 @@ export class AppReviewController extends BaseController<
       return null;
     }
 
-    if (this.#surveyShownInSession) {
+    if (
+      this.#activeSessionPrompt !== null &&
+      this.#activeSessionPrompt !== APP_REVIEW_SLOT_ID
+    ) {
       return null;
     }
 
@@ -291,6 +314,8 @@ export class AppReviewController extends BaseController<
       return null;
     }
 
+    this.#activeSessionPrompt = APP_REVIEW_SLOT_ID;
+
     return {
       trigger: pendingTrigger.trigger,
       store: storeInfo.store,
@@ -300,18 +325,15 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Records that the review prompt was displayed in this session so
-   * `SurveyToast` mutual exclusion takes effect immediately without consuming
-   * `pendingTrigger` or display counters until the user acts.
+   * Marks the review prompt as shown in the current session.
    */
   recordPromptShown(): void {
-    this.#promptShownInSession = true;
+    this.#activeSessionPrompt = APP_REVIEW_SLOT_ID;
   }
 
   /**
-   * Records the user's interaction outcome for a shown prompt. Consumes any
-   * pending trigger, increments `shownCount`, starts the cooldown window, and
-   * updates `hasRated` or `dismissedCount`.
+   * Records the user's outcome, consumes `pendingTrigger`, and updates
+   * `shownCount` and `lastShownAt`.
    *
    * @param outcome - Whether the user rated or dismissed the prompt.
    */
@@ -324,7 +346,9 @@ export class AppReviewController extends BaseController<
     }
 
     const now = Date.now();
-    this.#promptShownInSession = false;
+    if (this.#activeSessionPrompt === APP_REVIEW_SLOT_ID) {
+      this.#activeSessionPrompt = null;
+    }
     this.update((state) => {
       state.pendingTrigger = null;
       state.shownCount += 1;
@@ -338,30 +362,47 @@ export class AppReviewController extends BaseController<
   }
 
   /**
-   * Records that SurveyToast was displayed in this session.
+   * Marks a registered competing prompt as shown in the current session.
+   *
+   * @param promptId - Identifier of the competing prompt.
    */
-  recordSurveyToastShown(): void {
-    this.#surveyShownInSession = true;
+  recordCompetingPromptShown(promptId: string): void {
+    if (!this.#competingPrompts.has(promptId)) {
+      return;
+    }
+    this.#activeSessionPrompt = promptId;
   }
 
   /**
-   * Mutual exclusion check for SurveyToast. Returns false while the store
-   * rating prompt has been shown in the current session or was resolved within
-   * the last 7 days.
+   * Checks mutual exclusion for a registered competing prompt and claims the
+   * in-session slot when allowed. Unregistered IDs return `true` without
+   * claiming the slot.
    *
-   * @returns `true` if SurveyToast is allowed to show.
+   * @param promptId - Identifier of the competing prompt.
+   * @returns `true` if the competing prompt may show.
    */
-  canShowSurveyToast(): boolean {
-    if (this.#promptShownInSession) {
+  canShowCompetingPrompt(promptId: string): boolean {
+    const config = this.#competingPrompts.get(promptId);
+    if (!config) {
+      return true;
+    }
+
+    if (
+      this.#activeSessionPrompt !== null &&
+      this.#activeSessionPrompt !== promptId
+    ) {
       return false;
     }
 
     const { lastShownAt } = this.state;
-    if (lastShownAt === null) {
-      return true;
+    if (
+      lastShownAt !== null &&
+      Date.now() - lastShownAt < config.mutualExclusionMs
+    ) {
+      return false;
     }
-    return (
-      Date.now() - lastShownAt >= APP_REVIEW_DEFAULTS.surveyMutualExclusionMs
-    );
+
+    this.#activeSessionPrompt = promptId;
+    return true;
   }
 }

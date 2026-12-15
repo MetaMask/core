@@ -80,8 +80,13 @@ export type AppReviewControllerMessenger = Messenger<
   AppReviewControllerEvents | AppReviewControllerAllowedEvents
 >;
 
+export type CompetingPromptConfig = {
+  mutualExclusionMs?: number;
+};
+
 export type AppReviewControllerOptions = {
   messenger: AppReviewControllerMessenger;
   state?: Partial<AppReviewControllerState>;
   platform: AppReviewPlatformHooks;
+  competingPrompts?: Record<string, CompetingPromptConfig>;
 };

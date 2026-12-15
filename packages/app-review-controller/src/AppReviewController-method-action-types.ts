@@ -31,9 +31,8 @@ export type AppReviewControllerRecordBlockerAction = {
 };
 
 /**
- * Evaluates eligibility without consuming the pending trigger or mutating
- * display counters. Call {@link recordPromptShown} once the UI actually
- * renders the prompt.
+ * Evaluates eligibility without consuming `pendingTrigger` or persisted
+ * counters, and claims the in-session slot when eligible.
  *
  * @param onboardingDate - Wallet onboarding timestamp, if known.
  * @returns The eligible prompt payload, or `null`.
@@ -44,9 +43,7 @@ export type AppReviewControllerGetEligiblePromptAction = {
 };
 
 /**
- * Records that the review prompt was displayed in this session so
- * `SurveyToast` mutual exclusion takes effect immediately without consuming
- * `pendingTrigger` or display counters until the user acts.
+ * Marks the review prompt as shown in the current session.
  */
 export type AppReviewControllerRecordPromptShownAction = {
   type: `AppReviewController:recordPromptShown`;
@@ -54,9 +51,8 @@ export type AppReviewControllerRecordPromptShownAction = {
 };
 
 /**
- * Records the user's interaction outcome for a shown prompt. Consumes any
- * pending trigger, increments `shownCount`, starts the cooldown window, and
- * updates `hasRated` or `dismissedCount`.
+ * Records the user's outcome, consumes `pendingTrigger`, and updates
+ * `shownCount` and `lastShownAt`.
  *
  * @param outcome - Whether the user rated or dismissed the prompt.
  */
@@ -66,23 +62,26 @@ export type AppReviewControllerRecordPromptOutcomeAction = {
 };
 
 /**
- * Records that SurveyToast was displayed in this session.
+ * Marks a registered competing prompt as shown in the current session.
+ *
+ * @param promptId - Identifier of the competing prompt.
  */
-export type AppReviewControllerRecordSurveyToastShownAction = {
-  type: `AppReviewController:recordSurveyToastShown`;
-  handler: AppReviewController['recordSurveyToastShown'];
+export type AppReviewControllerRecordCompetingPromptShownAction = {
+  type: `AppReviewController:recordCompetingPromptShown`;
+  handler: AppReviewController['recordCompetingPromptShown'];
 };
 
 /**
- * Mutual exclusion check for SurveyToast. Returns false while the store
- * rating prompt has been shown in the current session or was resolved within
- * the last 7 days.
+ * Checks mutual exclusion for a registered competing prompt and claims the
+ * in-session slot when allowed. Unregistered IDs return `true` without
+ * claiming the slot.
  *
- * @returns `true` if SurveyToast is allowed to show.
+ * @param promptId - Identifier of the competing prompt.
+ * @returns `true` if the competing prompt may show.
  */
-export type AppReviewControllerCanShowSurveyToastAction = {
-  type: `AppReviewController:canShowSurveyToast`;
-  handler: AppReviewController['canShowSurveyToast'];
+export type AppReviewControllerCanShowCompetingPromptAction = {
+  type: `AppReviewController:canShowCompetingPrompt`;
+  handler: AppReviewController['canShowCompetingPrompt'];
 };
 
 /**
@@ -94,5 +93,5 @@ export type AppReviewControllerMethodActions =
   | AppReviewControllerGetEligiblePromptAction
   | AppReviewControllerRecordPromptShownAction
   | AppReviewControllerRecordPromptOutcomeAction
-  | AppReviewControllerRecordSurveyToastShownAction
-  | AppReviewControllerCanShowSurveyToastAction;
+  | AppReviewControllerRecordCompetingPromptShownAction
+  | AppReviewControllerCanShowCompetingPromptAction;

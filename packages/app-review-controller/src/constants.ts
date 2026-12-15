@@ -23,7 +23,7 @@ export enum AppReviewBlocker {
   SupportOpened = 'support_opened',
   HardwareWalletError = 'hardware_wallet_error',
   ExtensionUpdated = 'extension_updated',
-  SurveyToastResponded = 'survey_toast_responded',
+  CompetingPromptResponded = 'competing_prompt_responded',
 }
 
 /**
@@ -79,7 +79,7 @@ export const APP_REVIEW_BLOCKER_REGISTRY: Record<
     suppressMs: 3 * DAY,
     resetsCount: false,
   },
-  [AppReviewBlocker.SurveyToastResponded]: {
+  [AppReviewBlocker.CompetingPromptResponded]: {
     suppressMs: 7 * DAY,
     resetsCount: false,
   },
@@ -96,5 +96,5 @@ export const APP_REVIEW_DEFAULTS = {
   maxDismissals: 2,
   maxShowings: 3,
   maxDedupeKeys: 100,
-  surveyMutualExclusionMs: 7 * DAY,
+  defaultMutualExclusionMs: 7 * DAY,
 } as const;

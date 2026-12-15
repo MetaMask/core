@@ -3,13 +3,13 @@ export {
   getDefaultAppReviewControllerState,
 } from './AppReviewController.js';
 export type {
-  AppReviewControllerCanShowSurveyToastAction,
+  AppReviewControllerCanShowCompetingPromptAction,
   AppReviewControllerGetEligiblePromptAction,
   AppReviewControllerMethodActions,
   AppReviewControllerRecordBlockerAction,
+  AppReviewControllerRecordCompetingPromptShownAction,
   AppReviewControllerRecordPromptOutcomeAction,
   AppReviewControllerRecordPromptShownAction,
-  AppReviewControllerRecordSurveyToastShownAction,
   AppReviewControllerRecordTriggerAction,
 } from './AppReviewController-method-action-types.js';
 export {
@@ -31,6 +31,7 @@ export type {
   AppReviewControllerStateChangeEvent,
   AppReviewPlatformHooks,
   AppReviewStoreInfo,
+  CompetingPromptConfig,
   EligibleReviewPrompt,
   PendingReviewTrigger,
 } from './types.js';
