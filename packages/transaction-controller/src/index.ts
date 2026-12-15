@@ -39,6 +39,7 @@ export type {
   TransactionControllerUpdateTransactionMetadataAction,
   TransactionControllerHandleMethodDataAction,
   TransactionControllerIsAtomicBatchSupportedAction,
+  TransactionControllerGetSignerAction,
   TransactionControllerStopTransactionAction,
   TransactionControllerSpeedUpTransactionAction,
   TransactionControllerEstimateGasBufferedAction,
@@ -77,6 +78,7 @@ export type {
   DefaultGasEstimates,
   FeeMarketEIP1559Values,
   FeeMarketGasFeeEstimateForLevel,
+  GetSignerRequest,
   FeeMarketGasFeeEstimates,
   GasFeeEstimates,
   GasFeeToken,
@@ -116,6 +118,7 @@ export type {
   TransactionHistory,
   TransactionHistoryEntry,
   TransactionMeta,
+  TransactionSigner,
   TransactionParams,
   TransactionReceipt,
   ValidateSecurityRequest,
@@ -178,9 +181,12 @@ export type {
   PQ7702GetCode,
   PQ7702GetStorageAt,
 } from './utils/metamask-sca.js';
+export { getEnvelopeDigestData } from './utils/delegation-proofs.js';
 export {
   getMonadSchemeId,
   getPQAlgorithmId,
+  getPQClaimKey,
+  getPQProof,
   getPQKeyringType,
   isMonadPQKeyringType,
   isPQKeyringType,

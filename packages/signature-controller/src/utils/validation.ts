@@ -260,7 +260,6 @@ function validateVerifyingContract({
  */
 function validateDelegation({
   data,
-  internalAccounts,
   origin,
   decodedPermission,
 }: {
@@ -307,16 +306,8 @@ function validateDelegation({
     );
   }
 
-  const isSignerInternal = internalAccounts.some(
-    (internalAccount) =>
-      internalAccount.toLowerCase() === delegator.toLowerCase(),
-  );
-
-  if (isSignerInternal) {
-    throw new Error(
-      `External signature requests cannot sign delegations for internal accounts.`,
-    );
-  }
+  // Experimental: external delegation requests for internal accounts are
+  // allowed, so dapps can request post-quantum delegation signatures.
 }
 
 /**

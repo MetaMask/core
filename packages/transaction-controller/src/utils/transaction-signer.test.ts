@@ -179,11 +179,11 @@ describe('getTransactionSigner', () => {
   });
 
   it.each([
-    ['delegated', DELEGATION_CODE_MOCK],
-    ['delegated with ECDSA disabled', ECDSA_DISABLED_CODE_MOCK],
+    ['delegated', DELEGATION_CODE_MOCK, false],
+    ['delegated with ECDSA disabled', ECDSA_DISABLED_CODE_MOCK, true],
   ])(
     'returns the keyring whose key is the Keystore actor of EOAs %s',
-    async (_title, code) => {
+    async (_title, code, isECDSADisabled) => {
       mockAccount({ code });
 
       expect(
@@ -191,7 +191,14 @@ describe('getTransactionSigner', () => {
           messenger,
           transactionMeta: createTransaction(),
         }),
-      ).toStrictEqual({ isEOA: true, keyringType: ML_DSA_65_KEYRING_TYPE });
+      ).toStrictEqual({
+        authenticator:
+          PQ_CHAINS[FRAME_CHAIN_ID].authenticators[ML_DSA_65_KEYRING_TYPE],
+        isECDSADisabled,
+        isEOA: true,
+        keyringType: ML_DSA_65_KEYRING_TYPE,
+        publicKey: PUBLIC_KEYS_MOCK[ML_DSA_65_KEYRING_TYPE],
+      });
       expect(messengerCall).toHaveBeenCalledWith(
         'KeyringController:getSigningPublicKey',
         { from: FROM_MOCK, keyringType: ML_DSA_65_KEYRING_TYPE },
@@ -217,7 +224,14 @@ describe('getTransactionSigner', () => {
         messenger,
         transactionMeta: createTransaction(),
       }),
-    ).toStrictEqual({ isEOA: true, keyringType: SLH_DSA_KEYRING_TYPE });
+    ).toStrictEqual({
+      authenticator:
+        PQ_CHAINS[FRAME_CHAIN_ID].authenticators[SLH_DSA_KEYRING_TYPE],
+      isECDSADisabled: false,
+      isEOA: true,
+      keyringType: SLH_DSA_KEYRING_TYPE,
+      publicKey: PUBLIC_KEYS_MOCK[SLH_DSA_KEYRING_TYPE],
+    });
   });
 
   it('returns the keyring whose key is the Keystore actor of EOAs on Base chains', async () => {
@@ -228,7 +242,14 @@ describe('getTransactionSigner', () => {
         messenger,
         transactionMeta: createTransaction({ chainId: BASE_CHAIN_ID }),
       }),
-    ).toStrictEqual({ isEOA: true, keyringType: ML_DSA_65_KEYRING_TYPE });
+    ).toStrictEqual({
+      authenticator:
+        PQ_CHAINS[BASE_CHAIN_ID].authenticators[ML_DSA_65_KEYRING_TYPE],
+      isECDSADisabled: false,
+      isEOA: true,
+      keyringType: ML_DSA_65_KEYRING_TYPE,
+      publicKey: PUBLIC_KEYS_MOCK[ML_DSA_65_KEYRING_TYPE],
+    });
 
     expect(rpcRequestMock).toHaveBeenCalledWith(
       expect.objectContaining({

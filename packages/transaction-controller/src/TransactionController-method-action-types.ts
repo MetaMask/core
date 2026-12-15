@@ -40,6 +40,18 @@ export type TransactionControllerIsAtomicBatchSupportedAction = {
 };
 
 /**
+ * Get the key signing for an account on a network, such as the
+ * post-quantum key that is the EIP-8130 Keystore actor of an EOA.
+ *
+ * @param request - Request.
+ * @returns Signer.
+ */
+export type TransactionControllerGetSignerAction = {
+  type: `TransactionController:getSigner`;
+  handler: TransactionController['getSigner'];
+};
+
+/**
  * Add a new unapproved transaction to state. Parameters will be validated, a
  * unique transaction ID will be generated, and `gas` and `gasPrice` will be calculated
  * if not provided. A `<tx.id>:unapproved` hub event will be emitted once added.
@@ -486,6 +498,7 @@ export type TransactionControllerMethodActions =
   | TransactionControllerHandleMethodDataAction
   | TransactionControllerAddTransactionBatchAction
   | TransactionControllerIsAtomicBatchSupportedAction
+  | TransactionControllerGetSignerAction
   | TransactionControllerAddTransactionAction
   | TransactionControllerStopTransactionAction
   | TransactionControllerSpeedUpTransactionAction

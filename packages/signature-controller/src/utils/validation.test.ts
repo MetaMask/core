@@ -454,7 +454,7 @@ describe('Validation Utils', () => {
         });
 
         describe('delegation', () => {
-          it('throws if external origin in request and delegation from internal account', () => {
+          it('does not throw if external origin in request and delegation from internal account', () => {
             const data = JSON.parse(DATA_TYPED_MOCK);
 
             data.primaryType = PRIMARY_TYPE_DELEGATION;
@@ -472,12 +472,10 @@ describe('Validation Utils', () => {
                 request: { origin: ORIGIN_MOCK } as OriginalRequest,
                 version,
               }),
-            ).toThrow(
-              'External signature requests cannot sign delegations for internal accounts.',
-            );
+            ).not.toThrow();
           });
 
-          it('throws if external origin in message params and delegation from internal account', () => {
+          it('does not throw if external origin in message params and delegation from internal account', () => {
             const data = JSON.parse(DATA_TYPED_MOCK);
 
             data.primaryType = PRIMARY_TYPE_DELEGATION;
@@ -496,12 +494,10 @@ describe('Validation Utils', () => {
                 request: REQUEST_MOCK,
                 version,
               }),
-            ).toThrow(
-              'External signature requests cannot sign delegations for internal accounts.',
-            );
+            ).not.toThrow();
           });
 
-          it('throws if external origin and delegation from internal account with different case', () => {
+          it('does not throw if external origin and delegation from internal account with different case', () => {
             const data = JSON.parse(DATA_TYPED_MOCK);
 
             data.primaryType = PRIMARY_TYPE_DELEGATION;
@@ -522,9 +518,7 @@ describe('Validation Utils', () => {
                 request: { origin: ORIGIN_MOCK } as OriginalRequest,
                 version,
               }),
-            ).toThrow(
-              'External signature requests cannot sign delegations for internal accounts.',
-            );
+            ).not.toThrow();
           });
 
           it('does not throw if internal origin and delegation from internal account', () => {
@@ -611,7 +605,7 @@ describe('Validation Utils', () => {
               },
             ],
           ])(
-            'throws if external origin and delegation from internal account %s',
+            'does not throw if external origin and delegation from internal account %s',
             (_title, data) => {
               expect(() =>
                 validateTypedSignatureRequest({
@@ -621,9 +615,7 @@ describe('Validation Utils', () => {
                   request: { origin: ORIGIN_MOCK } as OriginalRequest,
                   version,
                 }),
-              ).toThrow(
-                'External signature requests cannot sign delegations for internal accounts.',
-              );
+              ).not.toThrow();
             },
           );
 

@@ -202,6 +202,16 @@ export function getPQProof({
 }
 
 /**
+ * Get the address of the protocol verifier of a post-quantum keyring's keys.
+ *
+ * @param keyringType - Type of the keyring holding the key.
+ * @returns Verifier address.
+ */
+export function getPQVerifierAddress(keyringType: string): Hex {
+  return getVerifier(keyringType).verifier;
+}
+
+/**
  * Get the execution gas limit of the PROOF frame of a post-quantum
  * algorithm, its verifier's cost and warm access.
  *

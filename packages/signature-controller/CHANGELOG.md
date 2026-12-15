@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **EXPERIMENTAL:** Sign `eth_signTypedData_v4` requests of accounts whose Keystore actor is a post-quantum key, such as ECDSA-disabled EIP-7702 accounts, with that key
+  - Sign the account's EIP-8130 Keystore envelope digest of the typed data hash, and return the envelope `0x01 || authenticator || claimKey` followed by the proof.
+  - Check the account's signer on-chain with the `TransactionController:getSigner` action.
+  - Allow external `Delegation` signature requests for internal accounts.
+
 ### Changed
+
+- Add `@metamask/transaction-controller` dependency
 
 - Bump `@metamask/keyring-controller` from `^28.2.1` to `^28.2.2` ([#11537](https://github.com/MetaMask/core/pull/11537))
 - Bump `@metamask/eth-sig-util` from `^10.0.0` to `^10.0.1` ([#11546](https://github.com/MetaMask/core/pull/11546))

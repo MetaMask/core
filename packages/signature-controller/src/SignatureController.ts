@@ -22,6 +22,7 @@ import type {
 import type {
   KeyringControllerSignMessageAction,
   KeyringControllerSignPersonalMessageAction,
+  KeyringControllerSignTransactionHashAction,
   KeyringControllerSignTypedMessageAction,
 } from '@metamask/keyring-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
@@ -33,6 +34,7 @@ import {
 import type { LoggingControllerAddAction } from '@metamask/logging-controller';
 import type { Messenger } from '@metamask/messenger';
 import type { NetworkControllerGetNetworkClientByIdAction } from '@metamask/network-controller';
+import type { TransactionControllerGetSignerAction } from '@metamask/transaction-controller';
 import type { Hex, Json } from '@metamask/utils';
 // This package purposefully relies on Node's EventEmitter module.
 // eslint-disable-next-line import-x/no-nodejs-modules
@@ -63,6 +65,7 @@ import {
   normalizePersonalMessageParams,
   normalizeTypedMessageParams,
 } from './utils/normalize.js';
+import { signPQTypedMessage } from './utils/pq-signature.js';
 import {
   validatePersonalSignatureRequest,
   validateTypedSignatureRequest,
@@ -174,7 +177,9 @@ type AllowedActions =
   | NetworkControllerGetNetworkClientByIdAction
   | KeyringControllerSignMessageAction
   | KeyringControllerSignPersonalMessageAction
-  | KeyringControllerSignTypedMessageAction;
+  | KeyringControllerSignTransactionHashAction
+  | KeyringControllerSignTypedMessageAction
+  | TransactionControllerGetSignerAction;
 
 export type GetSignatureState = ControllerGetStateAction<
   typeof controllerName,
@@ -823,11 +828,19 @@ export class SignatureController extends BaseController<
             ? this.#parseTypedData(messageParams, metadata.version)
             : messageParams;
 
-          signature = await this.messenger.call(
-            'KeyringController:signTypedMessage',
-            finalRequest,
-            metadata.version as SignTypedDataVersion,
-          );
+          signature =
+            (await signPQTypedMessage({
+              chainId: metadata.chainId,
+              messageParams: finalRequest,
+              messenger: this.messenger,
+              networkClientId: metadata.networkClientId,
+              version: metadata.version,
+            })) ??
+            (await this.messenger.call(
+              'KeyringController:signTypedMessage',
+              finalRequest,
+              metadata.version as SignTypedDataVersion,
+            ));
           break;
 
         /* istanbul ignore next */

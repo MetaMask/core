@@ -3,18 +3,37 @@ import type { Common } from '@ethereumjs/common-v10';
 import {
   FrameFlags,
   FrameMode,
+  SECP256K1_VERIFIER,
   createFrame8141Tx,
   createProofFrame,
+  getProtocolVerifierGas,
 } from '@ethereumjs/tx-v10';
 import type { Frame8141Tx, FrameData } from '@ethereumjs/tx-v10';
-import { bytesToHex } from '@metamask/utils';
+import { add0x, bytesToHex, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import type { TransactionControllerMessenger } from '../TransactionController.js';
-import type { TransactionMeta } from '../types.js';
+import type { TransactionMeta, TransactionProof } from '../types.js';
+import {
+  cropDelegationProofs,
+  getDelegationProofFrames,
+} from './delegation-proofs.js';
+import { getPQChain } from './pq-chain.js';
 import { rpcRequest } from './provider.js';
 
 export { FrameFlags, FrameMode };
+
+/** Execution gas limit of the VERIFY frame of an ECDSA EOA's default code. */
+const ECDSA_VERIFY_FRAME_GAS = 10_000;
+
+/**
+ * State gas limit of the SENDER frame of a transaction with extra proofs,
+ * such as a delegation redemption whose caveat enforcers write storage.
+ */
+const SENDER_FRAME_PROOFS_STATE_GAS = 500_000;
+
+/** Warm access charge of the verifier at PROOF frame entry. */
+const PROOF_FRAME_ACCESS_GAS = 100;
 
 /** Default gas limits for SENDER frames. */
 export const SENDER_FRAME_DEFAULT_GAS = {
@@ -89,6 +108,7 @@ export type BuildFrameTransactionRequest = {
   account: FrameAccount;
   calls: FrameCall[];
   chainId: Hex;
+  extraProofs?: TransactionProof[];
   from: Hex;
   isDeployed: boolean;
   maxFeePerGas: bigint;
@@ -99,7 +119,8 @@ export type BuildFrameTransactionRequest = {
 
 /**
  * Build an unsigned frame transaction, with placeholder proofs.
- * Frames: [PROOF..., account validation frames..., SENDER(call)...].
+ * Frames: [PROOF..., extra PROOF..., account validation frames...,
+ * SENDER(call)...].
  * Its max fee is `maxFeePerGas` times its max gas.
  *
  * @param request - Build request.
@@ -108,8 +129,16 @@ export type BuildFrameTransactionRequest = {
 export function buildFrameTransaction(
   request: BuildFrameTransactionRequest,
 ): Frame8141Tx {
-  const { account, calls, chainId, from, isDeployed, nonce, publicKey } =
-    request;
+  const {
+    account,
+    calls,
+    chainId,
+    extraProofs = [],
+    from,
+    isDeployed,
+    nonce,
+    publicKey,
+  } = request;
 
   const senderFrames: FrameData[] = calls.map((call, index) => ({
     data: call.data ?? '0x',
@@ -127,8 +156,15 @@ export function buildFrameTransaction(
       createProofFrame({ gasLimit, key, proof, verifier }),
     );
 
+  const extraProofFrames = extraProofs.map(
+    ({ key, message, proof, verifier }) =>
+      // eslint-disable-next-line id-denylist
+      createProofFrame({ key, msg: message, proof, verifier }),
+  );
+
   const frames = [
     ...proofFrames,
+    ...extraProofFrames,
     ...account.getValidationFrames({ chainId, isDeployed, publicKey }),
     ...senderFrames,
   ];
@@ -156,7 +192,8 @@ export function buildFrameTransaction(
  *
  * @param request - Request.
  * @param request.account - Frame account implementation of the sender.
- * @param request.keyringType - Type of the keyring holding the key.
+ * @param request.keyringType - Type of the keyring holding the key, or
+ * undefined to sign with the sender's own ECDSA key.
  * @param request.messenger - Controller messenger.
  * @param request.transactionMeta - Transaction to sign.
  * @returns Raw transaction and its hash.
@@ -168,7 +205,7 @@ export async function signFrameTransaction({
   transactionMeta,
 }: {
   account: FrameAccount;
-  keyringType: string;
+  keyringType?: string;
   messenger: TransactionControllerMessenger;
   transactionMeta: TransactionMeta;
 }): Promise<{ hash: Hex; rawTx: Hex }> {
@@ -184,21 +221,49 @@ export async function signFrameTransaction({
 
   const maxFeePerGas = BigInt(txParams.maxFeePerGas ?? txParams.gasPrice ?? 0);
 
-  const publicKey = await messenger.call(
-    'KeyringController:getSigningPublicKey',
-    { from, keyringType },
-  );
+  const publicKey = keyringType
+    ? await messenger.call('KeyringController:getSigningPublicKey', {
+        from,
+        keyringType,
+      })
+    : from;
+
+  const delegationProofs = cropDelegationProofs({
+    chainId,
+    data: txParams.data,
+    to: txParams.to,
+  });
+
+  const keystore = getPQChain(chainId)?.keystore;
+
+  const extraProofs =
+    delegationProofs && keystore
+      ? await getDelegationProofFrames({
+          keystore,
+          messenger,
+          networkClientId,
+          proofs: delegationProofs.proofs,
+        })
+      : [];
 
   const unsigned = buildFrameTransaction({
     account,
     calls: [
       {
-        data: txParams.data as Hex | undefined,
+        data: (extraProofs.length ? delegationProofs?.data : txParams.data) as
+          | Hex
+          | undefined,
+        gasLimit:
+          extraProofs.length && txParams.gas ? Number(txParams.gas) : undefined,
+        stateGasLimit: extraProofs.length
+          ? SENDER_FRAME_PROOFS_STATE_GAS
+          : undefined,
         to: txParams.to as Hex,
         value: BigInt(txParams.value ?? 0),
       },
     ],
     chainId,
+    extraProofs,
     from,
     isDeployed: Boolean(code && code !== '0x'),
     maxFeePerGas,
@@ -207,21 +272,80 @@ export async function signFrameTransaction({
     publicKey,
   });
 
-  const signature = await messenger.call(
-    'KeyringController:signTransactionHash',
-    { from, hash: bytesToHex(unsigned.sigHash()), keyringType },
-  );
+  const hash = bytesToHex(unsigned.sigHash());
 
-  const signed = unsigned.withProofs(
-    account
+  const signature = keyringType
+    ? await messenger.call('KeyringController:signTransactionHash', {
+        from,
+        hash,
+        keyringType,
+      })
+    : toECDSAProof(
+        (await messenger.call('KeyringController:signMessage', {
+          data: hash,
+          from,
+        })) as Hex,
+      );
+
+  const signed = unsigned.withProofs([
+    ...account
       .getProofs({ publicKey, signature })
       .map(({ proof }) => proof as Hex),
-  );
+    ...extraProofs.map(({ proof }) => proof),
+  ]);
 
   return {
     hash: bytesToHex(signed.hash()),
     rawTx: bytesToHex(signed.serialize()),
   };
+}
+
+/**
+ * Get the frame account of an EOA proving its own ECDSA key: a secp256k1
+ * PROOF frame of the EOA address, and a VERIFY frame running its default
+ * code, which approves the claim.
+ *
+ * @returns Frame account.
+ */
+export function getECDSAFrameAccount(): FrameAccount {
+  return {
+    getProofs: ({ publicKey, signature }) => [
+      {
+        gasLimit:
+          (getProtocolVerifierGas(SECP256K1_VERIFIER) ?? 0) +
+          PROOF_FRAME_ACCESS_GAS,
+        key: publicKey,
+        proof: signature ?? 65,
+        verifier: SECP256K1_VERIFIER,
+      },
+    ],
+
+    getValidationFrames: () => [
+      {
+        data: '0x',
+        flags: FrameFlags.ApproveExecutionAndPayment,
+        gasLimit: ECDSA_VERIFY_FRAME_GAS,
+        mode: FrameMode.Verify,
+        stateGasLimit: 0,
+        value: 0n,
+      },
+    ],
+  };
+}
+
+/**
+ * Convert a `r || s || v` ECDSA signature of the keyring to the
+ * `v || r || s` proof of the secp256k1 verifier, with a `v` of 0 or 1.
+ *
+ * @param signature - Signature.
+ * @returns Proof.
+ */
+function toECDSAProof(signature: Hex): Hex {
+  const raw = remove0x(signature);
+  const recoveryParam = parseInt(raw.slice(128, 130), 16);
+  const recovery = recoveryParam >= 27 ? recoveryParam - 27 : recoveryParam;
+
+  return add0x(recovery.toString(16).padStart(2, '0') + raw.slice(0, 128));
 }
 
 /**

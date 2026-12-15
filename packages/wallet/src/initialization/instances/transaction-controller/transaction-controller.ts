@@ -38,6 +38,7 @@ export const transactionController: InitializationConfiguration<
         'KeyringController:getSigningPublicKey',
         'KeyringController:getState',
         'KeyringController:signEip7702Authorization',
+        'KeyringController:signMessage',
         'KeyringController:signTransaction',
         'KeyringController:signTransactionHash',
         'NetworkController:findNetworkClientIdByChainId',

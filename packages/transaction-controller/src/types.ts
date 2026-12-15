@@ -1595,6 +1595,12 @@ export type GasFeeFlow = {
 /** Key signing a transaction. */
 export type TransactionSigner = {
   /**
+   * EIP-8130 Keystore authenticator of the post-quantum key, if the sender is
+   * an EOA whose Keystore actor is the key of a post-quantum keyring.
+   */
+  authenticator?: Hex;
+
+  /**
    * Whether the sender is an EOA, rather than an account of the keyring,
    * such as an EOA that registered the keyring's key as its EIP-8130
    * Keystore actor.
@@ -1602,10 +1608,49 @@ export type TransactionSigner = {
   isEOA: boolean;
 
   /**
+   * Whether the sender is an EOA that disabled its ECDSA authority with an
+   * EIP-7851 delegation indicator.
+   */
+  isECDSADisabled?: boolean;
+
+  /**
    * Type of the keyring signing the transaction, or undefined if the sender
    * is not an account of the wallet's keyrings.
    */
   keyringType?: string;
+
+  /**
+   * Public key of the post-quantum key, if the sender is an EOA whose
+   * Keystore actor is the key of a post-quantum keyring.
+   */
+  publicKey?: Hex;
+};
+
+/** Request to get the key signing for an account on a network. */
+export type GetSignerRequest = {
+  /** Account address. */
+  from: Hex;
+
+  /** ID of the network client of the chain. */
+  networkClientId: string;
+};
+
+/**
+ * Experimental extra EIP-8141 PROOF frame of a transaction, such as proving
+ * a post-quantum signature of a delegation the transaction redeems.
+ */
+export type TransactionProof = {
+  /** 32-byte claim key, or a 20-byte address. */
+  key: Hex;
+
+  /** 32-byte message the proof is over. */
+  message: Hex;
+
+  /** Proof, such as the public key followed by the signature. */
+  proof: Hex;
+
+  /** Protocol verifier address. */
+  verifier: Hex;
 };
 
 /** Request to a transaction type strategy. */

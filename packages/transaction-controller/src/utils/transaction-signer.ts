@@ -2,7 +2,10 @@ import type { Hex } from '@metamask/utils';
 
 import type { TransactionControllerMessenger } from '../TransactionController.js';
 import type { TransactionMeta, TransactionSigner } from '../types.js';
-import { parseDelegationAddress } from './eip7702.js';
+import {
+  isECDSADisabledDelegation,
+  parseDelegationAddress,
+} from './eip7702.js';
 import {
   getPQ7702AuthenticatorAddress,
   getPQ7702KeyAuthenticator,
@@ -71,7 +74,7 @@ export async function getTransactionSigner({
     return { isEOA: false, keyringType: ownerType };
   }
 
-  const keystoreKeyringType = await getKeystoreKeyringType({
+  const keystoreKey = await getKeystoreKey({
     from,
     keyringTypes: keyrings.map(({ type }) => type),
     messenger,
@@ -82,26 +85,25 @@ export async function getTransactionSigner({
     Boolean(transactionMeta.isECDSAForced) ||
     Boolean(txParams.authorizationList?.length);
 
-  return {
-    isEOA: true,
-    keyringType: isECDSARequired
-      ? ownerType
-      : (keystoreKeyringType ?? ownerType),
-  };
+  if (isECDSARequired || !keystoreKey) {
+    return { isEOA: true, keyringType: ownerType };
+  }
+
+  return { isEOA: true, ...keystoreKey };
 }
 
 /**
- * Get the type of the post-quantum keyring whose key for an EOA is its
- * EIP-8130 Keystore actor.
+ * Get the post-quantum keyring key of an EOA that is its EIP-8130 Keystore
+ * actor.
  *
  * @param request - Request.
  * @param request.from - The EOA.
  * @param request.keyringTypes - Types of the wallet's keyrings.
  * @param request.messenger - Controller messenger.
  * @param request.transactionMeta - Transaction.
- * @returns Keyring type, or undefined if none.
+ * @returns Key, or undefined if none.
  */
-async function getKeystoreKeyringType({
+async function getKeystoreKey({
   from,
   keyringTypes,
   messenger,
@@ -111,7 +113,15 @@ async function getKeystoreKeyringType({
   keyringTypes: string[];
   messenger: TransactionControllerMessenger;
   transactionMeta: TransactionMeta;
-}): Promise<string | undefined> {
+}): Promise<
+  | Required<
+      Pick<
+        TransactionSigner,
+        'authenticator' | 'isECDSADisabled' | 'keyringType' | 'publicKey'
+      >
+    >
+  | undefined
+> {
   const { chainId, networkClientId } = transactionMeta;
 
   const chain = getPQChain(chainId);
@@ -120,15 +130,15 @@ async function getKeystoreKeyringType({
     return undefined;
   }
 
+  const code = (await rpcRequest({
+    messenger,
+    networkClientId,
+    method: 'eth_getCode',
+    params: [from, 'latest'],
+  })) as Hex;
+
   if (chain.transactionType === PQTransactionType.EIP8141) {
-    const delegationAddress = parseDelegationAddress(
-      (await rpcRequest({
-        messenger,
-        networkClientId,
-        method: 'eth_getCode',
-        params: [from, 'latest'],
-      })) as Hex,
-    );
+    const delegationAddress = parseDelegationAddress(code);
 
     if (!delegationAddress || !isPQ7702Delegator(chainId, delegationAddress)) {
       return undefined;
@@ -165,11 +175,18 @@ async function getKeystoreKeyringType({
       publicKey,
     });
 
-    if (
-      authenticator?.toLowerCase() ===
-      getPQ7702AuthenticatorAddress(keyringType, chainId).toLowerCase()
-    ) {
-      return keyringType;
+    const expectedAuthenticator = getPQ7702AuthenticatorAddress(
+      keyringType,
+      chainId,
+    );
+
+    if (authenticator?.toLowerCase() === expectedAuthenticator.toLowerCase()) {
+      return {
+        authenticator: expectedAuthenticator,
+        isECDSADisabled: isECDSADisabledDelegation(code),
+        keyringType,
+        publicKey,
+      };
     }
   }
 

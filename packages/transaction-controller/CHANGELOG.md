@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Configure post-quantum chains by chain ID, with the frame devnet, Base PQ devnet (`0x509d889`) and Monad PQ devnet (`0x4eaf`).
   - Detect the keyring whose key is an EOA's Keystore actor when signing, by reading the Keystore, instead of from linked accounts in the `KeyringController` state, and pass its `keyringType` to `KeyringController:getSigningPublicKey` and `KeyringController:signTransactionHash`.
   - Throw when signing for accounts of post-quantum keyrings on chains without their accounts.
+  - Add a `TransactionController:getSigner` messenger action, returning the key signing for an account on a chain, and export `getEnvelopeDigestData`.
+  - Send `redeemDelegations` calls with post-quantum delegation signatures as frame transactions, also from ECDSA EOAs: crop each signature to its 53-byte Keystore envelope and move its proof to a PROOF frame over the delegator's envelope digest.
 
 ### Changed
 

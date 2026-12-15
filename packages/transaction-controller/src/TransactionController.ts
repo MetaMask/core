@@ -26,6 +26,7 @@ import type {
   KeyringControllerGetSigningPublicKeyAction,
   KeyringControllerGetStateAction,
   KeyringControllerSignEip7702AuthorizationAction,
+  KeyringControllerSignMessageAction,
   KeyringControllerSignTransactionHashAction,
   KeyringControllerSignTransactionAction,
 } from '@metamask/keyring-controller';
@@ -126,6 +127,8 @@ import type {
   TransactionBatchRequest,
   TransactionBatchResult,
   TransactionMeta,
+  GetSignerRequest,
+  TransactionSigner,
   TransactionParams,
   TransactionReceipt,
   UpdateCustodialTransactionRequest,
@@ -177,6 +180,7 @@ import {
   trimTransactionsForState,
 } from './utils/state.js';
 import { updatePostTransactionBalance } from './utils/swaps.js';
+import { getTransactionSigner } from './utils/transaction-signer.js';
 import { determineTransactionType } from './utils/transaction-type.js';
 import {
   isEIP1559Transaction,
@@ -476,6 +480,7 @@ export type AllowedActions =
   | KeyringControllerGetStateAction
   | KeyringControllerSignEip7702AuthorizationAction
   | KeyringControllerGetSigningPublicKeyAction
+  | KeyringControllerSignMessageAction
   | KeyringControllerSignTransactionHashAction
   | KeyringControllerSignTransactionAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
@@ -729,6 +734,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getGasFeeTokens',
   'getLayer1GasFee',
   'getNonceLock',
+  'getSigner',
   'getTransactions',
   'handleMethodData',
   'isAtomicBatchSupported',
@@ -1003,6 +1009,29 @@ export class TransactionController extends BaseController<
       ...request,
       messenger: this.messenger,
       publicKeyEIP7702: this.#options.publicKeyEIP7702,
+    });
+  }
+
+  /**
+   * Get the key signing for an account on a network, such as the
+   * post-quantum key that is the EIP-8130 Keystore actor of an EOA.
+   *
+   * @param request - Request.
+   * @returns Signer.
+   */
+  async getSigner(request: GetSignerRequest): Promise<TransactionSigner> {
+    const { chainId } = this.messenger.call(
+      'NetworkController:getNetworkClientById',
+      request.networkClientId,
+    ).configuration;
+
+    return await getTransactionSigner({
+      messenger: this.messenger,
+      transactionMeta: {
+        chainId,
+        networkClientId: request.networkClientId,
+        txParams: { from: request.from },
+      } as TransactionMeta,
     });
   }
 

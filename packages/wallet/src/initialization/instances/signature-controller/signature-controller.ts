@@ -26,9 +26,11 @@ export const signatureController: InitializationConfiguration<
         'GatorPermissionsController:decodePermissionFromPermissionContextForOrigin',
         'KeyringController:signMessage',
         'KeyringController:signPersonalMessage',
+        'KeyringController:signTransactionHash',
         'KeyringController:signTypedMessage',
         'LoggingController:add',
         'NetworkController:getNetworkClientById',
+        'TransactionController:getSigner',
       ],
     }),
 };
