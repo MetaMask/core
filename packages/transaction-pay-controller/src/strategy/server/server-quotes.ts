@@ -110,6 +110,9 @@ const ZERO_FIAT_VALUE = { fiat: '0', usd: '0' };
 /** Provider error code for an amount below the provider minimum. */
 const SERVER_AMOUNT_TOO_LOW_CODE = 'AMOUNT_TOO_LOW';
 
+/** Provider error code for a source that cannot cover the amount and fees. */
+const SERVER_INSUFFICIENT_FUNDS_CODE = 'INSUFFICIENT_FUNDS';
+
 type FulfilledServerQuoteResult = ServerQuoteResult & {
   quote: NonNullable<ServerQuoteResult['quote']>;
 };
@@ -324,6 +327,10 @@ async function fetchQuotes(
 
   throwIfAmountTooLow(response, fulfilledResults);
   throwIfAmountTooHigh(response, fulfilledResults);
+
+  if (isSnapQuoteRequest(quoteRequest)) {
+    throwIfInsufficientFunds(response, fulfilledResults);
+  }
 
   const executionAccount = transaction.txParams.from as Hex;
   const normalized = await Promise.all(
@@ -1387,6 +1394,37 @@ function throwIfAmountTooLow(
     throw new QuoteError({
       message: amountTooLowError.message,
       reason: 'amount-too-low',
+    });
+  }
+}
+
+/**
+ * Throws a quote error when no provider returned a quote because the source
+ * cannot cover the amount and fees, such as a native Solana source that would
+ * drop below the rent-exempt minimum. The provider checks this before Core can
+ * price the Snap transaction, so without it the client would only see that no
+ * quote is available.
+ *
+ * @param response - Response from the server quote API.
+ * @param fulfilledResults - Provider results that returned a usable quote.
+ */
+function throwIfInsufficientFunds(
+  response: ServerQuoteResponse,
+  fulfilledResults: FulfilledServerQuoteResult[],
+): void {
+  if (fulfilledResults.length) {
+    return;
+  }
+
+  const insufficientFundsError = response.results.find(
+    (result) => result.error?.code === SERVER_INSUFFICIENT_FUNDS_CODE,
+  )?.error;
+
+  if (insufficientFundsError) {
+    throw new QuoteError({
+      detail: [insufficientFundsError.message],
+      message: 'Insufficient source balance for quote',
+      reason: 'insufficient-source-balance',
     });
   }
 }

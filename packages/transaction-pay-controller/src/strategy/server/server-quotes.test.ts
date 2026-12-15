@@ -1168,6 +1168,27 @@ describe('server-quotes', () => {
     });
   });
 
+  it('returns no quotes when a provider rejects an EVM source as insufficient', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: { code: 'INSUFFICIENT_FUNDS', message: 'Insufficient ETH' },
+          provider: 'relay',
+        },
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(result).toStrictEqual([]);
+  });
+
   it('returns the quote when another provider quotes an amount one provider rejects as too low', async () => {
     fetchServerQuoteMock.mockResolvedValue({
       results: [
@@ -3527,6 +3548,57 @@ describe('server-quotes', () => {
         },
         undefined,
       );
+    });
+
+    it('throws an insufficient source balance quote error when the provider rejects the Solana source as insufficient', async () => {
+      fetchServerQuoteMock.mockResolvedValue({
+        results: [
+          {
+            error: {
+              code: 'INSUFFICIENT_FUNDS',
+              message: 'Insufficient SOL remaining for rent.',
+            },
+            provider: 'relay',
+          },
+        ],
+      });
+
+      await expect(
+        getServerQuotes({
+          accountSupports7702: true,
+          from: FROM_MOCK,
+          messenger,
+          requests: [SOLANA_REQUEST_MOCK],
+          transaction: CONTRACT_CALL_TRANSACTION_MOCK,
+        }),
+      ).rejects.toMatchObject({
+        info: {
+          detail: ['Insufficient SOL remaining for rent.'],
+          message: 'Insufficient source balance for quote',
+          reason: 'insufficient-source-balance',
+        },
+      });
+    });
+
+    it('returns no quotes when the provider rejects the Solana source for another reason', async () => {
+      fetchServerQuoteMock.mockResolvedValue({
+        results: [
+          {
+            error: { code: 'UNKNOWN', message: 'No route' },
+            provider: 'relay',
+          },
+        ],
+      });
+
+      const result = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [SOLANA_REQUEST_MOCK],
+        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
+      });
+
+      expect(result).toStrictEqual([]);
     });
 
     it('runs the calls of a non-atomic request as a second leg without a payment override', async () => {
