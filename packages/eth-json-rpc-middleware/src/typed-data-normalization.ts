@@ -26,7 +26,9 @@ const TYPED_DATA_VERSIONS = {
  *
  * Add this middleware before any middleware that reads the typed data, so that
  * every middleware and controller displays and validates the values that are
- * signed.
+ * signed. `createWalletMiddleware` also normalizes the typed data before it
+ * calls its hooks, but it usually runs after the middleware that read the typed
+ * data, such as security checks, so it cannot replace this middleware.
  *
  * Requests with typed data that is a JSON string and is already normalized, or
  * that cannot be parsed, are not changed. Typed data that is an object is
