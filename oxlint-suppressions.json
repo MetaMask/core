@@ -4742,7 +4742,7 @@
       "count": 3
     },
     "typescript/consistent-type-imports": {
-      "count": 3
+      "count": 2
     },
     "typescript/no-unsafe-argument": {
       "count": 2
@@ -4769,9 +4769,6 @@
     "typescript/no-unsafe-assignment": {
       "count": 2
     },
-    "typescript/no-unsafe-return": {
-      "count": 1
-    },
     "typescript/prefer-nullish-coalescing": {
       "count": 1
     },
@@ -4785,6 +4782,11 @@
     },
     "typescript/return-await": {
       "count": 19
+    }
+  },
+  "packages/perps-controller/src/providers/hyperliquid/orders.ts": {
+    "typescript/no-unsafe-return": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/selectors.ts": {

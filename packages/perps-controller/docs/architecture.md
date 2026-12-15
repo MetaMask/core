@@ -27,7 +27,7 @@ graph TD
     LTS --> LTAPI[LIGHTER_ENDPOINTS]
 ```
 
-Code: `src/PerpsController.ts` `PerpsController`; `src/types/index.ts` `PerpsProvider`, `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
+Code: `src/PerpsController.ts` `PerpsController`; `src/types/provider.ts` `PerpsProvider`; `src/types/platform.ts` `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
 
 ## What the controller owns
 
@@ -46,7 +46,7 @@ Code: `src/PerpsController.ts` `PerpsController`; `src/types/index.ts` `PerpsPro
 | Analytics properties                 | `src/constants/eventNames.ts` `PERPS_EVENT_PROPERTY`, `PERPS_EVENT_VALUE`; sent through the injected `metrics`                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Errors                               | `src/perpsErrorCodes.ts`, `src/errors.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
-Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/PerpsController.ts` `PerpsControllerState`.
+Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/controller/state.ts` `PerpsControllerState`.
 
 ## Providers
 
@@ -168,7 +168,7 @@ With snapshots configured, a missing or expired slice of a registered venue inva
 | `subscription`          | no       | `getPerpsBenefits`, optional `registerTradingAddress`                                                  |
 | `accountSigner`         | no       | Main-account signer for clients without a `KeyringController`                                          |
 
-Code: `src/types/index.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`, `MarketDataFormatters`; `src/PerpsController.ts` `PerpsControllerOptions`.
+Code: `src/types/platform.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`, `MarketDataFormatters`; `src/controller/messenger.ts` `PerpsControllerOptions`.
 
 ## Messenger surface
 
@@ -179,7 +179,7 @@ Code: `src/types/index.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`,
 - 3 own events: `stateChange`, `stateChanged` and `chaseOrderMaxDistanceReached`.
 - 16 allowed external actions and 3 allowed external events (`RemoteFeatureFlagController:stateChange`, `AccountsController:selectedAccountChange`, `AccountTreeController:selectedAccountGroupChange`).
 
-Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `MESSENGER_EXPOSED_METHODS`, `PerpsControllerEvents`, `PerpsControllerActions`; `src/types/messenger.ts` `PerpsControllerAllowedActions`, `PerpsControllerAllowedEvents`.
+Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `MESSENGER_EXPOSED_METHODS`; `src/controller/messenger.ts` `PerpsControllerEvents`, `PerpsControllerActions`; `src/types/messenger.ts` `PerpsControllerAllowedActions`, `PerpsControllerAllowedEvents`.
 
 ## State, caches and persistence
 
@@ -315,7 +315,7 @@ In aggregated mode with more than one venue, the top-level balance fields are de
 
 Clients read `withdrawableBalance` without branching on provider; no client-side spot to perps sweep happens. `hyperLiquidModeFoldsSpot` folds spot into collateral for `unifiedAccount` and `portfolioMargin` only. An unknown mode does not fold.
 
-Code: `src/types/index.ts` `AccountState`, `CrossMarginSummary`, `PerpsProviderAccountStateEntry`, `AccountAggregateMetadata`; `src/utils/accountAggregation.ts` `buildAggregatedAccountState`, `getAccountAggregateMetadata`, `aggregateAccountTotals`; `src/utils/hyperLiquidAdapter.ts` `adaptAccountStateFromSDK`; `src/utils/accountUtils.ts` `addSpotBalanceToAccountState`, `aggregateAccountStates`, `getCrossMarginSpotCollateral`; `src/types/hyperliquid-types.ts` `HyperLiquidAbstractionMode`, `hyperLiquidModeFoldsSpot`.
+Code: `src/types/account.ts` `AccountState`, `CrossMarginSummary`, `PerpsProviderAccountStateEntry`, `AccountAggregateMetadata`; `src/utils/accountAggregation.ts` `buildAggregatedAccountState`, `getAccountAggregateMetadata`, `aggregateAccountTotals`; `src/utils/hyperLiquidAdapter.ts` `adaptAccountStateFromSDK`; `src/utils/accountUtils.ts` `addSpotBalanceToAccountState`, `aggregateAccountStates`, `getCrossMarginSpotCollateral`; `src/types/hyperliquid-types.ts` `HyperLiquidAbstractionMode`, `hyperLiquidModeFoldsSpot`.
 
 ## Errors
 
