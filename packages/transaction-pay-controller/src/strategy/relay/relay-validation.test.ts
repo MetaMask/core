@@ -586,6 +586,52 @@ describe('validateRelayQuotes', () => {
         );
       });
 
+      it('adds the authorization signed by the transaction account when it is not the sender', async () => {
+        getRelaySubmitCallsMock.mockResolvedValue({
+          calls: [
+            {
+              data: '0xdata',
+              from: FROM_MOCK,
+              to: '0xdest',
+              value: '0x0',
+            },
+          ],
+        });
+
+        const quote = buildQuote({}, {
+          metamask: { gasLimits: [21000], is7702: true, isExecute: false },
+          request: {
+            authorizationList: [
+              {
+                address: '0xabc',
+                chainId: 1,
+                nonce: 0,
+                r: '0xr',
+                s: '0xs',
+                yParity: 0,
+              },
+            ],
+          },
+        } as Partial<RelayQuote>);
+
+        await validateRelayQuotes({
+          messenger,
+          quotes: [quote],
+          transaction: {
+            ...TRANSACTION_MOCK,
+            txParams: { from: REFUND_TO_MOCK },
+          },
+        });
+
+        expect(
+          validateQuoteExecutionMock.mock.calls[0][0].simulation.transactions[0]
+            .authorizationList,
+        ).toStrictEqual([
+          { address: '0xabc', from: FROM_MOCK },
+          { address: '0xabc', from: REFUND_TO_MOCK },
+        ]);
+      });
+
       it('includes authorizationList from the EIP-7702 upgrade contract when the quote has no authorizationList', async () => {
         getRemoteFeatureFlagControllerStateMock.mockReturnValue({
           ...getDefaultRemoteFeatureFlagControllerState(),
