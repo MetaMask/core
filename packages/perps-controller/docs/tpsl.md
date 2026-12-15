@@ -31,7 +31,7 @@ Code: `src/utils/orderCalculations.ts` `buildOrdersArray`; `src/providers/HyperL
 | `ORDER_TPSL_LINKAGE_CONFLICT`             | `tpslLinkage` and `grouping` both set and disagree                                                                                                                                                   |
 | `ORDER_TPSL_SIZE_INVALID`                 | Partial size without its price, not positive, larger than the order, or zero after flooring                                                                                                          |
 
-Code: `src/utils/hyperLiquidAdapter.ts` `adaptTpslLinkageToGrouping`; `src/utils/orderCalculations.ts` `buildOrdersArray`, `formatTpslSize`, `formatPartialTpslSize`; `src/utils/hyperLiquidValidation.ts` `validateOrderParams`; `src/types/index.ts` `OrderParams.tpslLinkage`, `OrderParams.grouping`.
+Code: `src/utils/hyperLiquidAdapter.ts` `adaptTpslLinkageToGrouping`; `src/utils/orderCalculations.ts` `buildOrdersArray`, `formatTpslSize`, `formatPartialTpslSize`; `src/utils/hyperLiquidValidation.ts` `validateOrderParams`; `src/types/orders.ts` `OrderParams.tpslLinkage`, `OrderParams.grouping`.
 
 ## Position-linked (`updatePositionTPSL`)
 
@@ -61,7 +61,7 @@ Code: `src/utils/hyperLiquidAdapter.ts` `adaptTpslLinkageToGrouping`; `src/utils
 - `replacePositionTPSLLeg` replaces one leg. It creates a limit trigger when `limitPrice` is given and a market trigger otherwise. The signed limit of a whole-position market leg rounds inward on the venue grid from its signed trigger so it stays within the cap.
 - Before placing, the update cancels every standalone reduce-only trigger on the symbol, not only the ones it placed. TP/SL children of a pending order are kept.
 
-Code: `src/providers/HyperLiquidProvider.ts` `updatePositionTPSL`, `#replacePositionTpsl`, `replacePositionTPSLLeg`, `#getPositionsForOperation`; `src/utils/hyperLiquidValidation.ts` `createErrorResult`; `src/services/HyperLiquidSubscriptionService.ts` `getCachedPositionsForDex`, `#isPositionDexFresh`; `src/utils/positionProtection.ts` `assertExpectedPosition`; `src/types/index.ts` `UpdatePositionTPSLParams`.
+Code: `src/providers/HyperLiquidProvider.ts` `updatePositionTPSL`, `#replacePositionTpsl`, `replacePositionTPSLLeg`, `#getPositionsForOperation`; `src/utils/hyperLiquidValidation.ts` `createErrorResult`; `src/services/HyperLiquidSubscriptionService.ts` `getCachedPositionsForDex`, `#isPositionDexFresh`; `src/utils/positionProtection.ts` `assertExpectedPosition`; `src/types/positions.ts` `UpdatePositionTPSLParams`.
 
 ## Config
 
