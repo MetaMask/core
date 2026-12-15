@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@scure/base` from `^2.4.0` to `^2.5.1` ([#12147](https://github.com/MetaMask/core/pull/12147))
+- Bump `@tanstack/query-core` from `^5.108.4` to `^5.108.7` ([#12147](https://github.com/MetaMask/core/pull/12147))
+
 ## [6.0.1]
 
 ### Fixed
