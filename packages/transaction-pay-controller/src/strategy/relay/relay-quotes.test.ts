@@ -3576,6 +3576,7 @@ describe('Relay Quotes Utils', () => {
 
         const result = await getRelayQuotes({
           accountSupports7702: true,
+          from: FROM_MOCK,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
           transaction: TRANSACTION_META_MOCK,
