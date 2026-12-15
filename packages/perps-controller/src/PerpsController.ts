@@ -3612,7 +3612,10 @@ export class PerpsController extends BaseController<
           );
         }
         this.providers.clear();
-        await this.#cleanupStandaloneProvider();
+        // Retire in the background so slow standalone reads don't block init.
+        this.#cleanupStandaloneProvider().catch(() => {
+          /* best-effort */
+        });
 
         await this.#awaitPerpsAccessForInitialization();
         this.#createProviders();

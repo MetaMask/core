@@ -1799,6 +1799,37 @@ describe('PerpsController', () => {
       expect(result).toEqual(mockOrders);
     });
 
+    it('does not block init() on in-flight standalone operations, and retires the standalone provider once they settle', async () => {
+      let releaseOrders: (orders: never[]) => void = () => undefined;
+      const standaloneProvider = createMockHyperLiquidProvider();
+      standaloneProvider.getOpenOrders.mockReturnValue(
+        new Promise<never[]>((resolve) => {
+          releaseOrders = resolve;
+        }),
+      );
+      MockedHyperLiquidProvider.mockImplementationOnce(function () {
+        return standaloneProvider;
+      });
+
+      // Start a standalone read before init (what the startup preload does).
+      const pendingOrders = controller.getOpenOrders({
+        standalone: true,
+        userAddress: mockUserAddress,
+      });
+
+      // init() must complete while the standalone read is still pending.
+      await controller.init();
+      expect(controller.testGetInitialized()).toBe(true);
+      expect(standaloneProvider.disconnect).not.toHaveBeenCalled();
+
+      // Once the standalone operation settles, the provider is disconnected.
+      releaseOrders([]);
+      await pendingOrders;
+      await vi.waitFor(() => {
+        expect(standaloneProvider.disconnect).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('bypasses getActiveProvider check for standalone queries', async () => {
       const tempMockProvider = createMockHyperLiquidProvider();
       tempMockProvider.getOpenOrders.mockResolvedValue([]);
