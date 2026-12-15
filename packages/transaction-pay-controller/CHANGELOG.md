@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Recalculate transaction pay totals for direct routes when the transaction gas estimate changes.
+- Recalculate transaction pay totals for direct routes when the transaction gas estimate changes. ([#12194](https://github.com/MetaMask/core/pull/12194))
 
 ## [35.1.0]
 
