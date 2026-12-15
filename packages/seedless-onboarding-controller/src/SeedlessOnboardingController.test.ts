@@ -9482,6 +9482,8 @@ describe('SeedlessOnboardingController', () => {
           },
           async ({ controller, mockRefreshJWTToken, baseMessenger }) => {
             const {
+              refreshToken: initialRefreshToken,
+              accessToken: initialAccessToken,
               userId: initialUserId,
               authConnectionId: initialAuthConnectionId,
               authConnection: initialAuthConnection,
@@ -9502,24 +9504,24 @@ describe('SeedlessOnboardingController', () => {
               SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken,
             );
 
-            expect(controller.state.refreshToken).toBeUndefined();
-            expect(controller.state.accessToken).toBeUndefined();
+            expect(controller.state.refreshToken).toBe(initialRefreshToken);
+            expect(controller.state.accessToken).toBe(initialAccessToken);
             expect(controller.state.isSeedlessOnboardingUserAuthenticated).toBe(
-              false,
+              true,
             );
             expect(controller.state.userId).toBe(initialUserId);
             expect(controller.state.authConnectionId).toBe(
               initialAuthConnectionId,
             );
             expect(controller.state.authConnection).toBe(initialAuthConnection);
-            // The refused session is no longer usable, so the auth check reports it.
             expect(
               await baseMessenger.call(
                 'SeedlessOnboardingController:getIsUserAuthenticated',
               ),
-            ).toBe(false);
+            ).toBe(true);
 
-            // A subsequent refresh must fail fast without calling the auth service again.
+            // The refused token is not resent: a subsequent refresh fails fast
+            // without calling the auth service again.
             await expect(
               baseMessenger.call(
                 'SeedlessOnboardingController:refreshAuthTokens',
@@ -9532,7 +9534,7 @@ describe('SeedlessOnboardingController', () => {
         );
       });
 
-      it('should keep a newer refresh token when a stale refresh is refused with 401', async () => {
+      it('should not block a newer refresh token when a stale refresh is refused with 401', async () => {
         await withController(
           {
             state: getMockInitialControllerState({
@@ -9567,8 +9569,28 @@ describe('SeedlessOnboardingController', () => {
             ).rejects.toThrow(
               SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken,
             );
-
             expect(controller.state.refreshToken).toBe('rotated-refresh-token');
+
+            // The rotated token is a different credential, so it is attempted
+            // (and fails with a non-401 error here, which proves it was sent).
+            mockRefreshJWTToken.mockRejectedValueOnce(
+              Object.assign(new Error('Service unavailable'), {
+                name: 'RefreshTokenHttpError',
+                statusCode: 503,
+              }),
+            );
+            await expect(
+              baseMessenger.call(
+                'SeedlessOnboardingController:refreshAuthTokens',
+              ),
+            ).rejects.toThrow(
+              SeedlessOnboardingControllerErrorMessage.FailedToRefreshJWTTokens,
+            );
+            expect(mockRefreshJWTToken).toHaveBeenCalledTimes(2);
+            expect(mockRefreshJWTToken).toHaveBeenLastCalledWith({
+              connection: controller.state.authConnection,
+              refreshToken: 'rotated-refresh-token',
+            });
           },
         );
       });
