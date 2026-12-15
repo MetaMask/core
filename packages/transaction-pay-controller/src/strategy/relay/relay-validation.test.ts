@@ -612,7 +612,7 @@ describe('validateRelayQuotes', () => {
               },
             ],
           },
-        } as Partial<RelayQuote>);
+        } as unknown as Partial<RelayQuote>);
 
         await validateRelayQuotes({
           messenger,
