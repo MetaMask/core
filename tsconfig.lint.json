@@ -349,6 +349,9 @@
     },
     {
       "path": "./packages/eth-sig-util/tsconfig.lint.json"
+    },
+    {
+      "path": "./packages/networks/tsconfig.lint.json"
     }
   ]
 }

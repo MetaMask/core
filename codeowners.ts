@@ -272,6 +272,9 @@ const config = {
       teams: ['@MetaMask/metamask-assets', '@MetaMask/networks'],
       initializationPath: 'network-enablement-controller',
     },
+    networks: {
+      teams: ['@MetaMask/networks'],
+    },
     'node-utils': {
       teams: ['@MetaMask/core-platform'],
     },
