@@ -3316,6 +3316,14 @@ export class LighterProvider implements PerpsProvider {
     return LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'];
   }
 
+  get #confirmationBridgeConfig(): typeof LIGHTER_BRIDGE_CONFIG.mainnet {
+    // Pay resolves Lighter account indices and quote destinations on mainnet only.
+    if (this.#isTestnet) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
+    }
+    return LIGHTER_BRIDGE_CONFIG.mainnet;
+  }
+
   /**
    * Build the calls and collateral descriptor for a deposit.
    *
@@ -3325,7 +3333,10 @@ export class LighterProvider implements PerpsProvider {
   getDepositDescriptor(
     params: DepositDescriptorParams,
   ): PerpsDepositDescriptor {
-    return buildLighterDepositDescriptor(params, this.#bridgeConfig);
+    return buildLighterDepositDescriptor(
+      params,
+      this.#confirmationBridgeConfig,
+    );
   }
 
   /**
@@ -3337,7 +3348,10 @@ export class LighterProvider implements PerpsProvider {
   getWithdrawRequiredAsset(
     params: WithdrawRequiredAssetParams,
   ): PerpsWithdrawRequiredAssetDescriptor {
-    return buildLighterWithdrawRequiredAsset(params, this.#bridgeConfig);
+    return buildLighterWithdrawRequiredAsset(
+      params,
+      this.#confirmationBridgeConfig,
+    );
   }
 
   /**
@@ -3349,7 +3363,7 @@ export class LighterProvider implements PerpsProvider {
   updateDepositAmount(
     params: UpdateDepositAmountParams,
   ): PerpsDepositAmountUpdateResult {
-    return updateLighterDepositAmount(params, this.#bridgeConfig);
+    return updateLighterDepositAmount(params, this.#confirmationBridgeConfig);
   }
 
   /**
@@ -3361,7 +3375,10 @@ export class LighterProvider implements PerpsProvider {
   isDepositAccountCreation(
     params: IsDepositAccountCreationParams,
   ): IsDepositAccountCreationResult {
-    return isLighterDepositAccountCreation(params, this.#bridgeConfig);
+    return isLighterDepositAccountCreation(
+      params,
+      this.#confirmationBridgeConfig,
+    );
   }
 
   /**
@@ -3373,7 +3390,7 @@ export class LighterProvider implements PerpsProvider {
   getMaxDepositAmount(
     params: GetMaxDepositAmountParams,
   ): GetMaxDepositAmountResult {
-    return getLighterMaxDepositAmount(params, this.#bridgeConfig);
+    return getLighterMaxDepositAmount(params, this.#confirmationBridgeConfig);
   }
 
   /**

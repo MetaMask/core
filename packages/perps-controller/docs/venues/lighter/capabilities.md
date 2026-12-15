@@ -83,6 +83,8 @@ Code: `src/providers/LighterProvider.ts` constructor, `#placeChaseProbe`, `#plac
 
 Code: `src/providers/LighterProvider.ts` `#assertTradingAccount`, `closePosition`, `editOrder`, `updateMargin`, `previewPositionModify`, `estimateCrossLiquidation`, `getDepositRoutes`, `getWithdrawalRoutes`; `src/utils/lighterNativeEdit.ts`; `src/PerpsController.ts` `getMarginAdjustmentLimits`, `getMarketMeta`; `src/utils/lighterAdapter.ts` `adaptMarketFromLighter`.
 
+The L2 withdrawal fix from [#12178](https://github.com/MetaMask/core/pull/12178) ships alongside the confirmation builders but is independent of their L1 contract. The signer uses the venue’s USDC asset ID (3, not ETH’s 1); direct withdrawals can settle on Sepolia even though the Pay confirmation builders are mainnet-only.
+
 With `terminalApi.globalSnapshotUrl` set, `getMarketDataWithPrices` adds the Lighter snapshot's name, description, icon, category, keywords, tags, listing time, volume, open interest and `marketKey` to each market it lists. Price, change, funding, leverage and the `getMarkets` trading rules stay with the venue; the volume and open interest sort values in `numericValues` come from the snapshot with their display strings. Without a snapshot, Lighter reports open interest in base units, and the adapter converts it to USD at the last trade price (no mark price is in that response); a market without a price has no open interest sort value. `getMarkets` keeps the venue's trading rules and joins only the snapshot's `marketKey` and `priceScale` to each Lighter market of the same name, directly or in aggregated mode. A missing or invalid Lighter snapshot leaves the venue rows unchanged.
 
 Code: `src/services/MarketDataService.ts` `getMarketDataWithPrices`.

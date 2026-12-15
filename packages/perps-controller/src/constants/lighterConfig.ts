@@ -89,7 +89,7 @@ export const LIGHTER_TX_TYPE_APPROVE_INTEGRATOR = 45;
 /** USDC asset ID for L2 withdrawals, reported by assetDetails on both networks. */
 export const LIGHTER_USDC_ASSET_INDEX = 3;
 
-/** The L1 bridge deposit uses the same USDC index as L2 withdrawals. */
+/** USDC index in the L1 bridge ABI, independent of the L2 asset catalog. */
 export const LIGHTER_L1_USDC_ASSET_INDEX = 3;
 
 /** Perps route type passed to the ZkLighter L1 `deposit` call. */

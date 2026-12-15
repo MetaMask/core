@@ -10378,6 +10378,9 @@ export class PerpsController extends BaseController<
         delete state.exchangeAccountStatuses[providerId];
       }
     });
+    if (next?.status === 'ready' && !balance) {
+      return { status: 'skipped' };
+    }
     return next ?? { status: 'skipped' };
   }
 
