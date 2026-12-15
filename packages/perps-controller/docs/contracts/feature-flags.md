@@ -8,7 +8,7 @@ Code: `src/PerpsController.ts` constructor, `refreshEligibilityOnFeatureFlagChan
 
 A version-gated flag has the shape `{ enabled: boolean, minimumVersion: string }`. Core checks the shape with `isVersionGatedFeatureFlag` and asks the client's `featureFlags.validateVersionGated` for the result, since reading the app version is platform-specific. The result is `true`, `false`, or `undefined` for a misconfigured or overridden flag.
 
-Code: `src/types/index.ts` `VersionGatedFeatureFlag`, `isVersionGatedFeatureFlag`, `PerpsPlatformDependencies`
+Code: `src/types/platform.ts` `VersionGatedFeatureFlag`, `isVersionGatedFeatureFlag`, `PerpsPlatformDependencies`
 
 ## Flags
 

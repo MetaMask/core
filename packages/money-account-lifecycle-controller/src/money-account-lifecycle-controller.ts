@@ -540,6 +540,9 @@ export class MoneyAccountLifecycleController extends BaseController<
    * requires the MPC Money Account of this wallet to be the identity's
    * current address.
    *
+   * First waits for a Money Account upgrade in flight to settle, whatever its
+   * outcome. No new upgrade starts from then on.
+   *
    * Reads the profile's identities fresh from CHOMP and records them, then
    * only proceeds when the wallet is still ready and the Money Account is in
    * no other identity. If the Money Account is migrating, and no other
@@ -592,9 +595,9 @@ export class MoneyAccountLifecycleController extends BaseController<
    *
    * @returns A promise that resolves once the migration run, started by this
    * call or joined by it, completes.
-   * @throws If a Money Account upgrade is in flight, the checks fail, the
-   * wallet stops being ready part way, or linking the successor, registering
-   * the intents or starting the funds transfer fails. A
+   * @throws If the checks fail, the state is cleared or the wallet stops
+   * being ready while waiting for an upgrade or part way, or linking the
+   * successor, registering the intents or starting the funds transfer fails. A
    * `BindingMigrationRefusedError`, before anything is created or linked, if
    * a binding migrator's `checkBeforeLink` refuses a migration this call
    * would start. A `BindingMigrationIncompleteError` once every binding
@@ -610,10 +613,6 @@ export class MoneyAccountLifecycleController extends BaseController<
     if (inFlight) {
       await inFlight.promise.catch(() => undefined);
       return await this.startMigration();
-    }
-
-    if (this.#upgradesInFlight.size > 0) {
-      throw new Error('A Money Account upgrade is in progress');
     }
 
     const promise = this.#startMigration().finally(() => {
@@ -802,6 +801,9 @@ export class MoneyAccountLifecycleController extends BaseController<
 
   async #startMigration(): Promise<void> {
     this.#migrationGeneration = this.#generation;
+    if (this.#upgradesInFlight.size > 0) {
+      await Promise.allSettled(this.#upgradesInFlight.values());
+    }
     this.#assertReadyToMigrate();
 
     const moneyAccount = this.messenger.call(

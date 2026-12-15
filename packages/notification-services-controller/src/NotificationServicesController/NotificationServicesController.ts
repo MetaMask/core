@@ -30,7 +30,7 @@ import type {
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
-import { assert } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
 import { debounce } from 'lodash-es';
 import log from 'loglevel';
 

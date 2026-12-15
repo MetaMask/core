@@ -14,7 +14,7 @@
       "path": "../base-data-service"
     },
     {
-      "path": "../profile-sync-controller"
+      "path": "../controller-utils"
     },
     {
       "path": "../keyring-controller"
@@ -23,10 +23,10 @@
       "path": "../messenger"
     },
     {
-      "path": "../controller-utils"
+      "path": "../profile-sync-controller"
     },
     {
-      "path": "../utils"
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]
