@@ -6170,9 +6170,6 @@
     "typescript/no-unsafe-assignment": {
       "count": 2
     },
-    "typescript/no-unsafe-return": {
-      "count": 1
-    },
     "typescript/prefer-nullish-coalescing": {
       "count": 1
     },
@@ -6189,6 +6186,34 @@
     },
     "typescript/return-await": {
       "count": 19
+    }
+  },
+  "packages/perps-controller/src/providers/hyperliquid/orders.ts": {
+    "no-restricted-imports": {
+      "count": 2
+    },
+    "typescript/no-unsafe-return": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/providers/hyperliquid/responses.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/providers/hyperliquid/session.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/providers/hyperliquid/strategies/scale.ts": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "packages/perps-controller/src/providers/hyperliquid/tpsl.ts": {
+    "no-restricted-imports": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/providers/lighter/depositBuilders.ts": {
@@ -6293,6 +6318,11 @@
       "count": 5
     }
   },
+  "packages/perps-controller/src/types/access.ts": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
   "packages/perps-controller/src/types/config.ts": {
     "no-restricted-imports": {
       "count": 1
@@ -6305,11 +6335,21 @@
   },
   "packages/perps-controller/src/types/index.ts": {
     "no-restricted-imports": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/perps-controller/src/types/perps-types.ts": {
     "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/perps-controller/src/types/platform.ts": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "packages/perps-controller/src/types/streams.ts": {
+    "no-restricted-imports": {
       "count": 1
     }
   },
