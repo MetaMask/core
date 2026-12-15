@@ -1,4 +1,4 @@
-import { bytesToHex } from '@metamask/utils';
+import { bytesToHex } from '@metamask/byte-utils';
 import { hmac as nobleHmac } from '@noble/hashes/hmac.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

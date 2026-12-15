@@ -1,5 +1,5 @@
-import { hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import { CLAIM_PROOF_CLOCK_SKEW } from './constants.js';
 import type { MfaRequirement, MfaWhitelistConfig } from './types.js';

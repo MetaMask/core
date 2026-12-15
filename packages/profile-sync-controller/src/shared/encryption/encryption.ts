@@ -1,11 +1,11 @@
-import { decrypt, encrypt, IV_LENGTH } from '@metamask/cryptography/aes-gcm';
 import {
-  getErrorMessage,
   stringToBytes,
   bytesToHex,
   concatBytes,
   remove0x,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import { decrypt, encrypt, IV_LENGTH } from '@metamask/cryptography/aes-gcm';
+import { getErrorMessage } from '@metamask/error-utils';
 import { scryptAsync } from '@noble/hashes/scrypt.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 

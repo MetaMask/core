@@ -12,7 +12,7 @@
       "path": "../messenger/tsconfig.build.json"
     },
     {
-      "path": "../utils/tsconfig.build.json"
+      "path": "../type-utils/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

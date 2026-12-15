@@ -1,4 +1,4 @@
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import log from 'loglevel';
 
 import type { Env } from '../../../shared/env.js';

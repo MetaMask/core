@@ -2,6 +2,9 @@
   "extends": "../../tsconfig.packages.json",
   "references": [
     {
+      "path": "../byte-utils"
+    },
+    {
       "path": "../delegation-controller"
     },
     {
@@ -14,7 +17,7 @@
       "path": "../transaction-controller"
     },
     {
-      "path": "../utils"
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

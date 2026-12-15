@@ -1,6 +1,10 @@
 import { decode, encode } from '@metamask/abi-utils';
-import { bytesToHex, hexToBytes, isStrictHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import {
+  bytesToHex,
+  hexToBytes,
+  isStrictHexString,
+} from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type { MfaRequirement, MfaWhitelistRule } from './types.js';
 

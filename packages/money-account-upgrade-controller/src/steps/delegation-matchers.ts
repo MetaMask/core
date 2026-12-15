@@ -1,6 +1,6 @@
 import type { DelegationResponse } from '@metamask/authenticated-user-storage';
+import type { Hex } from '@metamask/byte-utils';
 import { createRedeemerTerms } from '@metamask/delegation-core';
-import type { Hex } from '@metamask/utils';
 
 import type { UpgradeConfig, VaultDelegationType } from '../types.js';
 import type { StepContext } from './step.js';

@@ -12,7 +12,7 @@ import type {
   UserStorageController,
 } from '@metamask/profile-sync-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 import type { Draft } from 'immer';
 
