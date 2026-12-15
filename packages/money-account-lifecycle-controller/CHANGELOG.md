@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
+### Fixed
+
+- `startMigration` now waits for a Money Account upgrade in flight to settle, whatever its outcome, instead of throwing ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+
 ## [3.0.0]
 
 ### Changed
