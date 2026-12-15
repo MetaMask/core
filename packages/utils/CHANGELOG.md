@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@types/lodash` from `^4.17.27` to `^4.17.28` ([#11843](https://github.com/MetaMask/core/pull/11843))
 
+### Deprecated
+
+- Deprecate the helpers re-exported from `@metamask/byte-utils`, `@metamask/type-utils`, `@metamask/error-utils` and `@metamask/node-utils`, including everything exported from `@metamask/utils/node` ([#PR](https://github.com/MetaMask/core/pull/PR))
+  - Import them from the packages they live in instead. The re-exports will be removed in a future major version.
+
 ## [12.1.0]
 
 ### Added

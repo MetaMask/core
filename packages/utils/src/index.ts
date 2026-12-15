@@ -37,6 +37,10 @@ export {
 } from './unitsConversion.js';
 
 // Re-exports for backwards compatibility.
+//
+// @deprecated These helpers now live in `@metamask/byte-utils`,
+// `@metamask/type-utils` and `@metamask/error-utils`. Import them from there
+// instead; these re-exports will be removed in a future major version.
 export type { Bytes, Hex } from '@metamask/byte-utils';
 export {
   HEX_REGEX,

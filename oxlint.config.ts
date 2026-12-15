@@ -113,6 +113,104 @@ export default createConfig({
     },
 
     {
+      files: ['packages/**/*.ts', 'packages/**/*.tsx'],
+      excludeFiles: ['packages/utils/**'],
+      rules: {
+        // These helpers moved out of `@metamask/utils` and are only still
+        // re-exported from it for backwards compatibility. Import them from
+        // the packages they now live in.
+        'eslint/no-restricted-imports': [
+          'error',
+          {
+            paths: [
+              {
+                name: '@metamask/utils',
+                importNames: [
+                  'Bytes',
+                  'Hex',
+                  'HEX_REGEX',
+                  'STRICT_HEX_REGEX',
+                  'add0x',
+                  'areUint8ArraysEqual',
+                  'assertIsBytes',
+                  'assertIsHexString',
+                  'assertIsStrictHexString',
+                  'base64ToBytes',
+                  'bigIntToBytes',
+                  'bigIntToHex',
+                  'bytesToBase64',
+                  'bytesToBigInt',
+                  'bytesToHex',
+                  'bytesToNumber',
+                  'bytesToSignedBigInt',
+                  'bytesToString',
+                  'concatBytes',
+                  'createDataView',
+                  'hexToBigInt',
+                  'hexToBytes',
+                  'hexToNumber',
+                  'isBytes',
+                  'isHexString',
+                  'isStrictHexString',
+                  'numberToBytes',
+                  'numberToHex',
+                  'remove0x',
+                  'signedBigIntToBytes',
+                  'stringToBytes',
+                  'valueToBytes',
+                ],
+                message:
+                  'Import this from `@metamask/byte-utils` instead of `@metamask/utils`.',
+              },
+              {
+                name: '@metamask/utils',
+                importNames: [
+                  'AssertionError',
+                  'AssertionErrorConstructor',
+                  'Json',
+                  'Mutable',
+                  'NonEmptyArray',
+                  'PartialOrAbsent',
+                  'PlainObject',
+                  'PublicInterface',
+                  'RuntimeObject',
+                  'assert',
+                  'assertExhaustive',
+                  'getKnownPropertyNames',
+                  'hasProperty',
+                  'isNonEmptyArray',
+                  'isNullOrUndefined',
+                  'isObject',
+                  'isPlainObject',
+                ],
+                message:
+                  'Import this from `@metamask/type-utils` instead of `@metamask/utils`.',
+              },
+              {
+                name: '@metamask/utils',
+                importNames: [
+                  'ensureError',
+                  'getErrorMessage',
+                  'isErrorWithCode',
+                  'isErrorWithMessage',
+                  'isErrorWithStack',
+                  'wrapError',
+                ],
+                message:
+                  'Import this from `@metamask/error-utils` instead of `@metamask/utils`.',
+              },
+              {
+                name: '@metamask/utils/node',
+                message:
+                  'Import from `@metamask/node-utils` instead of `@metamask/utils/node`.',
+              },
+            ],
+          },
+        ],
+      },
+    },
+
+    {
       files: ['scripts/**/*.ts'],
       rules: {
         'import/extensions': [
