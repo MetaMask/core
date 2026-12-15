@@ -1,4 +1,4 @@
-import type { PerpsControllerState } from '../PerpsController.js';
+import type { PerpsControllerState } from '../controller/state.js';
 import type {
   AccountState,
   GetOrdersParams,

@@ -15,8 +15,8 @@ import type {
   PerpsMode,
   ProLayoutPreferences,
 } from './constants/perpsConfig.js';
-import { resolveWatchlistExchangeKey } from './PerpsController.js';
-import type { PerpsControllerState } from './PerpsController.js';
+import type { PerpsControllerState } from './controller/state.js';
+import { resolveWatchlistExchangeKey } from './controller/watchlist.js';
 import { resolveTradeConfigProviderKey } from './routing/resolveTradeConfigProviderKey.js';
 import type {
   MarginMode,

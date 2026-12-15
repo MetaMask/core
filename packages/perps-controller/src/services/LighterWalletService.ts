@@ -21,7 +21,7 @@
 import { bytesToHex } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
-import type { PerpsControllerMessenger } from '../PerpsController.js';
+import type { PerpsControllerMessenger } from '../controller/messenger.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
 import type { LighterNetwork } from '../types/lighter-types.js';

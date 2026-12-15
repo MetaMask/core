@@ -9,6 +9,9 @@
       "path": "../base-controller/tsconfig.build.json"
     },
     {
+      "path": "../byte-utils/tsconfig.build.json"
+    },
+    {
       "path": "../controller-utils/tsconfig.build.json"
     },
     {
@@ -19,9 +22,6 @@
     },
     {
       "path": "../polling-controller/tsconfig.build.json"
-    },
-    {
-      "path": "../utils/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

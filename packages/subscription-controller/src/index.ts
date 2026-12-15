@@ -46,6 +46,7 @@ export {
 export type {
   SubscriptionApiError,
   Subscription,
+  LifetimeFeeFields,
   PerpsBenefitUsage,
   PredictBenefitUsage,
   SubscriptionBenefitsResponse,
