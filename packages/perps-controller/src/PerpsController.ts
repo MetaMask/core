@@ -3695,8 +3695,8 @@ export class PerpsController extends BaseController<
             ...Object.keys(this.state.exchangeAccountStatuses),
           ]),
         ].filter(
-          (venueId) =>
-            !isPerpsProviderType(venueId) || !this.providers.has(venueId),
+          (venueId): venueId is PerpsProviderType =>
+            isPerpsProviderType(venueId) && !this.providers.has(venueId),
         );
         if (staleVenueIds.length > 0) {
           this.update((state) => {
