@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- Release 1510.0.0 ([#12099](https://github.com/MetaMask/core/pull/12099))
+
 ### Changed
 
 - **BREAKING:** The `wallet_createSession`, `wallet_getSession`, `wallet_invokeMethod` and `wallet_revokeSession` handlers now call controller and service actions through a `Messenger` instead of hooks ([#11888](https://github.com/MetaMask/core/pull/11888))
