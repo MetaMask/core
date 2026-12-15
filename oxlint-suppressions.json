@@ -5870,9 +5870,6 @@
     }
   },
   "packages/notification-services-controller/src/NotificationServicesController/NotificationServicesController.ts": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/return-await": {
       "count": 1
     }
