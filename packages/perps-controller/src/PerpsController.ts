@@ -3683,6 +3683,30 @@ export class PerpsController extends BaseController<
 
         this.#assignActiveProvider();
 
+        // Drop state for venues the rebuilt registry no longer includes
+        // (for example an access change removed Lighter): the seed below
+        // only covers registered venues, and without a stream subscriber
+        // nothing else prunes them, so they would otherwise outlive their
+        // venue's registration. Runs before initialized state is exposed,
+        // so clients never see entries for unregistered venues.
+        const staleVenueIds = [
+          ...new Set([
+            ...Object.keys(this.state.perpsBalances),
+            ...Object.keys(this.state.exchangeAccountStatuses),
+          ]),
+        ].filter(
+          (venueId) =>
+            !isPerpsProviderType(venueId) || !this.providers.has(venueId),
+        );
+        if (staleVenueIds.length > 0) {
+          this.update((state) => {
+            for (const venueId of staleVenueIds) {
+              delete state.perpsBalances[venueId];
+              delete state.exchangeAccountStatuses[venueId];
+            }
+          });
+        }
+
         this.isInitialized = true;
         this.update((state) => {
           state.initializationState = InitializationState.Initialized;
