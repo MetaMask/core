@@ -103,7 +103,7 @@ this.messenger.subscribe(
 Implement this interface to provide platform-specific storage:
 
 ```typescript
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 // Response type for getItem - distinguishes found, not found, and error
 type StorageGetResult =

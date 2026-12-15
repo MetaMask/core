@@ -4,12 +4,12 @@ import type {
   DataServiceGranularCacheUpdatedEvent,
   DataServiceInvalidateQueriesAction,
 } from '@metamask/base-data-service';
+import type { Hex } from '@metamask/byte-utils';
 import type { CreateServicePolicyOptions } from '@metamask/controller-utils';
 import { HttpError, fromHex } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { Infer } from '@metamask/superstruct';
 import { is, number, type } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import type { SampleGasPricesServiceMethodActions } from './sample-gas-prices-service-method-action-types.js';

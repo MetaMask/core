@@ -1,4 +1,4 @@
-import { stringToBytes, bytesToHex, hexToBytes } from '@metamask/utils';
+import { stringToBytes, bytesToHex, hexToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import { hmacSha256, hmacSha384, hmacSha512 } from './hmac.js';

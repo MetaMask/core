@@ -514,6 +514,7 @@ describe('SubscriptionMultiplexer', () => {
             providerId: 'hyperliquid',
           }),
         ]),
+        'hyperliquid',
       );
     });
 
@@ -564,11 +565,12 @@ describe('SubscriptionMultiplexer', () => {
         expect.arrayContaining([
           expect.objectContaining({ providerId: 'hyperliquid' }),
         ]),
+        'hyperliquid',
       );
 
       mockHLProvider._emitAccount(null);
 
-      expect(callback).toHaveBeenLastCalledWith([]);
+      expect(callback).toHaveBeenLastCalledWith([], 'hyperliquid');
     });
   });
 
