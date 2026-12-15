@@ -1,4 +1,4 @@
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import { InMemoryStorageAdapter } from './InMemoryStorageAdapter.js';
 import type {

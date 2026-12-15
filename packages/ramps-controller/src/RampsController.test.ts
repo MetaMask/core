@@ -7,7 +7,7 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import type { RemoteFeatureFlagControllerState } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -2,6 +2,7 @@ import type {
   DelegationResponse,
   DelegationMetadata,
 } from '@metamask/authenticated-user-storage';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   ChompApiServiceCreateIntentsAction,
   IntentEntry,
@@ -13,7 +14,6 @@ import type {
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

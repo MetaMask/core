@@ -17,7 +17,7 @@ import type {
   SeedlessOnboardingControllerGetAccessTokenAction,
   SeedlessOnboardingControllerGetStateAction,
 } from '@metamask/seedless-onboarding-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import {
   BeginEnrollmentRequestStruct,

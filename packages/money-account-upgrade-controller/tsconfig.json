@@ -8,6 +8,9 @@
       "path": "../base-controller"
     },
     {
+      "path": "../byte-utils"
+    },
+    {
       "path": "../chomp-api-service"
     },
     {
@@ -29,7 +32,7 @@
       "path": "../remote-feature-flag-controller"
     },
     {
-      "path": "../utils"
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

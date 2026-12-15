@@ -1,6 +1,6 @@
+import { add0x, isStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { Provider } from '@metamask/network-controller';
-import { add0x, isStrictHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import { TerminalUpgradeError } from '../errors.js';
 import type { Step, StepContext } from './step.js';

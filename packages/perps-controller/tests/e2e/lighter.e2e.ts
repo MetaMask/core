@@ -1399,7 +1399,7 @@ async function phaseWithdrawSign(result: PhaseResult): Promise<void> {
 
   const signed = await bridge.execute({
     function: '_signWithdraw',
-    params: [ACCOUNT_INDEX, 1, 0, '1000000', nonce],
+    params: [ACCOUNT_INDEX, 3, 0, '1000000', nonce],
   });
   check(
     result,
@@ -1593,14 +1593,13 @@ async function phaseParityHistory(result: PhaseResult): Promise<void> {
   )?.address;
   check(
     result,
-    'deposit/withdrawal routes match the venue-reported L1 bridge contract',
-    Boolean(depositRoute) &&
+    'withdrawal route matches the live bridge and transfer-only deposits are disabled',
+    !depositRoute &&
       Boolean(withdrawalRoute) &&
-      depositRoute.contractAddress.toLowerCase() ===
+      withdrawalRoute.contractAddress.toLowerCase() ===
         (liveBridge ?? '').toLowerCase() &&
-      withdrawalRoute.contractAddress === depositRoute.contractAddress &&
-      depositRoute.assetId.includes('erc20:'),
-    `route=${depositRoute?.contractAddress} live=${liveBridge}`,
+      withdrawalRoute.assetId.includes('erc20:'),
+    `route=${withdrawalRoute?.contractAddress} live=${liveBridge}`,
   );
   await provider.disconnect();
   record(result, {
@@ -1608,7 +1607,7 @@ async function phaseParityHistory(result: PhaseResult): Promise<void> {
     historicalCount: historical.length,
     historyCount: history.length,
     ledgerCount: ledger.length,
-    bridgeContract: depositRoute?.contractAddress,
+    bridgeContract: withdrawalRoute?.contractAddress,
   });
 }
 
