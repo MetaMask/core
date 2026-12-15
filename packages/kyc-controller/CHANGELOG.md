@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.1.0]
+
 ### Added
 
 - Add `sumsubSubmittedAt` to `KycClientContext`, an optional ISO 8601 timestamp of when the user successfully submitted the SumSub flow on this device. `KycService.getStep` sends it as the `sumsubSubmittedAt` query parameter when it is set ([#12200](https://github.com/MetaMask/core/pull/12200))
@@ -427,7 +429,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.1.0...HEAD
+[6.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.1...@metamask/kyc-controller@6.1.0
 [6.0.1]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.0...@metamask/kyc-controller@6.0.1
 [6.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@5.0.0...@metamask/kyc-controller@6.0.0
 [5.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...@metamask/kyc-controller@5.0.0
