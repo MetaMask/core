@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop resending a refresh token that auth-service has refused with HTTP 401. The refused token is remembered in memory, and later refresh attempts with that same token fail fast with `InvalidRefreshToken` without a network request. Persisted state (including `refreshToken`, `accessToken`, and `isSeedlessOnboardingUserAuthenticated`) is not changed, and a new sign-in or token rotation replaces the refused token and resumes refreshes ([#12091](https://github.com/MetaMask/core/pull/12091))
+
 ## [13.0.1]
 
 ### Changed

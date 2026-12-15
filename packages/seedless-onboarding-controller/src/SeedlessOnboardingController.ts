@@ -211,6 +211,16 @@ export class SeedlessOnboardingController<
   #pendingRefreshPromise: Promise<void> | undefined;
 
   /**
+   * The refresh token most recently refused by auth-service with HTTP 401.
+   * While the stored `refreshToken` still equals this value, refresh attempts
+   * fail fast with `InvalidRefreshToken` instead of resending it. Kept in
+   * memory only, so each app launch makes at most one refused request. A new
+   * sign-in or token rotation stores a different token, which closes the
+   * circuit automatically.
+   */
+  #refusedRefreshToken: string | undefined;
+
+  /**
    * Incremented by `clearState` so that a token refresh started in a previous
    * session can detect it has been abandoned and must not touch state or the
    * vault of the current session.
@@ -3075,6 +3085,18 @@ export class SeedlessOnboardingController<
     this.#assertIsAuthenticatedUser(this.state);
     const { refreshToken, userId, authConnectionId } = this.state;
     const sessionGeneration = this.#sessionGeneration;
+
+    // Circuit breaker: auth-service already refused this exact refresh token.
+    // Fail fast instead of resending it. State is left unchanged, so the
+    // session stays usable for everything else.
+    if (
+      refreshToken !== undefined &&
+      refreshToken === this.#refusedRefreshToken
+    ) {
+      throw new SeedlessOnboardingError(
+        SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken,
+      );
+    }
     const assertRefreshIdentityUnchanged = (): void => {
       this.#assertIdentityUnchangedAndTrackEvent(
         {
@@ -3099,6 +3121,9 @@ export class SeedlessOnboardingController<
         error instanceof Error &&
         error.name === 'RefreshTokenHttpError' &&
         httpStatusCode === 401;
+      if (isTokenRevoked) {
+        this.#refusedRefreshToken = refreshToken;
+      }
       throw new SeedlessOnboardingError(
         isTokenRevoked
           ? SeedlessOnboardingControllerErrorMessage.InvalidRefreshToken
