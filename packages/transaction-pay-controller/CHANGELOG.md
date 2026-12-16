@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Simulate Relay and server quotes with the EIP-7702 authorization signed by the transaction account, such as a Money Account, when it is not the account sending the quote ([#12180](https://github.com/MetaMask/core/pull/12180))
+  - Quote validation no longer fails with `Reverted - Unknown Error` on the first deposit into a Money Account that is not yet upgraded.
+
 ## [35.1.1]
 
 ### Changed
@@ -29,11 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/perps-controller` from `^29.0.0` to `^29.1.1` ([#12143](https://github.com/MetaMask/core/pull/12143), [#12145](https://github.com/MetaMask/core/pull/12145))
-
-### Fixed
-
-- Simulate Relay and server quotes with the EIP-7702 authorization signed by the transaction account, such as a Money Account, when it is not the account sending the quote ([#12180](https://github.com/MetaMask/core/pull/12180))
-  - Quote validation no longer fails with `Reverted - Unknown Error` on the first deposit into a Money Account that is not yet upgraded.
 
 ## [35.0.2]
 
