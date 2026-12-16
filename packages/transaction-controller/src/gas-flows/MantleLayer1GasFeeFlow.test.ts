@@ -1,4 +1,5 @@
-import { TransactionFactory } from '@ethereumjs/tx';
+import type * as TxModule from '@ethereumjs/tx';
+import { createTx } from '@ethereumjs/tx';
 import type { TypedTransaction } from '@ethereumjs/tx';
 import { Interface } from '@ethersproject/abi';
 import type { Provider } from '@metamask/network-controller';
@@ -15,6 +16,11 @@ import type { Layer1GasFeeFlowRequest, TransactionMeta } from '../types.js';
 import { rpcRequest } from '../utils/provider.js';
 import { bnFromHex, padHexToEvenLength } from '../utils/utils.js';
 import { MantleLayer1GasFeeFlow } from './MantleLayer1GasFeeFlow.js';
+
+vi.mock('@ethereumjs/tx', async (importOriginal) => {
+  const actual = await importOriginal<typeof TxModule>();
+  return { ...actual, createTx: vi.fn(actual.createTx) };
+});
 
 vi.mock('../utils/provider');
 
@@ -170,7 +176,7 @@ describe('MantleLayer1GasFeeFlow', () => {
 
       getOperatorFeeMock.mockResolvedValueOnce(OPERATOR_FEE_MOCK);
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
@@ -194,7 +200,7 @@ describe('MantleLayer1GasFeeFlow', () => {
     it('falls back to txParams.gas for operator fee when gasUsed is missing', async () => {
       getOperatorFeeMock.mockResolvedValueOnce(OPERATOR_FEE_MOCK);
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
@@ -242,7 +248,7 @@ describe('MantleLayer1GasFeeFlow', () => {
 
       getOperatorFeeMock.mockResolvedValueOnce(OPERATOR_FEE_MOCK);
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
@@ -284,7 +290,7 @@ describe('MantleLayer1GasFeeFlow', () => {
         },
       };
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
@@ -313,7 +319,7 @@ describe('MantleLayer1GasFeeFlow', () => {
 
       getOperatorFeeMock.mockRejectedValueOnce(new Error('revert'));
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
@@ -332,7 +338,7 @@ describe('MantleLayer1GasFeeFlow', () => {
     it('throws if tokenRatio call fails', async () => {
       tokenRatioMock.mockRejectedValue(new Error('error'));
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
@@ -348,7 +354,7 @@ describe('MantleLayer1GasFeeFlow', () => {
     it('throws if tokenRatio call returns empty result', async () => {
       tokenRatioMock.mockResolvedValue('0x');
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
@@ -399,7 +405,7 @@ describe('MantleLayer1GasFeeFlow', () => {
 
       getOperatorFeeMock.mockResolvedValueOnce(OPERATOR_FEE_MOCK);
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),
