@@ -1,5 +1,5 @@
 import { ALLOWED_BRIDGE_CHAIN_IDS } from '@metamask/bridge-controller';
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type { CapabilityRequest } from './types.js';
 

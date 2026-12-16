@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { JsonRpcError } from '@metamask/rpc-errors';
 import type {
   Log,
@@ -5,7 +6,6 @@ import type {
   TransactionReceipt,
 } from '@metamask/transaction-controller';
 import { TransactionStatus } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 
 import { EIP5792ErrorCode, GetCallsStatusCode, VERSION } from '../constants.js';
 import type { EIP5792Messenger, GetCallsStatusResult } from '../types.js';
