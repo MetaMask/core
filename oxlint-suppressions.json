@@ -2166,11 +2166,6 @@
       "count": 1
     }
   },
-  "packages/config-registry-controller/src/selectors.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "packages/connectivity-controller/src/ConnectivityController.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
