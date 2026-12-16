@@ -159,6 +159,11 @@ export class MultichainAccountWallet<
     if (!this.#initialized) {
       this.#initialized = true;
       this.#status = 'ready';
+      this.#messenger.publish(
+        'MultichainAccountService:walletStatusChange',
+        this.id,
+        this.#status,
+      );
     }
 
     this.#log('Finished initializing wallet state...');
@@ -475,7 +480,7 @@ export class MultichainAccountWallet<
   }
 
   /**
-   * Initializes and registers a new group.
+   * Initializes and registers a new group before publishing its initial status.
    *
    * @param group - The new, uninitialized group.
    * @param groupState - The group's initial state.
@@ -486,13 +491,14 @@ export class MultichainAccountWallet<
   ): void {
     group.init(groupState);
     this.#accountGroups.set(group.groupIndex, group);
+    group.syncStatus();
   }
 
   /**
    * Create or update a multichain account group state for a given group index and group state.
    *
-   * @param groupIndex The group's index.
-   * @param groupState The group's state to create or update the group with.
+   * @param groupIndex - The group's index.
+   * @param groupState - The group's state to create or update the group with.
    * @returns The created or updated multichain account group.
    */
   #createOrUpdateMultichainAccountGroup(
@@ -500,6 +506,7 @@ export class MultichainAccountWallet<
     groupState: GroupState,
   ): MultichainAccountGroup<Account> {
     let group = this.#accountGroups.get(groupIndex);
+
     if (group) {
       // NOTE: This will publish an update event automatically.
       group.update(groupState);

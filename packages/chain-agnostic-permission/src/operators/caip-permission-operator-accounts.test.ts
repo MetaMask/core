@@ -1,5 +1,7 @@
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import { hasProperty } from '@metamask/utils';
 import type { CaipAccountId } from '@metamask/utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';
 import type { InternalScopesObject } from '../scope/types.js';
@@ -12,7 +14,10 @@ import {
   getCaipAccountIdsFromCaip25CaveatValue,
   isCaipAccountIdInPermittedAccountIds,
   isInternalAccountInPermittedAccountIds,
+  sortAddressesByLastSelected,
+  sortCaipAccountIdsByLastSelected,
 } from './caip-permission-operator-accounts.js';
+import type { GetLastSelectedActions } from './caip-permission-operator-accounts.js';
 
 describe('CAIP-25 eth_accounts adapters', () => {
   describe('getEthAccounts', () => {
@@ -804,6 +809,93 @@ describe('CAIP-25 eth_accounts adapters', () => {
         ['solana:1:0xdeadbeef'],
       );
       expect(result).toBe(false);
+    });
+  });
+
+  describe('account sorting', () => {
+    const OLD_ADDRESS = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+    const MID_ADDRESS = '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B';
+    const NEW_ADDRESS = '0x4838B106FCe9647Bdf1E7877BF73cE8B0BAD5f97';
+    const NO_GROUP_ADDRESS = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+    const UNKNOWN_ADDRESS = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+    const SOLANA_ADDRESS = '7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV';
+
+    const lastSelectedByAddress: Record<string, number | undefined> = {
+      [OLD_ADDRESS]: 100,
+      [MID_ADDRESS]: 200,
+      [NEW_ADDRESS]: 300,
+      [NO_GROUP_ADDRESS]: undefined,
+    };
+
+    const createMessenger = (): Messenger<string, GetLastSelectedActions> => {
+      const messenger = new Messenger<string, GetLastSelectedActions>({
+        namespace: MOCK_ANY_NAMESPACE,
+      });
+      messenger.registerActionHandler(
+        'AccountTreeController:getAccountContextByAddress',
+        vi.fn((address: string) =>
+          hasProperty(lastSelectedByAddress, address)
+            ? { groupId: address, walletId: 'wallet', accountId: address }
+            : undefined,
+        ) as never,
+      );
+      messenger.registerActionHandler(
+        'AccountTreeController:getAccountGroupObject',
+        vi.fn((groupId: string) => {
+          const lastSelected = lastSelectedByAddress[groupId];
+          return lastSelected ? { metadata: { lastSelected } } : undefined;
+        }) as never,
+      );
+      return messenger;
+    };
+
+    describe('sortAddressesByLastSelected', () => {
+      it('sorts addresses most recently selected first', () => {
+        expect(
+          sortAddressesByLastSelected(createMessenger(), [
+            OLD_ADDRESS,
+            NEW_ADDRESS,
+            MID_ADDRESS,
+          ]),
+        ).toStrictEqual([NEW_ADDRESS, MID_ADDRESS, OLD_ADDRESS]);
+      });
+
+      it('sorts addresses without a context or group last, keeping their order', () => {
+        expect(
+          sortAddressesByLastSelected(createMessenger(), [
+            UNKNOWN_ADDRESS,
+            NO_GROUP_ADDRESS,
+            OLD_ADDRESS,
+          ]),
+        ).toStrictEqual([OLD_ADDRESS, UNKNOWN_ADDRESS, NO_GROUP_ADDRESS]);
+      });
+    });
+
+    describe('sortCaipAccountIdsByLastSelected', () => {
+      it('sorts CAIP account IDs by the last selected time of their address', () => {
+        expect(
+          sortCaipAccountIdsByLastSelected(createMessenger(), [
+            `eip155:1:${OLD_ADDRESS}`,
+            `eip155:1:${NEW_ADDRESS}`,
+            `eip155:137:${MID_ADDRESS}`,
+          ]),
+        ).toStrictEqual([
+          `eip155:1:${NEW_ADDRESS}`,
+          `eip155:137:${MID_ADDRESS}`,
+          `eip155:1:${OLD_ADDRESS}`,
+        ]);
+      });
+
+      it('sorts unresolved accounts last, keeping their order', () => {
+        const solanaAccountId = `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:${SOLANA_ADDRESS}`;
+
+        expect(
+          sortCaipAccountIdsByLastSelected(createMessenger(), [
+            solanaAccountId,
+            `eip155:1:${OLD_ADDRESS}`,
+          ]),
+        ).toStrictEqual([`eip155:1:${OLD_ADDRESS}`, solanaAccountId]);
+      });
     });
   });
 });

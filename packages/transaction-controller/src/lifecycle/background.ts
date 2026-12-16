@@ -25,7 +25,12 @@ export function startBackgroundUpdates(
   const {
     addTransactionRequest: { options },
     constructorOptions: { isFirstTimeInteractionEnabled, trace },
-    dependencies: { getState, updateSimulationData, updateTransactionInternal },
+    dependencies: {
+      getState,
+      updateDappGasLimit,
+      updateSimulationData,
+      updateTransactionInternal,
+    },
     transactionMeta,
   } = request;
 
@@ -39,6 +44,10 @@ export function startBackgroundUpdates(
     }).catch((error) => {
       log('Error while updating simulation data', error);
       throw error;
+    });
+
+    updateDappGasLimit(transactionMeta).catch((error) => {
+      log('Error while updating dapp gas limit', error);
     });
 
     updateFirstTimeInteraction({

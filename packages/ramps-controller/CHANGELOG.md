@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `sourceCurrency` and `destination` to `AutorampAccount` and `AutorampRemoteSnapshot`, read from the autoramp `source_currencies` and `destination_currency` response fields. Both are optional and absent on rows persisted before this change ([#12109](https://github.com/MetaMask/core/pull/12109))
+- Add `readAutorampSourceCurrency`, `readAutorampDestination` and `autorampRouteMatches` for reading an autoramp route from a MoonPay-shaped value and comparing a stored route with a requested `(fiat, destination)` pair, where an unknown fiat or destination matches anything ([#12109](https://github.com/MetaMask/core/pull/12109))
+- Add `AutorampDestinationConflictError`, thrown by `RampsController.createAutoramp` when the create conflicts with a stored route whose fiat or destination is known and differs. It carries `existingAutorampId`, `existing` and `requested` ([#12109](https://github.com/MetaMask/core/pull/12109))
+
 ### Changed
 
+- **BREAKING:** `RampsController.createAutoramp` now throws `AutorampDestinationConflictError` on a 409 conflict with an open stored route whose known fiat or destination differs, instead of returning that route. An open route whose fiat or destination is unknown is still returned; a rejected or cancelled row never resolves a 409, and the error prefers an open route on the requested fiat. A caller that treated every 409 as a resolved create now has to handle `AutorampDestinationConflictError` ([#12109](https://github.com/MetaMask/core/pull/12109))
+- `RampsController.createAutoramp` now derives the idempotency key from the `(fiat, destination)` route, e.g. `eur-usdc-monad:<customer>:<wallet>`, instead of always using mUSD on Monad. BRL and USD creates without a rejected or cancelled row on another known route keep their previous key, since route ids are only appended when their stored route is unknown or matches the request ([#12109](https://github.com/MetaMask/core/pull/12109))
+- `RampsController.hydrateVbaOnboarding` takes optional `sourceCurrency` and `destination` parameters. A stored route only counts as usable when it serves that fiat and destination, and when no stored route confirms the request an unknown one is refreshed from `GET /neobank/autoramps` before it is accepted: once per wallet per session, and on every call when `refreshAutoramps` is set, since a route whose fiat or destination is unknown never skips a refresh the caller asked for. A failed fetch falls back to the stored answer instead of reporting a failure. Overlapping calls now share a run only when they name the same wallet and route, so a caller is never answered with another route's status. Callers that pass neither parameter see the previous behaviour ([#12109](https://github.com/MetaMask/core/pull/12109))
 - Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `Json` from it ([#12170](https://github.com/MetaMask/core/pull/12170))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
