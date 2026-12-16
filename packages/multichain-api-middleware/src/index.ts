@@ -2,9 +2,6 @@ export { methodHandlers } from './handlers/index.js';
 export type { MethodHandlerHooks } from './handlers/index.js';
 
 export {
-  classifyDappTransactionError,
-  DappTransactionErrorCode,
-  DappTransactionFailurePhase,
   isDappTransactionErrorEnvelope,
   isDappTransactionMethod,
   trackDappTransactionFailed,
