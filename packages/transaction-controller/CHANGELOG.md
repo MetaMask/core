@@ -9,10 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [74.10.0]
 
-### Uncategorized
-
-- chore(deps-dev): bump jsdom from 27.4.0 to 31.0.1 ([#11658](https://github.com/MetaMask/core/pull/11658))
-
 ### Added
 
 - Add optional `isDappGasLimitTooLow` property to `TransactionMeta` and populate `originalGasEstimate` when a dapp supplies a gas limit ([#12149](https://github.com/MetaMask/core/pull/12149))
