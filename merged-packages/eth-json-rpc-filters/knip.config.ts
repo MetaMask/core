@@ -1,11 +1,12 @@
 import type { KnipConfig } from 'knip';
 
 const config: KnipConfig = {
+  // Yarn plugins, loaded by Yarn itself and configured in `.yarnrc.yml`.
+  ignore: ['lavamoat/**'],
   ignoreDependencies: [
     // Invoked through `yarn allow-scripts`, configured in `package.json`.
     '@lavamoat/allow-scripts',
-    // Only installed to make a plain `npm install` fail, see the `preinstall`
-    // script of that package.
+    // Referenced from `.yarnrc.yml` and `package.json` (`lavamoat`), not code.
     '@lavamoat/preinstall-always-fail',
   ],
 };

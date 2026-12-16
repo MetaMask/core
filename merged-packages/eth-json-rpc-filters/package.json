@@ -30,6 +30,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
+    "audit-script": "node ./scripts/audit-script.ts",
     "build": "tsc --project tsconfig.build.json",
     "build:clean": "yarn build:only-clean && yarn build",
     "build:docs": "typedoc",
@@ -74,6 +75,7 @@
     "@metamask/oxlint-config-typescript": "^0.2.0",
     "@metamask/oxlint-config-vitest": "^0.2.0",
     "@types/node": "^22.13.14",
+    "@types/yargs": "^17.0.35",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.1.2",
     "@yarnpkg/types": "^4.0.1",
@@ -87,7 +89,8 @@
     "typedoc": "^0.28.20",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yargs": "^18.2.0"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
@@ -108,5 +111,31 @@
       "ganache>leveldown": false,
       "ganache>utf-8-validate": false
     }
+  },
+  "scriptsConfig": {
+    "#default": "lavamoat/scripts.strict.json",
+    "audit-script": "lavamoat/scripts.yarn.json",
+    "build": "lavamoat/scripts.build.json",
+    "build:clean": "lavamoat/scripts.build.json",
+    "build:docs": "lavamoat/scripts.build.json",
+    "build:only-clean": "lavamoat/scripts.build.json",
+    "lint": "lavamoat/scripts.yarn.json",
+    "lint:changelog": "lavamoat/scripts.lint.json",
+    "lint:constraints": "lavamoat/scripts.yarn.json",
+    "lint:dependencies": "lavamoat/scripts.yarn.json",
+    "lint:dependencies:dedupe": "lavamoat/scripts.yarn.json",
+    "lint:dependencies:fix": "lavamoat/scripts.yarn.json",
+    "lint:dependencies:knip": "lavamoat/scripts.test.json",
+    "lint:fix": "lavamoat/scripts.yarn.json",
+    "lint:misc": "lavamoat/scripts.lint.json",
+    "lint:oxlint": "lavamoat/scripts.lint.json",
+    "lint:tsc": "lavamoat/scripts.test.json",
+    "prepack": "lavamoat/scripts.yarn.json",
+    "setup": "lavamoat/scripts.yarn.json",
+    "test": "lavamoat/scripts.test.json",
+    "test:clean": "lavamoat/scripts.test.json",
+    "test:coverage": "lavamoat/scripts.test.json",
+    "test:verbose": "lavamoat/scripts.test.json",
+    "test:watch": "lavamoat/scripts.test.json"
   }
 }
