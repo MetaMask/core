@@ -1,14 +1,14 @@
-import { BridgeClientId } from '@metamask/bridge-controller';
-import { Infer } from '@metamask/superstruct';
+import type { BridgeClientId } from '@metamask/bridge-controller';
+import type { Infer } from '@metamask/superstruct';
 
-import { BridgeStatusControllerMessenger } from '../types.js';
-import {
+import type { BridgeStatusControllerMessenger } from '../types.js';
+import type {
   QuoteStatusState,
   QuoteStatusUpdateBackendErrorType,
 } from './constants.js';
-import { QuoteStatusGetError, QuoteStatusUpdateError } from './errors.js';
-import { QuoteStatusStateFsm } from './quote-status-state-fsm.js';
-import {
+import type { QuoteStatusGetError, QuoteStatusUpdateError } from './errors.js';
+import type { QuoteStatusStateFsm } from './quote-status-state-fsm.js';
+import type {
   QuoteStatusGetResponseSchema,
   QuoteStatusUpdateResponseSchema,
 } from './validators.js';

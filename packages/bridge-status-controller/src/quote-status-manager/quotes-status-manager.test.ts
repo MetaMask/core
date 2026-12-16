@@ -6,7 +6,8 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import { BridgeClientId, BridgeStatusControllerMessenger } from '../types.js';
+import type { BridgeStatusControllerMessenger } from '../types.js';
+import { BridgeClientId } from '../types.js';
 import {
   QuoteStatusState,
   QuoteStatusUpdateBackendErrorType,

@@ -13,7 +13,7 @@ import { TransactionStatus } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { TransactionPayControllerState } from '@metamask/transaction-pay-controller';
 
-import { Operation } from '../types.js';
+import type { Operation } from '../types.js';
 import type { BridgeStatusControllerMessenger } from '../types.js';
 import { acceptApprovalRequest } from './approval.js';
 import { getEVMTxPropertiesFromTransactionMeta } from './metrics.js';

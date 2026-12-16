@@ -1,16 +1,18 @@
-import {
+import type {
   BridgeClientId,
   ChainId,
-  getClientHeaders,
   Intent,
-  QuoteResponseV1,
+  QuoteResponseV1} from '@metamask/bridge-controller';
+import {
+  getClientHeaders,
   StatusTypes,
 } from '@metamask/bridge-controller';
 import { TransactionStatus } from '@metamask/transaction-controller';
 
 import type { FetchFunction, StatusResponse } from '../types.js';
+import type {
+  IntentStatusResponse} from './validators.js';
 import {
-  IntentStatusResponse,
   IntentOrderStatus,
   validateIntentStatusResponse,
 } from './validators.js';

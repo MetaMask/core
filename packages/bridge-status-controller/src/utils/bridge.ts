@@ -1,8 +1,5 @@
 import {
   AbortReason,
-  UnifiedSwapBridgeEventName,
-  BatchSellTradesResponse,
-  RequiredEventContextFromClient,
   getQuoteRefreshRate,
   FeatureId,
 } from '@metamask/bridge-controller';
@@ -10,10 +7,13 @@ import type {
   QuoteResponseV1,
   GenericQuoteRequest,
   QuoteMetadata,
-} from '@metamask/bridge-controller';
 
-import { BridgeStatusControllerMessenger, Operation } from '../types.js';
-import type { BridgeHistoryItem } from '../types.js';
+  UnifiedSwapBridgeEventName,
+  BatchSellTradesResponse,
+  RequiredEventContextFromClient} from '@metamask/bridge-controller';
+
+import { Operation } from '../types.js';
+import type { BridgeHistoryItem , BridgeStatusControllerMessenger} from '../types.js';
 
 export const stopPollingForQuotes = (
   messenger: BridgeStatusControllerMessenger,

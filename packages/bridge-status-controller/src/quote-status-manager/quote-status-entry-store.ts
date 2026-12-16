@@ -1,6 +1,6 @@
 import { QuoteStatusState } from './constants.js';
 import { QuoteStatusStateFsm } from './quote-status-state-fsm.js';
-import {
+import type {
   QuoteStatusEntryStoreOptions,
   QuoteStatusPersistEntry,
   QuoteStatusRuntimeEntry,

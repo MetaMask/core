@@ -2,21 +2,22 @@ import {
   BatchSellTransactionType,
   getNativeAssetForChainId,
   MetaMetricsSwapsEventSource,
-  BatchSellTradesResponse,
-  Quote,
   StatusTypes,
-  TxData,
   FeatureId,
 } from '@metamask/bridge-controller';
-import type { QuoteResponseV1 } from '@metamask/bridge-controller';
+import type { QuoteResponseV1 ,
+  BatchSellTradesResponse,
+  Quote,
+  TxData} from '@metamask/bridge-controller';
 import { toHex } from '@metamask/controller-utils';
+import type {
+  TransactionMeta} from '@metamask/transaction-controller';
 import {
-  TransactionMeta,
   TransactionStatus,
   TransactionType,
 } from '@metamask/transaction-controller';
 
-import { BridgeHistoryItem } from '../src/index.js';
+import type { BridgeHistoryItem } from '../src/index.js';
 
 export const mockBatchSellErc20Erc20: QuoteResponseV1<TxData, TxData>[] = [
   {

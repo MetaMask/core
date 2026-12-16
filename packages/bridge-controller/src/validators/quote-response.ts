@@ -1,20 +1,22 @@
+import type {
+  Infer,
+  Describe,
+  AnyStruct} from '@metamask/superstruct';
 import {
   assert,
-  Infer,
   number,
   optional,
   string,
   type,
   union,
   intersection,
-  Describe,
   nullable,
   enums,
-  literal,
-  AnyStruct,
+  literal
 } from '@metamask/superstruct';
+import type {
+  CaipChainId} from '@metamask/utils';
 import {
-  CaipChainId,
   CaipChainIdStruct,
   KnownCaipNamespace,
   parseCaipAssetType,
@@ -24,16 +26,17 @@ import {
 import { FeatureId } from './feature-flags.js';
 import { FloatStringSchema } from './number.js';
 import { QuoteSchemaV2 } from './quote.js';
-import {
+import type {
   BitcoinTradeData,
-  BitcoinTradeDataSchema,
   StellarTradeData,
-  StellarTradeDataSchema,
   TronTradeData,
-  TronTradeDataSchema,
   TxData,
+  XrplTradeData} from './trade.js';
+import {
+  BitcoinTradeDataSchema,
+  StellarTradeDataSchema,
+  TronTradeDataSchema,
   TxDataSchema,
-  XrplTradeData,
   XrplTradeDataSchema,
 } from './trade.js';
 

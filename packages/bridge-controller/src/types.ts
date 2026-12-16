@@ -5,6 +5,7 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceRequest } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type {
@@ -20,13 +21,12 @@ import type {
   CaipAssetId,
   CaipAssetType,
   CaipChainId,
-  Hex,
 } from '@metamask/utils';
 
 import type { BridgeControllerMethodActions } from './bridge-controller-method-action-types.js';
 import type { BridgeController } from './bridge-controller.js';
 import type { BRIDGE_CONTROLLER_NAME } from './constants/bridge.js';
-import { TraceFeatureTag } from './constants/traces.js';
+import type { TraceFeatureTag } from './constants/traces.js';
 import type { TraceOperation } from './constants/traces.js';
 import type { SimulatedGasFeeLimitsSchema } from './validators/batch-sell.js';
 import type { BatchSellTradesResponseSchema } from './validators/batch-sell.js';

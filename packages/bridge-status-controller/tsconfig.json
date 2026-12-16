@@ -60,6 +60,12 @@
     },
     {
       "path": "../eth-json-rpc-provider"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./test"]

@@ -44,7 +44,7 @@ import {
   withController as withControllerBase,
 } from './__fixtures__/test-utils.js';
 import type { RootMessenger } from './__fixtures__/test-utils.js';
-import { BridgeStatusController } from './bridge-status-controller.js';
+import type { BridgeStatusController } from './bridge-status-controller.js';
 import { TraceName } from './constants.js';
 import { submitDepositHandler } from './strategy/deposit-strategy.js';
 import type { SubmitStrategyParams } from './strategy/types.js';

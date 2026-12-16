@@ -1,4 +1,4 @@
-import { Web3Provider } from '@ethersproject/providers';
+import type { Web3Provider } from '@ethersproject/providers';
 import { formatChainIdToDec } from '@metamask/bridge-controller';
 import type { QuoteResponseV1, Trade } from '@metamask/bridge-controller';
 import { buildMoneyAccountDepositBatch } from '@metamask/money-account-utils';

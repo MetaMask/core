@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
+import type {
+  TxData} from '@metamask/bridge-controller';
 import {
   formatChainIdToHex,
-  isEvmTxData,
-  TxData,
+  isEvmTxData
 } from '@metamask/bridge-controller';
 import { TransactionType } from '@metamask/transaction-controller';
 
@@ -19,7 +20,8 @@ import {
   waitForTxConfirmation,
 } from '../utils/transaction.js';
 import { handleEvmApprovals } from './evm-strategy.js';
-import { SubmitStrategyParams, SubmitStepResult, SubmitStep } from './types.js';
+import type { SubmitStrategyParams, SubmitStepResult} from './types.js';
+import { SubmitStep } from './types.js';
 
 /**
  * Submits a synthetic EVM transaction to the TransactionController in order to display the intent order's

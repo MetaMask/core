@@ -1,13 +1,6 @@
 import type { StateMetadata } from '@metamask/base-controller';
 import {
-  QuoteMetadata,
-  RequiredEventContextFromClient,
-  QuoteResponseV1,
-  Trade,
   FeatureId,
-  BatchSellTradesResponse,
-  InputPrimaryDenomination,
-  QuoteResponse,
   FailurePhase,
   SwapBridgeErrorCode,
 } from '@metamask/bridge-controller';
@@ -15,7 +8,14 @@ import type {
   FailureTelemetryData,
   QuoteMetadataMigrationPhase,
   SwapTraceFunction,
-} from '@metamask/bridge-controller';
+
+  QuoteMetadata,
+  RequiredEventContextFromClient,
+  QuoteResponseV1,
+  Trade,
+  BatchSellTradesResponse,
+  InputPrimaryDenomination,
+  QuoteResponse} from '@metamask/bridge-controller';
 import {
   isNonEvmChainId,
   StatusTypes,
@@ -29,16 +29,18 @@ import {
   getAccountByAddress,
   isNativeAddress,
 } from '@metamask/bridge-controller';
+import { numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import {
   TransactionStatus,
   TransactionType,
-  TransactionController,
   generateBatchId,
 } from '@metamask/transaction-controller';
-import type { TransactionMeta } from '@metamask/transaction-controller';
-import { numberToHex, parseCaipAssetType } from '@metamask/utils';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { TransactionMeta ,
+  TransactionController} from '@metamask/transaction-controller';
+import { parseCaipAssetType } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import { IntentManager } from './bridge-status-controller.intent.js';
 import {
@@ -55,7 +57,7 @@ import {
   QUOTE_STATUS_UPDATE_ENTRY_TTL,
   QUOTE_STATUS_UPDATE_RETRY_INTERVAL_MS,
 } from './quote-status-manager/constants.js';
-import {
+import type {
   QuoteStatusGetError,
   QuoteStatusUpdateError,
 } from './quote-status-manager/errors.js';

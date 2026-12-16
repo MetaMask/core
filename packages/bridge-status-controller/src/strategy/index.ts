@@ -1,19 +1,20 @@
 /* eslint-disable @typescript-eslint/prefer-nullish-coalescing */
-import {
+import type {
   BatchSellTradesResponse,
   BitcoinTradeData,
+  StellarTradeData,
+  Trade,
+  TronTradeData,
+  TxData,
+  XrplTradeData} from '@metamask/bridge-controller';
+import {
   ChainId,
   isBitcoinTrade,
   isEvmTxData,
   isNonEvmChainId,
   isStellarTrade,
   isTronTrade,
-  isXrplTrade,
-  StellarTradeData,
-  Trade,
-  TronTradeData,
-  TxData,
-  XrplTradeData,
+  isXrplTrade
 } from '@metamask/bridge-controller';
 
 import { Operation } from '../types.js';

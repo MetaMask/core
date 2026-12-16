@@ -6,7 +6,7 @@ import type { MoneyAccountVaultConfig } from '@metamask/money-account-utils';
 import { getMoneyAccountVaultConfig } from '@metamask/money-account-utils';
 
 import { DEFAULT_MAX_PENDING_HISTORY_ITEM_AGE_MS } from '../constants.js';
-import { BridgeStatusControllerMessenger } from '../types.js';
+import type { BridgeStatusControllerMessenger } from '../types.js';
 
 export const getMaxPendingHistoryItemAgeMs = (
   messenger: BridgeStatusControllerMessenger,

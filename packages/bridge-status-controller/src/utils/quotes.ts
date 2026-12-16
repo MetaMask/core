@@ -1,13 +1,13 @@
 import {
-  QuoteResponse,
-  QuoteResponseV1,
-  QuoteMetadata,
-  Trade,
   isQuoteResponseV2,
   toQuoteMetadataV1,
   toQuoteResponseV1,
 } from '@metamask/bridge-controller';
-import type { QuoteMetadataMigrationPhase } from '@metamask/bridge-controller';
+import type { QuoteMetadataMigrationPhase ,
+  QuoteResponse,
+  QuoteResponseV1,
+  QuoteMetadata,
+  Trade} from '@metamask/bridge-controller';
 
 /**
  * Convert quote responses to V1 format and preserve metadata for consistency

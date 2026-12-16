@@ -1,6 +1,6 @@
-import { QuoteStatusFetchWithRetryOutcomeType } from './constants.js';
-import { QuoteStatusGetError } from './errors.js';
-import { QuoteStatusGetResponse } from './types.js';
+import type { QuoteStatusFetchWithRetryOutcomeType } from './constants.js';
+import type { QuoteStatusGetError } from './errors.js';
+import type { QuoteStatusGetResponse } from './types.js';
 
 /**
  * Result of a retrying quote status fetch

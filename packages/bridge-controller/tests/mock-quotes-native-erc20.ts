@@ -1,4 +1,4 @@
-import { KnownCaipNamespace } from '@metamask/utils';
+import type { KnownCaipNamespace } from '@metamask/utils';
 import { merge } from 'lodash-es';
 
 import { toQuoteResponseV2 } from '../src/coercers/quote-response-v1-to-v2.js';

@@ -7,7 +7,7 @@ import type {
   StatusTypes,
 } from '../../types.js';
 import type { FeatureId } from '../../validators/feature-flags.js';
-import { QuoteWarning } from '../quote-warnings/types.js';
+import type { QuoteWarning } from '../quote-warnings/types.js';
 import type {
   AdvancedOrderMetricsEventName,
   UnifiedSwapBridgeEventName,

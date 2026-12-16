@@ -8,7 +8,7 @@ import { getMockBridgeQuotesNativeErc20V1 } from '../../../tests/mock-quotes-nat
 import { getMockBridgeQuotesSolErc20V1 } from '../../../tests/mock-quotes-sol-erc20.js';
 import type { GenericQuoteRequest, L1GasFees } from '../../types.js';
 import { isValidQuoteRequest } from '../../validators/quote-request.js';
-import { QuoteResponseV1 } from '../../validators/quote-response-v1.js';
+import type { QuoteResponseV1 } from '../../validators/quote-response-v1.js';
 import type { Quote } from '../../validators/quote.js';
 import type { TxData } from '../../validators/trade.js';
 import { getNativeAssetForChainId, isNativeAddress } from '../bridge.js';

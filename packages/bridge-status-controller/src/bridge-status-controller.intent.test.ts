@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable vitest/no-restricted-matchers */
+import type {
+  QuoteResponse as QuoteResponseV1} from '@metamask/bridge-controller';
 import {
   BridgeClientId,
   UnifiedSwapBridgeEventName,
   StatusTypes,
-  QuoteResponse as QuoteResponseV1,
   getNativeAssetForChainId,
   validateQuoteResponseV1,
   MetaMetricsSwapsEventSource,

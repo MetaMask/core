@@ -14,9 +14,7 @@ import {
   formatAddressToAssetId,
   MetricsActionType,
   MetricsSwapType,
-  MetaMetricsSwapsEventSource,
   FeatureId,
-  UnifiedSwapBridgeEventName,
   FailurePhase,
   SwapBridgeErrorCode,
   MoneyAccountAction,
@@ -34,13 +32,16 @@ import type {
   RequiredEventContextFromClient,
   HashPresenceProperties,
   FailureTelemetryProperties,
-} from '@metamask/bridge-controller';
+
+  MetaMetricsSwapsEventSource,
+  UnifiedSwapBridgeEventName} from '@metamask/bridge-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   TransactionStatus,
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { Operation } from '../types.js';

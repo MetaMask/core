@@ -6,12 +6,13 @@ import {
   getAccountByAddress,
 } from '@metamask/bridge-controller';
 import type { TxData } from '@metamask/bridge-controller';
+import type {
+  TransactionMeta} from '@metamask/transaction-controller';
 import {
-  TransactionMeta,
   TransactionType,
 } from '@metamask/transaction-controller';
 
-import { BridgeStatusControllerMessenger } from '../types.js';
+import type { BridgeStatusControllerMessenger } from '../types.js';
 import { getHistoryOverridesFromTxMeta } from '../utils/history.js';
 import { getNetworkClientIdByChainId } from '../utils/network.js';
 import { getApprovalTraceParams } from '../utils/trace.js';

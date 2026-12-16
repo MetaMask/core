@@ -2,9 +2,9 @@ import { getAddress } from '@ethersproject/address';
 import type { BigNumber } from '@ethersproject/bignumber';
 import { Contract } from '@ethersproject/contracts';
 import { Web3Provider } from '@ethersproject/providers';
+import type { Hex } from '@metamask/byte-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import type { Provider } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 
 import { isNativeAddress } from './bridge.js';
 

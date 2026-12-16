@@ -32,8 +32,8 @@ import {
   selectBatchSellQuotes,
   selectBatchSellTrades,
 } from './selectors.js';
-import { SortOrder, RequestStatus, ChainId, NonEvmFees } from './types.js';
-import type { DeepPartial } from './types.js';
+import { SortOrder, RequestStatus, ChainId } from './types.js';
+import type { DeepPartial , NonEvmFees } from './types.js';
 import { getNativeAssetForChainId, isNativeAddress } from './utils/bridge.js';
 import {
   formatAddressToAssetId,
