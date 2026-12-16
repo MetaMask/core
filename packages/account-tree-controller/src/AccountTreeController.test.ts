@@ -46,6 +46,7 @@ import {
 import type { BackupAndSyncAnalyticsEventPayload } from './backup-and-sync/analytics/index.js';
 import { BackupAndSyncService } from './backup-and-sync/service/index.js';
 import { isAccountGroupNameUnique } from './group.js';
+import * as logger from './logger.js';
 import { getAccountWalletNameFromKeyringType } from './rules/keyring.js';
 import { makeLocalMnemonicWallet } from './state/tests/helpers.js';
 import type { AccountTreeControllerState } from './types.js';
@@ -838,6 +839,21 @@ describe('AccountTreeController', () => {
   });
 
   describe('ensureReady', () => {
+    it('logs initialization only when building and logs explicit refreshes separately', async () => {
+      const { controller } = setup();
+      using log = vi.spyOn(logger, 'projectLogger');
+
+      await controller.ensureReady();
+      expect(log).toHaveBeenNthCalledWith(1, 'Initializing...');
+
+      log.mockClear();
+      await controller.ensureReady();
+      expect(log).not.toHaveBeenCalled();
+
+      await controller.refresh();
+      expect(log).toHaveBeenNthCalledWith(1, 'Refreshing...');
+    });
+
     it('groups accounts by entropy source, then snapId, then wallet type', async () => {
       const { controller, messenger } = setup({
         accounts: [

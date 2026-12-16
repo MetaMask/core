@@ -375,7 +375,8 @@ export class AccountTreeController extends BaseController<
    */
   async ensureReady(): Promise<void> {
     if (!this.#initialized) {
-      await this.refresh();
+      log('Initializing...');
+      this.#refresh();
     }
   }
 
@@ -386,8 +387,15 @@ export class AccountTreeController extends BaseController<
    * or exposing an intermediate empty tree. Emits `initialized` on completion.
    */
   async refresh(): Promise<void> {
+    log('Refreshing...');
+    this.#refresh();
+  }
+
+  /**
+   * Rebuilds the live tree for both initialization and forced refresh.
+   */
+  #refresh(): void {
     this.#initialized = false;
-    log('Initializing...');
 
     const wallets: AccountTreeControllerState['accountTree']['wallets'] = {};
 
