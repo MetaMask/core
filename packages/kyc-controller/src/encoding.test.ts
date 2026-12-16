@@ -1,4 +1,4 @@
-import { areUint8ArraysEqual } from '@metamask/utils';
+import { areUint8ArraysEqual } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import { base64UrlToBytes, toBase64Url } from './encoding.js';

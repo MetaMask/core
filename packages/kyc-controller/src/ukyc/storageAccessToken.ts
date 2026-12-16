@@ -1,5 +1,5 @@
+import { stringToBytes } from '@metamask/byte-utils';
 import { sign } from '@metamask/cryptography/ed25519';
-import { stringToBytes } from '@metamask/utils';
 
 import { toBase64Url } from '../encoding.js';
 import {

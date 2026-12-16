@@ -1,4 +1,4 @@
-import { base64ToBytes } from '@metamask/utils';
+import { base64ToBytes } from '@metamask/byte-utils';
 import { ed25519 } from '@noble/curves/ed25519';
 import { describe, expect, it, beforeAll } from 'vitest';
 
