@@ -1,5 +1,6 @@
+import { stringToBytes } from '@metamask/byte-utils';
+import { wrapError } from '@metamask/error-utils';
 import type { Messenger } from '@metamask/messenger';
-import { stringToBytes, wrapError } from '@metamask/utils';
 
 import { generateKeyPair } from '../crypto.js';
 import { toBase64Url } from '../encoding.js';
