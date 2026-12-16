@@ -35,6 +35,62 @@ export {
   getValueOfUnit,
   unitMap,
 } from './unitsConversion.js';
+export type { EthereumUnit } from './unitsConversion.js';
+// Signed-hex variants (lenient, accept a `-0x` prefix) live in ./bigint.js.
+export {
+  addHexPrefix,
+  balanceToFiatNumber,
+  bigIntAbs,
+  calculateEthFeeForMultiLayer,
+  conversionUtil,
+  convertDecimalToPercentage,
+  dotAndCommaDecimalFormatter,
+  fastSplit,
+  fiatNumberToTokenMinimalUnit,
+  fiatNumberToWei,
+  formatAmountWithThreshold,
+  formatValueToMatchTokenDecimals,
+  fromTokenMinimalUnit,
+  fromTokenMinimalUnitString,
+  handleWeiNumber,
+  isBigInt,
+  isDecimal,
+  isNumber,
+  isNumberScientificNotationWhenString,
+  isNumberValue,
+  isPrefixedFormattedHexString,
+  isZeroValue,
+  limitToMaximumDecimalPlaces,
+  localizeLargeNumber,
+  MINIMUM_DISPLAY_THRESHOLD,
+  normalizeToDotDecimal,
+  regex,
+  renderFromTokenMinimalUnit,
+  renderFromWei,
+  renderNumber,
+  renderSmallNumber,
+  renderToGwei,
+  renderWei,
+  safeBigIntToHex,
+  safeNumberToBigInt,
+  signedBigIntToHex,
+  signedHexToBigInt,
+  toBigInt,
+  toBigNumber,
+  toDecimalString,
+  toGwei,
+  toHexadecimal,
+  toTokenMinimalUnit,
+  weiToFiatNumber,
+} from './bigint.js';
+export type { Decimal } from './decimal.js';
+export {
+  addDecimal,
+  formatDecimal,
+  parseDecimal,
+  setDecimalPlaces,
+  shiftDecimal,
+} from './decimal.js';
 
 // Re-exports for backwards compatibility.
 export type { Bytes, Hex } from '@metamask/byte-utils';

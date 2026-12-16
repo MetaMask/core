@@ -14,6 +14,7 @@ import type {
   TransactionMeta,
 } from '@metamask/transaction-controller';
 import {
+  fromTokenMinimalUnit,
   isStrictHexString,
   isCaipChainId,
   KnownCaipNamespace,
@@ -23,7 +24,6 @@ import {
   toCaipChainId,
 } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
-import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 import type { AssetsControllerMessenger } from '../AssetsController.js';
 import { projectLogger, createModuleLogger } from '../logger.js';
@@ -360,14 +360,12 @@ export class RpcDataSource extends AbstractDataSource<
       return '0';
     }
 
-    const rawAmount = new BigNumberJS(rawBalance);
-    if (!rawAmount.isFinite()) {
+    try {
+      return fromTokenMinimalUnit(rawBalance, Math.trunc(decimals), false);
+    } catch {
       log('Invalid raw balance — defaulting to "0"', { rawBalance, decimals });
       return '0';
     }
-
-    const divisor = new BigNumberJS(10).pow(decimals);
-    return rawAmount.dividedBy(divisor).toFixed();
   }
 
   /**

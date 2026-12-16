@@ -37,6 +37,14 @@ describe('parsing utilities', () => {
       expect(weiToHumanReadable(1500000000000000000n, 18)).toBe('1.5');
       expect(weiToHumanReadable(0n, 18)).toBe('0');
     });
+
+    it('keeps trailing zeros of whole numbers at 0 decimals', () => {
+      expect(weiToHumanReadable('100', 0)).toBe('100');
+    });
+
+    it('returns "0" for a value that is not a number', () => {
+      expect(weiToHumanReadable('abc', 18)).toBe('0');
+    });
   });
 
   describe('chainIdToHex', () => {
