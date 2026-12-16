@@ -92,7 +92,7 @@
   "devDependencies": {
     "@babel/runtime": "^7.29.7",
     "@ethersproject/abi": "^5.8.0",
-    "@metamask/account-api": "^2.2.1",
+    "@metamask/account-api": "^2.2.2",
     "@metamask/auto-changelog": "^7.1.0",
     "@metamask/eth-block-tracker": "^16.1.0",
     "@metamask/eth-json-rpc-provider": "^7.1.0",
