@@ -1,5 +1,6 @@
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
-import { hasProperty, type CaipAccountId } from '@metamask/utils';
+import { hasProperty } from '@metamask/utils';
+import type { CaipAccountId } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';
@@ -842,7 +843,7 @@ describe('CAIP-25 eth_accounts adapters', () => {
         'AccountTreeController:getAccountGroupObject',
         vi.fn((groupId: string) => {
           const lastSelected = lastSelectedByAddress[groupId];
-          return !lastSelected ? undefined : { metadata: { lastSelected } };
+          return lastSelected ? { metadata: { lastSelected } } : undefined;
         }) as never,
       );
       return messenger;
