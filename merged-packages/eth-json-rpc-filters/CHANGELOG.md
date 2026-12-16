@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Drop CommonJS support ([#235](https://github.com/MetaMask/eth-json-rpc-filters/pull/235))
   - This package is now ESM-only, but can still be used in CommonJS projects via `require(esm)` in Node.js 22 and later. With `require`, the function is on `.default` or the named export.
 
+### Fixed
+
+- Subscribe to the block tracker only once when filters are installed at the same time, so that filters no longer return duplicate results and `destroy` removes every listener ([#249](https://github.com/MetaMask/eth-json-rpc-filters/pull/249))
+
 ## [9.0.0]
 
 ### Changed

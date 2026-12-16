@@ -194,10 +194,13 @@ export function createEthFilterMiddleware({
   async function installFilter<Filter extends AnyFilter>(
     filter: Filter,
   ): Promise<InstalledFilter<Filter>> {
-    const prevFilterCount = Object.keys(filters).length;
     // install filter
     const currentBlock = await blockTracker.getLatestBlock();
     await filter.initialize({ currentBlock });
+    // The count is read after the filter is initialized, with nothing awaited
+    // before the filter is added, so that concurrent installations do not both
+    // see no filters and subscribe to the block tracker twice.
+    const prevFilterCount = Object.keys(filters).length;
     filterIndex += 1;
     const installedFilter = Object.assign(filter, {
       id: filterIndex,
