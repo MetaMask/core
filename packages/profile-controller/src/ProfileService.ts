@@ -20,7 +20,7 @@ import {
   type as structType,
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { CaipAccountIdStruct, Duration, inMilliseconds } from '@metamask/utils';
 
 import { readProfileApiError } from './errors/parseErrorResponse.js';
