@@ -2,10 +2,22 @@
   "name": "@metamask/eth-json-rpc-filters",
   "version": "9.0.0",
   "description": "[json-rpc-engine](https://github.com/MetaMask/json-rpc-engine) middleware implementing ethereum filter methods. Backed by an [eth-block-tracker](https://github.com/MetaMask/eth-block-tracker) and web3 provider interface (`web3.currentProvider`).",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "homepage": "https://github.com/MetaMask/eth-json-rpc-filters#readme",
+  "bugs": {
+    "url": "https://github.com/MetaMask/eth-json-rpc-filters/issues"
+  },
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MetaMask/eth-json-rpc-filters.git"
+  },
+  "files": [
+    "dist/"
+  ],
   "type": "module",
   "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -13,8 +25,9 @@
     },
     "./package.json": "./package.json"
   },
-  "engines": {
-    "node": "^22.14.0 || ^24 || ^26"
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
@@ -22,7 +35,9 @@
     "build:docs": "typedoc",
     "build:only-clean": "rimraf './dist' './tsconfig.build.tsbuildinfo'",
     "changelog:validate": "auto-changelog validate",
-    "lint": "yarn lint:tsc",
+    "lint": "yarn lint:tsc && yarn lint:misc --check",
+    "lint:fix": "yarn lint:misc --write",
+    "lint:misc": "oxfmt --ignore-path .gitignore",
     "lint:tsc": "tsc --noEmit",
     "prepack": "yarn build:clean",
     "setup": "yarn install",
@@ -32,10 +47,6 @@
     "test:verbose": "vitest --reporter=verbose",
     "test:watch": "vitest --watch"
   },
-  "license": "ISC",
-  "files": [
-    "dist/"
-  ],
   "dependencies": {
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/eth-block-tracker": "^16.1.0",
@@ -55,24 +66,17 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.1.2",
     "ganache": "^7.9.2",
+    "oxfmt": "^0.72.0",
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/MetaMask/eth-json-rpc-filters.git"
+  "engines": {
+    "node": "^22.14.0 || ^24 || ^26"
   },
-  "bugs": {
-    "url": "https://github.com/MetaMask/eth-json-rpc-filters/issues"
-  },
-  "homepage": "https://github.com/MetaMask/eth-json-rpc-filters#readme",
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
+  "packageManager": "yarn@4.17.1+sha256.471ffb15e0523663865bbf46a69e7d157ecf532412eb436c48dfab6e3f2abe88",
   "lavamoat": {
     "allowScripts": {
       "@lavamoat/preinstall-always-fail": false,
@@ -88,6 +92,5 @@
       "ganache>leveldown": false,
       "ganache>utf-8-validate": false
     }
-  },
-  "packageManager": "yarn@4.17.1+sha256.471ffb15e0523663865bbf46a69e7d157ecf532412eb436c48dfab6e3f2abe88"
+  }
 }

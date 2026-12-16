@@ -1,5 +1,4 @@
 import EthQuery from '@metamask/eth-query';
-import type { FilterProvider } from './types.js';
 
 import { BaseFilterWithHistory } from './base-filter-history.js';
 import type { FilterUpdate } from './base-filter.js';
@@ -9,6 +8,7 @@ import {
   incrementHexInt,
   minBlockRef,
 } from './hexUtils.js';
+import type { FilterProvider } from './types.js';
 
 export type Log = {
   address?: string;
@@ -160,10 +160,12 @@ export class LogFilter extends BaseFilterWithHistory<Log> {
         return true;
       }
       // check each possible matching topic
-      return subtopicsToMatch
-        // Type assertion: the wild card was handled above, so no topic is `null`.
-        .map((topic) => (topic as string).toLowerCase())
-        .includes(logTopic);
+      return (
+        subtopicsToMatch
+          // Type assertion: the wild card was handled above, so no topic is `null`.
+          .map((topic) => (topic as string).toLowerCase())
+          .includes(logTopic)
+      );
     });
   }
 }

@@ -1,5 +1,4 @@
 import type { BlockTracker } from '@metamask/eth-block-tracker';
-import type { FilterProvider } from './types.js';
 import {
   createAsyncMiddleware,
   createScaffoldMiddleware,
@@ -14,12 +13,13 @@ import type {
 } from '@metamask/utils';
 
 import type { FilterUpdate } from './base-filter.js';
+import { createEthFilterMiddleware } from './filterManager.js';
+import type { InstalledFilter } from './filterManager.js';
 import { getBlocksForRange } from './getBlocksForRange.js';
 import type { Block } from './getBlocksForRange.js';
 import { incrementHexInt, unsafeRandomBytes } from './hexUtils.js';
-import { createEthFilterMiddleware } from './filterManager.js';
-import type { InstalledFilter } from './filterManager.js';
 import type { LogFilterParams } from './log-filter.js';
+import type { FilterProvider } from './types.js';
 
 type Subscription = {
   type: string;
@@ -70,7 +70,9 @@ export function createSubscriptionMiddleware({
     res: PendingJsonRpcResponse,
   ): Promise<void> {
     if (isDestroyed) {
-      throw new Error('SubscriptionManager - attempting to use after destroying');
+      throw new Error(
+        'SubscriptionManager - attempting to use after destroying',
+      );
     }
 
     // Type assertion: the params are typed as `JsonRpcParams`, but are read by
@@ -155,7 +157,9 @@ export function createSubscriptionMiddleware({
     res: PendingJsonRpcResponse,
   ): Promise<void> {
     if (isDestroyed) {
-      throw new Error('SubscriptionManager - attempting to use after destroying');
+      throw new Error(
+        'SubscriptionManager - attempting to use after destroying',
+      );
     }
 
     // Type assertion: the params are typed as `JsonRpcParams`, but are read by

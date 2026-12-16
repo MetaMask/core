@@ -1,11 +1,10 @@
 import type { Hex } from '@metamask/byte-utils';
 
-import type { FilterProvider } from './types.js';
-
 import { BaseFilter } from './base-filter.js';
 import type { FilterUpdate } from './base-filter.js';
 import { getBlocksForRange } from './getBlocksForRange.js';
 import { incrementHexInt } from './hexUtils.js';
+import type { FilterProvider } from './types.js';
 
 export class TxFilter extends BaseFilter<Hex> {
   readonly type = 'tx';

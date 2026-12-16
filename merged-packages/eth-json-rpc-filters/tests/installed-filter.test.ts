@@ -18,8 +18,9 @@ function createMiddleware(): ReturnType<typeof createEthFilterMiddleware> {
   } as unknown as BlockTracker;
   const provider = {
     request: vi.fn(async () => null),
-    sendAsync: vi.fn((_payload: unknown, callback: (...args: unknown[]) => void) =>
-      callback(null, { result: [] }),
+    sendAsync: vi.fn(
+      (_payload: unknown, callback: (...args: unknown[]) => void) =>
+        callback(null, { result: [] }),
     ),
   } as unknown as FilterProvider;
   return createEthFilterMiddleware({ blockTracker, provider });

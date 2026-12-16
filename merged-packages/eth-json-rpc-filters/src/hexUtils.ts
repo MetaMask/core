@@ -29,7 +29,10 @@ export function bnToHex(bn: { toString(radix: number): string }): Hex {
 }
 
 export function blockRefIsNumber(blockRef?: string | null): boolean {
-  return Boolean(blockRef) && !['earliest', 'latest', 'pending'].includes(blockRef as string);
+  return (
+    Boolean(blockRef) &&
+    !['earliest', 'latest', 'pending'].includes(blockRef as string)
+  );
 }
 
 export function hexToInt(hexString: string): number;
@@ -60,7 +63,9 @@ export function incrementHexInt(
 
 export function intToHex(int: number): Hex;
 export function intToHex(int: null | undefined): null | undefined;
-export function intToHex(int: number | null | undefined): Hex | null | undefined {
+export function intToHex(
+  int: number | null | undefined,
+): Hex | null | undefined {
   if (int === undefined || int === null) {
     return int;
   }

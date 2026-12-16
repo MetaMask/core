@@ -1,5 +1,4 @@
 import type { BlockTracker } from '@metamask/eth-block-tracker';
-import type { FilterProvider } from './types.js';
 import {
   createAsyncMiddleware,
   createScaffoldMiddleware,
@@ -14,6 +13,7 @@ import { hexToInt, intToHex } from './hexUtils.js';
 import { LogFilter } from './log-filter.js';
 import type { LogFilterParams } from './log-filter.js';
 import { TxFilter } from './tx-filter.js';
+import type { FilterProvider } from './types.js';
 
 /**
  * A filter that has been installed by the middleware, which assigns it an ID.
@@ -24,7 +24,9 @@ export type InstalledFilter<Filter extends BaseFilter = BaseFilter> = Filter & {
 };
 
 export type EthFilterMiddleware = JsonRpcMiddleware<JsonRpcParams, Json> & {
-  newLogFilter: (params?: LogFilterParams) => Promise<InstalledFilter<LogFilter>>;
+  newLogFilter: (
+    params?: LogFilterParams,
+  ) => Promise<InstalledFilter<LogFilter>>;
   newBlockFilter: () => Promise<InstalledFilter<BlockFilter>>;
   newPendingTransactionFilter: () => Promise<InstalledFilter<TxFilter>>;
   uninstallFilter: (filterIndexHex: string) => Promise<boolean>;
@@ -66,9 +68,7 @@ export function createEthFilterMiddleware({
   const middleware = createScaffoldMiddleware({
     // install filters
     eth_newFilter: waitForFree(toFilterCreationMiddleware(newLogFilter)),
-    eth_newBlockFilter: waitForFree(
-      toFilterCreationMiddleware(newBlockFilter),
-    ),
+    eth_newBlockFilter: waitForFree(toFilterCreationMiddleware(newBlockFilter)),
     eth_newPendingTransactionFilter: waitForFree(
       toFilterCreationMiddleware(newPendingTransactionFilter),
     ),
