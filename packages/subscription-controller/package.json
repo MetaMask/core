@@ -66,7 +66,7 @@
     "@metamask/messenger": "^3.0.0",
     "@metamask/money-account-balance-service": "^3.2.4",
     "@metamask/money-account-upgrade-controller": "^8.0.0",
-    "@metamask/money-account-utils": "^2.3.0",
+    "@metamask/money-account-utils": "^2.4.0",
     "@metamask/polling-controller": "^17.1.0",
     "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
