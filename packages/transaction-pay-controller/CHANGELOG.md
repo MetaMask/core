@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [35.1.3]
 
+### Changed
+
+- Bump `@metamask/ramps-controller` from `^32.0.0` to `^33.0.0` ([#12226](https://github.com/MetaMask/core/pull/12226))
+
 ## [35.1.2]
 
 ### Changed
