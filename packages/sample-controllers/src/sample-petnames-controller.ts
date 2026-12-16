@@ -4,9 +4,9 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { isSafeDynamicKey } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 
 import type { SamplePetnamesControllerMethodActions } from './sample-petnames-controller-method-action-types.js';
 

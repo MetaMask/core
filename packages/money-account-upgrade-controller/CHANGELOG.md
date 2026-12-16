@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `add0x`, `bytesToHex`, `hasProperty`, `Hex`, `hexToBigInt`, `hexToNumber`, `isStrictHexString`, `remove0x` and `stringToBytes` from them ([#12168](https://github.com/MetaMask/core/pull/12168))
 - Bump `@metamask/delegation-deployments` from `^1.4.0` to `^2.1.0` ([#12073](https://github.com/MetaMask/core/pull/12073))
 - Bump `@metamask/delegation-controller` from `^4.0.0` to `^4.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 
 ## [8.0.0]
 

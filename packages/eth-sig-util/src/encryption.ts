@@ -10,8 +10,8 @@ import {
   bytesToString,
   stringToBytes,
 } from '@metamask/utils';
-import { hsalsa, xsalsa20poly1305 } from '@noble/ciphers/salsa';
-import { u8, u32 } from '@noble/ciphers/utils';
+import { hsalsa, xsalsa20poly1305 } from '@noble/ciphers/salsa.js';
+import { u8, u32 } from '@noble/ciphers/utils.js';
 
 import { isNullish } from './utils.js';
 

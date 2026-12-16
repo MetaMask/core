@@ -7,10 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.9]
+
 ### Changed
 
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
-- Bump `@metamask/perps-controller` from `^29.0.0` to `^29.1.0` ([#12143](https://github.com/MetaMask/core/pull/12143))
+- Bump `@metamask/perps-controller` from `^29.0.0` to `^30.0.0` ([#12143](https://github.com/MetaMask/core/pull/12143), [#12145](https://github.com/MetaMask/core/pull/12145), [#12196](https://github.com/MetaMask/core/pull/12196))
 
 ## [2.0.8]
 
@@ -107,7 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/network-controller` from `^37.1.0` to `^37.1.1` ([#10982](https://github.com/MetaMask/core/pull/10982))
 - Bump `@metamask/perps-controller` from `^20.1.0` to `^21.0.0` ([#10988](https://github.com/MetaMask/core/pull/10988))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.8...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.9...HEAD
+[2.0.9]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.8...@metamask/transaction-pay-middleware@2.0.9
 [2.0.8]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.7...@metamask/transaction-pay-middleware@2.0.8
 [2.0.7]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.6...@metamask/transaction-pay-middleware@2.0.7
 [2.0.6]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.5...@metamask/transaction-pay-middleware@2.0.6

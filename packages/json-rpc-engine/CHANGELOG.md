@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Allow omitting `hooks` in `createMethodMiddleware` when no handler(s) require hooks ([#12151](https://github.com/MetaMask/core/pull/12151))
+
 ## [11.1.0]
 
 ### Added

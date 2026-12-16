@@ -11,7 +11,7 @@ import {
 } from '@metamask/seedless-onboarding-controller';
 import type { SeedlessOnboardingControllerState } from '@metamask/seedless-onboarding-controller';
 import { bytesToHex, isObject, remove0x, stringToBytes } from '@metamask/utils';
-import { sha256 } from '@noble/hashes/sha2';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 import { fromBase64Url } from './crypto.js';
 import { MfaRecoveryError } from './errors.js';

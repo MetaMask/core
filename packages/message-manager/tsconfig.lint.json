@@ -15,10 +15,13 @@
       "path": "../controller-utils/tsconfig.lint.json"
     },
     {
-      "path": "../utils/tsconfig.lint.json"
+      "path": "../eth-sig-util/tsconfig.lint.json"
     },
     {
-      "path": "../eth-sig-util/tsconfig.lint.json"
+      "path": "../byte-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../type-utils/tsconfig.lint.json"
     }
   ]
 }

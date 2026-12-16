@@ -1,7 +1,7 @@
 import type { MockAnyNamespace } from '@metamask/messenger';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import { number, object, string, Struct } from '@metamask/superstruct';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import type { Draft, Patch } from 'immer';
 import { describe, expect, it, vi } from 'vitest';
 

@@ -9,7 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- **BREAKING:** The `wallet_createSession`, `wallet_getSession`, `wallet_invokeMethod` and `wallet_revokeSession` handlers now call controller and service actions through a `Messenger` instead of hooks ([#11888](https://github.com/MetaMask/core/pull/11888))
+  - The following hooks are no longer used and should be removed from `createMethodMiddleware`: `getCaveatForOrigin`, `findNetworkClientIdByChainId`, `getSelectedNetworkClientId`, `getNonEvmSupportedMethods`, `isNonEvmScopeSupported`, `getNonEvmAccountAddresses`, `handleNonEvmRequestForOrigin`, `listAccounts`, `requestPermissionsForOrigin`, `revokePermissionForOrigin`, `sortAccountIdsByLastSelected`, `trackSessionCreatedEvent` and `updateCaveat`.
+  - The messenger must allow access to the following actions: `AccountTreeController:getAccountContextByAddress`, `AccountTreeController:getAccountGroupObject`, `AccountsController:listAccounts`, `AnalyticsController:trackEvent`, `NetworkController:findNetworkClientIdByChainId`, `NetworkController:getNetworkConfigurationByChainId`, `NetworkController:getState`, `PermissionController:getCaveat`, `PermissionController:requestPermissions`, `PermissionController:revokePermission`, `PermissionController:updateCaveat`, `MultichainRoutingService:getSupportedAccounts`, `MultichainRoutingService:getSupportedMethods`, `MultichainRoutingService:handleRequest` and `MultichainRoutingService:isSupportedScope`.
+  - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+### Fixed
+
+- List `@metamask/eth-json-rpc-filters` as a dependency instead of a dev dependency, since `MultichainSubscriptionManager` imports it at runtime ([#12199](https://github.com/MetaMask/core/pull/12199))
 
 ## [5.2.0]
 

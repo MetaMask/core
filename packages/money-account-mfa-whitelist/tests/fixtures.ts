@@ -1,3 +1,5 @@
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { DelegationController } from '@metamask/delegation-controller';
 import type { DelegationControllerMessenger } from '@metamask/delegation-controller';
 import {
@@ -22,8 +24,6 @@ import type {
 } from '@metamask/messenger';
 import { TELLER_ABI } from '@metamask/money-account-utils';
 import { generateEIP7702BatchTransaction } from '@metamask/transaction-controller';
-import { bytesToHex, stringToBytes } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import {
   Interface,
   TypedDataEncoder,
