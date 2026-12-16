@@ -6657,6 +6657,343 @@ describe('RampsController', () => {
         },
       );
     });
+
+    const ethNativeToken: RampsToken = {
+      assetId: 'eip155:1/slip44:60',
+      chainId: 'eip155:1',
+      name: 'Ethereum',
+      symbol: 'ETH',
+      decimals: 18,
+      iconUrl: 'https://example.com/eth.png',
+      tokenSupported: true,
+    };
+
+    const polNativeToken: RampsToken = {
+      assetId: 'eip155:137/slip44:966',
+      chainId: 'eip155:137',
+      name: 'Polygon',
+      symbol: 'POL',
+      decimals: 18,
+      iconUrl: 'https://example.com/pol.png',
+      tokenSupported: true,
+    };
+
+    const nativeTokensResponse: TokensResponse = {
+      topTokens: [ethNativeToken],
+      allTokens: [ethNativeToken, polNativeToken],
+    };
+
+    it('resolves a native slip44 placeholder to the catalog native token', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(nativeTokensResponse, null),
+            },
+          },
+        },
+        async ({ controller, rootMessenger }) => {
+          rootMessenger.call(
+            'RampsController:setSelectedToken',
+            'eip155:1/slip44:.',
+          );
+
+          expect(controller.state.tokens.selected).toStrictEqual(
+            ethNativeToken,
+          );
+        },
+      );
+    });
+
+    it('resolves the native placeholder per chain to the matching catalog token', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(nativeTokensResponse, null),
+            },
+          },
+        },
+        async ({ controller, rootMessenger }) => {
+          rootMessenger.call(
+            'RampsController:setSelectedToken',
+            'eip155:137/slip44:.',
+          );
+
+          expect(controller.state.tokens.selected).toStrictEqual(
+            polNativeToken,
+          );
+        },
+      );
+    });
+
+    it('throws a malformed-asset-id error for a structurally invalid id', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(mockTokensResponse, null),
+            },
+          },
+        },
+        async ({ rootMessenger }) => {
+          expect(() =>
+            rootMessenger.call(
+              'RampsController:setSelectedToken',
+              'not-a-caip-asset-id',
+            ),
+          ).toThrow(
+            'Malformed asset ID "not-a-caip-asset-id". Expected a CAIP-19 asset type.',
+          );
+        },
+      );
+    });
+
+    it('rejects a malformed id before the region and tokens checks', async () => {
+      // No region set and no tokens loaded: the malformed-id check must still
+      // win, proving it runs before those checks and never reaches the
+      // native-branch parse with an invalid id.
+      await withController(async ({ rootMessenger }) => {
+        expect(() =>
+          rootMessenger.call(
+            'RampsController:setSelectedToken',
+            'eip155:1/erc20',
+          ),
+        ).toThrow(
+          'Malformed asset ID "eip155:1/erc20". Expected a CAIP-19 asset type.',
+        );
+      });
+    });
+
+    it('accepts the native slip44 placeholder as a valid CAIP-19 id', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(nativeTokensResponse, null),
+            },
+          },
+        },
+        async ({ controller, rootMessenger }) => {
+          // The `.` placeholder passes CAIP-19 validation, so it is resolved
+          // rather than rejected as malformed.
+          expect(() =>
+            rootMessenger.call(
+              'RampsController:setSelectedToken',
+              'eip155:1/slip44:.',
+            ),
+          ).not.toThrow();
+          expect(controller.state.tokens.selected).toStrictEqual(
+            ethNativeToken,
+          );
+        },
+      );
+    });
+  });
+
+  describe('getCanonicalAssetId', () => {
+    const usdcToken: RampsToken = {
+      assetId: 'eip155:1/erc20:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      chainId: 'eip155:1',
+      name: 'USD Coin',
+      symbol: 'USDC',
+      decimals: 6,
+      iconUrl: 'https://example.com/usdc.png',
+      tokenSupported: true,
+    };
+
+    const ethNativeToken: RampsToken = {
+      assetId: 'eip155:1/slip44:60',
+      chainId: 'eip155:1',
+      name: 'Ethereum',
+      symbol: 'ETH',
+      decimals: 18,
+      iconUrl: 'https://example.com/eth.png',
+      tokenSupported: true,
+    };
+
+    const polNativeToken: RampsToken = {
+      assetId: 'eip155:137/slip44:966',
+      chainId: 'eip155:137',
+      name: 'Polygon',
+      symbol: 'POL',
+      decimals: 18,
+      iconUrl: 'https://example.com/pol.png',
+      tokenSupported: true,
+    };
+
+    const solanaToken: RampsToken = {
+      assetId:
+        'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+      name: 'USD Coin',
+      symbol: 'USDC',
+      decimals: 6,
+      iconUrl: 'https://example.com/usdc-sol.png',
+      tokenSupported: true,
+    };
+
+    const catalog: TokensResponse = {
+      topTokens: [usdcToken, ethNativeToken],
+      allTokens: [usdcToken, ethNativeToken, polNativeToken, solanaToken],
+    };
+
+    /**
+     * Runs a callback with a controller whose token catalog is loaded with
+     * {@link catalog}.
+     *
+     * @param test - Receives the constructed controller.
+     * @returns The callback's result.
+     */
+    async function withLoadedCatalog(
+      test: (controller: RampsController) => void,
+    ): Promise<void> {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(catalog, null),
+            },
+          },
+        },
+        async ({ controller }) => test(controller),
+      );
+    }
+
+    it('returns the catalog spelling for an exact match', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(controller.getCanonicalAssetId(usdcToken.assetId)).toBe(
+          usdcToken.assetId,
+        );
+      });
+    });
+
+    it('resolves an EVM ERC-20 id case-insensitively to the checksummed catalog spelling', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId(usdcToken.assetId.toLowerCase()),
+        ).toBe(usdcToken.assetId);
+        expect(
+          controller.getCanonicalAssetId(
+            'eip155:1/erc20:0xA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48',
+          ),
+        ).toBe(usdcToken.assetId);
+      });
+    });
+
+    it('resolves the native slip44 placeholder per chain to the catalog spelling', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(controller.getCanonicalAssetId('eip155:1/slip44:.')).toBe(
+          ethNativeToken.assetId,
+        );
+        expect(controller.getCanonicalAssetId('eip155:137/slip44:.')).toBe(
+          polNativeToken.assetId,
+        );
+      });
+    });
+
+    it('resolves a drifted native slip44 reference to the chain native token', async () => {
+      await withLoadedCatalog((controller) => {
+        // A numeric coin type that disagrees with the catalog still resolves
+        // to the chain's native token, since the native branch keys off the
+        // `slip44` namespace and chain, not the exact reference.
+        expect(controller.getCanonicalAssetId('eip155:1/slip44:999')).toBe(
+          ethNativeToken.assetId,
+        );
+      });
+    });
+
+    it('returns undefined for a native id on a chain not in the catalog', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId('eip155:999/slip44:.'),
+        ).toBeUndefined();
+      });
+    });
+
+    it('returns undefined for a non-matching ERC-20 id', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId(
+            'eip155:1/erc20:0xdAC17F958D2ee523a2206206994597C13D831ec7',
+          ),
+        ).toBeUndefined();
+      });
+    });
+
+    it('is case-sensitive for non-EVM assets', async () => {
+      await withLoadedCatalog((controller) => {
+        // Exact (checksum-equal) match resolves.
+        expect(controller.getCanonicalAssetId(solanaToken.assetId)).toBe(
+          solanaToken.assetId,
+        );
+        // A case-changed Solana reference is a different address and is not
+        // resolved. The controller is deliberately stricter than the old
+        // mobile util, which folded case for every asset.
+        expect(
+          controller.getCanonicalAssetId(solanaToken.assetId.toLowerCase()),
+        ).toBeUndefined();
+      });
+    });
+
+    it('returns undefined for a structurally malformed id', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId('not-a-caip-asset-id'),
+        ).toBeUndefined();
+        expect(
+          controller.getCanonicalAssetId('eip155:1/slip44:'),
+        ).toBeUndefined();
+        expect(controller.getCanonicalAssetId('')).toBeUndefined();
+      });
+    });
+
+    it('returns undefined when the token catalog is not loaded', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+            },
+          },
+        },
+        async ({ controller }) => {
+          expect(
+            controller.getCanonicalAssetId(usdcToken.assetId),
+          ).toBeUndefined();
+          // Malformed ids are undefined regardless of load state.
+          expect(
+            controller.getCanonicalAssetId('not-a-caip-asset-id'),
+          ).toBeUndefined();
+        },
+      );
+    });
+
+    it('is exposed as a messenger action', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(catalog, null),
+            },
+          },
+        },
+        async ({ rootMessenger }) => {
+          expect(
+            rootMessenger.call(
+              'RampsController:getCanonicalAssetId',
+              'eip155:1/slip44:.',
+            ),
+          ).toBe(ethNativeToken.assetId);
+        },
+      );
+    });
   });
 
   describe('getTokens', () => {
@@ -17353,6 +17690,7 @@ describe('RampsController', () => {
       'setSelectedProviderForAsset',
       'selectProviderForAsset',
       'setSelectedToken',
+      'getCanonicalAssetId',
       'setSelectedPaymentMethod',
       'addAutoramp',
       'removeAutoramp',
