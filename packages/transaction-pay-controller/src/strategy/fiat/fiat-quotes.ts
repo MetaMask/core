@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { Quote as RampsQuote } from '@metamask/ramps-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 

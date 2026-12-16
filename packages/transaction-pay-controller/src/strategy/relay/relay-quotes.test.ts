@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import {
@@ -10,7 +11,6 @@ import type {
   TransactionControllerGetGasFeeTokensAction,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction, MockInstance } from 'vitest';

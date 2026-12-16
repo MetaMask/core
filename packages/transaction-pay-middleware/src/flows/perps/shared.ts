@@ -1,6 +1,6 @@
+import { add0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { USDC_DECIMALS } from '@metamask/perps-controller/constants/hyperLiquidConfig';
-import { add0x } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { walletPayErrors } from '../../errors.js';
