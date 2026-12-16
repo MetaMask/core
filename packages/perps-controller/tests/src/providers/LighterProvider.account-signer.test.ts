@@ -1509,6 +1509,255 @@ describe('LighterProvider with accountSigner', () => {
   });
 });
 
+describe('LighterProvider replacing a slot with a locally generated key', () => {
+  beforeEach(pinClock);
+  afterEach(() => vi.useRealTimers());
+
+  type ReplaceableKeyHook = NonNullable<
+    LighterSignerBridge['getReplaceableKeyIndices']
+  >;
+  const OLD_KEY = 'ab'.repeat(40);
+  const NEW_KEY = '9c'.repeat(40);
+  const PENDING_KEY_PREFIX = 'lighterKeyRegistration:testnet:';
+
+  /**
+   * A provider whose bridge recovers nothing and lists the slots holding
+   * `OLD_KEY` as replaceable, against a venue shared by every provider.
+   *
+   * @param venue - Slot to public key, shared across providers.
+   * @param options - Overrides.
+   * @param options.publicKey - The bridge's new local key.
+   * @param options.infrastructure - Shared storage, for a second provider.
+   * @returns The built provider.
+   */
+  function buildReplacingProvider(
+    venue: Map<number, string>,
+    options: {
+      publicKey?: string;
+      infrastructure?: ReturnType<typeof createMockInfrastructure>;
+    } = {},
+  ): BuiltProvider & { getReplaceableKeyIndices: Mock<ReplaceableKeyHook> } {
+    const publicKey = options.publicKey ?? NEW_KEY;
+    const built = buildProvider({
+      storedKeyIndices: [],
+      infrastructure: options.infrastructure,
+    });
+    const getReplaceableKeyIndices = vi.fn<ReplaceableKeyHook>(
+      async ({ apiKeys }) =>
+        apiKeys
+          .filter((key) => key.publicKey === OLD_KEY)
+          .map((key) => key.apiKeyIndex),
+    );
+    Object.assign(built.bridge, {
+      getRecoverableKeyIndices: vi.fn().mockResolvedValue([]),
+      getReplaceableKeyIndices,
+    });
+    vi.spyOn(built.bridge, 'createClient').mockImplementation(
+      async (params) => ({
+        ...(await built.bridge.execute({
+          function: '_createClient',
+          params: [
+            params.chainId,
+            params.accountIndex,
+            params.nonce,
+            params.apiKeyIndex,
+          ],
+        })),
+        pk: publicKey,
+      }),
+    );
+    built.client.getApiKeys.mockImplementation(async () => ({
+      code: 200,
+      apiKeys: [...venue].map(([apiKeyIndex, key]) => ({
+        apiKeyIndex,
+        publicKey: key,
+      })),
+    }));
+    built.client.sendTx.mockImplementation(async () => {
+      const registration = built.calls
+        .filter((call) => call.function === '_signChangePubKey')
+        .at(-1);
+      venue.set(Number(registration?.params[3]), publicKey);
+      return { code: 200, txHash: '0xsent' };
+    });
+    return { ...built, getReplaceableKeyIndices };
+  }
+
+  const registrations = (calls: LighterWasmCall[]): number[][] =>
+    calls
+      .filter((call) => call.function === '_signChangePubKey')
+      .map((call) => [Number(call.params[3]), Number(call.params[2])]);
+
+  it('registers the new key into a listed slot through the pending record', async () => {
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const built = buildReplacingProvider(venue);
+    const setItem = vi.spyOn(built.deps.diskCache, 'setItem');
+
+    expect(await built.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+
+    expect(built.getReplaceableKeyIndices).toHaveBeenCalledWith({
+      chainId: expect.any(Number),
+      accountIndex: ACCOUNT_INDEX,
+      apiKeys: [{ apiKeyIndex: API_KEY_INDEX, publicKey: OLD_KEY }],
+      walletAddress: built.address.toLowerCase(),
+    });
+    expect(registrations(built.calls)).toStrictEqual([
+      [API_KEY_INDEX, NEXT_NONCE],
+    ]);
+    expect(venue.get(API_KEY_INDEX)).toBe(NEW_KEY);
+    const pendingWrites = setItem.mock.calls
+      .filter(([key]) => key.startsWith(PENDING_KEY_PREFIX))
+      .map(([, value]): unknown => JSON.parse(value));
+    expect(pendingWrites[0]).toMatchObject({
+      apiKeyIndex: API_KEY_INDEX,
+      publicKey: NEW_KEY,
+      nonce: NEXT_NONCE,
+      replacedPublicKey: OLD_KEY,
+    });
+    expect(
+      await built.deps.diskCache.getItem(
+        `${PENDING_KEY_PREFIX}${built.address.toLowerCase()}:${ACCOUNT_INDEX}`,
+      ),
+    ).toBeNull();
+  });
+
+  it('takes a free slot when nothing is recoverable or replaceable', async () => {
+    const venue = new Map([[API_KEY_INDEX, 'ef'.repeat(40)]]);
+    const built = buildReplacingProvider(venue);
+
+    expect(await built.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+
+    const [[slot]] = registrations(built.calls);
+    expect(slot).not.toBe(API_KEY_INDEX);
+    expect(venue.get(API_KEY_INDEX)).toBe('ef'.repeat(40));
+  });
+
+  it('refuses a replaceable slot that holds no key', async () => {
+    const built = buildReplacingProvider(new Map());
+    built.getReplaceableKeyIndices.mockResolvedValue([19]);
+
+    const result = await built.provider.prepareTradingWallet();
+
+    expect(result.ready).toBe(false);
+    expect(result.error).toContain('replaceable key slot that holds no key');
+    expect(built.calls).toStrictEqual([]);
+    expect(built.client.sendTx).not.toHaveBeenCalled();
+  });
+
+  it('waits while the venue still shows the replaced key', async () => {
+    vi.useFakeTimers();
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const built = buildReplacingProvider(venue);
+    built.client.sendTx.mockImplementation(async () => {
+      setTimeout(() => venue.set(API_KEY_INDEX, NEW_KEY), 1000);
+      return { code: 200, txHash: '0xsent' };
+    });
+
+    const setup = built.provider.prepareTradingWallet();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(await setup).toStrictEqual({ ready: true });
+    expect(built.client.sendTx).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an invisible replacement pending across a restart without sending again', async () => {
+    vi.useFakeTimers();
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const first = buildReplacingProvider(venue);
+    first.client.sendTx.mockResolvedValue({ code: 200, txHash: '0xsent' });
+    const original = first.provider.prepareTradingWallet();
+    await vi.advanceTimersByTimeAsync(11000);
+    expect((await original).error).toContain('registration is still pending');
+    await first.provider.disconnect();
+
+    const restarted = buildReplacingProvider(venue, {
+      infrastructure: first.deps,
+    });
+    const retry = restarted.provider.prepareTradingWallet();
+    await vi.advanceTimersByTimeAsync(11000);
+    const retryResult = await retry;
+
+    expect(retryResult.ready).toBe(false);
+    expect(retryResult.error).toContain('registration is still pending');
+    expect(restarted.client.sendTx).not.toHaveBeenCalled();
+    expect(restarted.getReplaceableKeyIndices).not.toHaveBeenCalled();
+
+    venue.set(API_KEY_INDEX, NEW_KEY);
+    expect(await restarted.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+    expect(restarted.client.sendTx).not.toHaveBeenCalled();
+    await restarted.provider.disconnect();
+  });
+
+  it('signs the replacement above a nonce an earlier write on the slot consumed', async () => {
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const built = buildReplacingProvider(venue);
+    await built.deps.diskCache.setItem(
+      `lighterNonceLedger:testnet:${ACCOUNT_INDEX}:${API_KEY_INDEX}`,
+      JSON.stringify({
+        version: 4,
+        consumedFloor: NEXT_NONCE + 1,
+        entries: [],
+        recovered: [],
+      }),
+    );
+
+    expect(await built.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+
+    expect(registrations(built.calls)).toStrictEqual([
+      [API_KEY_INDEX, NEXT_NONCE + 1],
+    ]);
+  });
+
+  it('lets exactly one of two concurrent setups replace the same key', async () => {
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const first = buildReplacingProvider(venue);
+    const second = buildReplacingProvider(venue, {
+      publicKey: 'cd'.repeat(40),
+      infrastructure: first.deps,
+    });
+
+    const results = await Promise.all([
+      first.provider.prepareTradingWallet(),
+      second.provider.prepareTradingWallet(),
+    ]);
+
+    expect(results).toStrictEqual([{ ready: true }, { ready: true }]);
+    const all = [...registrations(first.calls), ...registrations(second.calls)];
+    expect(all).toHaveLength(2);
+    expect(all.filter(([slot]) => slot === API_KEY_INDEX)).toHaveLength(1);
+    expect([...venue.values()].sort()).toStrictEqual(
+      ['9c'.repeat(40), 'cd'.repeat(40)].sort(),
+    );
+    await first.provider.disconnect();
+    await second.provider.disconnect();
+  });
+
+  it('skips a listed slot another device changed before registration', async () => {
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const built = buildReplacingProvider(venue);
+    built.getReplaceableKeyIndices.mockImplementation(async () => {
+      venue.set(API_KEY_INDEX, 'ef'.repeat(40));
+      return [API_KEY_INDEX];
+    });
+
+    expect(await built.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+
+    const [[slot]] = registrations(built.calls);
+    expect(slot).not.toBe(API_KEY_INDEX);
+    expect(venue.get(API_KEY_INDEX)).toBe('ef'.repeat(40));
+  });
+});
+
 describe('LighterProvider with a KeyringController', () => {
   beforeEach(pinClock);
 

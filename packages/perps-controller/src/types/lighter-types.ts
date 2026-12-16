@@ -368,6 +368,10 @@ export type LighterSignerBridge = {
    * derived public key against the venue before reusing any registration.
    * When both discovery hooks exist, Core uses this hook exclusively;
    * getStoredKeyIndices is the fallback only when this hook is absent.
+   *
+   * A bridge that generates keys locally reports only the slots its current
+   * key was registered in, and uses getReplaceableKeyIndices to place a new
+   * key.
    */
   getRecoverableKeyIndices?(params: {
     chainId: number;
@@ -384,6 +388,25 @@ export type LighterSignerBridge = {
     chainId: number;
     accountIndex: number;
     apiKeyIndices: number[];
+    walletAddress?: string;
+  }): Promise<number[]>;
+  /**
+   * Opt in to registering a locally generated key, for bridges that cannot
+   * recover a key from the wallet (a browser session key). Called during key
+   * setup when discovery found no slot holding the bridge's key.
+   *
+   * Return the occupied slots, from `apiKeys`, whose current key this bridge
+   * may replace with its new key (an old key it owned, an expired session
+   * key), most preferred first. Core tries them in order, registering the new
+   * key through its nonce ledger and pending registration record, and only
+   * into a slot that still holds the listed public key. Free slots come after
+   * them, even when nothing is recoverable. Requires a discovery hook.
+   */
+  getReplaceableKeyIndices?(params: {
+    chainId: number;
+    accountIndex: number;
+    /** The account's registered trading slots and their public keys. */
+    apiKeys: { apiKeyIndex: number; publicKey: string }[];
     walletAddress?: string;
   }): Promise<number[]>;
 
