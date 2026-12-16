@@ -1,13 +1,10 @@
 import type { AccountsControllerState } from '@metamask/accounts-controller';
 import type { TokensControllerState } from '@metamask/assets-controllers';
+import type { Hex } from '@metamask/byte-utils';
 import type { ApiPlatformClient } from '@metamask/core-backend';
-import type { Hex } from '@metamask/utils';
-import {
-  getChecksumAddress,
-  getErrorMessage,
-  hasProperty,
-  isObject,
-} from '@metamask/utils';
+import { getErrorMessage } from '@metamask/error-utils';
+import { hasProperty, isObject } from '@metamask/type-utils';
+import { getChecksumAddress } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 
 import { divideIntoBatches } from '../data-sources/evm-rpc-services/utils/batch.js';
