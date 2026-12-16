@@ -152,8 +152,10 @@ import { getGasFeeFlow } from './utils/gas-flow.js';
 import type { EstimateGasBatchResult } from './utils/gas.js';
 import {
   addGasBuffer,
+  estimateDappGasComparison,
   estimateGas,
   estimateGasBatch,
+  getActiveDappGasLimit,
   updateGas,
 } from './utils/gas.js';
 import {
@@ -1188,6 +1190,8 @@ export class TransactionController extends BaseController<
       type: transactionType,
     };
 
+    delete newTransactionMeta.isDappGasLimitTooLow;
+
     const hash = await this.#publishTransactionForRetry({
       ...newTransactionMeta,
       origin: label,
@@ -1722,10 +1726,23 @@ export class TransactionController extends BaseController<
         skipResimulateCheck: true,
       },
       (draftTxMeta) => {
+        const currentGas =
+          draftTxMeta.txParams.gas ?? draftTxMeta.txParams.gasLimit;
+        const currentGasLimit =
+          draftTxMeta.txParams.gasLimit ?? draftTxMeta.txParams.gas;
+        const isGasLimitChanged =
+          (gas !== undefined && gas !== currentGas) ||
+          (gasLimit !== undefined && gasLimit !== currentGasLimit) ||
+          userEditedGasLimit === true;
+
         const { txParams, ...otherProps } = filteredTransactionGasFees;
         Object.assign(draftTxMeta, otherProps);
         if (txParams) {
           Object.assign(draftTxMeta.txParams, txParams);
+        }
+
+        if (isGasLimitChanged) {
+          delete draftTxMeta.isDappGasLimitTooLow;
         }
       },
     );
@@ -1883,6 +1900,16 @@ export class TransactionController extends BaseController<
     ) as TransactionParams;
 
     const updatedTransaction = merge({}, transactionMeta, editableParams);
+
+    if (
+      (gas !== undefined && gas !== transactionMeta.txParams.gas) ||
+      (data !== undefined && data !== transactionMeta.txParams.data) ||
+      (from !== undefined && from !== transactionMeta.txParams.from) ||
+      (to !== undefined && to !== transactionMeta.txParams.to) ||
+      (value !== undefined && value !== transactionMeta.txParams.value)
+    ) {
+      delete updatedTransaction.isDappGasLimitTooLow;
+    }
 
     const { networkClientId } = transactionMeta;
 
@@ -2411,6 +2438,7 @@ export class TransactionController extends BaseController<
         transactionMeta.txParams.gas = undefined;
         transactionMeta.gasLimitNoBuffer = undefined;
         transactionMeta.gasUsed = undefined;
+        transactionMeta.isDappGasLimitTooLow = undefined;
         transactionMeta.securityAlertResponse = undefined;
         transactionMeta.simulationData = undefined;
         transactionMeta.simulationFails = undefined;
@@ -2622,6 +2650,7 @@ export class TransactionController extends BaseController<
       messenger: this.messenger,
       publishTransaction: this.#publishTransaction.bind(this),
       skipSimulationTransactionIds: this.#skipSimulationTransactionIds,
+      updateDappGasLimit: this.#updateDappGasLimit.bind(this),
       updateGasEstimate: this.#updateGasEstimate.bind(this),
       updateSimulationData: this.#updateSimulationData.bind(this),
       updateState: this.update.bind(this),
@@ -3488,6 +3517,65 @@ export class TransactionController extends BaseController<
    */
   #isCustomNetwork(networkClient: NetworkClient): boolean {
     return networkClient.configuration.type === NetworkClientType.Custom;
+  }
+
+  async #updateDappGasLimit(transactionMeta: TransactionMeta): Promise<void> {
+    if (!getActiveDappGasLimit(transactionMeta)) {
+      return;
+    }
+
+    const { networkClientId } = transactionMeta;
+
+    const networkClient = this.#multichainTrackingHelper.getNetworkClient({
+      networkClientId,
+    });
+    const isCustomNetwork = this.#isCustomNetwork(networkClient);
+
+    const {
+      getSimulationConfig = DEFAULT_GET_SIMULATION_CONFIG,
+      isSimulationEnabled = DEFAULT_IS_SIMULATION_ENABLED,
+    } = this.#options;
+
+    const comparison = await estimateDappGasComparison({
+      getSimulationConfig,
+      isCustomNetwork,
+      isSimulationEnabled: isSimulationEnabled(transactionMeta),
+      messenger: this.messenger,
+      txMeta: transactionMeta,
+    });
+
+    if (!comparison || !this.#getTransaction(transactionMeta.id)) {
+      return;
+    }
+
+    this.#updateTransactionInternal(
+      {
+        transactionId: transactionMeta.id,
+        skipResimulateCheck: true,
+        skipValidation: true,
+      },
+      (txMeta) => {
+        if (
+          !getActiveDappGasLimit(txMeta) ||
+          txMeta.userEditedGasLimit ||
+          txMeta.txParams.gas !== transactionMeta.txParams.gas ||
+          txMeta.txParams.data !== transactionMeta.txParams.data ||
+          txMeta.txParams.from !== transactionMeta.txParams.from ||
+          txMeta.txParams.to !== transactionMeta.txParams.to ||
+          txMeta.txParams.value !== transactionMeta.txParams.value
+        ) {
+          return;
+        }
+
+        txMeta.originalGasEstimate = comparison.originalGasEstimate;
+
+        if (comparison.isDappGasLimitTooLow) {
+          txMeta.isDappGasLimitTooLow = true;
+        } else {
+          delete txMeta.isDappGasLimitTooLow;
+        }
+      },
+    );
   }
 
   async #updateGasEstimate(transactionMeta: TransactionMeta): Promise<void> {

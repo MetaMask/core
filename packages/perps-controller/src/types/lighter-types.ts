@@ -809,6 +809,7 @@ export type LighterWsMarketStat = {
   bestAskPrice: string;
   bestBidPrice: string;
   lastTradePrice: string;
+  /** Open interest in USD (not base units, unlike REST `orderBookDetails`). */
   openInterest: string;
   fundingRate: string;
   currentFundingRate?: string;
