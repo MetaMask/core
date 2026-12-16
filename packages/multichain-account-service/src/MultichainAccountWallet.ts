@@ -678,17 +678,10 @@ export class MultichainAccountWallet<
         const { groupStateByGroupIndex, failures } =
           await this.#buildGroupState(providers, () => [{ from, to }]);
 
-        // Check for provider failures — always treated as hard errors.
-        if (failures.length) {
-          throw new Error(
-            failures.reduce(
-              (message, failure) => `${message}\n- ${failure}`,
-              'Unable to create some accounts. Providers threw the following errors:',
-            ),
-          );
-        }
-
-        // Create or update groups from the collected state.
+        // Register the groups before reporting provider failures. If the
+        // failure were reported first, every group in the range would be
+        // discarded, and the account tree would show them as `uninitialized`
+        // rather than `misaligned`.
         for (let groupIndex = from; groupIndex <= to; groupIndex++) {
           const groupState = groupStateByGroupIndex.get(groupIndex);
 
@@ -704,6 +697,17 @@ export class MultichainAccountWallet<
               `${WARNING_PREFIX} Failed to create new group for group index: ${groupIndex} because no accounts were created for it`,
             );
           }
+        }
+
+        // Provider failures are still hard errors, but they are thrown only
+        // after the created groups are registered.
+        if (failures.length) {
+          throw new Error(
+            failures.reduce(
+              (message, failure) => `${message}\n- ${failure}`,
+              'Unable to create some accounts. Providers threw the following errors:',
+            ),
+          );
         }
       }
 

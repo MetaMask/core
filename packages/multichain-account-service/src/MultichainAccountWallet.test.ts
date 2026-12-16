@@ -419,7 +419,7 @@ describe('MultichainAccountWallet', () => {
       );
     });
 
-    it('does not create an account group if only some of the providers fail to create its account (waitForAllProvidersToFinishCreatingAccounts = true)', async () => {
+    it('still registers the account group when only some of the providers fail to create its account (waitForAllProvidersToFinishCreatingAccounts = true)', async () => {
       const groupIndex = 1;
 
       // Baseline accounts at index 0 for two providers
@@ -453,13 +453,22 @@ describe('MultichainAccountWallet', () => {
       ]);
 
       succeedingProvider.getAccounts.mockReturnValueOnce([mockNextEvmAccount]);
-      succeedingProvider.getAccount.mockReturnValueOnce(mockNextEvmAccount);
+      succeedingProvider.getAccount.mockReturnValue(mockNextEvmAccount);
 
+      // The provider failure is still a hard error...
       await expect(
         wallet.createMultichainAccountGroup(groupIndex, {
           waitForAllProvidersToFinishCreatingAccounts: true,
         }),
       ).rejects.toThrow('Unable to create accounts');
+
+      // ...but the group is registered with the accounts that were created, so
+      // the account tree shows it as `misaligned` instead of `uninitialized`.
+      const group = wallet.getMultichainAccountGroup(groupIndex);
+      expect(group).toBeDefined();
+      expect(group?.getAccounts().map((account) => account.id)).toStrictEqual([
+        mockNextEvmAccount.id,
+      ]);
     });
 
     it('captures an error when a provider fails to create its account', async () => {

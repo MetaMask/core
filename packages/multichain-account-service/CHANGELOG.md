@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Register multichain account groups before reporting provider failures ([#12219](https://github.com/MetaMask/core/pull/12219))
+  - Previously, the wallet discarded every group in the range when one provider failed, so the account tree showed them as `uninitialized` instead of `misaligned`.
 - Prevent deferred account alignment from targeting a replacement group that reuses the original group's index ([#12106](https://github.com/MetaMask/core/pull/12106))
 - Now throws if two providers share the same `getName()` value ([#11161](https://github.com/MetaMask/core/pull/11161))
   - This verification is run on both default and custom providers, enforcing name uniqueness.
