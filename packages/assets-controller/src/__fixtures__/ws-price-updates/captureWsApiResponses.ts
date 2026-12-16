@@ -1,5 +1,5 @@
 import { API_URLS } from '@metamask/core-backend';
-import { writeFile } from '@metamask/utils/node';
+import { writeFile } from '@metamask/node-utils';
 
 /**
  * Capture the API responses the websocket-update pipeline asks for, verbatim,

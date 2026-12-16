@@ -1,12 +1,12 @@
 import type { TraceCallback } from '@metamask/controller-utils';
 import { ExponentialBackoff } from '@metamask/controller-utils';
+import { getErrorMessage } from '@metamask/error-utils';
 import type {
   KeyringControllerLockEvent,
   KeyringControllerUnlockEvent,
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
-import { getErrorMessage } from '@metamask/utils';
 import { v4 as uuidV4 } from 'uuid';
 
 import { projectLogger, createModuleLogger } from '../logger.js';

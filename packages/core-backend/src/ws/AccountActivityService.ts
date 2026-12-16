@@ -17,7 +17,7 @@ import type {
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
-import { isObject } from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
 
 import { projectLogger, createModuleLogger } from '../logger.js';
 import type {

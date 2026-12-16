@@ -7,7 +7,8 @@ import {
   TokenRatesControllerState,
   getNativeTokenAddress,
 } from '@metamask/assets-controllers';
-import { Hex, KnownCaipNamespace, numberToHex } from '@metamask/utils';
+import { Hex, numberToHex } from '@metamask/byte-utils';
+import { KnownCaipNamespace } from '@metamask/utils';
 import { parseCaipAssetType, parseCaipChainId } from '@metamask/utils';
 import { isEqual } from 'lodash-es';
 
