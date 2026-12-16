@@ -4,6 +4,7 @@ import type {
   ControllerStateChangeEvent,
   StateMetadata,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   query,
   safelyExecute,
@@ -40,7 +41,6 @@ import type {
   TransactionMeta,
   TransactionParams,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 import { cloneDeep } from 'lodash-es';
 
