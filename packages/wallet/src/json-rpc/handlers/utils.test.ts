@@ -1,7 +1,4 @@
-import {
-  Caip25CaveatType,
-  Caip25EndowmentPermissionName,
-} from '@metamask/chain-agnostic-permission';
+import { Caip25CaveatType } from '@metamask/chain-agnostic-permission';
 import { Messenger } from '@metamask/messenger';
 import type { PermissionControllerGetCaveatAction } from '@metamask/permission-controller';
 import { describe, expect, it, vi } from 'vitest';
