@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
+## [2.4.0]
+
 ### Added
 
 - Add `buildMoneyAccountMultiVaultWithdrawBatch` to redeem Money Account withdrawals from base, premium, or both vaults based on on-chain holdings ([#12133](https://github.com/MetaMask/core/pull/12133))
@@ -112,7 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Guards: `isMusdToken`, `isMusdTokenOnChain`, `isMusdOnMoneyAccountChain`
 - Add `getTokenDisplaySymbol`, ported from MetaMask Mobile, which canonicalises the registry symbol of the mUSD token to its branded casing (`MUSD` → `mUSD`) and passes all other symbols through unchanged ([#9397](https://github.com/MetaMask/core/pull/9397))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-utils@2.3.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-utils@2.4.0...HEAD
+[2.4.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-utils@2.3.0...@metamask/money-account-utils@2.4.0
 [2.3.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-utils@2.2.1...@metamask/money-account-utils@2.3.0
 [2.2.1]: https://github.com/MetaMask/core/compare/@metamask/money-account-utils@2.2.0...@metamask/money-account-utils@2.2.1
 [2.2.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-utils@2.1.0...@metamask/money-account-utils@2.2.0

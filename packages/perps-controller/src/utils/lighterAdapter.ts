@@ -257,11 +257,10 @@ export function adaptPriceUpdateFromLighterWsStat(
     Number.isFinite(bestBid) && Number.isFinite(bestAsk)
       ? String(bestAsk - bestBid)
       : undefined;
-  const markPrice = parseFloat(stat.markPrice);
-  const openInterest = toUsdOpenInterest(
-    parseFloat(stat.openInterest),
-    markPrice > 0 ? markPrice : parseFloat(stat.lastTradePrice),
-  );
+  // The WebSocket stream reports open interest in USD already, unlike REST
+  // `orderBookDetails`, which reports base units. Converting it again would
+  // inflate the figure by the price (BTC shows trillions).
+  const openInterest = parseFloat(stat.openInterest);
   return {
     symbol: stat.symbol,
     price: stat.midPrice,
@@ -273,7 +272,7 @@ export function adaptPriceUpdateFromLighterWsStat(
     markPrice: stat.markPrice,
     oraclePrice: stat.indexPrice,
     funding: parseFloat(stat.currentFundingRate ?? stat.fundingRate ?? '0'),
-    ...(openInterest !== undefined && { openInterest }),
+    ...(Number.isFinite(openInterest) && { openInterest }),
     volume24h: stat.dailyQuoteTokenVolume ?? 0,
     isTradable: true,
   };

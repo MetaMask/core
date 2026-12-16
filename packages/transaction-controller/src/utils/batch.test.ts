@@ -896,7 +896,9 @@ describe('Batch Utils', () => {
       await addTransactionBatch(request);
 
       const updateCallback = updateTransactionMock.mock.calls[0][1];
-      const updatedTransaction = {} as TransactionMeta;
+      const updatedTransaction = {
+        isDappGasLimitTooLow: true,
+      } as TransactionMeta;
       updateCallback(updatedTransaction);
 
       expect(updatedTransaction).toStrictEqual({
