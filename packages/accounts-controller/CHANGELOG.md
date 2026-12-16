@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Bump `@metamask/watch-only-keyring` from `^0.1.1` to `^0.1.2` ([#12221](https://github.com/MetaMask/core/pull/12221))
 - Import the moved helpers from `@metamask/byte-utils` instead of `@metamask/utils` ([#12234](https://github.com/MetaMask/core/pull/12234))
 
 ## [40.2.2]
