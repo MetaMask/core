@@ -1,7 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import type { Struct, StructError } from '@metamask/superstruct';
 import { validate } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 import { isHexAddress } from '@metamask/utils';
 
 /**

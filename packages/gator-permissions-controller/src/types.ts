@@ -1,6 +1,6 @@
 import type { PermissionTypes, Rule } from '@metamask/7715-permission-types';
+import type { Hex } from '@metamask/byte-utils';
 import type { Delegation } from '@metamask/delegation-core';
-import type { Hex } from '@metamask/utils';
 
 /**
  * Enum for the error codes of the gator permissions controller.
