@@ -1,5 +1,5 @@
 import { RemoteFeatureFlagControllerState } from '@metamask/remote-feature-flag-controller';
-import { Json } from '@metamask/utils';
+import { Json } from '@metamask/type-utils';
 
 /**
  * The list of possible values to control the RPC failover behavior for Infura
