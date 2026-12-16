@@ -16,7 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The hook is applied inside the event's best-effort tracking path, so a hook that throws is logged and cannot change the outcome of the RPC request.
 - Emit a `Dapp Transaction Failed` analytics event when the non-EVM branch of the `wallet_invokeMethod` handler fails a transaction method, either by throwing an error or by resolving with an SEP-43 `{ error }` envelope ([#12195](https://github.com/MetaMask/core/pull/12195))
   - Transaction methods are `signTransaction`, `signAndSendTransaction`, `signPsbt`, `sendTransfer` and `broadcastPsbt`. The event reports `anonymous`, `failure_phase`, `error_code`, `origin`, `chain_id_caip` and `method`.
-  - Add `dapp-transaction-failed-metrics` exports (`isDappTransactionMethod`, `isDappTransactionErrorEnvelope` and `trackDappTransactionFailed`) so clients can reuse the failure detection and event emission for other non-EVM transports such as WalletConnect.
 
 ### Changed
 
