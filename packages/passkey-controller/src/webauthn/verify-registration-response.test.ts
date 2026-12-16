@@ -1,5 +1,5 @@
 import { encodeCBOR } from '@levischuck/tiny-cbor';
-import { p256 } from '@noble/curves/p256';
+import { p256 } from '@noble/curves/nist.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -156,7 +156,7 @@ function generateES256KeyPair(): {
   privateKey: Uint8Array;
   cosePublicKeyCBOR: Uint8Array;
 } {
-  const privateKey = p256.utils.randomPrivateKey();
+  const privateKey = p256.utils.randomSecretKey();
   const publicKeyRaw = p256.getPublicKey(privateKey, false);
   const coseMap = buildCosePublicKeyMap(publicKeyRaw);
   const cosePublicKeyCBOR = encodeCBOR(coseMap);

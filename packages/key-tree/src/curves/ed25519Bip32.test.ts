@@ -11,6 +11,12 @@ import {
 } from './ed25519Bip32.js';
 import { ed25519Bip32 } from './index.js';
 
+describe('curve', () => {
+  it('is frozen', () => {
+    expect(Object.isFrozen(ed25519Bip32.curve)).toBe(true);
+  });
+});
+
 describe('getPublicKey', () => {
   fixtures.cip3.forEach((fixture) => {
     Object.values(fixture.nodes).forEach((node) => {

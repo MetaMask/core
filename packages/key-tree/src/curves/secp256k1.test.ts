@@ -11,6 +11,10 @@ import {
 
 describe('secp256k1', () => {
   describe('curve', () => {
+    it('is frozen', () => {
+      expect(Object.isFrozen(curve)).toBe(true);
+    });
+
     it('has the curve parameters', () => {
       expect(curve.n).toBe(
         BigInt(

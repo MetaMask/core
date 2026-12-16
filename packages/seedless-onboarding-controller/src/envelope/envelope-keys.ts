@@ -21,7 +21,8 @@ import {
   hexToBigInt,
   stringToBytes,
 } from '@metamask/utils';
-import { secp256k1 } from '@noble/curves/secp256k1';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { numberToBytesBE } from '@noble/curves/utils.js';
 
 import { SeedlessOnboardingControllerErrorMessage } from '../constants.js';
 import { SeedlessOnboardingError } from '../utils/errors.js';
@@ -114,7 +115,7 @@ function parseJsonBytes(data: Uint8Array): unknown {
  * @returns The uncompressed public key.
  */
 export function derivePubKey(sk: bigint): Uint8Array {
-  return secp256k1.getPublicKey(sk, false);
+  return secp256k1.getPublicKey(numberToBytesBE(sk, 32), false);
 }
 
 /**
@@ -128,7 +129,7 @@ export function pubKeysEqual(
   a: SEC1EncodedPublicKey,
   b: SEC1EncodedPublicKey,
 ): boolean {
-  return secp256k1.Point.fromHex(a).equals(secp256k1.Point.fromHex(b));
+  return secp256k1.Point.fromBytes(a).equals(secp256k1.Point.fromBytes(b));
 }
 
 /**

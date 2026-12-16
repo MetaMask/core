@@ -1,10 +1,12 @@
 import { stringToBytes } from '@metamask/byte-utils';
 import { assert } from '@metamask/type-utils';
-import { secp256k1 } from '@noble/curves/secp256k1';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 
 import { isValidBytesKey } from '../utils.js';
 
-export const curve = secp256k1.Point.CURVE();
+export const curve: { readonly n: bigint } = Object.freeze({
+  n: secp256k1.Point.CURVE().n,
+});
 export const name = 'secp256k1';
 
 // Secret is defined in BIP-32 and SLIP-10:
@@ -37,10 +39,7 @@ const getGetPublicKey = (): ((
       hasPrecomputed = true;
     }
 
-    return secp256k1.getPublicKey(
-      privateKey,
-      compressed,
-    ) as Uint8Array<ArrayBuffer>;
+    return secp256k1.getPublicKey(privateKey, compressed);
   };
 
   return getPublicKey;
@@ -57,7 +56,7 @@ export const publicAdd = (
     'Invalid tweak: Tweak must be a non-zero 32-byte Uint8Array.',
   );
 
-  const point = secp256k1.Point.fromHex(publicKey);
+  const point = secp256k1.Point.fromBytes(publicKey);
 
   // The returned child key Ki is point(parse256(IL)) + Kpar.
   // This multiplies the tweak with the base point of the curve (Gx, Gy).
@@ -68,14 +67,14 @@ export const publicAdd = (
 
   newPoint.assertValidity();
 
-  return newPoint.toBytes(false) as Uint8Array<ArrayBuffer>;
+  return newPoint.toBytes(false);
 };
 
 export const compressPublicKey = (
   publicKey: Uint8Array<ArrayBuffer>,
 ): Uint8Array<ArrayBuffer> => {
-  const point = secp256k1.Point.fromHex(publicKey);
-  return point.toBytes(true) as Uint8Array<ArrayBuffer>;
+  const point = secp256k1.Point.fromBytes(publicKey);
+  return point.toBytes(true);
 };
 
 export const decompressPublicKey = (
@@ -83,8 +82,8 @@ export const decompressPublicKey = (
 ): Uint8Array<ArrayBuffer> => {
   // This calculates a point on the elliptic curve from a compressed public key. We can then use
   // this to get the uncompressed version of the public key.
-  const point = secp256k1.Point.fromHex(publicKey);
-  return point.toBytes(false) as Uint8Array<ArrayBuffer>;
+  const point = secp256k1.Point.fromBytes(publicKey);
+  return point.toBytes(false);
 };
 
 export const privateKeyLength = 32;

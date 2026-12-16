@@ -1,6 +1,6 @@
 import { encodeCBOR } from '@levischuck/tiny-cbor';
 import { concatBytes } from '@metamask/utils';
-import { p256 } from '@noble/curves/p256';
+import { p256 } from '@noble/curves/nist.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { describe, expect, it } from 'vitest';
 
@@ -81,7 +81,7 @@ function buildSignedAssertion(clientData: Record<string, unknown>): {
   response: PasskeyAuthenticationResponse;
   credential: { id: string; publicKey: Uint8Array; counter: number };
 } {
-  const privateKey = p256.utils.randomPrivateKey();
+  const privateKey = p256.utils.randomSecretKey();
   const publicKeyRaw = p256.getPublicKey(privateKey, false);
   const coseKey = new Map<number, number | Uint8Array>();
   coseKey.set(COSEKEYS.Kty, COSEKTY.EC2);
@@ -98,9 +98,10 @@ function buildSignedAssertion(clientData: Record<string, unknown>): {
     base64URLToBytes(authenticatorData),
     sha256(base64URLToBytes(clientDataJSON)),
   ]);
-  const signature = p256
-    .sign(sha256(signatureBase), privateKey)
-    .toDERRawBytes();
+  const signature = p256.sign(sha256(signatureBase), privateKey, {
+    prehash: false,
+    format: 'der',
+  });
 
   return {
     response: {
