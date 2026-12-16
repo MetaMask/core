@@ -1,5 +1,5 @@
-import type { Hex } from '@metamask/utils';
-import { hasProperty } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
 
 import type {
   PerpsFeeResolverScope,

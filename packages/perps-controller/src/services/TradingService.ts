@@ -1,4 +1,4 @@
-import { assertExhaustive } from '@metamask/utils';
+import { assertExhaustive } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 import { v4 as uuidv4 } from 'uuid';
 

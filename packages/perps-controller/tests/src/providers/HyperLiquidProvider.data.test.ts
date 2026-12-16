@@ -1,7 +1,8 @@
 /* eslint-disable */
 vi.mock('@nktkas/hyperliquid', () => ({}));
 
-import type { CaipAssetId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAssetId } from '@metamask/utils';
 import type { ActiveAssetDataWsEvent } from '@nktkas/hyperliquid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';

@@ -14,7 +14,7 @@
  * vi.mock('../../../src/services/HyperLiquidClientService');
  * vi.mock('../../../src/services/HyperLiquidSubscriptionService');
  */
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import { HyperliquidError } from '@nktkas/hyperliquid';
 import { vi } from 'vitest';
 import type { Mock, MockInstance, Mocked, MockedClass } from 'vitest';
