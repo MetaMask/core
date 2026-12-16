@@ -1,4 +1,4 @@
-import { bigIntToHex } from '@metamask/utils';
+import { bigIntToHex } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import {

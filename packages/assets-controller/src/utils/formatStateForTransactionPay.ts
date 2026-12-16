@@ -1,6 +1,6 @@
 import { toChecksumAddress } from '@ethereumjs/util';
 import { getNativeTokenAddress } from '@metamask/assets-controllers';
-import { numberToHex } from '@metamask/utils';
+import { numberToHex } from '@metamask/byte-utils';
 import { parseCaipAssetType, parseCaipChainId } from '@metamask/utils';
 import { isEqual } from 'lodash-es';
 

@@ -2,15 +2,15 @@ import { parseAccountGroupId } from '@metamask/account-api';
 import type { AccountGroupId } from '@metamask/account-api';
 import type { AccountTreeControllerState } from '@metamask/account-tree-controller';
 import type { AccountsControllerState } from '@metamask/accounts-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { isStrictHexString } from '@metamask/byte-utils';
 import { isEvmAccountType } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import type { Hex } from '@metamask/utils';
 import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 import {
   KnownCaipNamespace,
   parseCaipAssetType,
   parseCaipChainId,
-  isStrictHexString,
 } from '@metamask/utils';
 
 import { STAKING_CONTRACT_ADDRESS_BY_CHAINID } from './AssetsContractController.js';
