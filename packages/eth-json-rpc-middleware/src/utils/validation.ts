@@ -1,3 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
+import { hexToBigInt } from '@metamask/byte-utils';
 import { TYPED_MESSAGE_SCHEMA } from '@metamask/eth-sig-util';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import type { Struct, StructError } from '@metamask/superstruct';
@@ -11,8 +13,6 @@ import {
   union,
   validate,
 } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
-import { hexToBigInt } from '@metamask/utils';
 
 import type { WalletMiddlewareContext } from '../wallet.js';
 import { parseTypedMessage } from './normalize.js';

@@ -16,7 +16,7 @@ import {
   numberToBytes,
   stringToBytes,
   Hex,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
 import { secp256k1 } from 'ethereum-cryptography/secp256k1';
 
 /**

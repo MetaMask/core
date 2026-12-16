@@ -4,7 +4,7 @@ import {
   bytesToHex,
   concatBytes,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import type { LegacyBytesInput } from './utils.js';

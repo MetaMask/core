@@ -1,4 +1,5 @@
-import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 
 import type { JsonRpcMiddleware } from './JsonRpcEngineV2.js';
 import type {
