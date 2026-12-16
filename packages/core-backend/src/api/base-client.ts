@@ -23,11 +23,16 @@ export const authQueryKeys = {
 
 export type { ApiPlatformClientOptions };
 
+/** Header that tells an API which Config Registry service profile to apply. */
+const SERVICE_PROFILE_HEADER = 'x-mm-service-profile';
+
 /**
  * Internal fetch options for HTTP requests.
  */
 export type InternalFetchOptions = {
   signal?: AbortSignal;
+  /** Config Registry service profile ID, sent as `x-mm-service-profile`. */
+  serviceProfile?: string;
   params?: Record<
     string,
     string | string[] | number | number[] | boolean | undefined
@@ -184,6 +189,10 @@ export class BaseApiClient {
 
     if (this.clientVersion) {
       headers['x-metamask-clientversion'] = this.clientVersion;
+    }
+
+    if (options?.serviceProfile) {
+      headers[SERVICE_PROFILE_HEADER] = options.serviceProfile;
     }
 
     const token = await this.#fetchBearerToken();

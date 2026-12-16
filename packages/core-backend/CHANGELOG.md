@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `serviceProfile` to `FetchOptions`. When set, the request sends it as the `x-mm-service-profile` header, so the API applies that Config Registry service profile, and the result is cached separately from requests without a profile ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Only `prices.fetchV3SpotPrices`, `tokens.fetchV3Assets` and `token.fetchV2Assets` (and their `get*QueryOptions` counterparts) honour it.
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))

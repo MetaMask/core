@@ -183,6 +183,57 @@ describe('PricesApiClient', () => {
       expect(calledUrl).toContain('includeWssSupportField=true');
     });
 
+    it('sends the x-mm-service-profile header on v3 spot prices when serviceProfile is given', async () => {
+      mockFetch.mockResolvedValueOnce(createMockResponse({}));
+
+      await client.prices.fetchV3SpotPrices(['eip155:1/slip44:60'], undefined, {
+        serviceProfile: 'assets--assets-controller',
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/v3/spot-prices'),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'x-mm-service-profile': 'assets--assets-controller',
+          }),
+        }),
+      );
+    });
+
+    it('does not send the x-mm-service-profile header on v3 spot prices by default', async () => {
+      mockFetch.mockResolvedValueOnce(createMockResponse({}));
+
+      await client.prices.fetchV3SpotPrices(['eip155:1/slip44:60']);
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.not.objectContaining({
+            'x-mm-service-profile': expect.anything(),
+          }),
+        }),
+      );
+    });
+
+    it('keys v3 spot prices by serviceProfile only when one is given', () => {
+      const withProfile = client.prices.getV3SpotPricesQueryOptions(
+        ['eip155:1/slip44:60'],
+        undefined,
+        { serviceProfile: 'assets--assets-controller' },
+      );
+      const withoutProfile = client.prices.getV3SpotPricesQueryOptions([
+        'eip155:1/slip44:60',
+      ]);
+
+      expect(withProfile.queryKey[2]).toStrictEqual(
+        expect.objectContaining({
+          serviceProfile: 'assets--assets-controller',
+        }),
+      );
+      expect(withoutProfile.queryKey[2]).not.toHaveProperty('serviceProfile');
+      expect(withProfile).not.toHaveProperty('serviceProfile');
+    });
+
     it('returns empty object for empty assetIds array in v3 spot prices', async () => {
       const result = await client.prices.fetchV3SpotPrices([]);
 

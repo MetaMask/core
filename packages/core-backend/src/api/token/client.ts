@@ -766,11 +766,21 @@ export class TokenApiClient extends BaseApiClient {
     queryOptions?: V2AssetsQueryOptions,
     options?: FetchOptions,
   ): FetchQueryOptions<V2AssetResponse[]> {
+    const serviceProfile = options?.serviceProfile;
     return {
-      queryKey: ['token', 'v2Assets', { assetIds, options: queryOptions }],
+      queryKey: [
+        'token',
+        'v2Assets',
+        {
+          assetIds,
+          options: queryOptions,
+          ...(serviceProfile ? { serviceProfile } : {}),
+        },
+      ],
       queryFn: ({ signal }: QueryFunctionContext) =>
         this.fetch<V2AssetResponse[]>(this.apiUrls.TOKEN, '/v2/assets', {
           signal,
+          serviceProfile,
           params: { assetIds, ...queryOptions },
         }),
       ...getQueryOptionsOverrides(options),

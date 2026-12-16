@@ -767,6 +767,18 @@ These middlewares process responses after primary data sources fetch balance dat
 
 All middlewares are part of the unified `subscribeAssets` flow—there are no separate subscription mechanisms.
 
+### Service profile (Config Registry)
+
+Pass `serviceProfile: ASSETS_CONTROLLER_SERVICE_PROFILE` to the constructor to opt in to the `assets--assets-controller` service profile. The controller then sends it as the `x-mm-service-profile` header on these requests:
+
+- spot prices (`price-api` `/v3/spot-prices`)
+- token metadata (`tokens-api` `/v3/assets`)
+- launchpad lookups (`token-api` `/v2/assets`)
+
+The API merges the profile's static query params into each request, so they can change without a client release.
+
+The occurrence-only `/v3/assets` lookups and the metadata-heal migration never send the header. When `serviceProfile` is omitted, no header is sent. The client still sends its hardcoded params either way.
+
 ---
 
 ## Diagrams
@@ -855,7 +867,10 @@ flowchart LR
 ### Initialization (Extension/Mobile)
 
 ```typescript
-import { AssetsController } from '@metamask/assets-controller';
+import {
+  AssetsController,
+  ASSETS_CONTROLLER_SERVICE_PROFILE,
+} from '@metamask/assets-controller';
 
 const assetsController = new AssetsController({
   messenger: controllerMessenger,
@@ -866,6 +881,7 @@ const assetsController = new AssetsController({
   },
   state: existingState, // Optional: restore persisted state
   defaultUpdateInterval: 30_000, // Optional: polling hint (30s default)
+  serviceProfile: ASSETS_CONTROLLER_SERVICE_PROFILE, // Optional: send the Config Registry service profile
 });
 ```
 

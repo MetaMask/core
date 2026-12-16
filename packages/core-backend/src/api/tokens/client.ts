@@ -135,11 +135,16 @@ export class TokensApiClient extends BaseApiClient {
     queryOptions?: V3AssetsQueryOptions,
     fetchOptions?: FetchOptions,
   ): FetchQueryOptions<V3AssetResponse[]> {
+    const serviceProfile = fetchOptions?.serviceProfile;
     return {
       queryKey: [
         'tokens',
         'v3Assets',
-        { assetIds: [...assetIds].sort(), ...queryOptions },
+        {
+          assetIds: [...assetIds].sort(),
+          ...queryOptions,
+          ...(serviceProfile ? { serviceProfile } : {}),
+        },
       ],
       queryFn: async ({
         signal,
@@ -152,6 +157,7 @@ export class TokensApiClient extends BaseApiClient {
           '/v3/assets',
           {
             signal,
+            serviceProfile,
             params: {
               assetIds,
               ...queryOptions,

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional `serviceProfile` constructor option to `AssetsController` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - When set, the controller sends it as the `x-mm-service-profile` header on spot-price (`/v3/spot-prices`), token metadata (`/v3/assets`) and launchpad (`/v2/assets`) requests, so the APIs apply that Config Registry service profile.
+  - When omitted, no header is sent and behaviour is unchanged.
+- Add `ASSETS_CONTROLLER_SERVICE_PROFILE` export (`'assets--assets-controller'`), the profile ID to pass as `serviceProfile` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Add Ripple mainnet (`xrpl:0`) native asset to `NATIVE_ASSETS` and XRPL zero-balance metadata for natives/IOUs ([#12025](https://github.com/MetaMask/core/pull/12025))
 
 ### Changed

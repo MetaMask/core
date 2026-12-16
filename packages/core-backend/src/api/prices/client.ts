@@ -660,6 +660,7 @@ export class PricesApiClient extends BaseApiClient {
     const includeMarketData = queryOptions?.includeMarketData ?? true;
     const includeWssSupportField = queryOptions?.includeWssSupportField ?? true;
     const cacheOnly = queryOptions?.cacheOnly ?? false;
+    const serviceProfile = options?.serviceProfile;
     return {
       queryKey: [
         'prices',
@@ -670,6 +671,7 @@ export class PricesApiClient extends BaseApiClient {
           includeMarketData,
           includeWssSupportField,
           cacheOnly,
+          ...(serviceProfile ? { serviceProfile } : {}),
         },
       ],
       queryFn: async ({
@@ -683,6 +685,7 @@ export class PricesApiClient extends BaseApiClient {
           '/v3/spot-prices',
           {
             signal,
+            serviceProfile,
             params: {
               assetIds,
               vsCurrency: currency,
