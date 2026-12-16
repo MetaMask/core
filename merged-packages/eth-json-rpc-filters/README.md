@@ -3,6 +3,14 @@
 [json-rpc-engine](https://github.com/MetaMask/json-rpc-engine) middleware implementing Ethereum filter methods.
 Backed by an [eth-block-tracker](https://github.com/MetaMask/eth-block-tracker) and web3 provider interface (`web3.currentProvider`).
 
+## Installation
+
+`yarn add @metamask/eth-json-rpc-filters`
+
+or
+
+`npm install @metamask/eth-json-rpc-filters`
+
 ### supported rpc methods
 
 - `eth_newFilter`
