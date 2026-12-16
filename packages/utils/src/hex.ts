@@ -3,11 +3,12 @@ import {
   HEX_REGEX,
   remove0x,
   STRICT_HEX_REGEX,
+  stringToBytes,
 } from '@metamask/byte-utils';
 import { pattern, string } from '@metamask/superstruct';
 import type { Struct } from '@metamask/superstruct';
 import { assert } from '@metamask/type-utils';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 import memoize from 'lodash/memoize.js';
 
 const HEX_ADDRESS_REGEX = /^0x[0-9a-f]{40}$/u;
@@ -61,7 +62,7 @@ export function getChecksumAddressUnmemoized(hexAddress: Hex): Hex {
   assert(isHexChecksumAddress(hexAddress), 'Invalid hex address.');
   const address = remove0x(hexAddress).toLowerCase();
 
-  const hashBytes = keccak256(address);
+  const hashBytes = keccak256(stringToBytes(address));
   const { length } = address;
   const result = new Array(length); // Pre-allocate array
 

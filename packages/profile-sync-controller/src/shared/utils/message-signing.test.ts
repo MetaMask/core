@@ -1,5 +1,5 @@
 import { bytesToHex } from '@metamask/byte-utils';
-import { hmac as nobleHmac } from '@noble/hashes/hmac';
+import { hmac as nobleHmac } from '@noble/hashes/hmac.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -10,17 +10,16 @@ import {
   signMessageWithMessageSigningKey,
 } from './message-signing.js';
 
-vi.mock(import('@noble/hashes/hmac'), async (importOriginal) => {
+vi.mock(import('@noble/hashes/hmac.js'), async (importOriginal) => {
   const actual = await importOriginal();
   return {
     hmac: vi.fn(actual.hmac),
   };
 });
 
-const { hmac: actualNobleHmac } =
-  await vi.importActual<typeof import('@noble/hashes/hmac')>(
-    '@noble/hashes/hmac',
-  );
+const { hmac: actualNobleHmac } = await vi.importActual<
+  typeof import('@noble/hashes/hmac.js')
+>('@noble/hashes/hmac.js');
 
 /**
  * Makes any call to noble's `hmac` throw, proving that SIP-6 derivation goes

@@ -138,6 +138,7 @@ const VENDOR_DEFAULTS = {
   acceptedDisclaimerIds: undefined,
   country: undefined,
   pendingConsents: null,
+  sumsubSubmittedAt: undefined,
 };
 
 const ENCRYPTION_SCHEMA = {
@@ -739,6 +740,7 @@ describe('VendorOnboardingController', () => {
               "step": {
                 "id": "kalshi_email_link",
               },
+              "sumsubSubmittedAt": undefined,
             },
             "stepRead": [
               "kalshi",
@@ -802,6 +804,7 @@ describe('VendorOnboardingController', () => {
                   "step": {
                     "id": "terms",
                   },
+                  "sumsubSubmittedAt": undefined,
                 },
                 "kalshi": {
                   "acceptedDisclaimerIds": undefined,
@@ -813,6 +816,7 @@ describe('VendorOnboardingController', () => {
                   "step": {
                     "id": "terms",
                   },
+                  "sumsubSubmittedAt": undefined,
                 },
               },
               "stepReads": [
@@ -2295,10 +2299,26 @@ describe('VendorOnboardingController', () => {
               debug: false,
             }),
           );
-          // Nothing records a submission: kyc-api reads where the user is
-          // from the relay, so the phone only asks. One read finds the
-          // session, one reads the step once the flow is done.
+          // One read finds the session, one reads the step once the flow is
+          // done with `sumsubSubmittedAt` in clientContext.
           expect(handlers.getStep).toHaveBeenCalledTimes(2);
+          const sumsubSubmittedAt =
+            controller.state.vendors.kalshi?.sumsubSubmittedAt;
+          expect(sumsubSubmittedAt).toMatch(
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u,
+          );
+          expect(handlers.getStep).toHaveBeenNthCalledWith(
+            1,
+            'kalshi',
+            expect.not.objectContaining({
+              sumsubSubmittedAt: expect.anything(),
+            }),
+          );
+          expect(handlers.getStep).toHaveBeenNthCalledWith(
+            2,
+            'kalshi',
+            expect.objectContaining({ sumsubSubmittedAt }),
+          );
           expect(controller.state.vendors.kalshi?.step).toStrictEqual({
             id: 'decision',
           });
@@ -2990,6 +3010,7 @@ describe('VendorOnboardingController', () => {
                   "reasons": [],
                   "status": null,
                   "step": null,
+                  "sumsubSubmittedAt": undefined,
                 },
                 "kalshi": {
                   "acceptedDisclaimerIds": undefined,
@@ -3001,6 +3022,7 @@ describe('VendorOnboardingController', () => {
                   "step": {
                     "id": "kalshi_mfa_challenge",
                   },
+                  "sumsubSubmittedAt": undefined,
                 },
               },
             },
@@ -3014,6 +3036,7 @@ describe('VendorOnboardingController', () => {
                   "reasons": [],
                   "status": null,
                   "step": null,
+                  "sumsubSubmittedAt": undefined,
                 },
                 "kalshi": {
                   "acceptedDisclaimerIds": undefined,
@@ -3025,6 +3048,7 @@ describe('VendorOnboardingController', () => {
                   "step": {
                     "id": "kalshi_mfa_challenge",
                   },
+                  "sumsubSubmittedAt": undefined,
                 },
               },
             },
@@ -3038,6 +3062,7 @@ describe('VendorOnboardingController', () => {
                   "reasons": [],
                   "status": null,
                   "step": null,
+                  "sumsubSubmittedAt": undefined,
                 },
                 "kalshi": {
                   "acceptedDisclaimerIds": undefined,
@@ -3049,6 +3074,7 @@ describe('VendorOnboardingController', () => {
                   "step": {
                     "id": "kalshi_mfa_challenge",
                   },
+                  "sumsubSubmittedAt": undefined,
                 },
               },
             },
@@ -3062,6 +3088,7 @@ describe('VendorOnboardingController', () => {
                   "reasons": [],
                   "status": null,
                   "step": null,
+                  "sumsubSubmittedAt": undefined,
                 },
                 "kalshi": {
                   "acceptedDisclaimerIds": undefined,
@@ -3077,6 +3104,7 @@ describe('VendorOnboardingController', () => {
                       "method": "sms",
                     },
                   },
+                  "sumsubSubmittedAt": undefined,
                 },
               },
             },

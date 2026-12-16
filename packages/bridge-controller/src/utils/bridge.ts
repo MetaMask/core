@@ -1,7 +1,13 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { AddressZero } from '@ethersproject/constants';
 import { Contract } from '@ethersproject/contracts';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import { isCaipChainId, isStrictHexString } from '@metamask/utils';
 import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
@@ -250,8 +256,25 @@ export const isStellarChainId = (
 };
 
 /**
+ * Checks whether the chainId matches XRPL mainnet (CAIP-2) or the internal
+ * bridge chain id. Special-casing is required because `xrpl:0` would otherwise
+ * format to decimal `0`.
+ *
+ * @param chainId - The chainId to check
+ * @returns Whether the chainId is XRPL
+ */
+export const isXrplChainId = (
+  chainId: Hex | number | CaipChainId | string,
+): boolean => {
+  if (isCaipChainId(chainId)) {
+    return chainId === XrpScope.Mainnet.toString();
+  }
+  return chainId.toString() === ChainId.XRPL.toString();
+};
+
+/**
  * Checks if a chain ID represents a non-EVM blockchain supported by swaps
- * Currently supports Solana, Bitcoin, Tron, and Stellar
+ * Currently supports Solana, Bitcoin, Tron, Stellar, and XRPL
  *
  * @param chainId - The chain ID to check
  * @returns True if the chain is a supported non-EVM chain, false otherwise
@@ -263,7 +286,8 @@ export const isNonEvmChainId = (
     isSolanaChainId(chainId) ||
     isBitcoinChainId(chainId) ||
     isTronChainId(chainId) ||
-    isStellarChainId(chainId)
+    isStellarChainId(chainId) ||
+    isXrplChainId(chainId)
   );
 };
 
