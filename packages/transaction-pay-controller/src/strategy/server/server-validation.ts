@@ -1,5 +1,6 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
+import type { Hex } from '@metamask/utils';
 
 import { projectLogger } from '../../logger.js';
 import type {
@@ -17,6 +18,7 @@ import {
   isPredictWithdraw,
 } from '../../utils/polymarket/withdraw.js';
 import {
+  addSignerAuthorization,
   build7702BatchSimulation,
   buildCallsSimulation,
   buildDelegationSimulation,
@@ -158,13 +160,20 @@ async function buildServerSimulation(
     // authorization is always included as the live upgrade state is unknown.
     // The gas limit is omitted since it was estimated without an
     // authorization for accounts that are already upgraded.
-    return build7702BatchSimulation({
+    const simulation = build7702BatchSimulation({
       authorizationAddress: getEIP7702UpgradeContractAddress(
         messenger,
         sourceChainId,
       ),
       calls: params,
       from,
+    });
+
+    return addSignerAuthorization(simulation, {
+      authorizationList: quote.original.authorizationList,
+      chainId: sourceChainId,
+      from,
+      signer: transaction.txParams.from as Hex,
     });
   }
 
