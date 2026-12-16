@@ -3,6 +3,7 @@ import {
   isCrossChain,
   isNonEvmChainId,
   isTronChainId,
+  isXrplChainId,
 } from '@metamask/bridge-controller';
 import type {
   ChainId,
@@ -668,9 +669,12 @@ export const shouldPollHistoryItem = (
     historyItem.quote.srcChainId,
     historyItem.quote.destChainId,
   );
-  const isTronTx = isTronChainId(historyItem.quote.srcChainId);
-
-  return [isBridgeTx, isIntent, isTronTx].some(Boolean);
+  return (
+    isBridgeTx ||
+    isIntent ||
+    isTronChainId(historyItem.quote.srcChainId) ||
+    isXrplChainId(historyItem.quote.srcChainId)
+  );
 };
 
 export const isHistoryItemTooOld = (
