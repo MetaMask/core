@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [33.0.0]
+
 ### Added
 
 - Add `sourceCurrency` and `destination` to `AutorampAccount` and `AutorampRemoteSnapshot`, read from the autoramp `source_currencies` and `destination_currency` response fields. Both are optional and absent on rows persisted before this change ([#12109](https://github.com/MetaMask/core/pull/12109))
@@ -962,7 +964,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `OnRampService` for interacting with the OnRamp API
   - Add geolocation detection via IP address lookup
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@32.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@33.0.0...HEAD
+[33.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@32.0.0...@metamask/ramps-controller@33.0.0
 [32.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...@metamask/ramps-controller@32.0.0
 [31.1.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.1...@metamask/ramps-controller@31.1.0
 [31.0.1]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.0...@metamask/ramps-controller@31.0.1

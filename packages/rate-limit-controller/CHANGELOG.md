@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore(deps)!: bump @ethereumjs/common and @ethereumjs/tx to 10.1.3 (breaking) ([#11958](https://github.com/MetaMask/core/pull/11958))
-
 ### Changed
 
 - Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `getKnownPropertyNames` from it ([#12166](https://github.com/MetaMask/core/pull/12166))
