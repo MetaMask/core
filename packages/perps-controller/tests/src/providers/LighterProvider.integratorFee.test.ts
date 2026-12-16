@@ -6,6 +6,7 @@ import {
   LIGHTER_INTEGRATOR_APPROVAL_EXPIRY_MS,
   LIGHTER_INTEGRATOR_FEE_FLOORS,
   LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT,
+  LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
   LIGHTER_METAMASK_TIER_FEES,
   LIGHTER_PREMIUM_MAKER_FEE_TICKS,
   LIGHTER_PREMIUM_TAKER_FEE_TICKS,
@@ -754,7 +755,7 @@ describe('LighterProvider integrator fee', () => {
         expect(firstArgs).toStrictEqual([
           COLLECTOR_INDEX,
           LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-          50,
+          LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
         ]);
         // The placement's resolution window is gone by the time a
         // repricing signs, and an unrelated concurrent order's resolution
@@ -915,9 +916,10 @@ describe('LighterProvider integrator fee', () => {
       const built = buildFeeProvider();
       await populateFeeState(built);
       // A deep discount prices below the MetaMask Base taker floor
-      // (Premium taker 280 minus tier taker 50 = 230 ticks = 2.3 bps).
-      // The maker floor on this tier is zero, so the maker side keeps the
-      // discounted rate.
+      // (Premium taker 280 minus tier taker 50 = 230 ticks = 2.3 bps) and
+      // below the maker side's venue minimum, so both sides carry their
+      // floors: the venue refuses an attributed order below 1 bp per side
+      // on the MetaMask tiers.
       setFeeResolution(built, 9500);
       const result = await built.provider.placeOrder({
         symbol: 'BTC',
@@ -931,7 +933,7 @@ describe('LighterProvider integrator fee', () => {
       expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
         COLLECTOR_INDEX,
         LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-        50,
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       ]);
     });
 
@@ -964,10 +966,12 @@ describe('LighterProvider integrator fee', () => {
       ]);
     });
 
-    it('caps at the platform maximum when it is smaller than the floor', async () => {
+    it('signs no fee when the platform cap is below the venue minimum', async () => {
       const built = buildFeeProvider();
-      // The testnet cap is 10 ticks (0.1 bp): the floor cannot be met, and
-      // the cap wins.
+      // The testnet cap is 10 ticks (0.1 bp): the venue's 1 bp per-side
+      // minimum on the MetaMask tiers cannot be met under it, so the order
+      // signs without an attribution instead of one the venue would
+      // refuse.
       built.clientInstance.getSystemConfig.mockResolvedValue({
         code: 200,
         maxIntegratorPerpsTakerFee: 10,
@@ -986,14 +990,10 @@ describe('LighterProvider integrator fee', () => {
         leverage: 1,
       });
       expect(result.success).toBe(true);
-      expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
-        COLLECTOR_INDEX,
-        10,
-        10,
-      ]);
+      expect(integratorArgs(createCalls(built).at(-1))).toBeNull();
     });
 
-    it('derives the floors from the Premium fee minus the tier fee', () => {
+    it('derives the floors from the Premium fee minus the tier fee, raised to the venue minimum', () => {
       expect(LIGHTER_PREMIUM_TAKER_FEE_TICKS).toBe(280);
       expect(LIGHTER_PREMIUM_MAKER_FEE_TICKS).toBe(40);
       expect(LIGHTER_METAMASK_TIER_FEES.metamask_base).toStrictEqual({
@@ -1004,16 +1004,155 @@ describe('LighterProvider integrator fee', () => {
         makerFeeTicks: 30,
         takerFeeTicks: 30,
       });
+      // The venue refuses an attributed order below 1 bp per side on the
+      // MetaMask tiers, so every floor carries at least that minimum — the
+      // Base maker derivation (Premium 40 minus tier 50) is negative and
+      // the VIP maker derivation is 10 ticks, and both rise to it.
+      expect(LIGHTER_FEE_TICKS_PER_BIP).toBe(100);
+      expect(LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS).toBe(
+        LIGHTER_FEE_TICKS_PER_BIP,
+      );
       expect(LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base).toStrictEqual({
-        makerFeeTicks: 0,
+        makerFeeTicks: 100,
         takerFeeTicks: 230,
       });
       expect(LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_vip).toStrictEqual({
-        makerFeeTicks: 10,
+        makerFeeTicks: 100,
         takerFeeTicks: 250,
       });
-      expect(LIGHTER_FEE_TICKS_PER_BIP).toBe(100);
       expect(LIGHTER_FEE_TICK_SCALE).toBe(1_000_000);
+    });
+  });
+
+  describe('venue minimum integrator fee', () => {
+    it('signs no fee when an approval cap sits below the venue minimum', async () => {
+      // The venue refuses an attributed order below 1 bp per side on the
+      // MetaMask tiers, and an approval whose maker maximum is under it
+      // cannot size a valid maker fee: the order signs without an
+      // attribution rather than with a taker-only one the venue would
+      // refuse.
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([{ ...OUR_APPROVAL, maxPerpsMakerFee: 50 }]),
+      );
+      await populateFeeState(built);
+      setFeeResolution(built);
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+        leverage: 1,
+      });
+      expect(result.success).toBe(true);
+      expect(integratorArgs(createCalls(built).at(-1))).toBeNull();
+    });
+
+    it('quotes no fee when a cap sits below the venue minimum', async () => {
+      // The signing path refuses the fee when a cap is under the venue's
+      // 1 bp per-side minimum, so the quote refuses it exactly there
+      // instead of promising one the order would not carry.
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([{ ...OUR_APPROVAL, maxPerpsMakerFee: 50 }]),
+      );
+      await populateFeeState(built);
+      setFeeResolution(built);
+      const quote = await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+        amount: '1000',
+      });
+      expect(quote.chargesMetamaskBuilderFee).toBe(false);
+      expect(quote.metamaskFeeRate).toBe(0);
+      expect(quote.metamaskFeeFloorRate).toBeUndefined();
+      expect(quote.metamaskFeeCapRate).toBeUndefined();
+    });
+
+    it('an edit of an order recorded below the venue minimum signs without one', async () => {
+      // A placement recorded under the floors this client signed with
+      // before the venue's minimum can carry a maker fee of zero; the
+      // edit must not re-sign an attribution the venue would refuse.
+      const infrastructure = createMockInfrastructure();
+      const built = buildFeeProvider({ platformDependencies: infrastructure });
+      await populateFeeState(built);
+      setFeeResolution(built);
+      await infrastructure.diskCache.setItem(
+        `lighterIntegratorFee:testnet:${ACCOUNT_INDEX}`,
+        JSON.stringify({
+          version: 1,
+          orders: [
+            {
+              clientOrderIndex: '999',
+              integratorAccountIndex: COLLECTOR_INDEX,
+              takerFeeTicks:
+                LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
+              makerFeeTicks: 0,
+            },
+          ],
+        }),
+      );
+      let row: LighterEditableOrder = {
+        orderIndex: '555',
+        orderId: '555',
+        clientOrderIndex: 999,
+        marketIndex: 1,
+        ownerAccountIndex: ACCOUNT_INDEX,
+        initialBaseAmount: '0.001',
+        remainingBaseAmount: '0.001',
+        filledBaseAmount: '0',
+        price: '90000',
+        isAsk: false,
+        type: 'limit',
+        timeInForce: 'good-till-time',
+        reduceOnly: 0,
+        status: 'open',
+        orderExpiry: 0,
+        timestamp: 1,
+      };
+      built.clientInstance.getEditableOrders.mockImplementation(async () => ({
+        code: 200,
+        orders: [row],
+      }));
+      built.clientInstance.sendTx.mockImplementation(async () => {
+        row = { ...row, price: '91000' };
+        return { code: 200 };
+      });
+      built.clientInstance.getTx.mockImplementation(async (hash: string) => {
+        const modify = built.calls.find(
+          (call) => call.function === '_signModifyOrder',
+        );
+        return {
+          code: 200,
+          hash,
+          accountIndex: ACCOUNT_INDEX,
+          apiKeyIndex: 7,
+          nonce: Number(paramsOf(modify)[6]),
+          status: 2,
+        };
+      });
+      vi.useFakeTimers();
+      try {
+        const pending = built.provider.editOrder({
+          orderId: '555',
+          newOrder: {
+            symbol: 'BTC',
+            orderType: 'limit',
+            price: '91000',
+            size: '0.001',
+            isBuy: true,
+          },
+        });
+        await vi.advanceTimersByTimeAsync(3000);
+        const edited = await pending;
+        expect(edited.success).toBe(true);
+        const modify = built.calls.find(
+          (call) => call.function === '_signModifyOrder',
+        );
+        expect(integratorArgs(modify)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -1043,11 +1182,12 @@ describe('LighterProvider integrator fee', () => {
       });
       expect(result.success).toBe(true);
       // The quote's floor is the fee the order signed under the same
-      // discount; the maker side keeps the discounted rate.
+      // discount; the maker side rises to the venue's per-side minimum
+      // because the discount would take it below it.
       expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
         COLLECTOR_INDEX,
         LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-        50,
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       ]);
     });
 
@@ -1333,12 +1473,13 @@ describe('LighterProvider integrator fee', () => {
       expect(ids).not.toContain(clientIds[0]);
     });
 
-    it('keeps a record whose maker fee was waived to zero', async () => {
+    it('raises a fully waived maker fee to the venue minimum and keeps the record', async () => {
       const infrastructure = createMockInfrastructure();
       const built = buildFeeProvider({ platformDependencies: infrastructure });
       await populateFeeState(built);
-      // A full waiver resolves to zero ticks; the MetaMask Base taker floor
-      // raises the taker side but the maker side stays zero, and the edit
+      // A full waiver resolves to zero ticks; the venue refuses an
+      // attributed order below its 1 bp per-side minimum on the MetaMask
+      // tiers, so both sides carry their floors instead — and the edit
       // must still re-sign the attribution the order carried.
       built.provider.setUserFeeResolution({
         feeBips: 0,
@@ -1359,7 +1500,7 @@ describe('LighterProvider integrator fee', () => {
       expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
         COLLECTOR_INDEX,
         LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-        0,
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       ]);
       const raw = await infrastructure.diskCache.getItem(
         `lighterIntegratorFee:testnet:${ACCOUNT_INDEX}`,
@@ -1368,7 +1509,9 @@ describe('LighterProvider integrator fee', () => {
         orders: { clientOrderIndex: string; makerFeeTicks: number }[];
       };
       expect(doc.orders).toHaveLength(1);
-      expect(doc.orders[0]?.makerFeeTicks).toBe(0);
+      expect(doc.orders[0]?.makerFeeTicks).toBe(
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
+      );
     });
   });
 

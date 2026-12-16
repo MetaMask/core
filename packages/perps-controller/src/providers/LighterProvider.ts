@@ -110,6 +110,7 @@ import {
   LIGHTER_FEE_TICKS_PER_BIP,
   LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
   LIGHTER_INTEGRATOR_FEE_FLOORS,
+  LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
   LIGHTER_INTEGRATOR_APPROVAL_EXPIRY_MS,
   LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS,
   LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT,
@@ -7503,7 +7504,8 @@ export class LighterProvider implements PerpsProvider {
    * inherit a concurrent operation's resolution.
    * @returns The attribution to append to the tx's arguments, or null when
    * any gate fails: no collector, the collector itself, an account not on
-   * a MetaMask tier, an unknown or expired approval, or unverifiable caps.
+   * a MetaMask tier, an unknown or expired approval, unverifiable caps, or
+   * a cap below the venue's 1 bp per-side minimum on the MetaMask tiers.
    */
   #resolveIntegratorAttribution(
     accountIndex: number,
@@ -7555,6 +7557,16 @@ export class LighterProvider implements PerpsProvider {
     const takerCap = smallerTickCeiling(maxPerpsTakerFee, systemTakerCap);
     const makerCap = smallerTickCeiling(maxPerpsMakerFee, systemMakerCap);
     if (takerCap === null || makerCap === null) {
+      return null;
+    }
+    if (
+      takerCap < LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS ||
+      makerCap < LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS
+    ) {
+      // The venue refuses an attributed order below its 1 bp per-side
+      // minimum on the MetaMask tiers, and a cap below that minimum cannot
+      // size a valid fee: charge nothing rather than sign one the venue
+      // would refuse.
       return null;
     }
     const floor = LIGHTER_INTEGRATOR_FEE_FLOORS[tierSnapshot.tier];
@@ -7705,7 +7717,9 @@ export class LighterProvider implements PerpsProvider {
    * @param accountIndex - Account the order belongs to.
    * @param clientOrderIndex - The order's client identity.
    * @returns The recorded attribution, or null when the edit signs without
-   * one (no record, a different collector, or an unverifiable approval).
+   * one (no record, a different collector, an unverifiable approval, or an
+   * attribution below the venue's 1 bp per-side minimum on the MetaMask
+   * tiers).
    */
   readonly #resolveEditIntegratorAttribution = async (
     accountIndex: number,
@@ -7747,6 +7761,16 @@ export class LighterProvider implements PerpsProvider {
       approvalExpiry === null ||
       approvalExpiry <= Date.now() + LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS
     ) {
+      return null;
+    }
+    if (
+      recorded.takerFeeTicks < LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS ||
+      recorded.makerFeeTicks < LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS
+    ) {
+      // An attribution recorded under the floors this client signed with
+      // before the venue's 1 bp per-side minimum can sit below it on a
+      // MetaMask tier; re-signing it would have the edit refused, so the
+      // edit signs without a fee.
       return null;
     }
     if (
@@ -21668,10 +21692,31 @@ export class LighterProvider implements PerpsProvider {
     if (approval.status !== 'approved' || approval.entry === null) {
       return false;
     }
-    const { approvalExpiry } = approval.entry;
+    const { approvalExpiry, maxPerpsTakerFee, maxPerpsMakerFee } =
+      approval.entry;
+    if (
+      approvalExpiry === null ||
+      approvalExpiry <= Date.now() + LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS
+    ) {
+      return false;
+    }
+    // The attribution is all-or-nothing: the signing path refuses the fee
+    // when either side's ceiling is unknown or sits below the venue's
+    // 1 bp per-side minimum on the MetaMask tiers, so the quote refuses it
+    // exactly there instead of promising a fee the order would not carry.
+    const takerCap = smallerTickCeiling(
+      maxPerpsTakerFee,
+      this.#integratorCaps?.takerFeeTicks ?? null,
+    );
+    const makerCap = smallerTickCeiling(
+      maxPerpsMakerFee,
+      this.#integratorCaps?.makerFeeTicks ?? null,
+    );
     return (
-      approvalExpiry !== null &&
-      approvalExpiry > Date.now() + LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS
+      takerCap !== null &&
+      makerCap !== null &&
+      takerCap >= LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS &&
+      makerCap >= LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS
     );
   }
 

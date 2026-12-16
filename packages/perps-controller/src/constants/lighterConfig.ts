@@ -767,42 +767,56 @@ export const LIGHTER_METAMASK_TIER_FEES = {
 } as const;
 
 /**
+ * Ticks in one basis point of integrator fee.
+ */
+export const LIGHTER_FEE_TICKS_PER_BIP = 100;
+
+/**
+ * The venue's minimum integrator fee on the private MetaMask tiers, in fee
+ * ticks per side: 1 bp (`LIGHTER_FEE_TICKS_PER_BIP`). Lighter refuses an
+ * attributed order whose integrator fee is lower on either side, whoever
+ * the discount says, so a waived side still carries the minimum rather
+ * than zero (Hasan Bal, partner thread, 2026-12-16).
+ */
+export const LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS =
+  LIGHTER_FEE_TICKS_PER_BIP;
+
+/**
  * The lowest MetaMask integrator fee the account's tier allows, in fee
  * ticks, per side: the tier's venue fee plus the integrator fee must
- * reach Lighter's public Premium fee. Derived as
+ * reach Lighter's public Premium fee, and the venue's own 1 bp per-side
+ * minimum on the private MetaMask tiers binds when the derivation would
+ * go below it (on MetaMask Base the maker derivation is negative, and on
+ * MetaMask VIP the maker derivation is 10 ticks). Derived as
  * `LIGHTER_PREMIUM_*_FEE_TICKS - LIGHTER_METAMASK_TIER_FEES[tier].*`,
- * floored at zero — on MetaMask Base (venue 0.5 bps) the maker floor is
- * negative, so any maker fee qualifies.
+ * raised to `LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS`.
  */
 export const LIGHTER_INTEGRATOR_FEE_FLOORS = {
   metamask_base: {
     makerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_MAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_base.makerFeeTicks,
     ),
     takerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_TAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_base.takerFeeTicks,
     ),
   },
   metamask_vip: {
     makerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_MAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_vip.makerFeeTicks,
     ),
     takerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_TAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_vip.takerFeeTicks,
     ),
   },
 } as const;
-
-/** Ticks in one basis point of integrator fee. */
-export const LIGHTER_FEE_TICKS_PER_BIP = 100;
 
 /**
  * Integrators a client may have approved at once
