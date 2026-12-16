@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `readAutorampSourceCurrency`, `readAutorampDestination` and `autorampRouteMatches` for reading an autoramp route from a MoonPay-shaped value and comparing a stored route with a requested `(fiat, destination)` pair, where an unknown fiat or destination matches anything ([#12109](https://github.com/MetaMask/core/pull/12109))
 - Add `AutorampDestinationConflictError`, thrown by `RampsController.createAutoramp` when the create conflicts with a stored route whose fiat or destination is known and differs. It carries `existingAutorampId`, `existing` and `requested` ([#12109](https://github.com/MetaMask/core/pull/12109))
 - Add `RampsController.getCanonicalAssetId(assetId)`, exposed as the `RampsController:getCanonicalAssetId` messenger action, which resolves an incoming CAIP-19 asset id to the catalog's canonical spelling. It is a pure read that never throws: it returns `undefined` for a structurally malformed id, when the token catalog is not loaded, or when the id does not match a catalog token. Resolution covers exact matches, case-insensitive `eip155` ERC-20, and the native `slip44:.` placeholder (and any `slip44` reference drift) per chain ([#12220](https://github.com/MetaMask/core/pull/12220))
+- Export the `RampsControllerGetCanonicalAssetIdAction` messenger action type from the package entry point, so consumers can import it like the other `RampsController*Action` types ([#12225](https://github.com/MetaMask/core/pull/12225))
 
 ### Changed
 
