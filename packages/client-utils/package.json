@@ -60,17 +60,17 @@
     "@metamask/slip44": "^4.6.0",
     "@metamask/transaction-controller": "^74.10.0",
     "@metamask/utils": "^12.1.0",
-    "eth-chainlist": "^0.0.892"
+    "eth-chainlist": "^0.0.897"
   },
   "devDependencies": {
     "@ethersproject/abi": "^5.8.0",
     "@metamask/auto-changelog": "^7.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "engines": {

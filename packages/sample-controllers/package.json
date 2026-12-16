@@ -58,18 +58,18 @@
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/superstruct": "^3.4.1",
-    "@tanstack/query-core": "^5.108.4"
+    "@tanstack/query-core": "^5.108.7"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "nock": "^15.0.7",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "engines": {
