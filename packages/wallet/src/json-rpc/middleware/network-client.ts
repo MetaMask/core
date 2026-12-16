@@ -2,7 +2,6 @@ import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { Messenger } from '@metamask/messenger';
 import type {
   NetworkControllerGetNetworkClientByIdAction,
-  NetworkControllerGetSelectedNetworkClientAction,
   NetworkControllerGetStateAction,
 } from '@metamask/network-controller';
 import { PermissionControllerHasPermissionsAction } from '@metamask/permission-controller';

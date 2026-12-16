@@ -9,11 +9,11 @@ import { createPermissionMiddleware } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
+import type { LegacyApiActions } from '../handlers/index.js';
 import {
   createFilterMiddleware,
   createSubscriptionManager,
 } from '../middleware/filters.js';
-import type { LegacyApiActions } from '../handlers/index.js';
 import { createLegacyApiMiddleware } from '../middleware/legacy-api.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
