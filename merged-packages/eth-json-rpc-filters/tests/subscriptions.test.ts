@@ -1,3 +1,5 @@
+import { isStrictHexString } from '@metamask/byte-utils';
+import { isHexAddress } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import type { Log } from '../src/index.js';
@@ -6,7 +8,7 @@ import { createTestSetup, timeout, deployLogEchoContract } from './util.js';
 describe('subscription middleware', () => {
   it('subscriptions - newHeads', async () => {
     const tools = createTestSetup();
-    const subs = tools.subs;
+    const { subs } = tools;
 
     // await first block
     await tools.forceNextBlock();
@@ -19,7 +21,7 @@ describe('subscription middleware', () => {
       subResults.push(value);
     });
     const subId = sub.id;
-    expect(subId).toBeTypeOf('string');
+    expect(isStrictHexString(subId)).toBe(true);
 
     // check sub
     expect(subResults).toHaveLength(0);
@@ -51,7 +53,7 @@ describe('subscription middleware', () => {
     const { request, subs, blockTracker } = tools;
 
     // deploy log-echo contract
-    const accounts = await request({
+    const accounts = await request<string[]>({
       method: 'eth_accounts',
       params: [],
     });
@@ -60,14 +62,14 @@ describe('subscription middleware', () => {
       tools,
       from: fromAcccount,
     });
-    expect(contractAddress).toBeTruthy();
+    expect(isHexAddress(contractAddress)).toBe(true);
     // deploy secondary "wrong" log contract
     const wrongContractAddress = (
       await deployLogEchoContract({ tools, from: fromAcccount })
     ).contractAddress;
 
     // create subscription
-    const subResults: Log[] = [];
+    const subResults: unknown[] = [];
     const blockNumber = await blockTracker.getLatestBlock();
     const targetTopic =
       '0xaabbcce106361d4f6cd9098051596d565c1dbf7bc20b4c3acb3aaa4204aabbcc';
@@ -86,10 +88,10 @@ describe('subscription middleware', () => {
 
     // verify subId
     const subId = sub.id;
-    expect(subId).toBeTypeOf('string');
+    expect(isStrictHexString(subId)).toBe(true);
 
     // trigger matching log
-    const triggeringTxHash = await request({
+    const triggeringTxHash = await request<string>({
       method: 'eth_sendTransaction',
       params: [{ from: fromAcccount, to: contractAddress, data: targetTopic }],
     });
@@ -122,7 +124,8 @@ describe('subscription middleware', () => {
 
     // check subscription results
     expect(subResults).toHaveLength(1);
-    const matchingResults = subResults[0];
+    // Type assertion: the notification result of a log subscription is a log.
+    const matchingResults = subResults[0] as Log;
     expect(matchingResults.transactionHash).toBe(triggeringTxHash);
     expect(matchingResults.topics).toHaveLength(1);
     const matchedTopic = matchingResults.topics[0];

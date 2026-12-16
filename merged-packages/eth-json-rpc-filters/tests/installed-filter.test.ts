@@ -1,7 +1,7 @@
 import type { BlockTracker } from '@metamask/eth-block-tracker';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import createEthFilterMiddleware from '../src/index.js';
+import { createEthFilterMiddleware } from '../src/index.js';
 import type { FilterProvider } from '../src/types.js';
 
 /**

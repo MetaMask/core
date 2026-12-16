@@ -2,14 +2,12 @@ import type { Hex } from '@metamask/byte-utils';
 
 export function minBlockRef(...refs: string[]): string {
   const sortedRefs = sortBlockRefs(refs);
-  // Type assertion: at least one reference is passed.
-  return sortedRefs[0] as string;
+  return sortedRefs[0];
 }
 
 export function maxBlockRef(...refs: string[]): string {
   const sortedRefs = sortBlockRefs(refs);
-  // Type assertion: at least one reference is passed.
-  return sortedRefs[sortedRefs.length - 1] as string;
+  return sortedRefs[sortedRefs.length - 1];
 }
 
 export function sortBlockRefs(refs: string[]): string[] {
@@ -61,15 +59,15 @@ export function incrementHexInt(
   return intToHex(value + 1);
 }
 
-export function intToHex(int: number): Hex;
-export function intToHex(int: null | undefined): null | undefined;
+export function intToHex(value: number): Hex;
+export function intToHex(value: null | undefined): null | undefined;
 export function intToHex(
-  int: number | null | undefined,
+  value: number | null | undefined,
 ): Hex | null | undefined {
-  if (int === undefined || int === null) {
-    return int;
+  if (value === undefined || value === null) {
+    return value;
   }
-  let hexString = int.toString(16);
+  let hexString = value.toString(16);
   const needsLeftPad = hexString.length % 2;
   if (needsLeftPad) {
     hexString = `0${hexString}`;

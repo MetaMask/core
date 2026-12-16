@@ -82,7 +82,10 @@ export function createEthFilterMiddleware({
   }) as EthFilterMiddleware;
 
   // setup filter updating and destroy handler
-  const filterUpdater = async ({ oldBlock, newBlock }: FilterUpdate) => {
+  const filterUpdater = async ({
+    oldBlock,
+    newBlock,
+  }: FilterUpdate): Promise<void> => {
     // lock update reads
     const releaseLock = await mutex.acquire();
     try {
@@ -114,7 +117,7 @@ export function createEthFilterMiddleware({
   middleware.getFilterLogs = getFilterLogs;
 
   // expose destroy method for cleanup
-  middleware.destroy = () => {
+  middleware.destroy = (): void => {
     uninstallAllFilters();
   };
 
@@ -215,7 +218,7 @@ export function createEthFilterMiddleware({
     updateBlockTrackerSubs({ prevFilterCount, newFilterCount });
   }
 
-  async function uninstallAllFilters(): Promise<void> {
+  function uninstallAllFilters(): void {
     const prevFilterCount = Object.keys(filters).length;
     filters = {};
     // update block tracker subs
@@ -231,13 +234,19 @@ export function createEthFilterMiddleware({
   }): void {
     // subscribe
     if (prevFilterCount === 0 && newFilterCount > 0) {
-      blockTracker.on('sync', filterUpdater);
+      blockTracker.on('sync', handleSync);
       return;
     }
     // unsubscribe
     if (prevFilterCount > 0 && newFilterCount === 0) {
-      blockTracker.removeListener('sync', filterUpdater);
+      blockTracker.removeListener('sync', handleSync);
     }
+  }
+
+  function handleSync(update: FilterUpdate): void {
+    filterUpdater(update).catch((error) => {
+      console.error(error);
+    });
   }
 }
 
@@ -271,7 +280,11 @@ function mutexMiddlewareWrapper({ mutex }: { mutex: Mutex }) {
   return (
     middleware: JsonRpcMiddleware<JsonRpcParams, Json>,
   ): JsonRpcMiddleware<JsonRpcParams, Json> => {
-    return async (req, res, next, end) => {
+    // TODO: The returned promise is not handled, so an error while waiting for
+    // the mutex, or thrown by the middleware, is an unhandled rejection. This
+    // is the behaviour from before the migration.
+    // oxlint-disable-next-line typescript/no-misused-promises
+    return async (req, res, next, end): Promise<void> => {
       // wait for mutex available
       // we can release immediately because
       // we just need to make sure updates aren't active

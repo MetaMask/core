@@ -108,12 +108,21 @@ export function createSubscriptionMiddleware({
       const newHeadsSub: Subscription = {
         type: subscriptionType,
         destroy: async () => {
-          blockTracker.removeListener('sync', update);
+          blockTracker.removeListener('sync', handleSync);
         },
         update,
       };
 
-      async function update({ oldBlock, newBlock }: FilterUpdate) {
+      function handleSync(blockUpdate: FilterUpdate): void {
+        update(blockUpdate).catch((error) => {
+          console.error(error);
+        });
+      }
+
+      async function update({
+        oldBlock,
+        newBlock,
+      }: FilterUpdate): Promise<void> {
         // for newHeads
         const toBlock = newBlock;
         const fromBlock = incrementHexInt(oldBlock);
@@ -131,7 +140,7 @@ export function createSubscriptionMiddleware({
       }
 
       // check for subscription updates on new block
-      blockTracker.on('sync', update);
+      blockTracker.on('sync', handleSync);
       return newHeadsSub;
     }
 
@@ -145,7 +154,7 @@ export function createSubscriptionMiddleware({
       filter.on('update', (result) => _emitSubscriptionResult(id, result));
       return {
         type: subscriptionType,
-        destroy: async () => {
+        destroy: async (): Promise<boolean> => {
           return await filterManager.uninstallFilter(filter.idHex);
         },
       };
@@ -193,14 +202,38 @@ export function createSubscriptionMiddleware({
   function destroy(): void {
     events.removeAllListeners();
     for (const id of Object.keys(subscriptions)) {
-      subscriptions[id]?.destroy();
+      subscriptions[id]?.destroy().catch((error) => {
+        console.error(error);
+      });
       delete subscriptions[id];
     }
     isDestroyed = true;
   }
 }
 
-function normalizeBlock(block: Block | null | undefined) {
+type NormalizedBlock = Pick<
+  Block,
+  | 'hash'
+  | 'parentHash'
+  | 'sha3Uncles'
+  | 'miner'
+  | 'stateRoot'
+  | 'transactionsRoot'
+  | 'receiptsRoot'
+  | 'logsBloom'
+  | 'difficulty'
+  | 'number'
+  | 'gasLimit'
+  | 'gasUsed'
+  | 'nonce'
+  | 'mixHash'
+  | 'timestamp'
+  | 'extraData'
+>;
+
+function normalizeBlock(
+  block: Block | null | undefined,
+): NormalizedBlock | null {
   if (block === null || block === undefined) {
     return null;
   }

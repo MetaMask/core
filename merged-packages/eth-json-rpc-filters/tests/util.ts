@@ -2,18 +2,59 @@ import { PollingBlockTracker } from '@metamask/eth-block-tracker';
 import { providerAsMiddleware } from '@metamask/eth-json-rpc-middleware';
 import { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
+import type { Json } from '@metamask/utils';
 import Ganache from 'ganache';
 import EventEmitter from 'node:events';
 
-import createFilterMiddleware from '../src/index.js';
-import { createSubscriptionMiddleware } from '../src/index.js';
+import createFilterMiddleware, {
+  createSubscriptionMiddleware,
+} from '../src/index.js';
 
-type TestRequest = (payload: {
+/**
+ * The part of a log that the tests check.
+ */
+export type TestLog = {
+  transactionHash: string;
+  topics: string[];
+};
+
+type TestRequest = <Result = unknown>(payload: {
   method: string;
   params?: unknown;
-}) => Promise<any>;
+}) => Promise<Result>;
 
-export function createTestSetup() {
+type TestSubscription = {
+  id: string;
+  events: EventEmitter;
+  uninstall: () => Promise<unknown>;
+};
+
+type TestSubscriptionGenerator = (
+  ...args: unknown[]
+) => Promise<TestSubscription>;
+
+type TestSetup = {
+  ganacheProvider: InternalProvider;
+  forceNextBlock: () => Promise<void>;
+  engine: JsonRpcEngine;
+  provider: InternalProvider;
+  request: TestRequest;
+  subs: {
+    logs: TestSubscriptionGenerator;
+    newPendingTransactions: TestSubscriptionGenerator;
+    newHeads: TestSubscriptionGenerator;
+  };
+  blockTracker: PollingBlockTracker;
+  trackNextBlock: () => Promise<unknown>;
+};
+
+/**
+ * Create a block tracker, a provider and an engine with the filter and
+ * subscription middleware, all backed by Ganache.
+ *
+ * @returns The tools used by the tests.
+ */
+export function createTestSetup(): TestSetup {
   // raw data source
   const { ganacheProvider, forceNextBlock } = createEngineFromGanache();
   // create block trackerfilterId
@@ -53,18 +94,26 @@ export function createTestSetup() {
     trackNextBlock,
   };
 
-  async function trackNextBlock() {
-    return new Promise((resolve) => blockTracker.once('latest', resolve));
+  async function trackNextBlock(): Promise<unknown> {
+    return await new Promise((resolve) => blockTracker.once('latest', resolve));
   }
 }
 
+/**
+ * Create the helpers that create subscriptions.
+ *
+ * @param options - Options.
+ * @param options.provider - The provider to create subscriptions with.
+ * @param options.engine - The engine that emits the notifications.
+ * @returns A function per subscription type.
+ */
 function createSubsHelper({
   provider,
   engine,
 }: {
   provider: InternalProvider;
   engine: JsonRpcEngine;
-}) {
+}): TestSetup['subs'] {
   return {
     logs: createSubGenerator({ subType: 'logs', provider, engine }),
     newPendingTransactions: createSubGenerator({
@@ -76,6 +125,15 @@ function createSubsHelper({
   };
 }
 
+/**
+ * Create a function that creates a subscription of the given type.
+ *
+ * @param options - Options.
+ * @param options.subType - The type of subscription.
+ * @param options.provider - The provider to create the subscription with.
+ * @param options.engine - The engine that emits the notifications.
+ * @returns The function.
+ */
 function createSubGenerator({
   subType,
   provider,
@@ -84,17 +142,25 @@ function createSubGenerator({
   subType: string;
   provider: InternalProvider;
   engine: JsonRpcEngine;
-}) {
-  return async function (...args: any[]) {
-    args.unshift(subType);
-    const id = (await provider.request({
+}): TestSubscriptionGenerator {
+  return async function (...args: unknown[]): Promise<TestSubscription> {
+    const id = await provider.request<Json[], string>({
       method: 'eth_subscribe',
-      params: args,
-    })) as string;
+      params: [subType, ...args] as Json[],
+    });
     return createNewSub({ id, provider, engine });
   };
 }
 
+/**
+ * Create the object that tracks a subscription.
+ *
+ * @param options - Options.
+ * @param options.id - The ID of the subscription.
+ * @param options.provider - The provider that created the subscription.
+ * @param options.engine - The engine that emits the notifications.
+ * @returns The subscription.
+ */
 function createNewSub({
   id,
   provider,
@@ -103,19 +169,29 @@ function createNewSub({
   id: string;
   provider: InternalProvider;
   engine: JsonRpcEngine;
-}) {
+}): TestSubscription {
   // event emitter for emiting subscription hits
   const events = new EventEmitter();
   // filter rpc notifications for matching subscription
-  engine.on('notification', (message: any) => {
-    if (message.method !== 'eth_subscription') return;
-    const subId = message.params.subscription;
-    if (subId !== id) return;
-    const value = message.params.result;
-    events.emit('notification', value);
-  });
+  engine.on(
+    'notification',
+    (message: {
+      method: string;
+      params: { subscription: string; result: unknown };
+    }) => {
+      if (message.method !== 'eth_subscription') {
+        return;
+      }
+      const subId = message.params.subscription;
+      if (subId !== id) {
+        return;
+      }
+      const value = message.params.result;
+      events.emit('notification', value);
+    },
+  );
   // subscription uninstall method
-  async function uninstall() {
+  async function uninstall(): Promise<unknown> {
     return await provider.request({ method: 'eth_unsubscribe', params: [id] });
   }
   // return custom "subscription" api object
@@ -126,37 +202,58 @@ function createNewSub({
   };
 }
 
-function createEngineFromGanache() {
+/**
+ * Create a Ganache provider, and a function that mines a block.
+ *
+ * @returns The provider and the function.
+ */
+function createEngineFromGanache(): {
+  ganacheProvider: InternalProvider;
+  forceNextBlock: () => Promise<void>;
+} {
   // Ganache's provider is EIP-1193 compatible, but is not an `InternalProvider`.
   const ganacheProvider = Ganache.provider() as unknown as InternalProvider;
   return { ganacheProvider, forceNextBlock };
 
-  async function forceNextBlock() {
+  async function forceNextBlock(): Promise<void> {
     // custom ganache method
-    await ganacheProvider.request(createPayload({ method: 'evm_mine' }) as any);
+    await ganacheProvider.request({ method: 'evm_mine', params: [] });
   }
 }
 
-export function createPayload(
-  payload: { method: string } & Record<string, unknown>,
-) {
-  return Object.assign({ id: 1, jsonrpc: '2.0', params: [] }, payload);
+/**
+ * Wait for the given duration.
+ *
+ * @param duration - The duration, in milliseconds.
+ * @returns A promise that resolves after the duration.
+ */
+export async function timeout(duration: number): Promise<void> {
+  return await new Promise((resolve) => setTimeout(resolve, duration));
 }
 
-export function timeout(duration: number) {
-  return new Promise((resolve) => setTimeout(resolve, duration));
-}
-
+/**
+ * Deploy a contract that logs the data it is called with.
+ *
+ * @param options - Options.
+ * @param options.tools - The tools created by `createTestSetup`.
+ * @param options.from - The account to deploy from.
+ * @returns The deployment transaction hash and receipt, and the address of the
+ * contract.
+ */
 export async function deployLogEchoContract({
   tools,
   from,
 }: {
   tools: ReturnType<typeof createTestSetup>;
   from: string;
-}) {
+}): Promise<{
+  deployTxHash: string;
+  deployTxRx: { contractAddress: string };
+  contractAddress: string;
+}> {
   // https://github.com/kumavis/eth-needlepoint/blob/master/examples/emit-log.js
   const { request } = tools;
-  const deployTxHash = await request({
+  const deployTxHash = await request<string>({
     method: 'eth_sendTransaction',
     params: [
       {
@@ -167,11 +264,11 @@ export async function deployLogEchoContract({
   });
 
   await tools.trackNextBlock();
-  const deployTxRx = await request({
+  const deployTxRx = await request<{ contractAddress: string }>({
     method: 'eth_getTransactionReceipt',
     params: [deployTxHash],
   });
-  const contractAddress = deployTxRx.contractAddress;
+  const { contractAddress } = deployTxRx;
   return {
     deployTxHash,
     deployTxRx,

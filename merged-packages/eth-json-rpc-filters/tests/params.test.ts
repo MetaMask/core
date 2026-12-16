@@ -40,8 +40,7 @@ function createSubscriptionEngine(): (
       method,
       params,
     } as never);
-    // Type assertion: the response is either a result or an error.
-    return response as { result?: unknown; error?: { message: string } };
+    return response;
   };
 }
 
