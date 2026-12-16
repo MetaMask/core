@@ -199,8 +199,9 @@ export function trackDappTransactionFailed(
       saveDataRecording: false,
       hasProperties: true,
     });
-  } catch {
+  } catch (trackError) {
     // An analytics failure must not change the outcome of the RPC request.
+    console.error('Failed to track Dapp Transaction Failed event', trackError);
   }
 }
 

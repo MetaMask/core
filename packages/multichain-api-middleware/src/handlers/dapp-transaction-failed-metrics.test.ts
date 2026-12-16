@@ -225,9 +225,13 @@ describe('trackDappTransactionFailed', () => {
 
   it('does not throw when tracking the event fails', () => {
     const { messenger, trackEvent } = createMockedMessenger();
+    const trackError = new Error('tracking failed');
     trackEvent.mockImplementation(() => {
-      throw new Error('tracking failed');
+      throw trackError;
     });
+    const consoleErrorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
 
     expect(() =>
       trackDappTransactionFailed(messenger, {
@@ -237,5 +241,10 @@ describe('trackDappTransactionFailed', () => {
         error: { code: -32000 },
       }),
     ).not.toThrow();
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      'Failed to track Dapp Transaction Failed event',
+      trackError,
+    );
+    consoleErrorSpy.mockRestore();
   });
 });
