@@ -163,7 +163,11 @@ export type AggregatedAccountSubscriptionParams = Omit<
   ) => void;
 };
 
-/** A venue read whose price or metadata can expire before it reaches the caller. */
+/**
+ * A venue read whose prices can expire before it reaches the caller. When they
+ * do, `getFallback` returns live rows, which must keep the snapshot's market
+ * identity (`marketKey`) so the venue still pairs with the others.
+ */
 export type VenueMarketData =
   | PerpsMarketData[]
   | {
