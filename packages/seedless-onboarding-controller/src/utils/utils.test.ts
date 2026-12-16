@@ -5,7 +5,7 @@ import {
   TOPRFErrorCode,
 } from '@metamask/toprf-secure-backup';
 import { bytesToBase64 } from '@metamask/utils';
-import { utf8ToBytes } from '@noble/ciphers/utils';
+import { utf8ToBytes } from '@noble/ciphers/utils.js';
 import { describe, expect, it } from 'vitest';
 
 import { createMockJWTToken } from '../../tests/mocks/utils.js';
