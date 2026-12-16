@@ -12,6 +12,7 @@ import {
   createFilterMiddleware,
   createSubscriptionManager,
 } from '../middleware/filters.js';
+import { createLegacyApiMiddleware } from '../middleware/legacy-api.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
 import type { ConnectProviderRpcOptions } from '../rpc.js';
@@ -55,6 +56,17 @@ export function createEip1193Engine({
   injectEngine(engine, prePermissions);
 
   engine.push(createUnsupportedMethodMiddleware());
+
+  // For legacy reasons, some methods (e.g. `eth_accounts`) are handled before
+  // the permission check.
+  engine.push(
+    asLegacyMiddleware(
+      createLegacyApiMiddleware(messenger) as unknown as JsonRpcMiddleware<
+        JsonRpcRequest,
+        Json
+      >,
+    ),
+  );
 
   // In extension this is gated with a SubjectType check, verify if still used.
   engine.push(createPermissionMiddleware({ messenger, origin }));
