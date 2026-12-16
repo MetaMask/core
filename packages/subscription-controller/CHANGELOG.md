@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/money-account-balance-service` from `^3.2.3` to `^3.2.4` ([#12111](https://github.com/MetaMask/core/pull/12111))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.0` ([#12204](https://github.com/MetaMask/core/pull/12204))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
 
 ## [19.0.0]
 
