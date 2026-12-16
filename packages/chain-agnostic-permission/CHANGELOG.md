@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export `sortCaipAccountIdsByLastSelected` and `sortAddressesByLastSelected`, which sort CAIP account IDs and raw account addresses respectively by the last selected time of their account group, along with the `GetLastSelectedActions` type ([#12205](https://github.com/MetaMask/core/pull/12205))
+
 ### Changed
 
 - **BREAKING:** `getSessionScopes` now takes a `Messenger` as its second argument instead of a hooks object ([#11888](https://github.com/MetaMask/core/pull/11888))
