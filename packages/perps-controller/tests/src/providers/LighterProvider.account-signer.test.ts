@@ -1694,6 +1694,78 @@ describe('LighterProvider replacing a slot with a locally generated key', () => 
     await restarted.provider.disconnect();
   });
 
+  it('replaces the listed key again once the pending replacement failed', async () => {
+    vi.useFakeTimers();
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const first = buildReplacingProvider(venue);
+    first.client.sendTx.mockResolvedValue({ code: 200, txHash: '0xsent' });
+    const original = first.provider.prepareTradingWallet();
+    await vi.advanceTimersByTimeAsync(11000);
+    expect((await original).error).toContain('registration is still pending');
+    await first.provider.disconnect();
+
+    const restarted = buildReplacingProvider(venue, {
+      infrastructure: first.deps,
+    });
+    restarted.client.getTx.mockResolvedValue({
+      code: 200,
+      hash: 'dddd000000000001',
+      accountIndex: ACCOUNT_INDEX,
+      apiKeyIndex: API_KEY_INDEX,
+      nonce: NEXT_NONCE,
+      status: 0,
+    });
+
+    expect(await restarted.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+    // The ledger keeps the first dispatch's nonce consumed.
+    expect(registrations(restarted.calls)).toStrictEqual([
+      [API_KEY_INDEX, NEXT_NONCE + 1],
+    ]);
+    expect(venue.get(API_KEY_INDEX)).toBe(NEW_KEY);
+    await restarted.provider.disconnect();
+  });
+
+  it('refuses a pending record with a malformed replaced key', async () => {
+    const built = buildReplacingProvider(new Map([[API_KEY_INDEX, OLD_KEY]]));
+    await built.deps.diskCache.setItem(
+      `${PENDING_KEY_PREFIX}${built.address.toLowerCase()}:${ACCOUNT_INDEX}`,
+      JSON.stringify({
+        version: 1,
+        accountIndex: ACCOUNT_INDEX,
+        apiKeyIndex: API_KEY_INDEX,
+        publicKey: NEW_KEY,
+        txHash: 'dddd000000000001',
+        nonce: NEXT_NONCE,
+        expiresAt: NOW + TX_EXPIRY_MS,
+        accepted: false,
+        replacedPublicKey: 'not-a-key',
+      }),
+    );
+
+    const result = await built.provider.prepareTradingWallet();
+
+    expect(result.ready).toBe(false);
+    expect(result.error).toContain('pending key registration is corrupt');
+    expect(built.client.sendTx).not.toHaveBeenCalled();
+  });
+
+  it('does not ask for replacements when discovery reports an occupied slot', async () => {
+    const venue = new Map([[API_KEY_INDEX, NEW_KEY]]);
+    const built = buildReplacingProvider(venue);
+    Object.assign(built.bridge, {
+      getRecoverableKeyIndices: vi.fn().mockResolvedValue([API_KEY_INDEX]),
+    });
+
+    expect(await built.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+
+    expect(built.getReplaceableKeyIndices).not.toHaveBeenCalled();
+    expect(built.client.sendTx).not.toHaveBeenCalled();
+  });
+
   it('signs the replacement above a nonce an earlier write on the slot consumed', async () => {
     const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
     const built = buildReplacingProvider(venue);

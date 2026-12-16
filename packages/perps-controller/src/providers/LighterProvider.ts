@@ -9633,7 +9633,9 @@ export class LighterProvider implements PerpsProvider {
             const nonce = await nextNonce();
             // The slot nonce is the compare-and-swap: once it is read, a
             // later rotation by another device makes this transaction fail.
-            // A rotation before the read must not be overwritten.
+            // Recheck after the read so a rotation the key list already shows
+            // is not overwritten. A rotation the nonce endpoint reports before
+            // the key list does cannot be told apart here.
             if (
               replacedPublicKey !== undefined &&
               (await this.#venueKeyStatus(accountIndex, replacedPublicKey)) !==
