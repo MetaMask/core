@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
   DerivedIdentitiesResponse,
@@ -5,7 +6,6 @@ import type {
 } from '@metamask/chomp-api-service';
 import type { MoneyAccount } from '@metamask/money-account-controller';
 import { createDeferredPromise } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import {

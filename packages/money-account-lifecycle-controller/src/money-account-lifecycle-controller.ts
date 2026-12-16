@@ -4,6 +4,7 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
   AddressIdentityResponse,
@@ -15,6 +16,7 @@ import type {
   DerivedIdentity,
   DerivedIdentityMigration,
 } from '@metamask/chomp-api-service';
+import { getErrorMessage } from '@metamask/error-utils';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type {
   KeyringControllerGetStateAction,
@@ -45,8 +47,6 @@ import type {
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
-import { getErrorMessage } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import deepEqual from 'fast-deep-equal';
 
 import {

@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { DerivedIdentity } from '@metamask/chomp-api-service';
-import type { Hex } from '@metamask/utils';
 import { describe, it, expect } from 'vitest';
 
 import { getMoneyAccountLifecycle } from './get-money-account-lifecycle.js';

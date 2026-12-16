@@ -1,4 +1,5 @@
-import { Duration, Hex, inMilliseconds } from '@metamask/utils';
+import { Hex } from '@metamask/byte-utils';
+import { Duration, inMilliseconds } from '@metamask/utils';
 
 export const VEDA_PERFORMANCE_API_BASE_URL = 'https://api.sevenseas.capital';
 
