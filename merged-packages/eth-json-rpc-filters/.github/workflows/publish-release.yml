@@ -1,20 +1,41 @@
 name: Publish Release
 
 on:
-  pull_request:
-    types: [closed]
+  workflow_call:
+    secrets:
+      SLACK_WEBHOOK_URL:
+        required: true
+
+permissions: {}
 
 jobs:
+  publish-npm:
+    name: Publish to npm
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: MetaMask/action-npm-publish/.github/workflows/publish.yml@v8
+    with:
+      build-command: yarn build
+      build-patterns: dist
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
   publish-release:
+    name: Publish to GitHub
+    needs: publish-npm
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v1
+        uses: MetaMask/action-checkout-and-setup@v3
         with:
           is-high-risk-environment: true
+          persist-credentials: false
           ref: ${{ github.sha }}
+          skip-install: true
       - uses: MetaMask/action-publish-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
