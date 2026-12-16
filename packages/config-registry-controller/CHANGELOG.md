@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add optional `capabilities` and `landingPageUrl` fields to `RegistryNetworkConfigSchema`, plus the `RegistryCapabilities` type ([#0000](https://github.com/MetaMask/core/pull/0000))
-- Add `ChainsSnapshotSchema`, `ChainsSnapshot`, and `chainsSnapshotToFallbackConfig` to validate published registry snapshot artifacts and adapt them into `ConfigRegistryController`'s `fallbackConfig` option ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Add optional `capabilities` and `landingPageUrl` fields to `RegistryNetworkConfigSchema`, plus the `RegistryCapabilities` type ([#12211](https://github.com/MetaMask/core/pull/12211))
+- Add `ChainsSnapshotSchema`, `ChainsSnapshot`, and `chainsSnapshotToFallbackConfig` to validate published registry snapshot artifacts and adapt them into `ConfigRegistryController`'s `fallbackConfig` option ([#12211](https://github.com/MetaMask/core/pull/12211))
 
 ### Changed
 
