@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `FeeType.RESERVE` (`'reserve'`) for the native amount that must remain in the source account after the swap. `quote.feeData.reserve` already existed as a non-enum feeData entry; it is now a `FeeType`
+- Add optional `additionalFeeData?: AmountsAndAsset[]` to `hasSufficientGasForQuote` so clients can include amounts not included in the quote. For example: client-calculated delegation fees
+
+### Changed
+
+- `hasSufficientGasForQuote` now includes `quote.feeData.reserve` in the balance check when the source asset is not native. It returns false if current balances cannot cover network/relayer fees plus the required post-swap minimum balance
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
 ## [85.0.1]
 
 ### Changed
