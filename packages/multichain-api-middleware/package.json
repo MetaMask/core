@@ -55,7 +55,7 @@
     "@metamask/api-specs": "^0.15.0",
     "@metamask/chain-agnostic-permission": "^3.1.0",
     "@metamask/controller-utils": "^13.1.0",
-    "@metamask/eip-5792-middleware": "^5.0.0",
+    "@metamask/eip-5792-middleware": "^5.0.1",
     "@metamask/eth-json-rpc-filters": "^9.0.0",
     "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/messenger": "^3.0.0",

@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
 ### Fixed
 
+- Simulate Relay and server quotes with the EIP-7702 authorization signed by the transaction account, such as a Money Account, when it is not the account sending the quote ([#12180](https://github.com/MetaMask/core/pull/12180))
+  - Quote validation no longer fails with `Reverted - Unknown Error` on the first deposit into a Money Account that is not yet upgraded.
 - Recalculate transaction pay totals for direct routes when the transaction gas estimate changes. ([#12194](https://github.com/MetaMask/core/pull/12194))
 
 ## [35.1.1]
