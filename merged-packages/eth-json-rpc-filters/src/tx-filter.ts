@@ -16,13 +16,8 @@ export class TxFilter extends BaseFilter<Hex> {
     this.provider = provider;
   }
 
-  override async update({ oldBlock }: FilterUpdate): Promise<void> {
-    // TODO: This queries an empty range (`fromBlock` is after `toBlock`), so the
-    // filter never returns any transaction. This is the behaviour from before
-    // the migration.
-    // Type assertion: `oldBlock` is `null` on the first sync, which fails as it
-    // did before the migration.
-    const toBlock = oldBlock as string;
+  override async update({ oldBlock, newBlock }: FilterUpdate): Promise<void> {
+    const toBlock = newBlock;
     const fromBlock = incrementHexInt(oldBlock);
     const blocks = await getBlocksForRange({
       provider: this.provider,
