@@ -64,7 +64,7 @@
     "@metamask/network-controller": "^38.0.2",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
-    "@metamask/watch-only-keyring": "^0.1.1",
+    "@metamask/watch-only-keyring": "^0.1.2",
     "ethereum-cryptography": "^3.2.0",
     "immer": "^11.2.14",
     "lodash-es": "^4.18.1",
