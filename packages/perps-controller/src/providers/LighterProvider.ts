@@ -9568,8 +9568,8 @@ export class LighterProvider implements PerpsProvider {
     const candidates = [
       ...new Set([
         ...stored.filter((index) => occupied.has(index)),
-        ...stored.filter((index) => !occupied.has(index)),
         ...replaceable.keys(),
+        ...stored.filter((index) => !occupied.has(index)),
         ...(requested.includes(this.#preferredApiKeyIndex) &&
         !occupied.has(this.#preferredApiKeyIndex)
           ? [this.#preferredApiKeyIndex]
@@ -9631,6 +9631,19 @@ export class LighterProvider implements PerpsProvider {
             // Reconciliation can raise the nonce floor. The registration
             // plaintext must bind to the safe nonce, not the probe's seed.
             const nonce = await nextNonce();
+            // The slot nonce is the compare-and-swap: once it is read, a
+            // later rotation by another device makes this transaction fail.
+            // A rotation before the read must not be overwritten.
+            if (
+              replacedPublicKey !== undefined &&
+              (await this.#venueKeyStatus(accountIndex, replacedPublicKey)) !==
+                'available'
+            ) {
+              this.#assertSession(generation);
+              this.#clearBridgeOwnership();
+              return false;
+            }
+            this.#assertSession(generation);
             if (nonce !== candidateNonce) {
               const created = await bridge.createClient({
                 chainId,

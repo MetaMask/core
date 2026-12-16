@@ -1740,6 +1740,25 @@ describe('LighterProvider replacing a slot with a locally generated key', () => 
     await second.provider.disconnect();
   });
 
+  it('skips a listed slot another device rotated before the nonce was read', async () => {
+    const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
+    const built = buildReplacingProvider(venue);
+    built.client.getNextNonce
+      .mockResolvedValueOnce({ code: 200, nonce: NEXT_NONCE })
+      .mockImplementationOnce(async () => {
+        venue.set(API_KEY_INDEX, 'ef'.repeat(40));
+        return { code: 200, nonce: NEXT_NONCE + 1 };
+      });
+
+    expect(await built.provider.prepareTradingWallet()).toStrictEqual({
+      ready: true,
+    });
+
+    const [[slot]] = registrations(built.calls);
+    expect(slot).not.toBe(API_KEY_INDEX);
+    expect(venue.get(API_KEY_INDEX)).toBe('ef'.repeat(40));
+  });
+
   it('skips a listed slot another device changed before registration', async () => {
     const venue = new Map([[API_KEY_INDEX, OLD_KEY]]);
     const built = buildReplacingProvider(venue);
