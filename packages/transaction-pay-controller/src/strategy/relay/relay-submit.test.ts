@@ -2343,6 +2343,7 @@ describe('Relay Submit Utils', () => {
           // 535000 raw with 6 decimals -> 0.535 human
           expect(getPaymentOverrideDataMock).toHaveBeenCalledWith({
             amount: '0.535',
+            secondLeg: true,
             transaction: expect.objectContaining({
               id: ORIGINAL_TRANSACTION_ID_MOCK,
             }),

@@ -681,6 +681,7 @@ describe('submitServerQuotes', () => {
       expect(await getCalls?.('1500000')).toStrictEqual(overrideCalls);
       expect(getPaymentOverrideDataMock).toHaveBeenCalledWith({
         amount: '1.5',
+        secondLeg: true,
         transaction: expect.objectContaining({
           id: ORIGINAL_TRANSACTION_ID_MOCK,
         }),

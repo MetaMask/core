@@ -193,6 +193,12 @@ export type GetPaymentOverrideDataRequest = {
   /** Amount of the source token in human-readable format. */
   amount: string;
 
+  /**
+   * True only when called from the non-atomic second leg with the settled
+   * amount, after funds landed on the account that submits the calls.
+   */
+  secondLeg?: boolean;
+
   /** Metadata of the original transaction. */
   transaction: TransactionMeta;
 
