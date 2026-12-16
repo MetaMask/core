@@ -483,8 +483,9 @@ async function phaseRegister(result: PhaseResult): Promise<void> {
  * Register a locally generated key into a free slot, then replace it with a
  * second local key through `getReplaceableKeyIndices`: the provider signs the
  * replacement with the slot nonce, records it in the nonce ledger and pending
- * record, and the replaced key then signs authenticated venue reads. Both keys
- * are random, as a browser session key is.
+ * record, and the new key then signs authenticated venue reads. Both keys are
+ * random, as a browser session key is. Each run leaves the new key in one free
+ * slot of the account, so a shared test account runs out after about 250 runs.
  *
  * @param result - Phase result accumulator.
  */
