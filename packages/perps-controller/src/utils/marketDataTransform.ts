@@ -4,7 +4,7 @@
  * Portable: no mobile-specific imports.
  * Formatters are injected via MarketDataFormatters interface.
  */
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 
 import {
   HYPERLIQUID_CONFIG,

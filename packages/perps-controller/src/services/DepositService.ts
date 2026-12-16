@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import { parseCaipAssetId } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import { DEPOSIT_CONFIG } from '../constants/hyperLiquidConfig.js';
 import { isPerpsProviderType } from '../routing/isPerpsProviderType.js';
