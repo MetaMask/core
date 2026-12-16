@@ -106,6 +106,11 @@ export type OnboardingVendorState = {
    * pages. They wait here until a session exists to receive them.
    */
   pendingConsents: PendingSessionConsents | null;
+  /**
+   * ISO 8601 timestamp of when the user successfully submitted the SumSub flow
+   * on this device. Sent with every step read as `sumsubSubmittedAt`.
+   */
+  sumsubSubmittedAt?: string;
 };
 
 /**
@@ -134,6 +139,7 @@ function getDefaultVendorState(): OnboardingVendorState {
     acceptedDisclaimerIds: undefined,
     country: undefined,
     pendingConsents: null,
+    sumsubSubmittedAt: undefined,
   };
 }
 
@@ -839,6 +845,9 @@ export class VendorOnboardingController extends BaseController<
       if (!submitted) {
         return 'abandoned';
       }
+      this.#write(params.vendor, {
+        sumsubSubmittedAt: new Date().toISOString(),
+      });
       // The SDK result is not the decision. kyc-api and the relay decide, so
       // ask where the user is now rather than assuming.
       await this.#readStepInfo(params.vendor, { supersede: true });
@@ -1201,6 +1210,9 @@ export class VendorOnboardingController extends BaseController<
       }),
       ...(entry?.country && { country: entry.country }),
       ...(entry?.mfaCompleted === true && { mfaCompleted: true }),
+      ...(entry?.sumsubSubmittedAt && {
+        sumsubSubmittedAt: entry.sumsubSubmittedAt,
+      }),
     };
   }
 

@@ -59,7 +59,7 @@ export const getMinimumBalanceForRentExemptionInLamports = async (
  * Returns fees in native token amount (e.g., Solana instead of Lamports)
  *
  * @param snapId - The snap ID to send the request to
- * @param transaction - The base64 encoded transaction string
+ * @param transaction - The encoded transaction string expected by the Snap
  * @param accountId - The account ID
  * @param scope - The CAIP-2 chain scope
  * @param options - Additional options to include in the request
