@@ -5024,18 +5024,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/account-api@npm:^2.2.0":
-  version: 2.2.1
-  resolution: "@metamask/account-api@npm:2.2.1"
-  dependencies:
-    "@metamask/keyring-api": "npm:^24.4.0"
-    "@metamask/keyring-utils": "npm:^5.0.0"
-    uuid: "npm:^9.0.1"
-  checksum: 10/361f4da201a7bcffbdccc677a0bbee5a5e6a88b1300265e841df62f03ae0bf87ba990686cb1c011e963f1c68e55cf53f5e824a5fca75cb77fd8b289471ce1cef
-  languageName: node
-  linkType: hard
-
-"@metamask/account-api@npm:^2.2.2":
+"@metamask/account-api@npm:^2.2.0, @metamask/account-api@npm:^2.2.2":
   version: 2.2.2
   resolution: "@metamask/account-api@npm:2.2.2"
   dependencies:
@@ -8556,14 +8545,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/slip44@npm:^4.4.0":
-  version: 4.5.0
-  resolution: "@metamask/slip44@npm:4.5.0"
-  checksum: 10/8450d4f5afa98e8f57c67a39f12aa413888c423505f22c05a3dc181be223f7742db017f54a99852acc3826abe74b22bf7247bccd78b810e509321c075e67516f
-  languageName: node
-  linkType: hard
-
-"@metamask/slip44@npm:^4.6.0":
+"@metamask/slip44@npm:^4.4.0, @metamask/slip44@npm:^4.6.0":
   version: 4.6.0
   resolution: "@metamask/slip44@npm:4.6.0"
   checksum: 10/f75f282b4f8eac66ddb4809a54e65df877a38e5b8a7964a0465e502710a4556a46547a633b0c69b863bd07197d9ef72a4ed71b2e07d39e577e52275ca0bdc710
