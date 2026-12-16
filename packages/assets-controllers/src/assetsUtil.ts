@@ -8,23 +8,20 @@ import type { Hex } from '@metamask/utils';
 import {
   base64ToBytes,
   bytesToString,
-  hexToNumber,
   isObject,
-  KnownCaipNamespace,
   remove0x,
-  toCaipChainId,
 } from '@metamask/utils';
 import BN from 'bn.js';
 import { CID } from 'multiformats/cid';
 
+import type {
+  ContractExchangeRates,
+  ContractMarketData,
+} from './legacy-state-types.js';
 import type { Nft, NftMetadata } from './NftController.js';
 import type { EvmAssetWithMarketData } from './token-prices-service/abstract-token-prices-service.js';
 import { getNativeTokenAddress } from './token-prices-service/index.js';
 import type { AbstractTokenPricesService } from './token-prices-service/index.js';
-import type {
-  ContractExchangeRates,
-  ContractMarketData,
-} from './TokenRatesController.js';
 
 /**
  * The maximum number of token addresses that should be sent to the Price API in
@@ -79,49 +76,6 @@ export function hasNewCollectionFields(
 
   return keysNewNftMetadata.some((key) => !keysExistingNft.has(key));
 }
-
-const aggregatorNameByKey: Record<string, string> = {
-  aave: 'Aave',
-  bancor: 'Bancor',
-  cmc: 'CMC',
-  cryptocom: 'Crypto.com',
-  coinGecko: 'CoinGecko',
-  oneInch: '1inch',
-  paraswap: 'Paraswap',
-  pmm: 'PMM',
-  zapper: 'Zapper',
-  zerion: 'Zerion',
-  zeroEx: '0x',
-  synthetix: 'Synthetix',
-  yearn: 'Yearn',
-  apeswap: 'ApeSwap',
-  binanceDex: 'BinanceDex',
-  pancakeTop100: 'PancakeTop100',
-  pancakeExtended: 'PancakeExtended',
-  balancer: 'Balancer',
-  quickswap: 'QuickSwap',
-  matcha: 'Matcha',
-  pangolinDex: 'PangolinDex',
-  pangolinDexStableCoin: 'PangolinDexStableCoin',
-  pangolinDexAvaxBridge: 'PangolinDexAvaxBridge',
-  traderJoe: 'TraderJoe',
-  airswapLight: 'AirswapLight',
-  kleros: 'Kleros',
-};
-
-/**
- * Formats aggregator names to presentable format.
- *
- * @param aggregators - List of token list names in camelcase.
- * @returns Formatted aggregator names.
- */
-export const formatAggregatorNames = (aggregators: string[]) => {
-  return aggregators.map(
-    (key) =>
-      aggregatorNameByKey[key] ||
-      `${key[0].toUpperCase()}${key.substring(1, key.length)}`,
-  );
-};
 
 /**
  * Format token list assets to use image proxy from Codefi.
@@ -553,22 +507,4 @@ export function getKeyByValue(map: Map<string, string>, value: string) {
     }
   }
   return null; // Return null if no match is found
-}
-
-/**
- * Converts a hex chainId and account address to a CAIP account reference.
- *
- * @param chainId - The hex chain ID
- * @param accountAddress - The account address
- * @returns The CAIP account reference in format "namespace:reference:address"
- */
-export function accountAddressToCaipReference(
-  chainId: Hex,
-  accountAddress: string,
-) {
-  const caipChainId = toCaipChainId(
-    KnownCaipNamespace.Eip155,
-    hexToNumber(chainId).toString(),
-  );
-  return `${caipChainId}:${accountAddress}`;
 }

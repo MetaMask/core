@@ -88,6 +88,9 @@ const MOCK_NETWORKS = {
     relayTransactions: true,
     smartTransactions: true,
     sendBundle: true,
+    sponsorship: {
+      enabled: true,
+    },
     chainID: 1,
   },
   '10': {
@@ -537,6 +540,24 @@ describe('SentinelApiService', () => {
         .get('/networks')
         .once()
         .reply(200, { '1': { confirmations: true } });
+
+      await expect(service.getNetworks()).rejects.toThrow(
+        SentinelApiResponseValidationError,
+      );
+      service.destroy();
+    });
+
+    it('throws a validation error when sponsorship is malformed', async () => {
+      const { service } = createService();
+      nock(NETWORKS_URL)
+        .get('/networks')
+        .once()
+        .reply(200, {
+          '1': {
+            network: MAINNET_SUBDOMAIN,
+            sponsorship: { enabled: 'yes' },
+          },
+        });
 
       await expect(service.getNetworks()).rejects.toThrow(
         SentinelApiResponseValidationError,

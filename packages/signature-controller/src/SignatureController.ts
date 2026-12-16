@@ -384,7 +384,7 @@ export class SignatureController extends BaseController<
       normalizePersonalMessageParams(messageParams);
 
     normalizedMessageParams.siwe = detectSIWE(
-      messageParams,
+      normalizedMessageParams,
     ) as StateSIWEMessage;
 
     return this.#processSignatureRequest({

@@ -1332,7 +1332,7 @@ export class MfaRecoveryController extends BaseController<
   }
 
   async #getAvailableEscrows(
-    escrows: RecoveryEscrowProvider[] = this.#escrows,
+    escrows: RecoveryEscrowProvider[],
   ): Promise<RecoveryEscrowProvider[]> {
     const flags = await Promise.allSettled(
       escrows.map(async (escrow) => ({

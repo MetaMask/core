@@ -10,8 +10,12 @@ import {
 import type { Messenger } from '@metamask/messenger';
 import { SDK } from '@metamask/profile-sync-controller';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
+import type { Infer } from '@metamask/superstruct';
 import {
   array,
+  boolean,
+  create,
+  defaulted,
   number,
   string,
   type as structType,
@@ -36,6 +40,14 @@ const NonceBatchResponseStruct = array(
   }),
 );
 
+const VerifiedAccountsResponseStruct = array(
+  structType({
+    account: string(),
+    scopes: defaulted(array(string()), []),
+    verified: boolean(),
+  }),
+);
+
 // === GENERAL ===
 
 /**
@@ -43,6 +55,22 @@ const NonceBatchResponseStruct = array(
  * service's actions and events.
  */
 export const serviceName = 'ProfileMetricsService';
+
+/**
+ * A failure from a request's underlying fetch call (connectivity/transport),
+ * not its authentication, HTTP status, or response parsing.
+ */
+export class ProfileMetricsFetchError extends Error {
+  /**
+   * Wrap a rejected fetch call.
+   *
+   * @param cause - The error thrown by fetch.
+   */
+  constructor(cause: unknown) {
+    super('Profile metrics request failed', { cause });
+    this.name = 'ProfileMetricsFetchError';
+  }
+}
 
 /**
  * A cryptographic proof that the caller controls the private key of an
@@ -85,6 +113,13 @@ export type AccountWithScopes = {
 };
 
 /**
+ * A profile account address and its chain scopes returned by the auth API.
+ */
+export type ProfileAccount = Infer<
+  typeof VerifiedAccountsResponseStruct
+>[number];
+
+/**
  * The shape of the request object for submitting metrics.
  */
 export type ProfileMetricsSubmitMetricsRequest = {
@@ -119,7 +154,11 @@ export const MAX_NONCE_BATCH_SIZE = 50;
 
 // === MESSENGER ===
 
-const MESSENGER_EXPOSED_METHODS = ['submitMetrics', 'fetchNonces'] as const;
+const MESSENGER_EXPOSED_METHODS = [
+  'submitMetrics',
+  'fetchNonces',
+  'fetchVerifiedAccounts',
+] as const;
 
 /**
  * A 4xx response will not change on an immediate retry, so retrying it only
@@ -206,6 +245,8 @@ export class ProfileMetricsService {
    */
   readonly #submitMetricsPolicy: ServicePolicy;
 
+  readonly #fetchVerifiedAccountsPolicy: ServicePolicy;
+
   /**
    * The API base URL environment.
    */
@@ -221,12 +262,10 @@ export class ProfileMetricsService {
    * to pass that; otherwise you can pass an equivalent (such as `fetch` via
    * `node-fetch`).
    * @param args.policyOptions - Options to pass to `createServicePolicy`, which
-   * is used to wrap each request. See {@link CreateServicePolicyOptions}.
-   * `submitMetrics` defaults to `maxRetries: 0` (proof nonces are single-use;
-   * the controller poll re-fetches nonces and retries failed submits).
-   * `fetchNonces` keeps the normal retry defaults — a failed nonce fetch
-   * soft-degrades to a proof-less submit that clears the queue, so retries
-   * here are what preserve proofs across transient errors.
+   * is used to wrap each request. `submitMetrics` defaults to no retries because
+   * proof nonces are single-use. Later polls fetch new nonces before retrying.
+   * `fetchNonces` and `fetchVerifiedAccounts` use the default retry policy.
+   * After transient nonce failures, normal submissions stay queued.
    * @param args.env - The environment to determine the correct API endpoints.
    */
   constructor({
@@ -258,6 +297,10 @@ export class ProfileMetricsService {
       maxConsecutiveFailures:
         policyOptions.maxConsecutiveFailures ?? (1 + submitMaxRetries) * 3,
     });
+    this.#fetchVerifiedAccountsPolicy = createServicePolicy({
+      retryFilterPolicy: DO_NOT_RETRY_CLIENT_ERRORS,
+      ...policyOptions,
+    });
     this.#baseURL = getAuthUrl(env);
 
     this.#messenger.registerMethodActionHandlers(
@@ -279,10 +322,13 @@ export class ProfileMetricsService {
   onRetry(listener: Parameters<ServicePolicy['onRetry']>[0]): IDisposable {
     const fetchDisposable = this.#fetchNoncesPolicy.onRetry(listener);
     const submitDisposable = this.#submitMetricsPolicy.onRetry(listener);
+    const verifiedDisposable =
+      this.#fetchVerifiedAccountsPolicy.onRetry(listener);
     return {
       dispose: (): void => {
         fetchDisposable.dispose();
         submitDisposable.dispose();
+        verifiedDisposable.dispose();
       },
     };
   }
@@ -299,10 +345,13 @@ export class ProfileMetricsService {
   onBreak(listener: Parameters<ServicePolicy['onBreak']>[0]): IDisposable {
     const fetchDisposable = this.#fetchNoncesPolicy.onBreak(listener);
     const submitDisposable = this.#submitMetricsPolicy.onBreak(listener);
+    const verifiedDisposable =
+      this.#fetchVerifiedAccountsPolicy.onBreak(listener);
     return {
       dispose: (): void => {
         fetchDisposable.dispose();
         submitDisposable.dispose();
+        verifiedDisposable.dispose();
       },
     };
   }
@@ -329,10 +378,13 @@ export class ProfileMetricsService {
   ): IDisposable {
     const fetchDisposable = this.#fetchNoncesPolicy.onDegraded(listener);
     const submitDisposable = this.#submitMetricsPolicy.onDegraded(listener);
+    const verifiedDisposable =
+      this.#fetchVerifiedAccountsPolicy.onDegraded(listener);
     return {
       dispose: (): void => {
         fetchDisposable.dispose();
         submitDisposable.dispose();
+        verifiedDisposable.dispose();
       },
     };
   }
@@ -398,7 +450,7 @@ export class ProfileMetricsService {
         entropySourceId ?? undefined,
       );
       const url = new URL(`${this.#baseURL}/nonce/batch`);
-      const localResponse = await this.#fetch(url, {
+      const requestOptions: RequestInit = {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${authToken}`,
@@ -406,7 +458,13 @@ export class ProfileMetricsService {
         },
         body: JSON.stringify({ identifiers }),
         credentials: 'omit',
-      });
+      };
+      let localResponse: Response;
+      try {
+        localResponse = await this.#fetch(url, requestOptions);
+      } catch (cause) {
+        throw new ProfileMetricsFetchError(cause);
+      }
       if (!localResponse.ok) {
         throw new HttpError(
           localResponse.status,
@@ -436,12 +494,58 @@ export class ProfileMetricsService {
   }
 
   /**
-   * Close the circuit breakers of the nonce and metrics policies, so requests
-   * are attempted again right away instead of after the circuit break duration.
+   * Reset all circuit breakers so requests can run again without waiting.
    */
   resetCircuitBreakers(): void {
     this.#fetchNoncesPolicy.reset();
     this.#submitMetricsPolicy.reset();
+    this.#fetchVerifiedAccountsPolicy.reset();
+  }
+
+  /**
+   * Fetch verified accounts for an entropy source using the configured retry policy.
+   *
+   * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+   * Omit or pass `null` to use the primary SRP.
+   * @returns Verified account addresses and scopes.
+   */
+  async fetchVerifiedAccounts(
+    entropySourceId?: string | null,
+  ): Promise<ProfileAccount[]> {
+    return await this.#fetchVerifiedAccountsPolicy.execute(async () => {
+      const authToken = await this.#messenger.call(
+        'AuthenticationController:getBearerToken',
+        entropySourceId ?? undefined,
+      );
+      const url = new URL(
+        `${this.#baseURL}/profile/accounts?verified_only=true`,
+      );
+      let response: Response;
+      try {
+        response = await this.#fetch(url, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${authToken}` },
+          credentials: 'omit',
+        });
+      } catch (cause) {
+        throw new ProfileMetricsFetchError(cause);
+      }
+      if (!response.ok) {
+        throw new HttpError(
+          response.status,
+          `Fetching '${url.toString()}' failed with status '${response.status}'`,
+        );
+      }
+      const body: unknown = await response.json();
+      let accounts: ProfileAccount[];
+      try {
+        accounts = create(body, VerifiedAccountsResponseStruct);
+      } catch {
+        throw new Error(`Malformed response received from '${url.toString()}'`);
+      }
+      // The backend may return unverified entries despite verified_only=true.
+      return accounts.filter(({ verified }) => verified);
+    });
   }
 
   /**
@@ -457,26 +561,31 @@ export class ProfileMetricsService {
         data.entropySourceId ?? undefined,
       );
       const url = new URL(`${this.#baseURL}/profile/accounts`);
-      const localResponse = await this.#fetch(url, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          metametrics_id: data.metametricsId,
-          accounts: data.accounts.map(({ accountSource, ...account }) => ({
-            ...account,
-            // Omitted rather than sent empty when unknown, per the API spec.
-            ...(accountSource ? { account_source: accountSource } : {}),
-          })),
-        }),
-        // The auth API is stateless (no cookies used)
-        // prevent marketing cookies scoped to
-        // .metamask.io from being forwarded to api which
-        // causes 431 Request Header Fields Too Large errors.
-        credentials: 'omit',
-      });
+      let localResponse: Response;
+      try {
+        localResponse = await this.#fetch(url, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            metametrics_id: data.metametricsId,
+            accounts: data.accounts.map(({ accountSource, ...account }) => ({
+              ...account,
+              // Omitted rather than sent empty when unknown, per the API spec.
+              ...(accountSource ? { account_source: accountSource } : {}),
+            })),
+          }),
+          // The auth API is stateless (no cookies used)
+          // prevent marketing cookies scoped to
+          // .metamask.io from being forwarded to api which
+          // causes 431 Request Header Fields Too Large errors.
+          credentials: 'omit',
+        });
+      } catch (cause) {
+        throw new ProfileMetricsFetchError(cause);
+      }
       if (!localResponse.ok) {
         throw new HttpError(
           localResponse.status,

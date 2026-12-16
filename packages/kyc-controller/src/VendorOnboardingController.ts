@@ -12,6 +12,7 @@ import type {
   UserStorageControllerPerformSetStorageAction,
 } from '@metamask/profile-sync-controller/user-storage';
 import { stringToBytes } from '@metamask/utils';
+import type { Json } from '@metamask/utils';
 
 import { KycApiError } from './KycApiError.js';
 import type { KycServiceMethodActions } from './KycService-method-action-types.js';
@@ -37,7 +38,7 @@ import type {
   KalshiRequestSigner,
   KycClientContext,
   KycSignedRequest,
-  KycStep,
+  KycStepObject,
   KycStepInfo,
   KycStepStatus,
   KycVendorSignRequest,
@@ -63,7 +64,7 @@ export const vendorOnboardingControllerName = 'VendorOnboardingController';
  */
 export type OnboardingVendorState = {
   /** The last step kyc-api answered with, or `null` before it has answered. */
-  step: KycStep | null;
+  step: KycStepObject | null;
   /**
    * How verification is going, as of that answer. Separate from the step: a
    * user asked to redo the identity provider is on the same step as one
@@ -72,23 +73,44 @@ export type OnboardingVendorState = {
    */
   status: KycStepStatus | null;
   /**
+   * Codes from the last step answer, for any status. An answer that omits
+   * the field is stored as `[]`.
+   */
+  reasons: string[];
+  /**
    * Whether the user finished MetaMask's MFA on this device. It comes before
    * any session exists, so kyc-api cannot see it yet. Sent with every step
    * read as `mfaCompleted`.
    */
   mfaCompleted: boolean;
   /**
-   * Catalog ids of the vendor terms the user accepted on this device. Sent
-   * with every step read, before and after the session exists: kyc-api
-   * compares them with the vendor's current catalog, so new terms are asked
-   * for again.
+   * Catalog ids of the vendor terms the user accepted on this device.
+   * `undefined` means the user has not agreed. `[]` means they agreed to a
+   * catalog with no documents. Sent with every step read once it is defined,
+   * before and after the session exists: kyc-api compares them with the
+   * vendor's current catalog, so new terms are asked for again. For vendors
+   * whose terms come from the idOS catalog these are the `key`s of the
+   * accepted `kycConsumer` documents.
    */
-  acceptedDisclaimerIds: string[];
+  acceptedDisclaimerIds?: string[];
+  /**
+   * For vendors whose terms come from the idOS catalog: the country the terms
+   * page loaded (ISO 3166-1 alpha-3, exactly as it was sent to
+   * `GET /disclaimers`), not the user's residence country. Sent with every
+   * step read as `country`: kyc-api checks the accepted ids against that
+   * country's catalog and does not finish the terms step without it.
+   */
+  country?: string;
   /**
    * The idOS and identity provider consents the user gave on the terms
    * pages. They wait here until a session exists to receive them.
    */
   pendingConsents: PendingSessionConsents | null;
+  /**
+   * ISO 8601 timestamp of when the user successfully submitted the SumSub flow
+   * on this device. Sent with every step read as `sumsubSubmittedAt`.
+   */
+  sumsubSubmittedAt?: string;
 };
 
 /**
@@ -99,6 +121,7 @@ export type OnboardingVendorState = {
 export type PendingSessionConsents = {
   idOS: KycConsentRecord[];
   kycProvider: KycConsentRecord[];
+  kycConsumer: KycConsentRecord[];
   credentialReusabilityConsentGiven: boolean;
 };
 
@@ -111,10 +134,34 @@ function getDefaultVendorState(): OnboardingVendorState {
   return {
     step: null,
     status: null,
+    reasons: [],
     mfaCompleted: false,
-    acceptedDisclaimerIds: [],
+    acceptedDisclaimerIds: undefined,
+    country: undefined,
     pendingConsents: null,
+    sumsubSubmittedAt: undefined,
   };
+}
+
+/**
+ * Forgets accepted terms saved without the terms page country. State saved
+ * before `country` existed held `[]` for a user who had not agreed, and
+ * kyc-api needs the country to finish the terms step, so those users are
+ * asked again.
+ *
+ * @param state - The initial state.
+ * @returns The state with such accepted terms reset to `undefined`.
+ */
+function withoutUncountedTerms(
+  state: VendorOnboardingControllerState,
+): VendorOnboardingControllerState {
+  const vendors = Object.fromEntries(
+    Object.entries(state.vendors).map(([vendor, entry]) => [
+      vendor,
+      entry.country ? entry : { ...entry, acceptedDisclaimerIds: undefined },
+    ]),
+  );
+  return { ...state, vendors };
 }
 
 /**
@@ -124,11 +171,30 @@ export type VendorOnboardingControllerState = {
   vendors: Partial<Record<OnboardingVendor, OnboardingVendorState>>;
 };
 
+/**
+ * `vendors` without any step `metadata`. Step metadata can be personal data,
+ * such as where the `kalshi_mfa_challenge` code went, so it is neither
+ * persisted nor logged: after a restart the next step read brings it back.
+ *
+ * @param vendors - The `vendors` state.
+ * @returns The same state with each step reduced to its `id`.
+ */
+function withoutStepMetadata(
+  vendors: VendorOnboardingControllerState['vendors'],
+): Json {
+  return Object.fromEntries(
+    Object.entries(vendors).map(([vendor, entry]) => [
+      vendor,
+      entry.step ? { ...entry, step: { id: entry.step.id } } : entry,
+    ]),
+  );
+}
+
 const vendorOnboardingControllerMetadata = {
   vendors: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: true,
+    includeInStateLogs: withoutStepMetadata,
+    persist: withoutStepMetadata,
+    includeInDebugSnapshot: withoutStepMetadata,
     usedInUi: true,
   },
 } satisfies StateMetadata<VendorOnboardingControllerState>;
@@ -157,6 +223,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'verifyPhoneOtp',
   'verifyEmailOtp',
   'sendEmailOtp',
+  'sendVendorMfaOtp',
+  'verifyVendorMfaOtp',
   'reset',
 ] as const;
 
@@ -204,14 +272,20 @@ export type VendorOnboardingControllerMessenger = Messenger<
 export type OnboardingProviderOutcome = 'submitted' | 'abandoned' | 'failed';
 
 /**
- * Terms for Kalshi. The idOS and identity provider consents are kept on the
- * phone until the session exists, so they travel with the terms.
+ * Terms for a vendor whose documents come from the idOS catalog. The idOS,
+ * identity provider and consuming vendor consents are kept on the phone until
+ * the session exists, so they travel with the terms.
  */
 export type SubmitKalshiTermsParams = {
   vendor: 'kalshi';
-  disclaimerIds: string[];
+  /**
+   * ISO 3166-1 alpha-3 country the terms page loaded `kycConsumer` for, as it
+   * was sent to `GET /disclaimers`. Not normalized.
+   */
+  country: string;
   idOS: KycConsentRecord[];
   kycProvider: KycConsentRecord[];
+  kycConsumer: KycConsentRecord[];
   credentialReusabilityConsentGiven: boolean;
 };
 
@@ -309,7 +383,10 @@ export class VendorOnboardingController extends BaseController<
       messenger,
       metadata: vendorOnboardingControllerMetadata,
       name: vendorOnboardingControllerName,
-      state: { ...getDefaultVendorOnboardingControllerState(), ...state },
+      state: withoutUncountedTerms({
+        ...getDefaultVendorOnboardingControllerState(),
+        ...state,
+      }),
     });
 
     this.#kalshiRequestSigner = kalshiRequestSigner;
@@ -341,7 +418,7 @@ export class VendorOnboardingController extends BaseController<
     vendor,
   }: {
     vendor: OnboardingVendor;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     const { step } = await this.#readStepInfo(vendor);
     return step;
   }
@@ -358,7 +435,7 @@ export class VendorOnboardingController extends BaseController<
    */
   async recordMfaCompleted(params: {
     vendor: OnboardingVendor;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     this.#write(params.vendor, { mfaCompleted: true });
     const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
@@ -369,8 +446,9 @@ export class VendorOnboardingController extends BaseController<
   /**
    * Records the user's acceptance of the vendor's terms, then reads the step.
    *
-   * Kalshi keeps the acceptance on the phone and sends it with every step
-   * read. The idOS and identity provider consents wait on the phone until
+   * Vendors whose terms come from the idOS catalog keep the
+   * acceptance on the phone and send it with every step read. The idOS,
+   * identity provider and consuming vendor consents wait on the phone until
    * the session exists, because kyc-api only takes consents on a session. If
    * a session already exists they are posted to it straight away.
    *
@@ -378,27 +456,37 @@ export class VendorOnboardingController extends BaseController<
    *
    * @param params - The parameters.
    * @param params.vendor - The vendor.
-   * @param params.disclaimerIds - Accepted terms ids from the vendor catalog.
-   * @param params.country - Iron only. ISO 3166-1 alpha-3 country the terms
-   * were fetched for.
-   * @param params.idOS - Kalshi only. Accepted idOS documents (`key` and
-   * `version` from {@link KycService.fetchSessionDisclaimersByCountry}).
-   * @param params.kycProvider - Kalshi only. Accepted identity provider
+   * @param params.disclaimerIds - Vendors whose terms go straight to kyc-api.
+   * Accepted terms ids from the vendor catalog.
+   * @param params.country - ISO 3166-1 alpha-3 country the terms were fetched
+   * for. For vendors whose terms come from the idOS catalog, the country
+   * passed to `fetchSessionDisclaimersByCountry`, sent with every step read.
+   * Required there, because kyc-api does not finish the terms step without it.
+   * @param params.idOS - Vendors whose terms come from the idOS catalog only.
+   * Accepted idOS documents (`key` and `version` from
+   * {@link KycService.fetchSessionDisclaimersByCountry}).
+   * @param params.kycProvider - Same vendors only. Accepted identity provider
    * documents.
-   * @param params.credentialReusabilityConsentGiven - Kalshi only. Whether the
-   * user lets idOS reuse their existing credentials. The screen asks for it,
-   * so it is an argument and never a default.
+   * @param params.kycConsumer - Same vendors only. Accepted documents of the
+   * consuming vendor (`key` and `version` from `kycConsumer` in the country
+   * catalog). An empty list is valid. Their keys are sent with every step read
+   * as the accepted ids.
+   * @param params.credentialReusabilityConsentGiven - Same vendors only.
+   * Whether the user lets idOS reuse their existing credentials. The screen
+   * asks for it, so it is an argument and never a default.
    * @returns The step the user is on once the terms are recorded.
    */
   async submitTerms(
     params: SubmitKalshiTermsParams | SubmitVendorTermsParams,
-  ): Promise<KycStep> {
+  ): Promise<KycStepObject> {
     if (params.vendor === 'kalshi') {
       this.#write('kalshi', {
-        acceptedDisclaimerIds: [...params.disclaimerIds],
+        acceptedDisclaimerIds: params.kycConsumer.map(({ key }) => key),
+        country: params.country,
         pendingConsents: {
           idOS: params.idOS,
           kycProvider: params.kycProvider,
+          kycConsumer: params.kycConsumer,
           credentialReusabilityConsentGiven:
             params.credentialReusabilityConsentGiven,
         },
@@ -437,8 +525,8 @@ export class VendorOnboardingController extends BaseController<
    * then cleared from the phone. An existing session gets fresh
    * authorizations every time, because the step does not say whether its
    * capability authorization is still valid, and any consents still waiting
-   * on the phone are posted to it. A Kalshi email given while resuming sends
-   * a code to that address.
+   * on the phone are posted to it. A resumed session sends no email code: the
+   * caller asks for one with `sendEmailOtp`.
    *
    * The MFA flag is cleared once the session exists, because kyc-api reads
    * MFA from the session from then on.
@@ -451,12 +539,6 @@ export class VendorOnboardingController extends BaseController<
    * @param params.aal2Token - AAL2 token from MFA. Required only when a new
    * session has to be created. Omit it to pick up an existing session. Held
    * in memory by the caller and never saved here.
-   * @param params.email - The Kalshi email the phone signs into `users/link`.
-   * Required when creating a Kalshi session, and when resuming one to send a
-   * code. kyc-api does not receive it: the relay is given the verified email
-   * from the partner identity token, so this must be that address. Any other
-   * is refused with `kalshi_signed_request_email_mismatch` before anything is
-   * signed.
    * @param params.intentOpen - Whether the user already has an open Kalshi
    * enrollment intent. The phone then signs `users/link` alone, where a new
    * session signs `enrollment/intents` first.
@@ -465,9 +547,8 @@ export class VendorOnboardingController extends BaseController<
   async startSession(params: {
     vendor: OnboardingVendor;
     aal2Token?: string;
-    email?: string;
     intentOpen?: boolean;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     const { vendor } = params;
     // The step reports the session id when kyc-api already has a session for
     // the vendor, in which case it is resumed.
@@ -489,10 +570,6 @@ export class VendorOnboardingController extends BaseController<
           'VendorOnboardingController.startSession: aal2Token is required to create a KYC session.',
         );
       }
-      const typedEmail =
-        vendor === 'kalshi'
-          ? this.#requireKalshiEmail(params.email?.trim())
-          : undefined;
       const residenceCountry = await this.messenger.call(
         'KycService:getGeoCountry',
       );
@@ -501,9 +578,9 @@ export class VendorOnboardingController extends BaseController<
       // beside the signed calls.
       const partnerIdentityToken = await this.#mintPartnerIdentityToken(vendor);
       const email =
-        typedEmail === undefined
-          ? undefined
-          : this.#matchVerifiedEmail(typedEmail, partnerIdentityToken);
+        vendor === 'kalshi'
+          ? this.#getVerifiedEmail(partnerIdentityToken)
+          : undefined;
       // A signature lasts 60 seconds, so this is the last thing before the
       // call that carries it.
       const signedRequests =
@@ -523,6 +600,8 @@ export class VendorOnboardingController extends BaseController<
         aal2Token: params.aal2Token,
         partnerIdentityToken,
         ...(signedRequests && { signedRequests }),
+        // Kalshi opens at level 0. Other vendors leave the level unset.
+        ...(vendor === 'kalshi' ? { kycLevel: 0 } : {}),
       });
       // The session id is not saved: kyc-api reports it in the step, so a
       // failed consent post below is retried against this session instead of
@@ -534,18 +613,6 @@ export class VendorOnboardingController extends BaseController<
     // Consents are posted here and nowhere else in the start path, so a new
     // session and a resumed one get the same handling.
     await this.#postPendingConsents(vendor, sessionId);
-    // A resumed session gets a code sent to the address the user gave. A new
-    // session's email code is sent by kyc-api when the link is forwarded.
-    if (
-      existingSessionId &&
-      vendor === 'kalshi' &&
-      params.email !== undefined
-    ) {
-      await this.messenger.call('KycService:sendEmailOtp', {
-        sessionId,
-        signedRequest: await this.#signKalshiLink(vendor, params.email),
-      });
-    }
     const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
   }
@@ -569,39 +636,28 @@ export class VendorOnboardingController extends BaseController<
     vendor: OnboardingVendor;
   }): Promise<string | undefined> {
     try {
-      return getEmailFromPartnerIdentityToken(
-        await this.messenger.call(
-          'AuthenticationController:getPartnerIdentityToken',
-          ['email'],
-          vendor,
-        ),
-      );
+      const partnerIdentityToken = await this.#mintPartnerIdentityToken(vendor);
+      return getEmailFromPartnerIdentityToken(partnerIdentityToken);
     } catch {
       return undefined;
     }
   }
 
   /**
-   * Signs `users/link` for the Kalshi email, after checking it is the
-   * verified MetaMask email the relay will compare it with.
+   * Signs `users/link` for the Kalshi email the user typed, trimmed. The
+   * relay checks it against the verified email in the partner identity token,
+   * which this does not read.
    *
-   * @param vendor - The vendor whose partner identity token holds the email.
-   * @param email - The address the user gave.
+   * @param email - The address the user typed.
    * @returns The signed call.
    */
-  async #signKalshiLink(
-    vendor: OnboardingVendor,
-    email: string | undefined,
-  ): Promise<KycSignedRequest> {
-    const typed = this.#requireKalshiEmail(email?.trim());
-    const verified = this.#matchVerifiedEmail(
-      typed,
-      await this.#mintPartnerIdentityToken(vendor),
-    );
+  async #signKalshiLink(email: string | undefined): Promise<KycSignedRequest> {
+    const trimmedEmail = email?.trim();
+    this.#requireKalshiEmail(trimmedEmail);
     // A signature lasts 60 seconds, so this is the last thing before the
     // call that carries it.
     const [signedRequest] = await this.#signKalshiRequests([
-      { operation: 'users/link', email: verified },
+      { operation: 'users/link', email: trimmedEmail },
     ]);
     return signedRequest;
   }
@@ -638,6 +694,7 @@ export class VendorOnboardingController extends BaseController<
         sessionId,
         idOS: pending.idOS,
         kycProvider: pending.kycProvider,
+        kycConsumer: pending.kycConsumer,
         credentialReusabilityConsentGiven:
           pending.credentialReusabilityConsentGiven,
       });
@@ -647,7 +704,8 @@ export class VendorOnboardingController extends BaseController<
         (error.httpStatus === 400 || error.httpStatus === 422)
       ) {
         this.#write(vendor, {
-          acceptedDisclaimerIds: [],
+          acceptedDisclaimerIds: undefined,
+          country: undefined,
           pendingConsents: null,
         });
         // The rejection is what the caller needs to see, not a failed read.
@@ -702,7 +760,7 @@ export class VendorOnboardingController extends BaseController<
     idOS: KycConsentRecord[];
     kycProvider: KycConsentRecord[];
     credentialReusabilityConsentGiven: boolean;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:submitSessionDisclaimers', {
       sessionId,
@@ -787,6 +845,9 @@ export class VendorOnboardingController extends BaseController<
       if (!submitted) {
         return 'abandoned';
       }
+      this.#write(params.vendor, {
+        sumsubSubmittedAt: new Date().toISOString(),
+      });
       // The SDK result is not the decision. kyc-api and the relay decide, so
       // ask where the user is now rather than assuming.
       await this.#readStepInfo(params.vendor, { supersede: true });
@@ -807,7 +868,7 @@ export class VendorOnboardingController extends BaseController<
   async sendPhoneOtp(params: {
     vendor: OnboardingVendor;
     phoneNumber: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:sendPhoneOtp', {
       sessionId,
@@ -830,7 +891,7 @@ export class VendorOnboardingController extends BaseController<
   async verifyPhoneOtp(params: {
     vendor: OnboardingVendor;
     code: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:verifyPhoneOtp', {
       sessionId,
@@ -853,7 +914,7 @@ export class VendorOnboardingController extends BaseController<
   async verifyEmailOtp(params: {
     vendor: OnboardingVendor;
     code: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:verifyEmailOtp', {
@@ -886,13 +947,14 @@ export class VendorOnboardingController extends BaseController<
    * @param params - The parameters.
    * @param params.vendor - The vendor.
    * @param params.email - The Kalshi email to sign into the new `users/link`.
-   * Required for Kalshi, including when the user corrects the address.
+   * Required for Kalshi, including when the user corrects the address. Other
+   * vendors do not yet exist that can also take it.
    * @returns The next step.
    */
   async sendEmailOtp(params: {
     vendor: OnboardingVendor;
     email?: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:sendEmailOtp', { sessionId });
@@ -903,11 +965,85 @@ export class VendorOnboardingController extends BaseController<
     }
     await this.messenger.call('KycService:sendEmailOtp', {
       sessionId,
-      signedRequest: await this.#signKalshiLink(params.vendor, params.email),
+      signedRequest: await this.#signKalshiLink(params.email),
     });
     const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
+    return step;
+  }
+
+  /**
+   * Asks Kalshi to send the existing account's MFA code, on
+   * `kalshi_mfa_challenge`. Kalshi picks where it goes. Call it again to
+   * resend: each call signs a new `users/link/challenge`. Nothing here limits
+   * how often it is called; the relay answers a send within 30 seconds of
+   * the last one with `429 vendor_rate_limited`.
+   *
+   * @param params - The parameters.
+   * @param params.vendor - The vendor. Only `kalshi` has this step.
+   * @returns The step once the code is sent. On `kalshi_mfa_challenge` its
+   * `metadata` says where the code went, when kyc-api reports it. This
+   * resolves whenever the send itself succeeded. If the step read after the
+   * send fails, the error goes to the messenger's `captureException` and this
+   * returns the last known `kalshi_mfa_challenge` step, which has no
+   * `metadata` when no earlier read brought it. Call {@link refreshStep} to
+   * retry the read.
+   */
+  async sendVendorMfaOtp(params: {
+    vendor: OnboardingVendor;
+  }): Promise<KycStepObject> {
+    const { vendor } = params;
+    this.#requireVendorMfaStep(vendor);
+    const sessionId = await this.#getSessionId(vendor);
+    // A signature lasts 60 seconds, so this is the last thing before the
+    // call that carries it.
+    const [signedRequest] = await this.#signKalshiRequests([
+      { operation: 'users/link/challenge' },
+    ]);
+    await this.messenger.call('KycService:sendVendorMfaOtp', {
+      sessionId,
+      signedRequest,
+    });
+    try {
+      const { step } = await this.#readStepInfo(vendor, { supersede: true });
+      return step;
+    } catch (error) {
+      this.#reportVendorMfaReadFailure(error);
+      const known = this.state.vendors[vendor]?.step;
+      return known?.id === 'kalshi_mfa_challenge'
+        ? known
+        : { id: 'kalshi_mfa_challenge' };
+    }
+  }
+
+  /**
+   * Verifies the existing Kalshi account's MFA code, on
+   * `kalshi_mfa_challenge`. A wrong or expired code fails with
+   * `otp_incorrect` and the step stays where it is.
+   *
+   * @param params - The parameters.
+   * @param params.vendor - The vendor. Only `kalshi` has this step.
+   * @param params.code - The code from the user.
+   * @returns The next step.
+   */
+  async verifyVendorMfaOtp(params: {
+    vendor: OnboardingVendor;
+    code: string;
+  }): Promise<KycStepObject> {
+    const { vendor } = params;
+    this.#requireVendorMfaStep(vendor);
+    const sessionId = await this.#getSessionId(vendor);
+    // A signature lasts 60 seconds, so this is the last thing before the
+    // call that carries it.
+    const [signedRequest] = await this.#signKalshiRequests([
+      { operation: 'users/link/verify', code: params.code },
+    ]);
+    await this.messenger.call('KycService:verifyVendorMfaOtp', {
+      sessionId,
+      signedRequest,
+    });
+    const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
   }
 
@@ -965,33 +1101,23 @@ export class VendorOnboardingController extends BaseController<
   /**
    * The relay creates the Kalshi account from the verified email in the
    * partner identity token and rejects a signed `users/link` for any other
-   * address (`kalshi_signed_request_email_mismatch`). The address signed to
-   * open a session is therefore the token's, matched to what the user typed
-   * without regard to letter case, and a different address is refused here
-   * with the relay's code, before anything is signed. The error does not name
-   * the address, so it can be logged. A token without a verified email is
-   * refused the same way, before anything is signed.
+   * address (`kalshi_signed_request_email_mismatch`). The address signed is
+   * therefore always the token's, whether or not it matches what the user
+   * typed. A token without a verified email is refused before anything is
+   * signed.
    *
-   * @param typed - The address the user typed.
    * @param partnerIdentityToken - The token the session is created with.
    * @returns The address to sign.
    */
-  #matchVerifiedEmail(typed: string, partnerIdentityToken: string): string {
-    let verified: string;
+  #getVerifiedEmail(partnerIdentityToken: string): string {
     try {
-      verified = getEmailFromPartnerIdentityToken(partnerIdentityToken);
+      return getEmailFromPartnerIdentityToken(partnerIdentityToken);
     } catch (error) {
       throw new Error(
         'VendorOnboardingController: the partner identity token has no verified MetaMask email.',
         { cause: error },
       );
     }
-    if (verified.toLowerCase() !== typed.toLowerCase()) {
-      throw new Error(
-        'VendorOnboardingController: the Kalshi email has to be the verified MetaMask email (kalshi_signed_request_email_mismatch).',
-      );
-    }
-    return verified;
   }
 
   /**
@@ -1078,10 +1204,15 @@ export class VendorOnboardingController extends BaseController<
    */
   #clientContext(vendor: OnboardingVendor): KycClientContext {
     const entry = this.state.vendors[vendor];
-    const acceptedDisclaimerIds = entry?.acceptedDisclaimerIds ?? [];
     return {
-      ...(acceptedDisclaimerIds.length > 0 && { acceptedDisclaimerIds }),
+      ...(entry?.acceptedDisclaimerIds && {
+        acceptedDisclaimerIds: entry.acceptedDisclaimerIds,
+      }),
+      ...(entry?.country && { country: entry.country }),
       ...(entry?.mfaCompleted === true && { mfaCompleted: true }),
+      ...(entry?.sumsubSubmittedAt && {
+        sumsubSubmittedAt: entry.sumsubSubmittedAt,
+      }),
     };
   }
 
@@ -1115,7 +1246,7 @@ export class VendorOnboardingController extends BaseController<
     let read!: Promise<KycStepInfo>;
     read = (async (): Promise<KycStepInfo> => {
       try {
-        const info = await this.messenger.call(
+        const answer = await this.messenger.call(
           'KycService:getStep',
           vendor,
           this.#clientContext(vendor),
@@ -1123,11 +1254,12 @@ export class VendorOnboardingController extends BaseController<
         // A later read, or a reset, has taken this slot.
         if (this.#readStepPromises[vendor] === read) {
           this.#write(vendor, {
-            step: info.step,
-            status: info.status,
+            step: answer.step,
+            status: answer.status,
+            reasons: answer.reasons,
           });
         }
-        return info;
+        return answer;
       } finally {
         if (this.#readStepPromises[vendor] === read) {
           delete this.#readStepPromises[vendor];
@@ -1136,6 +1268,39 @@ export class VendorOnboardingController extends BaseController<
     })();
     this.#readStepPromises[vendor] = read;
     return await read;
+  }
+
+  /**
+   * Reports that the step read after a vendor MFA code was sent failed, so
+   * the send can still resolve. Reporting is best effort: it never throws.
+   *
+   * @param error - The error the step read failed with.
+   */
+  #reportVendorMfaReadFailure(error: unknown): void {
+    try {
+      this.messenger.captureException?.(
+        new Error(
+          'VendorOnboardingController: the vendor MFA code was sent, but reading the step afterwards failed.',
+          { cause: error },
+        ),
+      );
+    } catch {
+      // A failing reporter must not turn a successful send into a rejection.
+    }
+  }
+
+  /**
+   * Refuses the vendor MFA calls for a vendor without that step. Only
+   * Kalshi's relay asks an existing account for its own MFA code.
+   *
+   * @param vendor - The vendor.
+   */
+  #requireVendorMfaStep(vendor: OnboardingVendor): void {
+    if (vendor !== 'kalshi') {
+      throw new Error(
+        `VendorOnboardingController: ${vendor} has no vendor MFA step.`,
+      );
+    }
   }
 
   #write(
@@ -1179,7 +1344,7 @@ export class VendorOnboardingController extends BaseController<
   #isOpenDecision(vendor: OnboardingVendor): boolean {
     const entry = this.state.vendors[vendor];
     return (
-      entry?.step === 'decision' &&
+      entry?.step?.id === 'decision' &&
       entry.status !== 'approved' &&
       entry.status !== 'rejected'
     );

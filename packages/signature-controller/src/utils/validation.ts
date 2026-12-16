@@ -7,7 +7,6 @@ import {
 import type { MessageTypeProperty } from '@metamask/eth-sig-util';
 import type { DecodedPermission } from '@metamask/gator-permissions-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import { hasProperty } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 import { validate } from 'jsonschema';
 
@@ -22,19 +21,10 @@ import { isDelegationRequest } from './delegations.js';
 export const PRIMARY_TYPE_DELEGATION = 'Delegation';
 export const DELEGATOR_FIELD = 'delegator';
 
-const EIP712_DOMAIN_TYPE = 'EIP712Domain';
-const VERIFYING_CONTRACT_PATH = 'domain.verifyingContract';
-
 /**
  * A `0x`-prefixed, 20-byte hex address in any letter case.
  */
 const CANONICAL_ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/u;
-
-/**
- * Non-address `verifyingContract` values that are accepted by the wallet
- * middleware for compatibility with some Cosmos EVM adapters.
- */
-const ALLOWED_NON_ADDRESS_VERIFYING_CONTRACTS: Json[] = ['', 'cosmos'];
 
 /**
  * Validate a personal signature request.
@@ -208,11 +198,6 @@ function validateTypedSignatureRequestV3V4({
     origin,
     decodedPermission,
   });
-
-  validateAddressFields({
-    data,
-    origin,
-  });
 }
 
 /**
@@ -245,7 +230,7 @@ function validateVerifyingContract({
   data: MessageParamsTypedData;
   internalAccounts: Hex[];
   origin: string | undefined;
-}) {
+}): void {
   const verifyingContract = data?.domain?.verifyingContract;
   const isExternal = origin && origin !== ORIGIN_METAMASK;
 
@@ -295,9 +280,28 @@ function validateDelegation({
     return;
   }
 
+  const delegationType =
+    (data.types as Record<string, MessageTypeProperty[] | undefined>)[
+      PRIMARY_TYPE_DELEGATION
+    ] ?? [];
+
+  const isDelegatorAddress = delegationType.some(
+    (field) => field.name === DELEGATOR_FIELD && field.type === 'address',
+  );
+
   const delegator = (data.message as Record<string, Json>)[DELEGATOR_FIELD];
 
-  if (!isCanonicalAddress(delegator)) {
+  // Missing and null values are not encoded as addresses.
+  if (delegator === undefined || delegator === null) {
+    return;
+  }
+
+  // An `address` value is signed as the encoded address rather than the
+  // string, so it must be in the format that is compared below.
+  if (
+    typeof delegator !== 'string' ||
+    (isDelegatorAddress && !isCanonicalAddress(delegator))
+  ) {
     throw new Error(
       `External signature requests must specify the delegator as a hex address.`,
     );
@@ -311,110 +315,6 @@ function validateDelegation({
   if (isSignerInternal) {
     throw new Error(
       `External signature requests cannot sign delegations for internal accounts.`,
-    );
-  }
-}
-
-/**
- * Validate that every `address` field in the domain and message of an
- * external typed signature request is a `0x`-prefixed, 20-byte hex string,
- * so validations compare the same address that is signed.
- *
- * @param options - Options bag.
- * @param options.data - The typed data to validate.
- * @param options.origin - The origin of the request.
- */
-function validateAddressFields({
-  data,
-  origin,
-}: {
-  data: MessageParamsTypedData;
-  origin: string | undefined;
-}): void {
-  const isOriginExternal = origin && origin !== ORIGIN_METAMASK;
-
-  if (!isOriginExternal) {
-    return;
-  }
-
-  const types = data.types as Record<string, MessageTypeProperty[]>;
-
-  validateAddressFieldsOfType({
-    type: EIP712_DOMAIN_TYPE,
-    value: data.domain,
-    types,
-    path: 'domain',
-  });
-
-  validateAddressFieldsOfType({
-    type: data.primaryType,
-    value: data.message,
-    types,
-    path: 'message',
-  });
-}
-
-/**
- * Recursively validate the `address` values of a typed data value, following
- * the same type resolution that is used to encode the value for signing.
- *
- * @param options - Options bag.
- * @param options.type - The EIP-712 type of the value.
- * @param options.value - The value to validate.
- * @param options.types - The EIP-712 type definitions.
- * @param options.path - The path of the value, used in the error message.
- */
-function validateAddressFieldsOfType({
-  type,
-  value,
-  types,
-  path,
-}: {
-  type: string;
-  value: Json | undefined;
-  types: Record<string, MessageTypeProperty[]>;
-  path: string;
-}): void {
-  // Missing and null values are not encoded as addresses.
-  if (value === undefined || value === null) {
-    return;
-  }
-
-  if (hasProperty(types, type)) {
-    for (const field of types[type]) {
-      validateAddressFieldsOfType({
-        type: field.type,
-        value: (value as Record<string, Json>)[field.name],
-        types,
-        path: `${path}.${field.name}`,
-      });
-    }
-    return;
-  }
-
-  if (type === 'address') {
-    const isAllowedVerifyingContract =
-      path === VERIFYING_CONTRACT_PATH &&
-      ALLOWED_NON_ADDRESS_VERIFYING_CONTRACTS.includes(value);
-
-    if (!isCanonicalAddress(value) && !isAllowedVerifyingContract) {
-      throw new Error(
-        `External signature requests must specify "${path}" as a hex address.`,
-      );
-    }
-    return;
-  }
-
-  if (type.endsWith(']') && Array.isArray(value)) {
-    const itemType = type.slice(0, type.lastIndexOf('['));
-
-    value.forEach((item, index) =>
-      validateAddressFieldsOfType({
-        type: itemType,
-        value: item,
-        types,
-        path: `${path}[${index}]`,
-      }),
     );
   }
 }

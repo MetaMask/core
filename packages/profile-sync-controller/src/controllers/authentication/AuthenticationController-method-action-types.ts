@@ -184,6 +184,29 @@ export type AuthenticationControllerCompleteSocialLoginVerificationAction = {
 };
 
 /**
+ * Requests an approval bound to one request (`POST /api/v2/mfa/approvals`)
+ * while the wallet is locked, for the recovery of a social login wallet.
+ *
+ * With `verificationToken`, from `completeSocialLoginVerification`, the
+ * approval proves that verification. An expired token throws a
+ * `StepUpRequiredError` (`aal2_required`) without calling the server, and
+ * the server answers the same way when it finds the verification too old:
+ * either way, the caller verifies again and calls again. Without it, the
+ * approval proves the social login only. No keyring or verification session
+ * is involved. Throws when the wallet is unlocked: unlocked features use
+ * `requestMfaApproval`.
+ *
+ * @param request - Request digest, audiences, the verification token when
+ * the approval must prove one, whether to return identifiers, and the trace
+ * reason.
+ * @returns The approval, its lifetime and the recovery identifiers.
+ */
+export type AuthenticationControllerRequestSocialLoginMfaApprovalAction = {
+  type: `AuthenticationController:requestSocialLoginMfaApproval`;
+  handler: AuthenticationController['requestSocialLoginMfaApproval'];
+};
+
+/**
  * Returns the active verification token when it meets the requested
  * freshness.
  *
@@ -361,6 +384,7 @@ export type AuthenticationControllerMethodActions =
   | AuthenticationControllerRefreshSocialLoginCredentialsAction
   | AuthenticationControllerBeginSocialLoginVerificationAction
   | AuthenticationControllerCompleteSocialLoginVerificationAction
+  | AuthenticationControllerRequestSocialLoginMfaApprovalAction
   | AuthenticationControllerGetVerificationTokenAction
   | AuthenticationControllerRequestMfaApprovalAction
   | AuthenticationControllerClearVerificationSessionAction

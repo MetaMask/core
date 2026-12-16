@@ -26,8 +26,6 @@ import type {
   SocialServiceFetchFollowingAction,
   SocialServiceFetchLeaderboardAction,
   SocialServiceFollowAction,
-  SocialServiceOptInToLeaderboardAction,
-  SocialServiceOptOutOfLeaderboardAction,
   SocialServiceTranslateCommentAction,
   SocialServiceUnfollowAction,
 } from './SocialService-method-action-types.js';
@@ -39,8 +37,6 @@ const MESSENGER_EXPOSED_METHODS = [
   'followTrader',
   'unfollowTrader',
   'updateFollowing',
-  'optOutOfLeaderboard',
-  'optInToLeaderboard',
   'translateComment',
 ] as const;
 
@@ -71,8 +67,6 @@ type AllowedActions =
   | SocialServiceFollowAction
   | SocialServiceUnfollowAction
   | SocialServiceFetchFollowingAction
-  | SocialServiceOptOutOfLeaderboardAction
-  | SocialServiceOptInToLeaderboardAction
   | SocialServiceTranslateCommentAction;
 
 type AllowedEvents = never;
@@ -276,20 +270,6 @@ export class SocialController extends BaseController<
     });
 
     return followingResponse;
-  }
-
-  /**
-   * Opts the current user out of the PnL leaderboard.
-   */
-  async optOutOfLeaderboard(): Promise<void> {
-    await this.messenger.call('SocialService:optOutOfLeaderboard');
-  }
-
-  /**
-   * Opts the current user back into the PnL leaderboard.
-   */
-  async optInToLeaderboard(): Promise<void> {
-    await this.messenger.call('SocialService:optInToLeaderboard');
   }
 
   /**

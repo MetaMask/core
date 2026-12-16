@@ -53,7 +53,7 @@ identifiers outside that list. Build those from Auth's entries unchanged
 (verifier included): the controller rejects any other before writing, and the
 mutation can then be aborted. Each SIWE wallet a mutation adds is proven
 through `identifierAuthProvider` instead, including at `register`. Set
-`CubistEscrowProviderOptions.authAudience` to the escrow's
+each escrow provider's `authAudience` to the escrow's
 `AUTH_CONTROLLER_AUDIENCE`.
 
 Before `updateIdentifiers`, call `getIdentifiers()` (AAL1) for the enrolled

@@ -1,6 +1,6 @@
 {
   "name": "@metamask/logging-controller",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Manages logging data to assist users and support staff",
   "keywords": [
     "Ethereum",
@@ -64,8 +64,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

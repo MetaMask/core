@@ -44,8 +44,12 @@ import {
   getAssetFiatRate,
   getEvmPaymentToken,
   getLiveTokenBalance,
+  getPostQuoteDestinationToken,
   getTokenFiatRate,
+  HYPERLIQUID_USDC_STAND_IN_ASSET_ID,
+  isHyperliquidAsset,
   isNonEvmPaymentToken,
+  isPerpsBalanceAsset,
 } from './token.js';
 import { calculateTotals } from './totals.js';
 import { getTransaction, updateTransaction } from './transaction.js';
@@ -64,62 +68,51 @@ export class QuoteRoutingHelper {
   /**
    * Determine whether to skip building a no-op quote.
    *
-   * A no-op quote marks a genuine direct route. When a post-quote max flow
-   * has tokens but no requests (because all tokens were filtered out with
-   * amountRaw '0' funded by prepended transfer), no no-op quote should be
-   * returned. The UI should show a loading state until the amount is encoded.
-   *
-   * However, legitimate direct routes (same-token, skipIfBalance with sufficient
-   * balance, etc.) also have tokens but no requests. These should still get a
-   * no-op quote. The distinguishing factor is that pending tokens have amountRaw
-   * '0', while direct route tokens have non-zero amounts.
+   * A no-op quote marks a genuine direct route. Skip it for post-quote flows
+   * when:
+   * - There are no required tokens or the batch has no nested transactions
+   *   (e.g. an empty or unencoded placeholder batch whose direct route has not
+   *   been validated yet).
+   * - A max flow has only zero-amount tokens (pending transfer encoding).
    *
    * @param context - Context for the decision.
-   * @param context.isPostQuote - Whether this is a post-quote flow.
    * @param context.isMaxAmount - Whether this is a max amount transaction.
+   * @param context.isPostQuote - Whether this is a post-quote flow.
+   * @param context.nestedTransactions - Nested batch transactions, if any.
    * @param context.requests - Built quote requests.
    * @param context.tokens - Required tokens for the transaction.
-   * @returns True if no-op quote should be skipped (pending max post-quote scenario).
+   * @returns True if no-op quote should be skipped.
    */
   static shouldSkipNoOpQuote({
-    isPostQuote,
     isMaxAmount,
+    isPostQuote,
+    nestedTransactions,
     requests,
     tokens,
   }: {
-    isPostQuote?: boolean;
     isMaxAmount: boolean;
+    isPostQuote?: boolean;
+    nestedTransactions?: TransactionMeta['nestedTransactions'];
     requests: QuoteRequest[];
     tokens: TransactionPayRequiredToken[];
   }): boolean {
-    // Not a post-quote flow: normal behavior
-    if (!isPostQuote) {
-      return false;
-    }
-
-    // Not a max amount: normal behavior
-    if (!isMaxAmount) {
-      return false;
-    }
-
-    // Has requests: quote will be fetched, normal behavior
     if (requests.length > 0) {
       return false;
     }
 
-    // No tokens: this isn't a pending scenario, normal behavior
-    if (!tokens.length) {
+    if (!isPostQuote) {
       return false;
     }
 
-    // Check if all tokens have zero amounts (pending case) vs non-zero amounts
-    // (legitimate direct route like same-token or skipIfBalance). Only skip
-    // the no-op quote if amounts are truly pending (all zero).
-    const allTokensHaveZeroAmount = tokens.every(
-      (token) => token.amountRaw === '0',
-    );
+    if (!tokens?.length || nestedTransactions?.length === 0) {
+      return true;
+    }
 
-    return allTokensHaveZeroAmount;
+    if (!isMaxAmount) {
+      return false;
+    }
+
+    return tokens.every((token) => token.amountRaw === '0');
   }
 }
 
@@ -127,12 +120,22 @@ export class QuoteRoutingHelper {
  * Determine whether to skip building a no-op quote for this transaction.
  *
  * @param context - Context for the decision.
- * @returns True if no-op quote should be skipped (pending max post-quote scenario).
+ * @returns True if no-op quote should be skipped.
  */
 function shouldSkipNoOpQuote(
   context: Parameters<typeof QuoteRoutingHelper.shouldSkipNoOpQuote>[0],
 ): boolean {
   return QuoteRoutingHelper.shouldSkipNoOpQuote(context);
+}
+
+function isTransactionUnapproved(
+  transactionId: string,
+  messenger: TransactionPayControllerMessenger,
+): boolean {
+  return (
+    getTransaction(transactionId, messenger)?.status ===
+    TransactionStatus.unapproved
+  );
 }
 
 export type UpdateQuotesRequest = {
@@ -206,8 +209,12 @@ export async function updateQuotes(
   });
 
   try {
+    // A perps balance is held by the EVM account that owns the perps account,
+    // so it has no account of its own to resolve.
     const sourceAccount =
-      originalPaymentToken && isNonEvmPaymentToken(originalPaymentToken)
+      originalPaymentToken &&
+      isNonEvmPaymentToken(originalPaymentToken) &&
+      !isPerpsBalanceAsset(originalPaymentToken.assetId)
         ? getAssetAccount(messenger, {
             accountOverride,
             assetId: originalPaymentToken.assetId,
@@ -228,6 +235,13 @@ export async function updateQuotes(
 
     if (signal.aborted) {
       log('Quote request aborted before building requests', { transactionId });
+      return false;
+    }
+
+    if (!isTransactionUnapproved(transactionId, messenger)) {
+      log('Transaction is no longer unapproved before building requests', {
+        transactionId,
+      });
       return false;
     }
 
@@ -263,9 +277,10 @@ export async function updateQuotes(
 
     const supports7702 = accountSupports7702(messenger, from);
 
-    const isPendingMaxPostQuote = shouldSkipNoOpQuote({
-      isPostQuote,
+    const skipNoOpQuote = shouldSkipNoOpQuote({
       isMaxAmount: isMaxAmount ?? false,
+      isPostQuote,
+      nestedTransactions: transaction.nestedTransactions,
       requests,
       tokens,
     });
@@ -281,11 +296,18 @@ export async function updateQuotes(
       messenger,
       fiatPayment?.selectedPaymentMethodId,
       signal,
-      isPendingMaxPostQuote,
+      skipNoOpQuote,
     );
 
     if (signal.aborted) {
       log('Quote request aborted before persisting results', { transactionId });
+      return false;
+    }
+
+    if (!isTransactionUnapproved(transactionId, messenger)) {
+      log('Transaction is no longer unapproved before persisting results', {
+        transactionId,
+      });
       return false;
     }
 
@@ -333,7 +355,7 @@ export async function updateQuotes(
     }
     throw error;
   } finally {
-    if (!signal.aborted) {
+    if (!signal.aborted && isTransactionUnapproved(transactionId, messenger)) {
       updateTransactionData(transactionId, (data) => {
         data.isLoading = false;
       });
@@ -582,8 +604,8 @@ function getSourceAmounts(
  * Requests are built the same way for every payment token, identifying the
  * source by its CAIP-19 asset type and the CAIP-10 account holding it.
  * Strategies support or reject them based on the protocol of the source
- * asset. Post-quote flows with a non-EVM destination token are not supported
- * and return no requests.
+ * asset. Post-quote flows with a destination token that is neither an EVM
+ * token nor a perps balance are not supported and return no requests.
  *
  * @param request - Request parameters.
  * @param request.accountOverride - Optional account receiving post-quote output.
@@ -641,7 +663,7 @@ function buildQuoteRequests({
   }
 
   if (isPostQuote) {
-    const evmPaymentToken = getEvmPaymentToken(paymentToken);
+    const evmPaymentToken = getPostQuoteDestinationToken(paymentToken);
 
     if (!evmPaymentToken) {
       return [];
@@ -662,7 +684,13 @@ function buildQuoteRequests({
     });
   }
 
-  const sourceAccountId = getCaipAccountId(paymentToken.assetId, sourceAddress);
+  // A Hyperliquid balance is stood in for by the USDC it is bridged from, which
+  // `isHyperliquidSource` marks. A Lighter balance is the source itself.
+  const isHyperliquidBalance = isHyperliquidAsset(paymentToken.assetId);
+  const sourceAssetId = isHyperliquidBalance
+    ? HYPERLIQUID_USDC_STAND_IN_ASSET_ID
+    : paymentToken.assetId;
+  const sourceAccountId = getCaipAccountId(sourceAssetId, sourceAddress);
 
   // Standard flow: source = paymentToken, target = required tokens
   const requests = (sourceAmounts ?? []).map((sourceAmount) => {
@@ -673,15 +701,17 @@ function buildQuoteRequests({
     return {
       atomic,
       from,
+      ...(isHyperliquidBalance ? { isHyperliquidSource: true } : {}),
       ...(isTrueExactOutput ? { isTrueExactOutput } : {}),
       isMaxAmount,
       paymentOverride,
       refundTo,
       sourceAccountId,
-      sourceAssetId: paymentToken.assetId,
+      sourceAssetId,
       sourceBalanceRaw: paymentToken.balanceRaw,
       sourceTokenAmount: sourceAmount.sourceAmountRaw,
       targetAmountMinimum: token.allowUnderMinimum ? '0' : token.amountRaw,
+      ...(token.assetId ? { targetAssetIdOverride: token.assetId } : {}),
       targetChainId: token.chainId,
       targetTokenAddress: token.address,
     };
@@ -757,10 +787,15 @@ function buildPostQuoteRequests({
     return [];
   }
 
-  const sourceAssetId = buildCaipAssetType(
-    sourceAmount.sourceChainId,
-    sourceAmount.sourceTokenAddress,
-  );
+  // A source the client declared by asset ID, such as a Lighter perps balance,
+  // is the source of the quote. The EVM token on the source amount only
+  // stands in for it in balance and price lookups.
+  const sourceAssetId =
+    sourceAmount.sourceAssetId ??
+    buildCaipAssetType(
+      sourceAmount.sourceChainId,
+      sourceAmount.sourceTokenAddress,
+    );
 
   const request: QuoteRequest = {
     accountOverride,
@@ -777,6 +812,11 @@ function buildPostQuoteRequests({
     sourceBalanceRaw: sourceAmount.sourceBalanceRaw,
     sourceTokenAmount: sourceAmount.sourceAmountRaw,
     targetAmountMinimum: '0',
+    // A perps balance destination is stood in for by an EVM token, so the
+    // declared asset tells the strategy where the output goes.
+    ...(isPerpsBalanceAsset(destinationToken.assetId)
+      ? { targetAssetIdOverride: destinationToken.assetId }
+      : {}),
     targetChainId: destinationToken.chainId,
     targetTokenAddress: destinationToken.address,
   };
@@ -807,6 +847,11 @@ async function refreshPaymentTokenBalance({
 }): Promise<TransactionPaymentToken | undefined> {
   if (!paymentToken) {
     return undefined;
+  }
+
+  // A perps balance cannot be read here, so the client supplies it.
+  if (isPerpsBalanceAsset(paymentToken.assetId)) {
+    return paymentToken;
   }
 
   if (sourceAccount) {
@@ -841,6 +886,13 @@ async function refreshPaymentTokenBalance({
 
     if (signal.aborted) {
       log('Payment token balance refresh aborted', { transactionId });
+      return paymentToken;
+    }
+
+    if (!isTransactionUnapproved(transactionId, messenger)) {
+      log('Transaction is no longer unapproved after balance refresh', {
+        transactionId,
+      });
       return paymentToken;
     }
 
@@ -946,7 +998,7 @@ function refreshNonEvmPaymentTokenBalance({
  * @param messenger - Controller messenger.
  * @param fiatPaymentMethod - Selected fiat payment method ID, if applicable.
  * @param signal - Signal that aborts when the quote request is superseded.
- * @param isPendingMaxPostQuote - Whether this is a pending max post-quote scenario (amount still 0).
+ * @param skipNoOpQuote - Whether to skip building a no-op quote when requests are empty.
  * @returns An object containing batch transactions and quotes.
  */
 async function getQuotes(
@@ -960,7 +1012,7 @@ async function getQuotes(
   messenger: TransactionPayControllerMessenger,
   fiatPaymentMethod?: string,
   signal?: AbortSignal,
-  isPendingMaxPostQuote?: boolean,
+  skipNoOpQuote?: boolean,
 ): Promise<{
   batchTransactions: BatchTransaction[];
   error?: QuoteErrorInfo;
@@ -981,21 +1033,19 @@ async function getQuotes(
     // A selected payment token with no conversion requests means the route is
     // direct. Return an explicit no-op quote so clients and the publish hook
     // can distinguish "no conversion needed" from "quote needed but missing".
-    // Not applicable when a quote is always required, as an empty requests
-    // list then means the source amounts could not be calculated.
-    // Also not applicable when this is a pending max post-quote scenario:
-    // the amount is still 0 (funded by prepended transfer), so no quote should
-    // be returned yet (loading state) until the amount is encoded.
+    // Skipped when a quote is always required, when the batch has no required
+    // tokens / nested calls, or when a pending max post-quote still has zero
+    // amounts.
     const evmPaymentToken = getEvmPaymentToken(paymentToken);
     const noOpQuote =
-      evmPaymentToken && !isQuoteRequired && !isPendingMaxPostQuote
+      evmPaymentToken && !isQuoteRequired && !skipNoOpQuote
         ? buildNoOpQuote(from, evmPaymentToken)
         : undefined;
 
     if (noOpQuote) {
       log('Built no-op quote for direct route', { transactionId });
-    } else if (isPendingMaxPostQuote) {
-      log('Skipping no-op quote for pending max post-quote', { transactionId });
+    } else if (skipNoOpQuote) {
+      log('Skipping no-op quote', { transactionId });
     }
 
     return {

@@ -11,6 +11,7 @@ import {
   SolAccountType,
   TrxAccountType,
   XlmAccountType,
+  XrpAccountType,
 } from '@metamask/keyring-api';
 import type { KeyringAccountType } from '@metamask/keyring-api';
 
@@ -47,6 +48,7 @@ export const ACCOUNT_TYPE_TO_SORT_ORDER: Record<KeyringAccountType, number> = {
   [BtcAccountType.P2tr]: 6,
   [TrxAccountType.Eoa]: 7,
   [XlmAccountType.Account]: 8,
+  [XrpAccountType.Account]: 9,
   [AnyAccountType.Account]: MAX_SORT_ORDER,
 };
 

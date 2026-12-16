@@ -46,7 +46,14 @@ import type {
   PerpsAccountSigner,
   PerpsPlatformDependencies,
 } from '../../src/types/index.js';
-import type { LighterSignerBridge } from '../../src/types/lighter-types.js';
+import type {
+  LighterEditableOrder,
+  LighterSignerBridge,
+} from '../../src/types/lighter-types.js';
+import {
+  cancelExactOrder,
+  isActiveLighterOrderStatus,
+} from './lighter/exactOrderCleanup.js';
 import { createNodeWasmBridge } from './lighter/nodeWasmBridge.js';
 
 // lighter-python's public dummy testnet key (examples/system_setup.py) —
@@ -1226,79 +1233,143 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
   const priceDecimals = meta.supportedPriceDecimals;
   const restingPrice = Number((lastPrice * 0.6).toFixed(priceDecimals));
   const editedPrice = Number((lastPrice * 0.55).toFixed(priceDecimals));
-  const size = computeLighterMinOrderSize(meta, restingPrice);
+  // Size for the lower edited price so both prices meet the venue minimum.
+  const size = computeLighterMinOrderSize(meta, editedPrice);
 
-  const placed = await provider.placeOrder({
-    symbol: MARKET,
-    isBuy: true,
-    size: String(size),
-    orderType: 'limit',
-    price: String(restingPrice),
-  });
-  check(result, 'resting order placed', Boolean(placed.success), placed.error);
+  // Track this phase's own order by identity: the shared testnet account may
+  // hold other orders near the same prices.
+  let clientOrderId: string | undefined;
+  let venueOrderId: string | null = null;
+  let authToken: string | undefined;
+  // Lossless exact-order read: the account-wide open-order read rejects
+  // venue IDs beyond the safe-integer range.
+  const readOwnOrder = async (): Promise<LighterEditableOrder | undefined> => {
+    if (!clientOrderId || !authToken) {
+      return undefined;
+    }
+    const { orders } = await client.getEditableOrders(
+      ACCOUNT_INDEX,
+      authToken,
+      [clientOrderId],
+    );
+    return orders.find(
+      (order) => String(order.clientOrderIndex) === clientOrderId,
+    );
+  };
+  const resolveVenueOrderId = async (): Promise<string | null> => {
+    const row = await readOwnOrder();
+    return row ? String(row.orderIndex) : null;
+  };
+  const restsAt = (
+    row: LighterEditableOrder | undefined,
+    orderId: string,
+    price: number,
+  ): boolean =>
+    row !== undefined &&
+    String(row.orderIndex) === orderId &&
+    isActiveLighterOrderStatus(row.status) &&
+    Math.abs(parseFloat(row.price) - price) < 0.01 * price;
 
-  let orderId: string | null = null;
-  await poll(
-    'resting order visible',
-    async () => await provider.getOpenOrders(),
-    (orders) =>
-      orders.some((order) => {
-        if (
-          order.symbol === MARKET &&
-          Math.abs(parseFloat(order.price) - restingPrice) < 0.01 * restingPrice
-        ) {
-          orderId = order.orderId;
-          return true;
+  try {
+    try {
+      const placed = await provider.placeOrder({
+        symbol: MARKET,
+        isBuy: true,
+        size: String(size),
+        orderType: 'limit',
+        price: String(restingPrice),
+      });
+      check(
+        result,
+        'resting order placed',
+        Boolean(placed.success),
+        placed.error,
+      );
+      if (!placed.success || !placed.orderId) {
+        return;
+      }
+      clientOrderId = placed.orderId;
+      const token = await bridge.execute({
+        function: '_createAuthToken',
+        params: [ACCOUNT_INDEX, API_KEY_INDEX],
+      });
+      authToken = token.token;
+
+      const restingOrderId = String(
+        await poll(
+          'placed order resolves to a venue order id',
+          resolveVenueOrderId,
+          (orderId) => orderId !== null,
+          45_000,
+        ),
+      );
+      venueOrderId = restingOrderId;
+      result.editOrder = { clientOrderId, venueOrderId: restingOrderId };
+      await poll(
+        'resting order visible',
+        readOwnOrder,
+        (row) => restsAt(row, restingOrderId, restingPrice),
+        45_000,
+      );
+
+      const edited = await provider.editOrder({
+        orderId: restingOrderId,
+        newOrder: {
+          symbol: MARKET,
+          isBuy: true,
+          size: String(size),
+          orderType: 'limit',
+          price: String(editedPrice),
+        },
+      });
+      check(
+        result,
+        'editOrder succeeds',
+        Boolean(edited.success),
+        edited.error,
+      );
+
+      // Native modify keeps the venue order id.
+      await poll(
+        'order shows the edited price',
+        readOwnOrder,
+        (row) => restsAt(row, restingOrderId, editedPrice),
+        45_000,
+      );
+      check(result, 'edited price visible on the same venue order', true);
+    } finally {
+      // Clean up whatever this phase placed, including after a failed read.
+      venueOrderId ??= await resolveVenueOrderId().catch(() => null);
+      if (venueOrderId) {
+        const orderId = venueOrderId;
+        const cleanup = await cancelExactOrder(
+          async () => (await readOwnOrder())?.status,
+          async () => await provider.cancelOrder({ orderId, symbol: MARKET }),
+        );
+        result.editCleanup = cleanup;
+        if (cleanup.canceled) {
+          check(
+            result,
+            'cleanup cancel succeeds',
+            cleanup.canceled.success,
+            cleanup.canceled.error,
+          );
         }
-        return false;
-      }),
-    45_000,
-  );
-  if (!orderId) {
-    check(result, 'resting order id resolved', false);
+        const final = await poll(
+          'edited order no longer active',
+          readOwnOrder,
+          (row) => row !== undefined && !isActiveLighterOrderStatus(row.status),
+          45_000,
+        );
+        result.editFinalStatus = final?.status;
+        check(result, 'edited order no longer active (exact read)', true);
+      } else if (clientOrderId) {
+        check(result, 'placed order resolved for cleanup', false);
+      }
+    }
+  } finally {
     await provider.disconnect();
-    return;
   }
-
-  const edited = await provider.editOrder({
-    orderId,
-    newOrder: {
-      symbol: MARKET,
-      isBuy: true,
-      size: String(size),
-      orderType: 'limit',
-      price: String(editedPrice),
-    },
-  });
-  check(result, 'editOrder succeeds', Boolean(edited.success), edited.error);
-
-  let editedOrderId: string | null = null;
-  await poll(
-    'order shows the edited price',
-    async () => await provider.getOpenOrders(),
-    (orders) =>
-      orders.some((order) => {
-        if (
-          order.symbol === MARKET &&
-          Math.abs(parseFloat(order.price) - editedPrice) < 0.01 * editedPrice
-        ) {
-          editedOrderId = order.orderId;
-          return true;
-        }
-        return false;
-      }),
-    45_000,
-  );
-  check(result, 'edited price visible in open orders', editedOrderId !== null);
-
-  if (editedOrderId) {
-    const canceled = await provider.cancelOrder({
-      orderId: editedOrderId,
-      symbol: MARKET,
-    });
-    check(result, 'cleanup cancel succeeds', canceled.success, canceled.error);
-  }
-  await provider.disconnect();
 }
 
 /**
@@ -1328,7 +1399,7 @@ async function phaseWithdrawSign(result: PhaseResult): Promise<void> {
 
   const signed = await bridge.execute({
     function: '_signWithdraw',
-    params: [ACCOUNT_INDEX, 1, 0, '1000000', nonce],
+    params: [ACCOUNT_INDEX, 3, 0, '1000000', nonce],
   });
   check(
     result,
@@ -1522,14 +1593,13 @@ async function phaseParityHistory(result: PhaseResult): Promise<void> {
   )?.address;
   check(
     result,
-    'deposit/withdrawal routes match the venue-reported L1 bridge contract',
-    Boolean(depositRoute) &&
+    'withdrawal route matches the live bridge and transfer-only deposits are disabled',
+    !depositRoute &&
       Boolean(withdrawalRoute) &&
-      depositRoute.contractAddress.toLowerCase() ===
+      withdrawalRoute.contractAddress.toLowerCase() ===
         (liveBridge ?? '').toLowerCase() &&
-      withdrawalRoute.contractAddress === depositRoute.contractAddress &&
-      depositRoute.assetId.includes('erc20:'),
-    `route=${depositRoute?.contractAddress} live=${liveBridge}`,
+      withdrawalRoute.assetId.includes('erc20:'),
+    `route=${withdrawalRoute?.contractAddress} live=${liveBridge}`,
   );
   await provider.disconnect();
   record(result, {
@@ -1537,7 +1607,7 @@ async function phaseParityHistory(result: PhaseResult): Promise<void> {
     historicalCount: historical.length,
     historyCount: history.length,
     ledgerCount: ledger.length,
-    bridgeContract: depositRoute?.contractAddress,
+    bridgeContract: withdrawalRoute?.contractAddress,
   });
 }
 

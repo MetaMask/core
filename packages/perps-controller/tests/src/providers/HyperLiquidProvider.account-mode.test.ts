@@ -271,6 +271,8 @@ describe('HyperLiquidProvider', () => {
       getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
       getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
       getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      beginActiveAssetLeverageWrite: vi.fn().mockReturnValue(vi.fn()),
       getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
       getCachedPositions: vi.fn().mockReturnValue([]),
       updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
@@ -291,6 +293,10 @@ describe('HyperLiquidProvider', () => {
       getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
       // Abstraction-mode resolved-mode setter (unified account migration)
       setUserAbstractionMode: vi.fn(),
+      captureOrderAckContext: vi
+        .fn()
+        .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
+      reconcileRestingOrderAck: vi.fn(),
     } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
     // Mock constructors
@@ -2123,7 +2129,10 @@ describe('HyperLiquidProvider', () => {
 
         expect(mockClientService.getExchangeClient).toHaveBeenCalledWith(
           expect.any(Function),
-          { beforeSign: expect.any(Function) },
+          {
+            beforeSign: expect.any(Function),
+            beforeRequestSync: expect.any(Function),
+          },
         );
         expect(exchangeClient.approveBuilderFee).toHaveBeenCalledTimes(1);
         await expect(provider.getAccountSupport()).resolves.toEqual({

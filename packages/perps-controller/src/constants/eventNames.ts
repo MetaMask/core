@@ -307,6 +307,46 @@ export const PERPS_EVENT_PROPERTY = {
   PREVIOUS_CANDLE_PERIOD: 'previous_candle_period',
   /** The chart style before a chart type change; the new one is `CHART_TYPE`. */
   PREVIOUS_CHART_TYPE: 'previous_chart_type',
+
+  // Cross margin properties. `margin_type` is not a property of any venue
+  // trade or fill (it is a per-asset account setting), so it has to be stamped
+  // on our own events to make cross adoption and volume measurable.
+  /** Collateral mode of the position or order, a `PERPS_EVENT_VALUE.MARGIN_TYPE`. */
+  MARGIN_TYPE: 'margin_type',
+  /** Cross account margin ratio, 0 to 1 (maintenance margin over account value). */
+  MARGIN_RATIO: 'margin_ratio',
+  /** Cross account leverage (total notional position over account value). */
+  ACCOUNT_LEVERAGE: 'account_leverage',
+  /** User property: whether the account holds at least one cross position. */
+  HAS_CROSS_POSITION: 'has_cross_position',
+  /** Total notional, in USD, of the account's cross positions. */
+  CROSS_NOTIONAL_USD: 'cross_notional_usd',
+  /** Total notional, in USD, of the account's isolated positions. */
+  ISOLATED_NOTIONAL_USD: 'isolated_notional_usd',
+  /** Margin mode before a `margin_mode_changed` interaction. */
+  FROM_MODE: 'from_mode',
+  /** Margin mode after a `margin_mode_changed` interaction. */
+  TO_MODE: 'to_mode',
+  /** Why a margin mode switch was blocked. */
+  REASON: 'reason',
+  /** UI surface that showed the explainer, chip or alert. */
+  SURFACE: 'surface',
+  /** CTA the user took from the cross add-margin unavailable state. */
+  CTA_TAKEN: 'cta_taken',
+  /** Margin ratio tier shown on the health chip. */
+  RATIO_TIER: 'ratio_tier',
+  /** Margin ratio tier that triggered an alert. */
+  TIER: 'tier',
+  /** Margin ratio shown on an alert, 0 to 1. */
+  RATIO: 'ratio',
+  /** Withdrawal amount the user asked for, in USD. */
+  REQUESTED: 'requested',
+  /** Venue-reported withdrawable amount, in USD. */
+  WITHDRAWABLE: 'withdrawable',
+  /** Margin ratio before a withdrawal, 0 to 1. */
+  RATIO_BEFORE: 'ratio_before',
+  /** Margin ratio after a withdrawal, 0 to 1. */
+  RATIO_AFTER: 'ratio_after',
 } as const;
 
 /**
@@ -601,6 +641,29 @@ export const PERPS_EVENT_VALUE = {
     SEARCH_SIGNAL_TILE_TAPPED: 'search_signal_tile_tapped',
     // Pay-with token selector dismissed
     PAYMENT_TOKEN_SELECTOR_DISMISSED: 'payment_token_selector_dismissed',
+    // Cross margin interactions
+    MARGIN_MODE_SHEET_OPENED: 'margin_mode_sheet_opened',
+    MARGIN_MODE_CHANGED: 'margin_mode_changed',
+    MARGIN_MODE_SWITCH_BLOCKED: 'margin_mode_switch_blocked',
+    CROSS_FIRST_TIME_CONFIRMATION_SHOWN: 'cross_first_time_confirmation_shown',
+    CROSS_FIRST_TIME_CONFIRMATION_ACCEPTED:
+      'cross_first_time_confirmation_accepted',
+    CROSS_MARGIN_EXPLAINER_VIEWED: 'cross_margin_explainer_viewed',
+    ADD_MARGIN_UNAVAILABLE_CROSS_SHOWN: 'add_margin_unavailable_cross_shown',
+    MARGIN_HEALTH_CHIP_SHOWN: 'margin_health_chip_shown',
+    MARGIN_HEALTH_CHIP_TAPPED: 'margin_health_chip_tapped',
+    MARGIN_RATIO_ALERT_SHOWN: 'margin_ratio_alert_shown',
+    MARGIN_RATIO_ALERT_CTA_TAPPED: 'margin_ratio_alert_cta_tapped',
+    WITHDRAW_BLOCKED_INSUFFICIENT_WITHDRAWABLE:
+      'withdraw_blocked_insufficient_withdrawable',
+    WITHDRAW_RISK_CONFIRMATION_SHOWN: 'withdraw_risk_confirmation_shown',
+    WITHDRAW_RISK_CONFIRMED: 'withdraw_risk_confirmed',
+    DEPOSIT_MARGIN_PREVIEW_SHOWN: 'deposit_margin_preview_shown',
+  },
+  /** Values of `margin_type` on trade, close, cancel and risk events. */
+  MARGIN_TYPE: {
+    CROSS: 'cross',
+    ISOLATED: 'isolated',
   },
   MAX_SLIPPAGE_SOURCE: {
     DEFAULT: 'default',

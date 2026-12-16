@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** The `wallet_createSession`, `wallet_getSession`, `wallet_invokeMethod` and `wallet_revokeSession` handlers now call controller and service actions through a `Messenger` instead of hooks ([#11888](https://github.com/MetaMask/core/pull/11888))
+  - The following hooks are no longer used and should be removed from `createMethodMiddleware`: `getCaveatForOrigin`, `findNetworkClientIdByChainId`, `getSelectedNetworkClientId`, `getNonEvmSupportedMethods`, `isNonEvmScopeSupported`, `getNonEvmAccountAddresses`, `handleNonEvmRequestForOrigin`, `listAccounts`, `requestPermissionsForOrigin`, `revokePermissionForOrigin`, `sortAccountIdsByLastSelected`, `trackSessionCreatedEvent` and `updateCaveat`.
+  - The messenger must allow access to the following actions: `AccountTreeController:getAccountContextByAddress`, `AccountTreeController:getAccountGroupObject`, `AccountsController:listAccounts`, `AnalyticsController:trackEvent`, `NetworkController:findNetworkClientIdByChainId`, `NetworkController:getNetworkConfigurationByChainId`, `NetworkController:getState`, `PermissionController:getCaveat`, `PermissionController:requestPermissions`, `PermissionController:revokePermission`, `PermissionController:updateCaveat`, `MultichainRoutingService:getSupportedAccounts`, `MultichainRoutingService:getSupportedMethods`, `MultichainRoutingService:handleRequest` and `MultichainRoutingService:isSupportedScope`.
+  - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/eip-5792-middleware` from `^5.0.0` to `^5.0.1` ([#12204](https://github.com/MetaMask/core/pull/12204))
+
+### Fixed
+
+- List `@metamask/eth-json-rpc-filters` as a dependency instead of a dev dependency, since `MultichainSubscriptionManager` imports it at runtime ([#12199](https://github.com/MetaMask/core/pull/12199))
+
+## [5.2.0]
+
+### Added
+
+- Add `createSessionCapabilitiesCache` to cache the `getCapabilities` results that hydrate `sessionProperties.eip155Capabilities`, with a `waitOnCold` option to choose whether a cold cache waits for the first computation ([#11885](https://github.com/MetaMask/core/pull/11885))
+
+### Changed
+
+- The `getCapabilities` hook now receives the permitted EVM `chainIds` alongside `address` ([#11885](https://github.com/MetaMask/core/pull/11885))
+- Add `@metamask/eip-5792-middleware` as a dependency ([#11885](https://github.com/MetaMask/core/pull/11885), [#12050](https://github.com/MetaMask/core/pull/12050))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/chain-agnostic-permission` from `^3.0.1` to `^3.1.0` ([#12050](https://github.com/MetaMask/core/pull/12050))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+
+## [5.1.3]
+
+### Changed
+
+- Bump `@metamask/chain-agnostic-permission` from `^3.0.0` to `^3.0.1` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/permission-controller` from `^15.0.0` to `^16.0.0` ([#11912](https://github.com/MetaMask/core/pull/11912))
+
 ## [5.1.2]
 
 ### Changed
@@ -346,7 +380,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.2.0...HEAD
+[5.2.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.3...@metamask/multichain-api-middleware@5.2.0
+[5.1.3]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.2...@metamask/multichain-api-middleware@5.1.3
 [5.1.2]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.1...@metamask/multichain-api-middleware@5.1.2
 [5.1.1]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.0...@metamask/multichain-api-middleware@5.1.1
 [5.1.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.0.0...@metamask/multichain-api-middleware@5.1.0

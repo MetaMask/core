@@ -78,6 +78,8 @@ type SessionAuthorizationMessenger = {
  * the MetaMask user's email from its verified claim, including for Kalshi.
  * @param params.signedRequests - Kalshi calls the phone signed.
  * kyc-api forwards them to the relay with session creation.
+ * @param params.kycLevel - KYC level for the session. Forwarded to kyc-api
+ * when set, including `0`. Omitted when not provided.
  * @returns The session status after the authorizations are applied.
  */
 export async function createUkycSession(params: {
@@ -88,6 +90,7 @@ export async function createUkycSession(params: {
   aal2Token: string;
   partnerIdentityToken?: string;
   signedRequests?: readonly KycSignedRequest[];
+  kycLevel?: number;
 }): Promise<KycSessionStatus> {
   const { messenger, localUserSecretStore } = params;
   // A per-session X25519 keypair seals both secrets. The private half stays
@@ -111,6 +114,10 @@ export async function createUkycSession(params: {
     }),
     ...(params.signedRequests && {
       signedRequests: params.signedRequests,
+    }),
+    // `0` is a real level, so this cannot use a truthiness check.
+    ...(params.kycLevel !== undefined && {
+      kycLevel: params.kycLevel,
     }),
   })) as UkycSessionResponse;
 

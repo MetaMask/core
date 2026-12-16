@@ -37,6 +37,12 @@ const config = {
   ],
   cardSignInDomain: 'link.metamask.io',
   chompSignInDomain: 'chomp.api.cx.metamask.io',
+  subscription: {
+    tokenAddress: '0x…',
+    treasuryAddress: '0x…',
+    maxMonthlyAmount: '…',
+    maxYearlyAmount: '…',
+  },
 };
 
 const requirement = getMfaRequirement(
@@ -62,6 +68,7 @@ if (requirement.mfaRequired) {
 | `chomp-successor-association` | `signPersonalMessage`      | CHOMP's SIWE message for `chompSignInDomain` that links the signing account as successor of one predecessor, on the Money Account chain, that is not expired                                                                                                                                                                                                          |
 | `eip7702-authorization`       | `signEip7702Authorization` | An authorization to `EIP7702StatelessDeleGatorImpl` on the Money Account chain                                                                                                                                                                                                                                                                                        |
 | `vault-standing-delegation`   | `signTypedData` (V4)       | A root delegation to the CHOMP delegate with exactly a `ValueLte(0)`, an `ERC20TransferAmount` of mUSD or vault shares, and a `Redeemer` of that vault's adapter                                                                                                                                                                                                      |
+| `subscription-delegation`     | `signTypedData` (V4)       | A root delegation to the CHOMP delegate with exactly an `ERC20PeriodTransfer` of the `subscription` token over 28 or 365 days, up to that period's limit, and an `AllowedCalldata` that only allows `transfer` to the subscription treasury. Requires MFA when `subscription` is not set                                                                              |
 | `vault-deposit-delegation`    | `signTypedData` (V4)       | A single-use root delegation (`LimitedCalls(1)`, optionally with one `Timestamp` deadline and one `Redeemer` allowlist) whose exact executions are `mUSD.approve(boringVault, amount)` followed by `teller.deposit(mUSD, amount, minimumMint, 0x0)`                                                                                                                   |
 | `rewards-claim-delegation`    | `signTypedData` (V4)       | The same single-use delegation as `vault-deposit-delegation`, with `mUSD.receiveWithAuthorization(from, account, amount, validAfter, validBefore, nonce, signature)` (EIP-3009) before the approve and deposit of the same `amount`                                                                                                                                   |
 

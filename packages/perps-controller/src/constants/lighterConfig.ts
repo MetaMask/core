@@ -6,6 +6,8 @@
  * (https://apidocs.lighter.xyz) and lighter-python `endpoint_profiles.py`.
  */
 
+import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+
 import type {
   LighterEndpoints,
   LighterNetwork,
@@ -81,8 +83,32 @@ export const LIGHTER_TX_TYPE_WITHDRAW = 13;
 /** L2 transaction type: ModifyOrder (reprice/resize a resting order). */
 export const LIGHTER_TX_TYPE_MODIFY_ORDER = 17;
 
-/** USDC collateral asset index on zkLighter (asset indexing starts at 1). */
-export const LIGHTER_USDC_ASSET_INDEX = 1;
+/** L2 transaction type: ApproveIntegrator (authorize a partner's fees). */
+export const LIGHTER_TX_TYPE_APPROVE_INTEGRATOR = 45;
+
+/** USDC asset ID for L2 withdrawals, reported by assetDetails on both networks. */
+export const LIGHTER_USDC_ASSET_INDEX = 3;
+
+/** USDC index in the L1 bridge ABI, independent of the L2 asset catalog. */
+export const LIGHTER_L1_USDC_ASSET_INDEX = 3;
+
+/** Perps route type passed to the ZkLighter L1 `deposit` call. */
+export const LIGHTER_PERPS_ROUTE_TYPE = 0;
+
+/** USDC base units per whole token (ERC-20 decimals on Ethereum mainnet). */
+export const LIGHTER_USDC_DECIMALS = 6;
+
+/**
+ * CAIP-19 asset identifier of Lighter's perps USDC balance, as MetaMask Pay
+ * treats it as a source asset for withdrawals and existing-account deposits.
+ */
+export const LIGHTER_USDC_ASSET_ID = 'lighter:mainnet/perps:usdc';
+
+/** ZkLighter L1 `deposit(address,uint16,uint8,uint256)` selector. */
+export const LIGHTER_L1_DEPOSIT_SELECTOR = '0x8a857083';
+
+/** ERC-20 `approve(address,uint256)` selector. */
+export const ERC20_APPROVE_SELECTOR = '0x095ea7b3';
 
 /**
  * Candle resolutions Lighter serves natively (subset of CandlePeriod values).
@@ -233,6 +259,24 @@ export const LIGHTER_FILL_REPLAY_LIMIT = 100;
  */
 export const LIGHTER_HTTP_TIMEOUT_MS = 10000;
 
+/** Default number of rows for a recent funding or fills read. */
+export const LIGHTER_HISTORY_DEFAULT_LIMIT = 50;
+
+/** Venue maximum per REST funding or fills page. */
+export const LIGHTER_HISTORY_MAX_PAGE_SIZE = 100;
+
+/** Keep one funding refresh from monopolizing the authenticated REST queue. */
+export const LIGHTER_FUNDING_PAGE_BUDGET = 5;
+
+/** Stop a cursor walk that never reaches the requested history boundary. */
+export const LIGHTER_HISTORY_PAGE_CAP = 100;
+
+/** Conservative REST body limit (venue maximum: 50 transactions). */
+export const LIGHTER_REST_BATCH_SIZE = 15;
+
+/** Must accommodate a full REST batch and previously persisted ledgers. */
+export const LIGHTER_NONCE_LEDGER_LIMIT = 16;
+
 /**
  * Most trades `GET /api/v1/recentTrades` returns; a larger `limit` is rejected.
  */
@@ -246,6 +290,12 @@ export const LIGHTER_PRICE_POLLING_INTERVAL_MS = 5000;
 /**
  * Standard-account REST budget: Lighter allows 60 requests per minute per IP
  * and per L1 address, and answers 429 or 405 above it.
+ *
+ * TODO: This is the Standard tier's client-side budget, not the account
+ * tier's. Higher tiers carry much larger server-side buckets (the MetaMask
+ * tiers own a dedicated sendTx bucket; Plus allows 4,000 sendTx and 24,000
+ * read-only weighted requests per minute). Size this budget from the
+ * resolved account tier; the budget is owned elsewhere.
  */
 export const LIGHTER_REST_REQUESTS_PER_MINUTE = 60;
 
@@ -463,13 +513,13 @@ export function computeLighterMinOrderSize(
 /**
  * L1 bridge facts per network, as reported live by
  * `GET /api/v1/layer1BasicInfo` (contract addresses) and the venue docs
- * (minimums). Mainnet settles against Ethereum L1; testnet runs on a
- * venue-hosted devnet L1 (chain id 123456), so its route is informational.
+ * (minimums). Mainnet settles on Ethereum and testnet on Sepolia.
  */
 export const LIGHTER_BRIDGE_CONFIG = {
   mainnet: {
     /** CAIP-2 chain the bridge contract lives on (Ethereum mainnet). */
     chainId: 'eip155:1',
+    assetId: LIGHTER_USDC_ASSET_ID,
     /** ZkLighter L1 contract (deposits via `deposit`, selector 0x8a857083). */
     bridgeContract: '0x3B4D794a66304F130a4Db8F2551B0070dfCf5ca7',
     /** Canonical Ethereum USDC. */
@@ -479,22 +529,60 @@ export const LIGHTER_BRIDGE_CONFIG = {
     minWithdrawUsdc: '1',
   },
   testnet: {
-    chainId: 'eip155:123456',
-    bridgeContract: '0xe034801BC49cCDC79FB683022dA0591C86077261',
-    usdcContract: '0x57382a12EC72eBb1e717b7BB76c78CdDAfE3A396',
+    chainId: 'eip155:11155111',
+    assetId: 'lighter:testnet/perps:usdc',
+    bridgeContract: '0x8097184DC3855088d3FC70D1573aaB68b8B0bec5',
+    usdcContract: '0x3A89B754Db3a1DD32c84E79823B2A75b5e4c5D6f',
     minDepositUsdc: '1',
     minWithdrawUsdc: '1',
   },
-} as const;
+} as const satisfies Record<
+  LighterNetwork,
+  {
+    chainId: CaipChainId;
+    assetId: CaipAssetType;
+    bridgeContract: Hex;
+    usdcContract: Hex;
+    minDepositUsdc: string;
+    minWithdrawUsdc: string;
+  }
+>;
+
+/** Percentage of available collateral a first deposit can use. */
+export const LIGHTER_FIRST_DEPOSIT_CAP_PERCENT = 90n;
 
 /** UpdateLeverage margin-mode codes (types/txtypes constants). */
 export const LIGHTER_MARGIN_MODE_CROSS = 0;
 export const LIGHTER_MARGIN_MODE_ISOLATED = 1;
 
 /**
- * Marker prefix for capability-gate errors (unsupported account tier /
- * unverified fee semantics). Callers use it to surface these explicitly
- * instead of degrading them into empty state.
+ * Scale of Lighter fee ticks: the unit every venue fee rate is expressed in
+ * (`taker_fee`/`maker_fee` on trade rows, `current_*_fee_tick` on
+ * `accountLimits`, `*_fee_ticks` on `feeTiers`). `1e6` ticks are 100%, so
+ * `100` ticks are one basis point, and the fee charged on a perpetual fill
+ * is `trade_quote_value × fee_value / 1e6` USDC
+ * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
+ */
+export const LIGHTER_FEE_TICK_SCALE = 1_000_000;
+
+/**
+ * Venue API error code refusing an order because the account's tier has hit
+ * its trading cap (`AppErrEncouragePremium`): Standard accounts can only
+ * close or reduce positions past it.
+ */
+export const LIGHTER_API_ERROR_TIER_TRADING_CAP = 52002;
+
+/**
+ * TTL for the cached `accountLimits` read that carries the account's tier
+ * and current fee ticks. Short, so a backend tier move is picked up within
+ * a minute of the next account read or fee quote.
+ */
+export const LIGHTER_ACCOUNT_LIMITS_TTL_MS = 60_000;
+
+/**
+ * Marker prefix for capability-gate errors (accounts this client cannot act
+ * for — pool kinds and unverifiable account rows). Callers use it to
+ * surface these explicitly instead of degrading them into empty state.
  */
 export const LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX =
   'Unsupported Lighter capability:';
@@ -525,6 +613,32 @@ export const LIGHTER_NATIVE_PROBE_PAGE_LIMIT = 100;
 export const LIGHTER_NATIVE_PROBE_PAGE_SIZE = 100;
 export const LIGHTER_CLIENT_ORDER_LOOKUP_LIMIT = 20;
 
+/**
+ * Whether a venue order identity (the ask or bid id of a trade row) is
+ * usable exactly. Order ids are unsigned integers that captured mainnet
+ * rows carry beyond the safe-integer range, where a JSON number is rounded;
+ * the paired decimal-string form (`ask_id_str`) is then the only exact
+ * form. A safe numeric id must agree with its string form when the venue
+ * supplies one.
+ *
+ * @param value - The numeric id from the trade row.
+ * @param idStr - The paired decimal-string id, when the row carries one.
+ * @returns Whether the identity is exact.
+ */
+export function isLighterVenueOrderId(
+  value: number,
+  idStr: string | undefined,
+): boolean {
+  if (Number.isSafeInteger(value) && value >= 0) {
+    return idStr === undefined || idStr === String(value);
+  }
+  return (
+    typeof idStr === 'string' &&
+    /^\d+$/u.test(idStr) &&
+    BigInt(idStr) <= BigInt(LIGHTER_MAX_ORDER_ID)
+  );
+}
+
 /** Shared bounded testnet native-probe notional ceiling, in USD. */
 export const LIGHTER_NATIVE_PROBE_MAX_NOTIONAL = 20;
 
@@ -554,3 +668,222 @@ export const LIGHTER_CHASE_HANDLE_MAX_LENGTH = 128;
 
 /** Maximum duration of a post-only crossing-check book read. */
 export const LIGHTER_POST_ONLY_QUOTE_MAX_AGE_MS = 5_000;
+
+// ============================================================================
+// MetaMask tier move
+// ============================================================================
+
+/**
+ * Bounded policy for the automatic MetaMask tier move.
+ *
+ * The move is best-effort background work: it must never block or fail
+ * trading, so every failure postpones rather than retries immediately, and
+ * the endpoint's own rate limit (~8 changeAccountTier calls per minute) is
+ * respected with a dedicated budget on top of the shared REST budget.
+ */
+export const LIGHTER_TIER_MOVE_CONFIG = {
+  /** changeAccountTier calls the endpoint's budget allows per window. */
+  MaxCallsPerWindow: 8,
+  /** Sliding window the endpoint budget is counted over. */
+  BudgetWindowMs: 60_000,
+  /** First postpone after a transient failure; doubles per postpone. */
+  RetryBaseDelayMs: 60_000,
+  /** Longest postpone; a failure this old is retried again. */
+  RetryMaxDelayMs: 24 * 60 * 60 * 1000,
+  /** Hold after a venue 4xx refusal before the next attempt. */
+  ClientErrorHoldMs: 24 * 60 * 60 * 1000,
+} as const;
+
+/**
+ * MetaMask's per-client Lighter fee collector wallets, keyed by the client
+ * each belongs to. Source of truth: the Lighter partner thread with Hasan
+ * Bal (Dylan Butler's message, 2026-11-12); Lighter confirmed the fee
+ * collectors stay on the Standard tier:
+ *
+ * - terminal:  `0x29999016d65885315c8dd28e094a2c2011313660` (index 768703)
+ * - mobile:    `0x8b5a9b25cb3ffbda3c03c7ef6e93d2ffb96413ff` (index 768706)
+ * - extension: `0xe0b7373f12ba62cd696469126c9b8be22714d583` (index 768705)
+ *
+ * These are mainnet indexes, applied on every network: skipping an account
+ * can only leave its tier untouched, never damage it, while a network
+ * mismatch must not send a fee collector up a tier. The GUARD is the union
+ * of every client's collector, not the running client's entry — a fee
+ * collector wallet may connect through any client (e.g. someone opening
+ * the mobile fee wallet in Terminal), so per-repo injection would weaken
+ * it. Per-client builder-fee configuration, if ever needed, can be passed
+ * down separately; this skip list must stay the union.
+ */
+export const LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES = {
+  terminal: 768703,
+  mobile: 768706,
+  extension: 768705,
+} as const;
+
+/**
+ * Lighter account indexes that must NEVER be moved to the MetaMask tier:
+ * the union of every client's fee collector above.
+ */
+export const LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES: readonly number[] =
+  Object.values(LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES);
+
+// ============================================================================
+// MetaMask integrator fee
+// ============================================================================
+
+/**
+ * MetaMask's retail integrator fee on Lighter, in fee ticks (1e6 = 100%;
+ * 100 = 1 bp). Same rate as the HyperLiquid builder fee (10 bps): the
+ * unified fee resolver expresses discounts off this rate, so rewards and
+ * VIP discounts apply on Lighter the way they do on HyperLiquid.
+ */
+export const LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS = 1_000;
+
+/**
+ * Lighter's public Premium perps fees, the highest fee any tier pays
+ * (https://apidocs.lighter.xyz, `feeTiers`). The integrator floor keeps
+ * the account's TOTAL fee — the tier's venue fee plus the MetaMask
+ * integrator fee — from pricing below what a Premium account pays.
+ */
+export const LIGHTER_PREMIUM_MAKER_FEE_TICKS = 40;
+export const LIGHTER_PREMIUM_TAKER_FEE_TICKS = 280;
+
+/**
+ * The venue fee each private MetaMask tier charges, in fee ticks, per the
+ * Lighter partner thread. The integrator floor is derived from these
+ * constants (Premium fee minus tier fee) rather than from a live
+ * `accountLimits` read, so a stale or degraded tier read can never move
+ * the user's MetaMask fee; a venue-side change to a tier's fee updates
+ * these constants with it.
+ */
+export const LIGHTER_METAMASK_TIER_FEES = {
+  metamask_base: { makerFeeTicks: 50, takerFeeTicks: 50 },
+  metamask_vip: { makerFeeTicks: 30, takerFeeTicks: 30 },
+} as const;
+
+/**
+ * The lowest MetaMask integrator fee the account's tier allows, in fee
+ * ticks, per side: the tier's venue fee plus the integrator fee must
+ * reach Lighter's public Premium fee. Derived as
+ * `LIGHTER_PREMIUM_*_FEE_TICKS - LIGHTER_METAMASK_TIER_FEES[tier].*`,
+ * floored at zero — on MetaMask Base (venue 0.5 bps) the maker floor is
+ * negative, so any maker fee qualifies.
+ */
+export const LIGHTER_INTEGRATOR_FEE_FLOORS = {
+  metamask_base: {
+    makerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_MAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_base.makerFeeTicks,
+    ),
+    takerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_TAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_base.takerFeeTicks,
+    ),
+  },
+  metamask_vip: {
+    makerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_MAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_vip.makerFeeTicks,
+    ),
+    takerFeeTicks: Math.max(
+      0,
+      LIGHTER_PREMIUM_TAKER_FEE_TICKS -
+        LIGHTER_METAMASK_TIER_FEES.metamask_vip.takerFeeTicks,
+    ),
+  },
+} as const;
+
+/** Ticks in one basis point of integrator fee. */
+export const LIGHTER_FEE_TICKS_PER_BIP = 100;
+
+/**
+ * Integrators a client may have approved at once
+ * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
+ */
+export const LIGHTER_MAX_APPROVED_INTEGRATORS = 4;
+
+/**
+ * How long an `ApproveIntegrator` approval the provider submits lasts.
+ * Deliberately long: a lapse would need a fresh user `personal_sign`
+ * before discounted fees can resume, so the approval runs to the
+ * venue's maximum horizon (2^48 − 1 ms) without approaching it.
+ */
+export const LIGHTER_INTEGRATOR_APPROVAL_EXPIRY_MS =
+  10 * 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * Margin the approval's expiry must clear at signing time. The venue
+ * checks the approval when the ORDER is accepted, not when it fills, so
+ * this only guards against signing a fee at the exact expiry boundary.
+ */
+export const LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS = 60_000;
+
+/**
+ * TTL for the cached `systemConfig` read that carries the platform's
+ * integrator fee caps. Stable venue configuration; a long cache keeps
+ * order placement free of an extra read.
+ */
+export const LIGHTER_SYSTEM_CONFIG_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * Venue API error codes around integrator attribution
+ * (https://docs.lighter.xyz/developers/reference/data-structures-constants-and-errors).
+ * `21159` (self-trade modes with non-zero fees) cannot occur here: this
+ * provider never sets self-trade attributes.
+ */
+export const LIGHTER_API_ERROR_MAX_APPROVED_INTEGRATORS = 21145;
+export const LIGHTER_API_ERROR_INTEGRATOR_NOT_APPROVED = 21149;
+export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_APPROVED = 21150;
+export const LIGHTER_API_ERROR_INTEGRATOR_ACCOUNT_TYPE_INVALID = 21151;
+export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_SYSTEM = 21152;
+export const LIGHTER_API_ERROR_INTEGRATOR_FREE_TIER = 21520;
+
+/**
+ * How many orders one account's integrator-fee placement record retains,
+ * newest last. The record exists so a native edit re-signs the SAME
+ * attribution the order was created with; the venue's order rows do not
+ * expose integrator fields, so once an entry is evicted an edit of that
+ * order falls back to the fee-free signature the venue itself would apply.
+ */
+export const LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT = 64;
+
+/**
+ * One order's integrator attribution, as recorded at placement so a later
+ * native edit re-signs the SAME attribution. Fee ticks may be zero: a side
+ * the resolver waived (or floored to nothing) still carries the collector
+ * attribution the order was signed with.
+ */
+export type LighterIntegratorFeeEntry = {
+  /** The order's client identity. */
+  clientOrderIndex: string;
+  integratorAccountIndex: number;
+  takerFeeTicks: number;
+  makerFeeTicks: number;
+};
+
+/**
+ * Validate a parsed integrator-fee placement record's entry.
+ *
+ * @param value - The parsed entry.
+ * @returns Whether the entry is well-formed.
+ */
+export function isLighterIntegratorFeeEntry(
+  value: unknown,
+): value is LighterIntegratorFeeEntry {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.clientOrderIndex === 'string' &&
+    /^\d+$/u.test(entry.clientOrderIndex) &&
+    Number.isSafeInteger(entry.integratorAccountIndex) &&
+    (entry.integratorAccountIndex as number) > 0 &&
+    Number.isSafeInteger(entry.takerFeeTicks) &&
+    (entry.takerFeeTicks as number) >= 0 &&
+    Number.isSafeInteger(entry.makerFeeTicks) &&
+    (entry.makerFeeTicks as number) >= 0
+  );
+}

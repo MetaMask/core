@@ -108,6 +108,7 @@ Code: `src/services/HyperLiquidClientService.ts` `#createAllClients`, `#createHt
 | -------------------- | ------------------ | ----------------------------------- |
 | `clearinghouseState` | Per DEX            | Positions and account               |
 | `openOrders`         | Per DEX            | Orders                              |
+| `orderUpdates`       | User               | Order status changes                |
 | `spotState`          | User               | Spot balances                       |
 | `webData3`           | User               | Account mode and open-interest caps |
 | `allMids`            | Global and per DEX | Mid prices                          |
@@ -130,4 +131,66 @@ receive `(positions, true)` and order callbacks receive
 `(orders, undefined, true)`. Calls that omit the option keep their existing
 delivery and callback signatures.
 
-Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.
+Throttled `openOrders` snapshots stay the authoritative order list. Two
+faster sources correct the last snapshot of each DEX. A resting limit order is
+listed from the exchange acknowledgement on the standard order stream, once
+that DEX has delivered its snapshot on the current connection and only when the
+current-epoch snapshot has not already listed it, until a snapshot carries it;
+`includeSnapshotStatus: true` complete-snapshot order subscribers exclude
+unconfirmed ACK-only rows and only receive venue-confirmed snapshots (with
+live `orderUpdates` status and size reconciliation applied to venue-confirmed
+orders). The single user-wide `orderUpdates` subscription opens independently
+without blocking the baseline feeds (`webData3`, `clearinghouseState`,
+`openOrders`) or `restoreSubscriptions()`, removes an order as soon as it is
+filled or cancelled, and reports the remaining size of a partial fill. Statuses
+are applied per order id in `statusTimestamp` order.
+
+- Reconciliation state (final statuses, remaining-size overlays and
+  acknowledged orders) is scoped to the active WebSocket connection epoch and
+  rotated once per epoch change. Within one connection, a delayed snapshot
+  cannot bring back an order already reported final, including one reported
+  while its HIP-3 DEX was disabled. On a reconnect (transport replacement or
+  SDK automatic reconnect), older-epoch records are discarded once while
+  updates arriving on the new epoch before its first snapshot are kept.
+- When `orderUpdates` is unavailable (failed to open, still pending, or dropped
+  via error), the next `openOrders` snapshot is authoritative and drops any
+  unconfirmed ACK-only rows it does not list, rather than retaining them until
+  `ORDER_RECONCILIATION_TTL_MS`.
+- Each DEX tracks a monotonic venue timestamp floor for `clearinghouseState`
+  frames on the active connection epoch, raised by accepted
+  `clearinghouseState` snapshots with a valid venue `time` and by full or
+  partial fills reported on `orderUpdates` (using `statusTimestamp`). When
+  `orderUpdates` reports a full or partial fill on a DEX, per-DEX cached
+  position reads (`getCachedPositionsForDex`) return `null` until a
+  `clearinghouseState` frame arrives for that DEX with a venue `time` at or
+  after the fill's `statusTimestamp`, so callers such as `#readMarginModeLock`
+  query live venue state instead of combining a stale flat position slice with
+  an order list that already dropped the filled order. Once the floor is set
+  for the current epoch, any subsequent `clearinghouseState` frame that is
+  older than the floor or lacks a valid positive venue `time` is ignored before
+  updating cached positions or account state, preventing delayed pre-fill
+  frames from overwriting newer post-fill positions.
+- Resting limit order ACKs capture the active stream binding, DEX binding, and
+  connection epoch before dispatching the exchange order request. If the
+  initiating context is retired before the ACK settles (for example, a
+  same-wallet reconnect or DEX reset), the exchange response is still returned
+  as accepted while the stale ACK cache write is skipped.
+- For the same order version (same original size) on the same connection, the
+  smallest remaining size seen in any snapshot or stream frame is shown, since
+  fills only shrink an order. A modified order (new original size) shows the
+  venue row.
+- An acknowledged order that no snapshot confirms is dropped by the first
+  `openOrders` snapshot, `orderUpdates` frame or `clearinghouseState` frame for
+  its DEX after `ORDER_RECONCILIATION_TTL_MS`, or on a new connection. The
+  displayed list and the raw list used for order validation change together.
+- For parent orders with attached TP/SL children, terminal children are removed
+  from both the top-level list and the parent's nested children and TP/SL
+  metadata, while the venue snapshot's parent-to-child linkage is preserved
+  until a subsequent snapshot confirms a topology change so orphaned
+  reduce-only children are not classified as position protection.
+- Disabling a HIP-3 DEX forgets its recorded sizes and acknowledged orders,
+  so its first snapshot after it is enabled again sets the sizes. Final
+  statuses for the current connection epoch are kept, including those
+  `orderUpdates` reports while the DEX is disabled.
+
+Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `captureOrderAckContext`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.

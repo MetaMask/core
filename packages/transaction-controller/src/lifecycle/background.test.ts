@@ -116,6 +116,9 @@ describe('startBackgroundUpdates', () => {
         request.transactionMeta,
         expect.objectContaining({}),
       );
+      expect(request.dependencies.updateDappGasLimit).toHaveBeenCalledWith(
+        request.transactionMeta,
+      );
     });
 
     it('calls updateSimulationData when requireApproval is undefined (not set to false)', async () => {
@@ -209,6 +212,22 @@ describe('startBackgroundUpdates', () => {
       );
     });
 
+    it('does not throw when updateDappGasLimit rejects (silently swallowed)', async () => {
+      const { messengerPublish, request } = buildLifecycleMocks();
+      request.addTransactionRequest.options.requireApproval = true;
+      vi.mocked(request.dependencies.updateDappGasLimit).mockRejectedValue(
+        new Error('dapp gas error'),
+      );
+
+      startBackgroundUpdates(request);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(messengerPublish).toHaveBeenCalledWith(
+        'TransactionController:unapprovedTransactionAdded',
+        request.transactionMeta,
+      );
+    });
+
     it('does not throw when updateFirstTimeInteraction rejects (silently swallowed)', async () => {
       const { messengerPublish, request } = buildLifecycleMocks();
       request.addTransactionRequest.options.requireApproval = true;
@@ -236,6 +255,7 @@ describe('startBackgroundUpdates', () => {
       await Promise.resolve();
 
       expect(request.dependencies.updateSimulationData).not.toHaveBeenCalled();
+      expect(request.dependencies.updateDappGasLimit).not.toHaveBeenCalled();
     });
 
     it('does not call updateFirstTimeInteraction when requireApproval is false', async () => {
@@ -258,6 +278,7 @@ describe('startBackgroundUpdates', () => {
       await Promise.resolve();
 
       expect(request.dependencies.updateSimulationData).not.toHaveBeenCalled();
+      expect(request.dependencies.updateDappGasLimit).not.toHaveBeenCalled();
     });
 
     it('does not call updateFirstTimeInteraction when isStateOnly is true', async () => {

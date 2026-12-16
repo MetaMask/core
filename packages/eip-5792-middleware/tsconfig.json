@@ -5,6 +5,9 @@
   },
   "references": [
     {
+      "path": "../bridge-controller"
+    },
+    {
       "path": "../transaction-controller"
     },
     {
@@ -12,6 +15,9 @@
     },
     {
       "path": "../preferences-controller"
+    },
+    {
+      "path": "../sentinel-api-service"
     },
     {
       "path": "../keyring-controller"

@@ -309,10 +309,12 @@ describe('PerpsController default provider', () => {
     controller.testSetActiveProvider(aggregatedProvider);
   };
 
+  let selectedAddress: string;
   const createController = (
     state: Partial<PerpsControllerState> = {},
     withLighter = false,
   ) => {
+    selectedAddress = '0x1234567890123456789012345678901234567890';
     const mockCall = vi.fn().mockImplementation((action: string) => {
       if (action === 'RemoteFeatureFlagController:getState') {
         return { remoteFeatureFlags };
@@ -322,7 +324,7 @@ describe('PerpsController default provider', () => {
       ) {
         return [
           {
-            address: '0x1234567890123456789012345678901234567890',
+            address: selectedAddress,
             type: 'eip155:eoa',
             id: 'account-1',
             options: {},
@@ -842,6 +844,38 @@ describe('PerpsController default provider', () => {
     });
   });
 
+  it('routes explorer URLs to the named venue without switching the default', () => {
+    setupAggregatedMode('hyperliquid');
+    mockProvider.getBlockExplorerUrl.mockReturnValue(
+      'https://hl.example/account',
+    );
+    lighterProvider.getBlockExplorerUrl = vi.fn(
+      (address) => `https://lighter.example/address/${address}`,
+    );
+    mockMarketDataServiceInstance.getBlockExplorerUrl.mockImplementation(
+      ({ provider, address }: { provider: PerpsProvider; address?: string }) =>
+        provider.getBlockExplorerUrl(address),
+    );
+
+    expect(
+      controller.getBlockExplorerUrl({
+        address: selectedAddress,
+        providerId: 'lighter',
+      }),
+    ).toBe(`https://lighter.example/address/${selectedAddress}`);
+    expect(controller.getBlockExplorerUrl(selectedAddress)).toBe(
+      'https://hl.example/account',
+    );
+  });
+
+  it('rejects explorer requests for an unregistered venue', () => {
+    controller.testMarkInitialized();
+    controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+    expect(() =>
+      controller.getBlockExplorerUrl({ providerId: 'lighter' }),
+    ).toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+  });
+
   describe('getExchangeAccountStatus', () => {
     it('routes an aggregated read to the named venue instead of the default', async () => {
       const status = { registered: true, accountIndex: 28 };
@@ -860,6 +894,11 @@ describe('PerpsController default provider', () => {
 
     it('defaults to registered only for the active direct venue', async () => {
       controller.testMarkInitialized();
+      controller.testSetProviders(
+        new Map<PerpsProviderType, PerpsProvider>([
+          ['hyperliquid', mockProvider],
+        ]),
+      );
       controller.testSetActiveProvider(mockProvider);
       await expect(
         controller.getExchangeAccountStatus({ providerId: 'hyperliquid' }),
@@ -867,6 +906,296 @@ describe('PerpsController default provider', () => {
       await expect(
         controller.getExchangeAccountStatus({ providerId: 'lighter' }),
       ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    });
+  });
+
+  describe('cross-venue account reads', () => {
+    // The real MarketDataService owns the snapshot write, so these tests swap
+    // it in for the account-state path and assert committed controller state.
+    const useRealMarketDataService = async () => {
+      const { MarketDataService: RealMarketDataService } =
+        await vi.importActual<
+          typeof import('../../src/services/MarketDataService.js')
+        >('../../src/services/MarketDataService.js');
+      const realService = new RealMarketDataService(
+        mockInfrastructure as never,
+      );
+      mockMarketDataServiceInstance.getAccountState.mockImplementation(
+        (options: never) => realService.getAccountState(options),
+      );
+    };
+
+    const accountWith = (providerId: PerpsProviderType, total: string) => ({
+      providerId,
+      spendableBalance: total,
+      withdrawableBalance: total,
+      totalBalance: total,
+      marginUsed: '0',
+      unrealizedPnl: '0',
+      returnOnEquity: '0',
+    });
+
+    beforeEach(() => {
+      mockProvider.getAccountState.mockResolvedValue(
+        accountWith('hyperliquid', '100'),
+      );
+      (lighterProvider.getAccountState as Mock).mockResolvedValue(
+        accountWith('lighter', '200'),
+      );
+    });
+
+    it.each(['hyperliquid', 'lighter', 'aggregated'] as const)(
+      'routes each balance read to the named venue and keeps the home snapshot intact (active: %s)',
+      async (activeProvider) => {
+        await useRealMarketDataService();
+        if (activeProvider === 'aggregated') {
+          setupAggregatedMode('hyperliquid');
+        } else {
+          controller.testMarkInitialized();
+          controller.testSetProviders(
+            new Map<PerpsProviderType, PerpsProvider>([
+              ['hyperliquid', mockProvider],
+              ['lighter', lighterProvider],
+            ]),
+          );
+          controller.testSetActiveProvider(
+            activeProvider === 'lighter' ? lighterProvider : mockProvider,
+          );
+          controller.testUpdate((state) => {
+            state.activeProvider = activeProvider;
+          });
+        }
+
+        // The home snapshot comes from the unrouted read.
+        await controller.getAccountState();
+        const homeBalance = controller.state.accountState?.totalBalance;
+        expect(homeBalance).toBeDefined();
+
+        await expect(
+          controller.getAccountState({ providerId: 'lighter' }),
+        ).resolves.toStrictEqual(accountWith('lighter', '200'));
+        await expect(
+          controller.getAccountState({ providerId: 'hyperliquid' }),
+        ).resolves.toStrictEqual(accountWith('hyperliquid', '100'));
+
+        // The route is consumed at the controller boundary: providers see
+        // venue-local read options only, never the route.
+        expect(lighterProvider.getAccountState).toHaveBeenCalledWith({});
+        expect(mockProvider.getAccountState).toHaveBeenCalledWith({});
+
+        // Neither off-venue read replaced the active or combined snapshot.
+        expect(controller.state.accountState?.totalBalance).toBe(homeBalance);
+        expect(controller.state.activeProvider).toBe(activeProvider);
+      },
+    );
+
+    it.each(['aggregated', 'hyperliquid'] as const)(
+      'returns the named venue registration without changing the selection (active: %s)',
+      async (activeProvider) => {
+        if (activeProvider === 'aggregated') {
+          setupAggregatedMode('hyperliquid');
+        } else {
+          controller.testMarkInitialized();
+          controller.testSetProviders(
+            new Map<PerpsProviderType, PerpsProvider>([
+              ['hyperliquid', mockProvider],
+              ['lighter', lighterProvider],
+            ]),
+          );
+          controller.testSetActiveProvider(mockProvider);
+        }
+        lighterProvider.getExchangeAccountStatus = vi
+          .fn()
+          .mockResolvedValue({ registered: true, accountIndex: 28 });
+
+        await expect(
+          controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+        ).resolves.toStrictEqual({ registered: true, accountIndex: 28 });
+
+        lighterProvider.getExchangeAccountStatus = vi
+          .fn()
+          .mockResolvedValue({ registered: false });
+        await expect(
+          controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+        ).resolves.toStrictEqual({ registered: false });
+
+        expect(controller.state.activeProvider).toBe(activeProvider);
+        if (activeProvider === 'aggregated') {
+          expect(controller.state.defaultProvider).toBe('hyperliquid');
+        }
+      },
+    );
+
+    it('keeps unrouted reads on the active provider and standalone discovery intact', async () => {
+      await useRealMarketDataService();
+      setupAggregatedMode('hyperliquid');
+
+      // Unrouted: the aggregated wrapper reads every venue and combines them.
+      await expect(controller.getAccountState()).resolves.toStrictEqual(
+        expect.objectContaining({ totalBalance: '300' }),
+      );
+
+      // Standalone discovery without a venue keeps its existing route: the
+      // active instance serves it with no initialization requirement.
+      await expect(
+        controller.getAccountState({
+          standalone: true,
+          userAddress: '0x1234567890123456789012345678901234567890',
+        }),
+      ).resolves.toStrictEqual(
+        expect.objectContaining({ totalBalance: '300' }),
+      );
+    });
+
+    it('honors an explicit route over standalone discovery on a ready controller', async () => {
+      await useRealMarketDataService();
+      controller.testMarkInitialized();
+      controller.testSetProviders(
+        new Map<PerpsProviderType, PerpsProvider>([
+          ['hyperliquid', mockProvider],
+          ['lighter', lighterProvider],
+        ]),
+      );
+      controller.testSetActiveProvider(mockProvider);
+
+      await expect(
+        controller.getAccountState({
+          providerId: 'lighter',
+          standalone: true,
+          userAddress: '0x1234567890123456789012345678901234567890',
+        }),
+      ).resolves.toStrictEqual(accountWith('lighter', '200'));
+      expect(lighterProvider.getAccountState).toHaveBeenCalledWith({
+        standalone: true,
+        userAddress: '0x1234567890123456789012345678901234567890',
+      });
+      expect(mockProvider.getAccountState).not.toHaveBeenCalled();
+    });
+
+    it('reports a cold routed read to the caller without touching home state', async () => {
+      controller.testUpdate((state) => {
+        state.lastError = 'seed-error';
+        state.lastUpdateTimestamp = 123;
+      });
+
+      await expect(
+        controller.getAccountState({
+          providerId: 'lighter',
+          standalone: true,
+          userAddress: '0x1234567890123456789012345678901234567890',
+        }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
+
+      await expect(
+        controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
+      expect(controller.state.lastError).toBe('seed-error');
+      expect(controller.state.lastUpdateTimestamp).toBe(123);
+      expect(lighterProvider.getAccountState).not.toHaveBeenCalled();
+      expect(mockProvider.getAccountState).not.toHaveBeenCalled();
+    });
+
+    it('propagates a registered provider rejection without touching home state', async () => {
+      await useRealMarketDataService();
+      setupAggregatedMode('hyperliquid');
+
+      // The home snapshot comes from the unrouted read.
+      await controller.getAccountState();
+      controller.testUpdate((state) => {
+        state.lastError = 'seed-error';
+        state.lastUpdateTimestamp = 123;
+      });
+
+      const rejection = new Error(PERPS_ERROR_CODES.ACCOUNT_STATE_FAILED);
+      (lighterProvider.getAccountState as Mock).mockRejectedValue(rejection);
+
+      await expect(
+        controller.getAccountState({ providerId: 'lighter' }),
+      ).rejects.toThrow(rejection);
+
+      // The off-venue failure is the caller's problem only: the home
+      // snapshot, error and timestamp stay as the unrouted read left them.
+      expect(controller.state.accountState?.totalBalance).toBe('300');
+      expect(controller.state.lastError).toBe('seed-error');
+      expect(controller.state.lastUpdateTimestamp).toBe(123);
+    });
+
+    it('rejects a routed read across a network change', async () => {
+      await useRealMarketDataService();
+      createController({}, true);
+      await controller.init();
+      const read = controller.getAccountState({ providerId: 'lighter' });
+      await Promise.all([
+        expect(read).rejects.toThrow(
+          PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+        ),
+        controller.toggleTestnet(),
+      ]);
+    });
+
+    it('rejects a HyperLiquid balance when the selected account changes during the venue read', async () => {
+      await useRealMarketDataService();
+      createController({ activeProvider: 'lighter' });
+      controller.testMarkInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      controller.testSetActiveProvider(lighterProvider);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      mockProvider.getAccountState.mockImplementationOnce(async () => {
+        started();
+        await held;
+        return accountWith('hyperliquid', '100');
+      });
+      const read = controller.getAccountState({ providerId: 'hyperliquid' });
+      await reading;
+      selectedAddress = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd';
+      release();
+      await expect(read).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
+    });
+
+    it('rejects missing providers on both reads without answering from another venue', async () => {
+      setupAggregatedMode('hyperliquid');
+      controller.testUpdate((state) => {
+        state.lastError = 'seed-error';
+        state.lastUpdateTimestamp = 123;
+      });
+
+      // Unknown runtime ID.
+      await expect(
+        controller.getAccountState({ providerId: 'solo' as PerpsProviderType }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      await expect(
+        controller.getExchangeAccountStatus({
+          providerId: 'solo' as PerpsProviderType,
+        }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+
+      // Known venue that is not registered.
+      controller.testSetProviders(
+        new Map<PerpsProviderType, PerpsProvider>([
+          ['hyperliquid', mockProvider],
+        ]),
+      );
+      await expect(
+        controller.getAccountState({ providerId: 'lighter' }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      await expect(
+        controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+
+      expect(mockProvider.getAccountState).not.toHaveBeenCalled();
+      expect(lighterProvider.getAccountState).not.toHaveBeenCalled();
+      expect(controller.state.accountState).toBeNull();
+      expect(controller.state.lastError).toBe('seed-error');
+      expect(controller.state.lastUpdateTimestamp).toBe(123);
     });
   });
 
@@ -1314,30 +1643,90 @@ describe('PerpsController default provider', () => {
       expect(params.providerId).toBe('lighter');
     });
 
-    it.each([{ symbols: ['BTC'] }, { orderIds: ['colliding-id'] }])(
-      'refuses ambiguous multi-venue cancel filters %j',
-      async (params) => {
-        await expect(controller.cancelOrders(params)).resolves.toStrictEqual({
-          success: false,
-          successCount: 0,
-          failureCount: 0,
-          results: [],
-          error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-          status: 'none',
-        });
-        expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
-        aggregatedProvider.removeProvider('lighter');
-        const result = {
+    it.each([
+      { cancelAll: true },
+      { symbols: ['BTC'] },
+      { orderIds: ['colliding-id'] },
+    ])('refuses ambiguous multi-venue cancel filters %j', async (params) => {
+      await expect(controller.cancelOrders(params)).resolves.toStrictEqual({
+        success: false,
+        successCount: 0,
+        failureCount: 0,
+        results: [],
+        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+        status: 'none',
+      });
+      expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
+      aggregatedProvider.removeProvider('lighter');
+      const result = {
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [],
+      };
+      mockTradingServiceInstance.cancelOrders.mockResolvedValue(result);
+      await expect(controller.cancelOrders(params)).resolves.toEqual({
+        ...result,
+        status: 'all',
+      });
+    });
+
+    it.each([
+      {
+        params: { cancelAll: true, providerId: 'hyperliquid' as const },
+        expectedIds: ['ordinary', 'waiting'],
+      },
+      {
+        params: {
+          orders: [{ orderId: 'waiting', providerId: 'hyperliquid' as const }],
+        },
+        expectedIds: ['waiting'],
+      },
+    ])(
+      'includes a waiting Chase in public batch cancellation: $params',
+      async ({ params, expectedIds }) => {
+        const { TradingService } = await vi.importActual<
+          typeof import('../../src/services/TradingService.js')
+        >('../../src/services/TradingService.js');
+        const service = new TradingService(mockInfrastructure);
+        mockTradingServiceInstance.cancelOrders.mockImplementation((options) =>
+          service.cancelOrders(options),
+        );
+        mockMarketDataServiceInstance.getOpenOrders.mockResolvedValue([
+          createMockOrder({
+            orderId: 'ordinary',
+            symbol: 'BTC',
+            providerId: 'hyperliquid',
+          }),
+          createMockOrder({
+            orderId: 'other-venue',
+            symbol: 'ETH',
+            providerId: 'lighter',
+          }),
+        ]);
+        mockProvider.getChaseOrdersForBatchCancel = vi.fn().mockResolvedValue([
+          { handle: 'waiting', symbol: 'ETH', restingOrderId: null },
+          // Already represented by its venue child, not a third target.
+          { handle: 'rested', symbol: 'BTC', restingOrderId: 'ordinary' },
+        ]);
+        mockProvider.cancelOrders.mockImplementation(async (targets) => ({
           success: true,
-          successCount: 1,
+          successCount: targets.length,
           failureCount: 0,
-          results: [],
-        };
-        mockTradingServiceInstance.cancelOrders.mockResolvedValue(result);
-        await expect(controller.cancelOrders(params)).resolves.toEqual({
-          ...result,
-          status: 'all',
-        });
+          results: targets.map((target) => ({ ...target, success: true })),
+        }));
+        const result = await controller.cancelOrders(params);
+        expect(result.status).toBe('all');
+        expect(result.results.map(({ orderId }) => orderId)).toStrictEqual(
+          expectedIds,
+        );
+        expect(mockProvider.cancelOrders).toHaveBeenCalledWith(
+          expectedIds.map((orderId) => ({
+            orderId,
+            symbol: orderId === 'waiting' ? 'ETH' : 'BTC',
+            providerId: 'hyperliquid',
+          })),
+        );
       },
     );
 
@@ -1386,7 +1775,12 @@ describe('PerpsController default provider', () => {
         ],
       });
 
-      const result = await controller.cancelOrders({ cancelAll: true });
+      const result = await controller.cancelOrders({
+        orders: [
+          { orderId: 'hl-1', providerId: 'hyperliquid' },
+          { orderId: 'lt-1', providerId: 'lighter' },
+        ],
+      });
 
       // Each venue received only its own order, same symbol on both venues.
       expect(mockProvider.cancelOrders).toHaveBeenCalledWith([
@@ -1449,12 +1843,17 @@ describe('PerpsController default provider', () => {
       });
 
       await expect(
-        controller.cancelOrders({ cancelAll: true }),
+        controller.cancelOrders({
+          orders: [
+            { orderId: 'hl-1', providerId: 'hyperliquid' },
+            { orderId: 'lt-1', providerId: 'lighter' },
+          ],
+        }),
       ).resolves.toMatchObject({
         status: 'partial',
         successCount: 1,
         failureCount: 1,
-        discoveryFailures,
+        discoveryFailures: [{ ...discoveryFailures[0], orderIds: ['lt-1'] }],
         error: PERPS_ERROR_CODES.BATCH_INCOMPLETE,
       });
     });

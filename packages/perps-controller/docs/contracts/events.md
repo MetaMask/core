@@ -25,7 +25,7 @@ Mobile's hooks, enrichment, local values and A/B registry are in [metamask-mobil
 | `SearchResultTapped`       | `Perp Search Result Tapped`       | Clients                                      |
 | `SearchAbandoned`          | `Perp Search Abandoned`           | Clients                                      |
 
-Code: `src/types/index.ts` `PerpsAnalyticsEvent`
+Code: `src/types/platform.ts` `PerpsAnalyticsEvent`
 
 ## How Core emits
 
@@ -34,7 +34,7 @@ Code: `src/types/index.ts` `PerpsAnalyticsEvent`
 - `asset` is the order's `symbol`. `completion_duration` is measured with the injected `performance.now()`, in milliseconds.
 - Core adds no `timestamp` to its events.
 
-Code: `src/types/index.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/PerpsController.ts` `#getMetrics`; `src/services/TradingService.ts`; `src/services/AccountService.ts`
+Code: `src/types/platform.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/PerpsController.ts` `#getMetrics`; `src/services/TradingService.ts`; `src/services/AccountService.ts`
 
 ## Shared property groups
 
@@ -51,6 +51,8 @@ Code: `src/services/TradingService.ts` `#buildTradeIntentProperties`, `#buildSli
 ## Perp Trade Transaction
 
 `placeOrder` emits `submitted` before the provider call, then `executed` or `failed`. A partial fill also emits `partially_filled` before the final event.
+
+A HyperLiquid Chase whose strategy is accepted while its first child is still being refused (`OrderResult.placement` is `waiting`: the handle is live and no child has ever rested) gets no result event at placement — the `submitted` event is its only one, because the venue has accepted nothing yet, and the data-lake "open" report is deferred with it. When the session's first child later rests, `executed` is emitted exactly once — with the full result property set and the completion duration measured from the original submit start — through the provider's `onWaitingChaseSettled` push, which `PerpsController` wires to `TradingService`; a session that stops without ever resting sends `ended`. If teardown discards a submitted child before its venue outcome can be confirmed, `unconfirmed` releases the watch without an `executed` event or an "open" report. A Chase that never rests gets no result event at all: its outcome is the chase snapshot's `status` (with `stopReason` when nothing rests), not a missing fill.
 
 | Property                                                                                                                | Constant                                                                                                                | Carried on                                                                                                                        |
 | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -186,7 +188,7 @@ Code: `src/providers/HyperLiquidProvider.ts` `#ensureUnifiedAccountEnabled`; `sr
 
 Core defines no property pairing for `Perp Screen Viewed`, `Perp Error`, `Perp Transaction Considered`, `Perp Trade Quote Received` or the three search events. Clients build them from the shared constants below.
 
-Code: `src/types/index.ts` `PerpsAnalyticsEvent`
+Code: `src/types/platform.ts` `PerpsAnalyticsEvent`
 
 ## Property keys
 

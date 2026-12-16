@@ -15,6 +15,7 @@ import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { NetworkControllerGetNetworkClientByIdAction } from '@metamask/network-controller';
 import type { NetworkControllerFindNetworkClientIdByChainIdAction } from '@metamask/network-controller';
 import type { NetworkControllerGetNetworkConfigurationByChainIdAction } from '@metamask/network-controller';
+import type { PerpsControllerSubmitLighterTransferAction } from '@metamask/perps-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { SentinelApiServiceSimulateTransactionsAction } from '@metamask/sentinel-api-service';
 import type {
@@ -22,6 +23,7 @@ import type {
   TransactionControllerAddTransactionBatchAction,
   TransactionControllerEstimateGasAction,
   TransactionControllerEstimateGasBatchAction,
+  TransactionControllerFailTransactionAction,
   TransactionControllerGetGasFeeTokensAction,
   TransactionControllerGetStateAction,
 } from '@metamask/transaction-controller';
@@ -93,6 +95,10 @@ export function getMessengerMock({
     TransactionControllerUpdateTransactionAction['handler']
   > = vi.fn();
 
+  const failTransactionMock: MockedFunction<
+    TransactionControllerFailTransactionAction['handler']
+  > = vi.fn();
+
   const getAccountsControllerStateMock: MockedFunction<
     AccountsControllerGetStateAction['handler']
   > = vi.fn().mockReturnValue({
@@ -137,6 +143,10 @@ export function getMessengerMock({
   const getPaymentOverrideDataMock: MockedFunction<
     TransactionPayControllerGetPaymentOverrideDataAction['handler']
   > = vi.fn().mockResolvedValue({ calls: [] });
+
+  const lighterSubmitTransferMock: MockedFunction<
+    PerpsControllerSubmitLighterTransferAction['handler']
+  > = vi.fn().mockResolvedValue({ success: true, txHash: '0xabc123' });
 
   const polymarketGetDepositWalletAddressMock: MockedFunction<
     TransactionPayControllerPolymarketGetDepositWalletAddressAction['handler']
@@ -226,6 +236,11 @@ export function getMessengerMock({
     );
 
     messenger.registerActionHandler(
+      'TransactionController:failTransaction',
+      failTransactionMock,
+    );
+
+    messenger.registerActionHandler(
       'AccountsController:getState',
       getAccountsControllerStateMock,
     );
@@ -268,6 +283,11 @@ export function getMessengerMock({
     messenger.registerActionHandler(
       'TransactionPayController:getPaymentOverrideData',
       getPaymentOverrideDataMock,
+    );
+
+    messenger.registerActionHandler(
+      'PerpsController:submitLighterTransfer',
+      lighterSubmitTransferMock,
     );
 
     messenger.registerActionHandler(
@@ -322,6 +342,7 @@ export function getMessengerMock({
     addTransactionBatchMock,
     estimateGasMock,
     estimateGasBatchMock,
+    failTransactionMock,
     findNetworkClientIdByChainIdMock,
     getClientIdMock,
     getControllerStateMock,
@@ -336,6 +357,7 @@ export function getMessengerMock({
     getRemoteFeatureFlagControllerStateMock,
     getStrategyMock,
     getTransactionControllerStateMock,
+    lighterSubmitTransferMock,
     messenger: messenger as TransactionPayControllerMessenger,
     polymarketGetDepositWalletAddressMock,
     polymarketSubmitDepositWalletBatchMock,

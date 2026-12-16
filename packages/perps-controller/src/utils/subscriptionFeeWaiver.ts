@@ -355,6 +355,45 @@ export function quantizeBuilderFeeTenthsBps(discountBips: number): number {
 }
 
 /**
+ * Convert a decimal MetaMask fee rate to integer tenths of a basis point,
+ * or undefined for an absent or unusable rate.
+ *
+ * @param rate - Decimal fee rate (e.g. 0.0023 for 2.3 bps).
+ * @returns The rate in tenths of a basis point, floored onto the venue's
+ * integer grid, or undefined when the rate is not a usable number.
+ */
+function toTenthsBpsRate(rate: number | undefined): number | undefined {
+  if (rate === undefined || !Number.isFinite(rate) || rate <= 0) {
+    return undefined;
+  }
+  return Math.floor(rate * BUILDER_FEE_TENTHS_BPS_PER_UNIT);
+}
+
+/**
+ * Raise a quantized MetaMask fee to the placement's floor, then clamp it to
+ * its cap. Absent bounds pass through.
+ *
+ * @param feeTenthsBps - Quantized fee, in tenths of a basis point.
+ * @param floorTenthsBps - Reported floor, when the placement has one.
+ * @param capTenthsBps - Reported cap, when the placement has one.
+ * @returns The fee the order is charged, in tenths of a basis point.
+ */
+function clampTenthsBps(
+  feeTenthsBps: number,
+  floorTenthsBps?: number,
+  capTenthsBps?: number,
+): number {
+  let clamped = feeTenthsBps;
+  if (floorTenthsBps !== undefined && clamped < floorTenthsBps) {
+    clamped = floorTenthsBps;
+  }
+  if (capTenthsBps !== undefined && clamped > capTenthsBps) {
+    clamped = capTenthsBps;
+  }
+  return clamped;
+}
+
+/**
  * Re-price a fee quote from the unified fee resolution.
  *
  * The provider quotes the MetaMask component from whatever discount the last
@@ -383,6 +422,18 @@ export function applyFeeResolution(params: {
   resolution: PerpsFeeResolution | undefined;
   amount?: string;
   chargesBuilderFee?: boolean;
+  /**
+   * Lowest MetaMask fee rate the placement can be charged, as the provider
+   * reports it (a decimal). The re-priced rate is raised to it so a quote
+   * equals the fee the signing path applies under the same floor.
+   */
+  metamaskFeeFloorRate?: number;
+  /**
+   * Highest MetaMask fee rate the placement can carry, as the provider
+   * reports it (a decimal). The re-priced rate is clamped to it so a quote
+   * equals the fee the signing path clamps to.
+   */
+  metamaskFeeCapRate?: number;
 }): FeeCalculationResult {
   const { fees, resolution, amount, chargesBuilderFee } = params;
 
@@ -414,14 +465,31 @@ export function applyFeeResolution(params: {
   // so a concurrent order could otherwise leak its discount into this quote.
   const discountBips = resolution.discountBips ?? 0;
 
+  // A venue floor or cap the provider reports for this placement is applied
+  // on the same tenths grid the discount is quantized on, so a quoted rate
+  // equals the rate the signing path clamps to. The floor raises a deep
+  // discount that would price the account's total fee below the venue's
+  // guarantee; the cap is the approved or platform maximum.
+  const floorTenthsBps = toTenthsBpsRate(params.metamaskFeeFloorRate);
+  const capTenthsBps = toTenthsBpsRate(params.metamaskFeeCapRate);
+
   // Quantized exactly as the venue will charge it, so the quote matches the
   // fill rather than the unfloored fraction the discount implies.
   const metamaskFeeRate =
-    quantizeBuilderFeeTenthsBps(discountBips) / BUILDER_FEE_TENTHS_BPS_PER_UNIT;
+    clampTenthsBps(
+      quantizeBuilderFeeTenthsBps(discountBips),
+      floorTenthsBps,
+      capTenthsBps,
+    ) / BUILDER_FEE_TENTHS_BPS_PER_UNIT;
   // Same expression with no discount, so the two rates are equal whenever the
-  // default source wins.
+  // default source wins. The default rate sits at the venue's own maximum, so
+  // the floor and cap never move it.
   const undiscountedMetamaskFeeRate =
-    quantizeBuilderFeeTenthsBps(0) / BUILDER_FEE_TENTHS_BPS_PER_UNIT;
+    clampTenthsBps(
+      quantizeBuilderFeeTenthsBps(0),
+      floorTenthsBps,
+      capTenthsBps,
+    ) / BUILDER_FEE_TENTHS_BPS_PER_UNIT;
   const parsedAmount =
     amount === undefined ? undefined : Number.parseFloat(amount);
   // A non-positive notional is not an order size, and recomputing from it would

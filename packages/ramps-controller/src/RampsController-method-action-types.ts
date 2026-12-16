@@ -456,6 +456,13 @@ export type RampsControllerAddAutorampAction = {
  * rejected or cancelled autoramp ids. A caller-supplied key is used only
  * when the body has no source fiat or recipient address.
  *
+ * When the create returns HTTP 409 (conflict), the method refetches the
+ * autoramp list and returns a matching existing autoramp if one is found
+ * for the same customer and recipient address. Source currency mismatches
+ * do not prevent the match, so an existing BRL autoramp matches a USD create
+ * request for the same wallet. When no matching autoramp is found after a
+ * 409, an error is thrown with a descriptive message.
+ *
  * @param request - CreateAutoramp payload, including the source fiat.
  * @param options - Optional idempotency key forwarded when the body does
  * not identify a fiat route.

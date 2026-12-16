@@ -7,6 +7,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.1.0]
+
+### Added
+
+- Add `sumsubSubmittedAt` to `KycClientContext`, an optional ISO 8601 timestamp of when the user successfully submitted the SumSub flow on this device. `KycService.getStep` sends it as the `sumsubSubmittedAt` query parameter when it is set ([#12200](https://github.com/MetaMask/core/pull/12200))
+- `VendorOnboardingController` records `sumsubSubmittedAt` for a vendor when the SumSub flow started by `launchProviderFlow` is submitted, and sends it with every step read ([#12200](https://github.com/MetaMask/core/pull/12200))
+  - It is stored in the vendor's state as `OnboardingVendorState.sumsubSubmittedAt`, and stays `undefined` until a submission happens
+  - An abandoned or failed flow does not set it
+
+### Changed
+
+- Bump `@noble/ciphers` from `^1.3.0` to `^2.5.0` ([#12138](https://github.com/MetaMask/core/pull/12138))
+
+## [6.0.1]
+
+### Fixed
+
+- `KycController.recordSessionDisclaimers` now rethrows non-409 errors from `KycService:submitSessionDisclaimers` instead of swallowing them ([#12057](https://github.com/MetaMask/core/pull/12057))
+- `VendorOnboardingController.getPartnerEmail` now mints the partner identity token through the same path as the other vendor calls, so it can return the verified email before a session exists. It records identity-sharing consent for the vendor's audience first, and still returns `undefined` when no token can be minted ([#12089](https://github.com/MetaMask/core/pull/12089))
+
+## [6.0.0]
+
+### Added
+
+- Add `users/link/challenge` to `KYC_VENDOR_SIGN_OPERATIONS`, signed for `/trade-api/v2/isv/users/link/challenge` with an empty body ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `KycService.sendVendorMfaOtp` and `KycService.verifyVendorMfaOtp`, which post `{ signedRequest }` to `POST /sessions/{id}/onboarding/vendor-mfa/send-otp` and `.../vendor-mfa/verify-otp` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `VendorOnboardingController.sendVendorMfaOtp({ vendor })` and `verifyVendorMfaOtp({ vendor, code })`, also exposed as messenger actions ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - `sendVendorMfaOtp` signs a new `users/link/challenge` on every call, so calling it again resends the code. It returns the step read after the send, whose `metadata` says where the code went
+  - It resolves whenever the send succeeded. If the step read after the send fails, it reports the error through the messenger's `captureException` and returns the last known `kalshi_mfa_challenge` step, which has no `metadata` when no earlier read brought it. Call `refreshStep` to read it again
+  - `verifyVendorMfaOtp` signs `users/link/verify` with the code and returns the next step
+  - Both are Kalshi only and throw for other vendors before signing anything
+- Add `vendorMfaCollection` to `KYC_CURRENT_STEPS` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add the vendor MFA error codes to `KYC_KALSHI_ERROR_CODES`: `vendor_rate_limited`, `vendor_account_blocked`, `vendor_account_deactivated`, `vendor_account_unfinished`, `vendor_account_conflict`, `vendor_user_id_bound_to_other_user`, `session_not_in_vendor_mfa`, `vendor_mfa_not_supported` and `vendor_refused`. `vendor_account_unfinished` (409) can answer the email code or either vendor MFA call, and is thrown as a `KycApiError` with that `code` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `KycApiError.retryAfterSeconds`, read from a `Retry-After` header given in whole seconds ([#11990](https://github.com/MetaMask/core/pull/11990))
+
+### Changed
+
+- **BREAKING:** Add the `kalshi_mfa_challenge` step to `KYC_STEPS`, `KycStep` and `KycStepObject`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - Code that handles every step, such as an exhaustive `switch` on `step.id`, must add a case for `kalshi_mfa_challenge`
+  - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
+  - Add the `KycMfaChallengeStepMetadata` type (`{ method: string; hint?: string }`) for that metadata, and its schema to `KYC_STEP_METADATA_STRUCTS`. `method` is not narrowed, so a method this version does not know still validates, and metadata without a `method` turns the step into `{ id: 'error' }`
+- `VendorOnboardingController` keeps each step's `metadata` out of persisted state, state logs and debug snapshots, which keep only the step's `id`, because metadata such as the `kalshi_mfa_challenge` hint is masked personal data. After a restart the next step read brings it back ([#11990](https://github.com/MetaMask/core/pull/11990))
+
+## [5.0.0]
+
+### Added
+
+- Add `KycStepObject` type, a union keyed on the step `id` that carries step-specific data under `metadata` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - `KycStepMetadataById` maps each step id to its metadata type, and `KycStepMetadataStructs` maps each step id to the superstruct schema its metadata must satisfy.
+  - `KYC_STEP_METADATA_STRUCTS` holds the schemas for the steps this version knows. No step has metadata yet.
+- Add `toKycStepObject` function, which validates a step object from kyc-api against the schema for its `id` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - A step with an unknown `id` or invalid `metadata` becomes `{ id: 'error' }`.
+
+### Changed
+
+- **BREAKING:** The vendor step is now a `KycStepObject` (`{ id, metadata? }`) instead of a `KycStep` string ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - This applies to the value `KycService.getStep` returns, the `step` property of `VendorOnboardingController` state, and the step returned by each `VendorOnboardingController` action, including `refreshStep`.
+  - Code that compares a step to a string, such as `step === 'mfa'`, must compare `step.id` instead.
+
+## [4.0.0]
+
+### Added
+
+- Add `phone_invalid` to `KYC_KALSHI_ERROR_CODES`, so `getKycKalshiErrorCode` and the `KycKalshiErrorCode` type cover the error Kalshi returns for a phone number it rejects ([#11987](https://github.com/MetaMask/core/pull/11987))
+
+### Changed
+
+- **BREAKING:** `KYC_KALSHI_ERROR_CODES` replaces `invalid_or_expired_code` with `otp_incorrect` and `otp_expired`, so a wrong code and an expired code can be told apart. Code that compares against `invalid_or_expired_code`, or the `KycKalshiErrorCode` type it narrows, must check for both new codes instead ([#11987](https://github.com/MetaMask/core/pull/11987))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+
+## [3.0.0]
+
+### Changed
+
+- **BREAKING: `VendorOnboardingController.startSession` no longer accepts email or sends an OTP when resuming an existing Kalshi session. To send a code after resuming, call sendEmailOtp({ vendor: 'kalshi', email }) explicitly. New sessions use the verified MetaMask email. ([#11899](https://github.com/MetaMask/core/pull/11899))
+- `VendorOnboardingController.sendEmailOtp` requires the Kalshi `email` and signs the address the user typed, which is no longer refused when it differs from the verified email in the partner identity token. A new Kalshi session signs the token's verified email. `kalshi_signed_request_email_mismatch` is no longer thrown by the client, and a token with no verified email is still refused before a new session is signed ([#11899](https://github.com/MetaMask/core/pull/11899))
+
+## [2.0.0]
+
+### Added
+
+- `KycService.getStep` returns `reasons` from `GET /vendors/{vendor}/step`. An older kyc-api that omits the field reads as `[]` ([#11914](https://github.com/MetaMask/core/pull/11914))
+- `OnboardingVendorState.reasons` stores the codes from the last step answer ([#11914](https://github.com/MetaMask/core/pull/11914))
+- Add `kycConsumer` to `KycDisclaimersCatalog` and `KycSessionDisclaimers`, plus the `KycConsumerDocument` type. `KycService.fetchSessionDisclaimersByCountry` and `fetchSessionDisclaimersBySessionId` validate the field as required, so a response without it is rejected as malformed ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `KycService.submitSessionDisclaimers` takes an optional `kycConsumer` list and posts it with the idOS and identity provider consents. An empty list is sent as `[]` ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `VendorOnboardingController` state gains `country` per vendor (the country the terms page loaded, not the residence country), and `acceptedDisclaimerIds` is now `string[] | undefined`: `undefined` means the user has not agreed and `[]` means they agreed to a catalog with no documents. The step read sends `acceptedDisclaimerIds` whenever it is defined, as an empty value for `[]` (`acceptedDisclaimerIds=`), and omits it when it is undefined. Saved state with accepted terms but no `country` is reset to undefined when the controller starts ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `KycClientContext` and `KycService.getStep` accept an optional `country`, sent as the `country` query parameter. The step read sends the country given to `submitTerms`, which kyc-api needs before it finishes the terms step ([#11918](https://github.com/MetaMask/core/pull/11918))
+
+### Changed
+
+- `KycService.getStep` returns `reasons` for every status, including rejection, instead of dropping them unless `status` is `retry` ([#11935](https://github.com/MetaMask/core/pull/11935))
+- **BREAKING:** `VendorOnboardingController.submitTerms` for Kalshi takes `kycConsumer` (the accepted documents' `key` and `version`) instead of `disclaimerIds`. The records are kept with the pending idOS and identity provider consents and posted to the session as `kycConsumer`, and their keys are sent as `acceptedDisclaimerIds` on every step read, including as an empty value when the list is empty. `country` is required: it is the same ISO 3166-1 alpha-3 string passed to `fetchSessionDisclaimersByCountry`, kept in the new persisted `country` vendor state and sent with every step read. An empty `kycConsumer` list is valid and means the user agreed ([#11918](https://github.com/MetaMask/core/pull/11918))
+- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+
+## [1.2.0]
+
+### Changed
+
+- `VendorOnboardingController.startSession` sends `kycLevel: 0` when it creates a Kalshi session. Sessions for other vendors omit `kycLevel` ([#11894](https://github.com/MetaMask/core/pull/11894))
+- `KycService.createUkycSession` accepts an optional `kycLevel` and sends it on `POST /sessions`. The field is omitted from the body when it is not provided, and `0` is sent when it is ([#11894](https://github.com/MetaMask/core/pull/11894))
+
 ## [1.1.0]
 
 ### Added
@@ -327,7 +429,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.1.0...HEAD
+[6.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.1...@metamask/kyc-controller@6.1.0
+[6.0.1]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@6.0.0...@metamask/kyc-controller@6.0.1
+[6.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@5.0.0...@metamask/kyc-controller@6.0.0
+[5.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...@metamask/kyc-controller@5.0.0
+[4.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...@metamask/kyc-controller@4.0.0
+[3.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@2.0.0...@metamask/kyc-controller@3.0.0
+[2.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...@metamask/kyc-controller@2.0.0
+[1.2.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...@metamask/kyc-controller@1.2.0
 [1.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.0.0...@metamask/kyc-controller@1.1.0
 [1.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...@metamask/kyc-controller@1.0.0
 [0.16.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.15.0...@metamask/kyc-controller@0.16.0

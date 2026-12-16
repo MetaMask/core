@@ -363,6 +363,29 @@ describe('MarketDataService', () => {
       vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     });
 
+    it.each(['getOrderFills', 'getFunding'] as const)(
+      'does not share lenient %s results with a strict read for the same account',
+      async (method) => {
+        const error = new Error('venue unavailable');
+        mockProvider[method].mockImplementation(async (params) => {
+          if (params?.throwOnUnavailable) {
+            throw error;
+          }
+          return [];
+        });
+        const options = { provider: mockProvider, context: mockContext };
+        const lenient = marketDataService[method](options);
+
+        await expect(
+          marketDataService[method]({
+            ...options,
+            params: { throwOnUnavailable: true },
+          }),
+        ).rejects.toBe(error);
+        expect(await lenient).toStrictEqual([]);
+      },
+    );
+
     it('dedupes concurrent getOrderFills calls with identical params', async () => {
       let resolveFetch: (value: OrderFill[]) => void = () => undefined;
       mockProvider.getOrderFills.mockImplementation(
@@ -1395,6 +1418,29 @@ describe('MarketDataService', () => {
           data: { success: true },
         }),
       );
+    });
+
+    it('forwards providerId to the provider', async () => {
+      mockProvider.fetchHistoricalCandles = vi
+        .fn()
+        .mockResolvedValue(mockCandleData);
+
+      await marketDataService.fetchHistoricalCandles({
+        provider: mockProvider,
+        symbol: 'BTC',
+        interval: '1h' as CandlePeriod,
+        limit: 100,
+        providerId: 'lighter',
+        context: mockContext,
+      });
+
+      expect(mockProvider.fetchHistoricalCandles).toHaveBeenCalledWith({
+        symbol: 'BTC',
+        interval: '1h',
+        limit: 100,
+        endTime: undefined,
+        providerId: 'lighter',
+      });
     });
 
     it('throws error when provider lacks clientService support', async () => {

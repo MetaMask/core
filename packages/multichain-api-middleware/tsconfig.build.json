@@ -10,10 +10,16 @@
       "path": "../accounts-controller/tsconfig.build.json"
     },
     {
+      "path": "../analytics-controller/tsconfig.build.json"
+    },
+    {
       "path": "../chain-agnostic-permission/tsconfig.build.json"
     },
     {
       "path": "../json-rpc-engine/tsconfig.build.json"
+    },
+    {
+      "path": "../messenger/tsconfig.build.json"
     },
     {
       "path": "../network-controller/tsconfig.build.json"
@@ -23,6 +29,9 @@
     },
     {
       "path": "../controller-utils/tsconfig.build.json"
+    },
+    {
+      "path": "../eip-5792-middleware/tsconfig.build.json"
     },
     {
       "path": "../multichain-transactions-controller/tsconfig.build.json"

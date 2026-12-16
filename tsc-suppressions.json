@@ -99,11 +99,6 @@
       "count": 1
     }
   },
-  "packages/assets-controllers/src/AccountTrackerController.test.ts": {
-    "TS2345": {
-      "count": 1
-    }
-  },
   "packages/assets-controllers/src/AssetsContractController.test.ts": {
     "TS4094": {
       "count": 1
@@ -126,11 +121,6 @@
   },
   "packages/assets-controllers/src/MultichainAssetsController/MultichainAssetsController.test.ts": {
     "TS2353": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/MultichainAssetsRatesController/MultichainAssetsRatesController.test.ts": {
-    "TS2322": {
       "count": 2
     }
   },
@@ -177,11 +167,8 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.batch.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS2769": {
       "count": 1
@@ -191,22 +178,16 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 3
+      "count": 2
     },
     "TS6305": {
       "count": 1
     }
   },
   "packages/bridge-controller/src/bridge-controller.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS6305": {
       "count": 1
@@ -268,11 +249,6 @@
   "packages/bridge-status-controller/src/utils/with-mm-pay-approval.test.ts": {
     "TS6305": {
       "count": 1
-    }
-  },
-  "packages/chain-agnostic-permission/src/operators/caip-permission-operator-session-scopes.test.ts": {
-    "TS2353": {
-      "count": 10
     }
   },
   "packages/client-utils/src/mappers/api-transaction-mapper.test.ts": {
@@ -407,7 +383,7 @@
   },
   "packages/money-account-api-data-service/src/money-account-api-data-service.test.ts": {
     "TS2322": {
-      "count": 8
+      "count": 10
     }
   },
   "packages/multichain-account-service/src/MultichainAccountService.test.ts": {
@@ -462,8 +438,11 @@
       "count": 1
     }
   },
-  "packages/multichain-network-controller/src/MultichainNetworkController/MultichainNetworkController.test.ts": {
-    "TS2741": {
+  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
+    "TS2345": {
+      "count": 1
+    },
+    "TS2740": {
       "count": 1
     }
   },
@@ -1080,9 +1059,6 @@
   "packages/transaction-pay-controller/src/strategy/server/server-submit.test.ts": {
     "TS2339": {
       "count": 3
-    },
-    "TS2353": {
-      "count": 2
     },
     "TS7006": {
       "count": 1

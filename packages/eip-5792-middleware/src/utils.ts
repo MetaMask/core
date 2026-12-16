@@ -4,7 +4,10 @@ import type { Struct, StructError } from '@metamask/superstruct';
 import { validate } from '@metamask/superstruct';
 import type { Hex } from '@metamask/utils';
 
-import { EIP5792ErrorCode } from './constants.js';
+import {
+  EIP5792ErrorCode,
+  KEYRING_TYPES_SUPPORTING_7702,
+} from './constants.js';
 import type { EIP5792Messenger } from './types.js';
 
 /**
@@ -37,6 +40,25 @@ export function getAccountKeyringType(
   }
 
   return keyringType as KeyringTypes;
+}
+
+/**
+ * Checks whether the account keyring supports EIP-7702 upgrades and gasless flows.
+ *
+ * @param address - The account address to check.
+ * @param messenger - Messenger instance for controller communication.
+ * @returns True if the account keyring supports EIP-7702, false otherwise.
+ */
+export function isSupportedAccount(
+  address: Hex,
+  messenger: EIP5792Messenger,
+): boolean {
+  try {
+    const keyringType = getAccountKeyringType(address, messenger);
+    return KEYRING_TYPES_SUPPORTING_7702.includes(keyringType);
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -142,6 +142,18 @@ export type AccountTreeControllerGetAccountContextAction = {
 };
 
 /**
+ * Gets an account's context by its address in the account tree.
+ * EVM addresses are matched case-insensitively.
+ *
+ * @param address - Account address.
+ * @returns The account context if found, undefined otherwise.
+ */
+export type AccountTreeControllerGetAccountContextByAddressAction = {
+  type: `AccountTreeController:getAccountContextByAddress`;
+  handler: AccountTreeController['getAccountContextByAddress'];
+};
+
+/**
  * Gets the currently selected account group ID.
  *
  * @returns The selected account group ID or empty string if none selected.
@@ -315,6 +327,7 @@ export type AccountTreeControllerMethodActions =
   | AccountTreeControllerGetAccountFromSelectedAccountGroupAction
   | AccountTreeControllerGetAccountGroupObjectAction
   | AccountTreeControllerGetAccountContextAction
+  | AccountTreeControllerGetAccountContextByAddressAction
   | AccountTreeControllerGetSelectedAccountGroupAction
   | AccountTreeControllerSetSelectedAccountGroupAction
   | AccountTreeControllerSetSelectedAccountGroupByAccountIdAction

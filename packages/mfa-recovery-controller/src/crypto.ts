@@ -160,7 +160,7 @@ export async function hashMutationReceipt(receipt: {
  * SHA-256 of the raw 32-byte X25519 wrap public key, as `0x` hex.
  *
  * @param wrapPublicKey - Raw 32-byte X25519 wrap public key.
- * @returns Key id matching cubist `wrapKeyId`.
+ * @returns Key id matching the escrow's `wrapKeyId`.
  */
 export async function wrapKeyId(wrapPublicKey: Uint8Array): Promise<Hex> {
   return bytesToHex(await sha256(new Uint8Array(wrapPublicKey)));
@@ -170,7 +170,7 @@ export async function wrapKeyId(wrapPublicKey: Uint8Array): Promise<Hex> {
  * SHA-256 of the raw 32-byte Ed25519 receipt public key, as `0x` hex.
  *
  * @param receiptPublicKey - Raw 32-byte Ed25519 receipt public key.
- * @returns Key id matching cubist `receiptKeyId`.
+ * @returns Key id matching the escrow's `receiptKeyId`.
  */
 export async function receiptKeyId(receiptPublicKey: Uint8Array): Promise<Hex> {
   return bytesToHex(await sha256(new Uint8Array(receiptPublicKey)));

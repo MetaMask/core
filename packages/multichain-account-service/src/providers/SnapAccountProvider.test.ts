@@ -45,6 +45,7 @@ import { SolAccountProvider } from './SolAccountProvider.js';
 import { TrxAccountProvider } from './TrxAccountProvider.js';
 import { TimeoutError } from './utils.js';
 import { XlmAccountProvider } from './XlmAccountProvider.js';
+import { XrpAccountProvider } from './XrpAccountProvider.js';
 
 vi.mock(import('../analytics/index.js'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -381,6 +382,18 @@ describe('SnapAccountProvider', () => {
       expect(xlmProvider).toBeDefined();
       expect(isSnapAccountProvider(xlmProvider)).toBe(true);
       expect(xlmProvider.snapId).toBe(XlmAccountProvider.XLM_SNAP_ID);
+    });
+
+    it('creates XrpAccountProvider with default trace', () => {
+      const { messenger } = setup();
+
+      const xrpProvider = new XrpAccountProvider(
+        getMultichainAccountServiceMessenger(messenger),
+      );
+
+      expect(xrpProvider).toBeDefined();
+      expect(isSnapAccountProvider(xrpProvider)).toBe(true);
+      expect(xrpProvider.snapId).toBe(XrpAccountProvider.XRP_SNAP_ID);
     });
 
     it('creates provider without trace parameter', () => {

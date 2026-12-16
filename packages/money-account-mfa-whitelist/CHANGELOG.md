@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the `subscription-delegation` rule, which whitelists the Money Account Plus subscription delegation to the CHOMP delegate, and the optional `subscription` config it is checked against ([#11782](https://github.com/MetaMask/core/pull/11782))
+  - The period transfer must be of `subscription.tokenAddress`, over 28 or 365 days, up to `maxMonthlyAmount` or `maxYearlyAmount`, and may only `transfer` to `subscription.treasuryAddress`. Subscription delegations require MFA when `subscription` is not set
+
+### Changed
+
+- **BREAKING:** `DelegationFrameworkContracts` requires `AllowedCalldataEnforcer` and `ERC20PeriodTransferEnforcer` ([#11782](https://github.com/MetaMask/core/pull/11782))
+  - A `@metamask/delegation-deployments` entry already includes them.
+- Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `bytesToHex`, `concatBytes`, `Hex`, `hexToBytes`, `hexToNumber`, `isObject`, `isStrictHexString`, `numberToBytes` and `stringToBytes` from them ([#12168](https://github.com/MetaMask/core/pull/12168))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+- Bump `@metamask/delegation-core` from `^2.2.1` to `^3.0.0` ([#12004](https://github.com/MetaMask/core/pull/12004))
+- Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
+
 ## [0.4.0]
 
 ### Added

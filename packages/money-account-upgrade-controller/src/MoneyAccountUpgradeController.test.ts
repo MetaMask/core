@@ -1,4 +1,6 @@
 import type { DelegationResponse } from '@metamask/authenticated-user-storage';
+import { hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   AddressIdentityResponse,
   ChompApiServiceVerifyDelegationAction,
@@ -16,8 +18,6 @@ import type {
 } from '@metamask/messenger';
 import type { MoneyAccountVaultConfig } from '@metamask/money-account-utils';
 import type { RemoteFeatureFlagControllerState } from '@metamask/remote-feature-flag-controller';
-import { hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { describe, it, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -2242,6 +2242,7 @@ describe('MoneyAccountUpgradeController', () => {
         role: 'CURRENT',
         predecessor: null,
         successor: MOCK_ACCOUNT_ADDRESS,
+        retirement: null,
       },
     });
 
@@ -2484,6 +2485,7 @@ describe('MoneyAccountUpgradeController', () => {
         role: 'CURRENT',
         predecessor: null,
         successor: null,
+        retirement: null,
       },
     };
 

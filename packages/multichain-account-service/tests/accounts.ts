@@ -22,6 +22,9 @@ import {
   XlmAccountType,
   XlmMethod,
   XlmScope,
+  XrpAccountType,
+  XrpMethod,
+  XrpScope,
 } from '@metamask/keyring-api';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
@@ -217,6 +220,39 @@ export const MOCK_XLM_DISCOVERED_ACCOUNT_1: DiscoveredAccount = {
   type: 'bip44',
   scopes: [XlmScope.Pubnet],
   derivationPath: `m/44'/148'/0'`,
+};
+
+const XRP_METHODS = Object.values(XrpMethod);
+
+export const MOCK_XRP_ACCOUNT_1: Bip44Account<InternalAccount> = {
+  id: 'mock-xrp-snap-id-1',
+  address: `r${'A'.repeat(33)}`,
+  options: {
+    entropy: {
+      type: KeyringAccountEntropyTypeOption.Mnemonic,
+      id: MOCK_HD_KEYRING_2.metadata.id,
+      groupIndex: 0,
+      // XRPL secp256k1 account index 0 — matches xrpl-wallet-snap
+      // `getDerivationPath(0)` → `m/44'/144'/0'/0/0`.
+      derivationPath: `m/44'/144'/0'/0/0`,
+    },
+  },
+  methods: XRP_METHODS,
+  type: XrpAccountType.Account,
+  scopes: [XrpScope.Mainnet],
+  metadata: {
+    name: 'Ripple Account 1',
+    keyring: { type: KeyringTypes.snap },
+    snap: MOCK_SNAP_1,
+    importTime: 0,
+    lastSelected: 0,
+  },
+};
+
+export const MOCK_XRP_DISCOVERED_ACCOUNT_1: DiscoveredAccount = {
+  type: 'bip44',
+  scopes: [XrpScope.Mainnet],
+  derivationPath: `m/44'/144'/0'/0/0`,
 };
 
 export const MOCK_BTC_P2TR_DISCOVERED_ACCOUNT_1: DiscoveredAccount = {

@@ -5,7 +5,13 @@ import {
   convertHexToDecimal,
   toChecksumHexAddress,
 } from '@metamask/controller-utils';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import { toEvmCaipChainId } from '@metamask/multichain-network-controller';
 import {
   isCaipChainId,
@@ -27,6 +33,7 @@ import {
   isSolanaChainId,
   isStellarChainId,
   isTronChainId,
+  isXrplChainId,
 } from './bridge.js';
 
 /**
@@ -59,6 +66,9 @@ export const formatChainIdToCaip = (
     }
     return XlmScope.Pubnet;
   }
+  if (isXrplChainId(chainId)) {
+    return XrpScope.Mainnet;
+  }
   return toEvmCaipChainId(numberToHex(Number(chainId)));
 };
 
@@ -86,6 +96,9 @@ export const formatChainIdToDec = (
   if (isStellarChainId(chainId)) {
     return ChainId.STELLAR;
   }
+  if (isXrplChainId(chainId)) {
+    return ChainId.XRPL;
+  }
   if (isCaipChainId(chainId)) {
     return Number(chainId.split(':').at(-1));
   }
@@ -112,13 +125,16 @@ export const formatChainIdToHex = (
     return numberToHex(Number(chainId));
   }
   if (isCaipChainId(chainId)) {
-    const { reference } = parseCaipChainId(chainId);
-    if (isCaipReference(reference) && !isNaN(Number(reference))) {
+    const { namespace, reference } = parseCaipChainId(chainId);
+    // XRPL's CAIP reference is not its numeric bridge chain ID.
+    if (
+      namespace !== 'xrpl' &&
+      isCaipReference(reference) &&
+      !isNaN(Number(reference))
+    ) {
       return numberToHex(Number(reference));
     }
   }
-  // Throw an error if a non-evm chainId is passed to this function
-  // This should never happen, but it's a sanity check
   throw new Error(`Invalid cross-chain swaps chainId: ${chainId}`);
 };
 
@@ -168,7 +184,7 @@ export const formatAddressToAssetId = (
   if (isNativeAddress(addressOrAssetId)) {
     return getNativeAssetForChainId(chainIdCaip).assetId;
   }
-  if (chainIdCaip === SolScope.Mainnet) {
+  if (chainIdCaip === SolScope.Mainnet || chainIdCaip === XrpScope.Mainnet) {
     return CaipAssetTypeStruct.create(
       `${chainIdCaip}/token:${addressOrAssetId}`,
     );

@@ -10,6 +10,7 @@ import type {
   SolScope,
   TrxScope,
   XlmScope,
+  XrpScope,
 } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Messenger } from '@metamask/messenger';
@@ -46,7 +47,8 @@ export type SupportedCaipChainId =
   | TrxScope.Nile
   | TrxScope.Shasta
   | XlmScope.Pubnet
-  | XlmScope.Testnet;
+  | XlmScope.Testnet
+  | XrpScope.Mainnet;
 
 export type CommonNetworkConfiguration = {
   /**

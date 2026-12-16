@@ -89,12 +89,30 @@ export type PerpsControllerGetAccountSupportAction = {
 /**
  * Check the selected wallet’s venue registration once, without signing.
  *
+ * The named ID resolves against the provider registry, so a caller can ask
+ * about a venue that is registered but not active. Unknown IDs and known
+ * but unregistered venues reject with `PROVIDER_NOT_FOUND`; provider
+ * errors propagate rather than reporting the wallet as unregistered.
+ *
  * @param params - Explicit provider route.
  * @returns Registration status and the account index when the venue has one.
  */
 export type PerpsControllerGetExchangeAccountStatusAction = {
   type: `PerpsController:getExchangeAccountStatus`;
   handler: PerpsController['getExchangeAccountStatus'];
+};
+
+/**
+ * Refresh the venue balance and registration after a deposit or withdrawal
+ * settles, or retry a failed snapshot read.
+ *
+ * @param params - Explicit provider route.
+ * @returns Whether this refresh confirmed a fresh balance and registration,
+ * failed, or was superseded by a context change or newer update.
+ */
+export type PerpsControllerRefreshVenueAccountAction = {
+  type: `PerpsController:refreshVenueAccount`;
+  handler: PerpsController['refreshVenueAccount'];
 };
 
 /**
@@ -608,6 +626,61 @@ export type PerpsControllerSubmitLighterTransferAction = {
 };
 
 /**
+ * Build the calls and collateral descriptor for a deposit.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerGetDepositDescriptorAction = {
+  type: `PerpsController:getDepositDescriptor`;
+  handler: PerpsController['getDepositDescriptor'];
+};
+
+/**
+ * Build the collateral descriptor for a withdrawal.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerGetWithdrawRequiredAssetAction = {
+  type: `PerpsController:getWithdrawRequiredAsset`;
+  handler: PerpsController['getWithdrawRequiredAsset'];
+};
+
+/**
+ * Update a deposit confirmation for a new amount.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerUpdateDepositAmountAction = {
+  type: `PerpsController:updateDepositAmount`;
+  handler: PerpsController['updateDepositAmount'];
+};
+
+/**
+ * Check whether a confirmation creates a venue account.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerIsDepositAccountCreationAction = {
+  type: `PerpsController:isDepositAccountCreation`;
+  handler: PerpsController['isDepositAccountCreation'];
+};
+
+/**
+ * Calculate the maximum deposit for the available collateral.
+ *
+ * @param params - Explicit provider route and confirmation inputs.
+ * @returns The provider-owned result.
+ */
+export type PerpsControllerGetMaxDepositAmountAction = {
+  type: `PerpsController:getMaxDepositAmount`;
+  handler: PerpsController['getMaxDepositAmount'];
+};
+
+/**
  * Get current positions
  * Thin delegation to MarketDataService
  *
@@ -819,11 +892,8 @@ export type PerpsControllerGetFundingAction = {
 };
 
 /**
- * Get account state (balances, etc.)
- * Thin delegation to MarketDataService
- *
- * For standalone mode, bypasses getActiveProvider() to allow account state queries
- * without full perps initialization (e.g., for checking if user has perps funds)
+ * Standalone reads without a route skip initialization so callers can discover funds by address.
+ * With `providerId`, read only that registered venue without updating the home account snapshot.
  *
  * @param params - The operation parameters.
  * @returns A promise that resolves to the result.
@@ -918,6 +988,7 @@ export type PerpsControllerGetAvailableDexsAction = {
  * @param options.interval - The candle interval period.
  * @param options.limit - Maximum number of items to fetch.
  * @param options.endTime - End timestamp in milliseconds.
+ * @param options.providerId - Venue to read from in multi-provider mode.
  * @returns The historical candle data for the requested symbol and interval.
  */
 export type PerpsControllerFetchHistoricalCandlesAction = {
@@ -1578,10 +1649,11 @@ export type PerpsControllerRefreshEligibilityAction = {
 };
 
 /**
- * Get block explorer URL for an address or just the base URL
+ * Get block explorer URL for an address or just the base URL.
  *
- * @param address - Optional address to append to the base URL
- * @returns Block explorer URL
+ * @param params - Account address or a venue-qualified explorer request.
+ * @returns Block explorer URL.
+ * @throws If an explicitly requested venue is not registered (`PROVIDER_NOT_FOUND`).
  */
 export type PerpsControllerGetBlockExplorerUrlAction = {
   type: `PerpsController:getBlockExplorerUrl`;
@@ -2023,6 +2095,7 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetActiveProviderAction
   | PerpsControllerGetAccountSupportAction
   | PerpsControllerGetExchangeAccountStatusAction
+  | PerpsControllerRefreshVenueAccountAction
   | PerpsControllerResolveWithdrawalRouteAction
   | PerpsControllerGetActiveProviderOrNullAction
   | PerpsControllerGetOrderCapabilitiesAction
@@ -2060,6 +2133,11 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetWithdrawalProgressAction
   | PerpsControllerWithdrawAction
   | PerpsControllerSubmitLighterTransferAction
+  | PerpsControllerGetDepositDescriptorAction
+  | PerpsControllerGetWithdrawRequiredAssetAction
+  | PerpsControllerUpdateDepositAmountAction
+  | PerpsControllerIsDepositAccountCreationAction
+  | PerpsControllerGetMaxDepositAmountAction
   | PerpsControllerGetPositionsAction
   | PerpsControllerGetOrderFillsAction
   | PerpsControllerGetPendingManualRecoveriesAction

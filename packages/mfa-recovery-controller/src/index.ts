@@ -26,8 +26,6 @@ export type {
   MfaRecoveryControllerUpdateIdentifiersAction,
   MfaRecoveryControllerUpdateRecoverySecretAction,
 } from './MfaRecoveryController-method-action-types.js';
-export { CubistEscrowProvider } from './escrow-providers/cubist-escrow-provider.js';
-export type { CubistEscrowProviderOptions } from './escrow-providers/cubist-escrow-provider.js';
 export { RecoveryRegistrationLockProvider } from './recovery-registration-lock-provider.js';
 export type {
   RecoveryRegistrationLockProviderMessenger,

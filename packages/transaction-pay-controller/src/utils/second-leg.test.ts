@@ -597,6 +597,39 @@ describe('second-leg', () => {
         'child-1',
         'child-2',
       ]);
+      expect(parent.metamaskPay).toBeUndefined();
+    });
+
+    it('records the second leg transaction when the parent requires a second leg', async () => {
+      collectTransactionIdsMock.mockImplementation(
+        (_chainId, _from, _messenger, onTransaction) => {
+          onTransaction('child-2');
+          return { end: vi.fn() };
+        },
+      );
+
+      await submitSecondLeg({
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        messenger: buildMessenger(buildAmountDataCallMock()),
+        settlementHash: SETTLEMENT_HASH_MOCK,
+        tokenAddress: TOKEN_MOCK,
+        transaction: TRANSACTION_MOCK,
+      });
+
+      const parent = {
+        metamaskPay: { requiresSecondLeg: true },
+      } as TransactionMeta;
+
+      updateTransactionMock.mock.calls
+        .filter(
+          ([options]) =>
+            options.note ===
+            'Add required transaction ID from second leg submission',
+        )
+        .forEach(([, updater]) => updater(parent));
+
+      expect(parent.metamaskPay?.secondLegTransactionId).toBe('child-2');
     });
 
     it('updates the parent transaction even when type-specific handling skips submission', async () => {

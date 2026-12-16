@@ -23,6 +23,10 @@ export const PERPS_ERROR_CODES = {
   POSITIONS_FAILED: 'POSITIONS_FAILED',
   ACCOUNT_STATE_FAILED: 'ACCOUNT_STATE_FAILED',
   ORDERS_FAILED: 'ORDERS_FAILED', // An orders read failed; the order list is unknown, not empty
+  HISTORY_INVALID_REQUEST: 'HISTORY_INVALID_REQUEST', // Another account or an inverted range; retrying will not help
+  HISTORY_TRUNCATED: 'HISTORY_TRUNCATED', // A venue stopped before the beginning of the requested range
+  HISTORY_FAILED: 'HISTORY_FAILED', // A history read failed; the list is unknown, not empty
+  HISTORY_UNSUPPORTED: 'HISTORY_UNSUPPORTED', // The venue cannot serve history for this account
   ORDERS_STREAM_PAUSED: 'ORDERS_STREAM_PAUSED', // Orders stream onError: waiting for a usable trading key, not a failure. It resumes once trading is set up; the order list is unknown, not empty
   MARKETS_FAILED: 'MARKETS_FAILED',
   MARKET_NOT_FOUND: 'MARKET_NOT_FOUND', // getMarketMeta: the provider lists no market with that symbol
@@ -43,6 +47,8 @@ export const PERPS_ERROR_CODES = {
   WITHDRAW_INSUFFICIENT_BALANCE: 'WITHDRAW_INSUFFICIENT_BALANCE',
   // Validation errors - deposit
   DEPOSIT_ASSET_ID_REQUIRED: 'DEPOSIT_ASSET_ID_REQUIRED',
+  DEPOSIT_AMOUNT_INVALID: 'DEPOSIT_AMOUNT_INVALID',
+  DEPOSIT_INVALID_CALLDATA: 'DEPOSIT_INVALID_CALLDATA',
   DEPOSIT_AMOUNT_REQUIRED: 'DEPOSIT_AMOUNT_REQUIRED',
   DEPOSIT_AMOUNT_POSITIVE: 'DEPOSIT_AMOUNT_POSITIVE',
   DEPOSIT_MINIMUM_AMOUNT: 'DEPOSIT_MINIMUM_AMOUNT',
@@ -80,6 +86,7 @@ export const PERPS_ERROR_CODES = {
   ORDER_STRATEGY_MARKET_UNSUPPORTED: 'ORDER_STRATEGY_MARKET_UNSUPPORTED', // The provider cannot run a strategy placement on this market
   ORDER_STRATEGY_ROUTE_UNAVAILABLE: 'ORDER_STRATEGY_ROUTE_UNAVAILABLE', // The requested strategy provider route does not match the active direct provider
   ORDER_STRATEGY_HANDLE_UNKNOWN: 'ORDER_STRATEGY_HANDLE_UNKNOWN', // Strategy cancel handle is invalid or this provider session does not hold it
+  ORDER_STRATEGY_CANCEL_UNSUPPORTED: 'ORDER_STRATEGY_CANCEL_UNSUPPORTED', // The venue cannot cancel this strategy as part of a batch
   ORDER_EDIT_STRATEGY_UNSUPPORTED: 'ORDER_EDIT_STRATEGY_UNSUPPORTED', // editOrder cannot modify a strategy placement; cancel by its handle and place again
   ORDER_STRATEGY_CANCEL_INCOMPLETE: 'ORDER_STRATEGY_CANCEL_INCOMPLETE', // Part of a strategy placement is still resting after a cancel; the handle stays valid for a retry
   ORDER_TWAP_DURATION_REQUIRED: 'ORDER_TWAP_DURATION_REQUIRED', // TWAP placed without twapDuration
@@ -117,6 +124,23 @@ export const PERPS_ERROR_CODES = {
   // server-side on the first USDC credit). Actionable: the user must fund the
   // account before any order can be placed.
   EXCHANGE_ACCOUNT_NOT_FOUND: 'EXCHANGE_ACCOUNT_NOT_FOUND',
+  // The venue refused the action because the account's tier has hit its
+  // trading cap (Lighter 52002): closes and reductions still work.
+  ACCOUNT_TIER_CAP_REACHED: 'ACCOUNT_TIER_CAP_REACHED',
+  // The venue refused an order's MetaMask integrator fee because the
+  // account has not approved this collector yet, or the approval expired
+  // (Lighter 21149). Retryable after the approval lands; the same order
+  // can be signed without the fee.
+  INTEGRATOR_APPROVAL_REQUIRED: 'INTEGRATOR_APPROVAL_REQUIRED',
+  // The account already approved the venue's maximum number of integrators
+  // (Lighter 21145): the user must revoke one before MetaMask's collector
+  // can be approved.
+  INTEGRATOR_APPROVAL_SLOTS_FULL: 'INTEGRATOR_APPROVAL_SLOTS_FULL',
+  // The venue refused the MetaMask integrator fee itself (Lighter 21150 /
+  // 21152 / 21520 — above the approved or platform maximum, or the account
+  // is on a fee-free tier). The tier snapshot is stale or wrong; refresh
+  // it before the next fee-bearing order.
+  INTEGRATOR_FEE_REJECTED: 'INTEGRATOR_FEE_REJECTED',
   // HyperLiquid exchange rejects agent-signed writes for multi-sig accounts
   // without a multi-sig wrapper, or when the action nonce is stale/reused.
   EXCHANGE_MULTI_SIG_REQUIRED: 'EXCHANGE_MULTI_SIG_REQUIRED',
@@ -132,6 +156,7 @@ export const PERPS_ERROR_CODES = {
   // Batch operation errors
   BATCH_CANCEL_FAILED: 'BATCH_CANCEL_FAILED',
   BATCH_CLOSE_FAILED: 'BATCH_CLOSE_FAILED',
+  BATCH_SUBMISSION_UNCONFIRMED: 'BATCH_SUBMISSION_UNCONFIRMED',
   // Position/margin errors
   INSUFFICIENT_MARGIN: 'INSUFFICIENT_MARGIN',
   INSUFFICIENT_BALANCE: 'INSUFFICIENT_BALANCE',

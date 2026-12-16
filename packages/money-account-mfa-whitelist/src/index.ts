@@ -8,5 +8,6 @@ export type {
   MfaWhitelistConfig,
   MfaWhitelistRule,
   MoneyAccountSignatureRequest,
+  MoneyAccountSubscription,
   MoneyAccountVault,
 } from './types.js';

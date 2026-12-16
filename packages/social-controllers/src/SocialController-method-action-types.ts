@@ -57,22 +57,6 @@ export type SocialControllerUpdateFollowingAction = {
 };
 
 /**
- * Opts the current user out of the PnL leaderboard.
- */
-export type SocialControllerOptOutOfLeaderboardAction = {
-  type: `SocialController:optOutOfLeaderboard`;
-  handler: SocialController['optOutOfLeaderboard'];
-};
-
-/**
- * Opts the current user back into the PnL leaderboard.
- */
-export type SocialControllerOptInToLeaderboardAction = {
-  type: `SocialController:optInToLeaderboard`;
-  handler: SocialController['optInToLeaderboard'];
-};
-
-/**
  * Requests a translation of a swap comment (Call).
  *
  * Calls `POST ${baseUrl}/swap-comment/${commentId}/translate` through
@@ -98,6 +82,4 @@ export type SocialControllerMethodActions =
   | SocialControllerFollowTraderAction
   | SocialControllerUnfollowTraderAction
   | SocialControllerUpdateFollowingAction
-  | SocialControllerOptOutOfLeaderboardAction
-  | SocialControllerOptInToLeaderboardAction
   | SocialControllerTranslateCommentAction;

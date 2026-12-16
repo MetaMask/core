@@ -45,9 +45,9 @@ type NodeWasmBridgeOptions = {
   clientSeed: string;
 };
 
-// Match the v1.0.13 artifact pins in build-wasm.sh.
+// Match the v1.0.16 artifact pins in build-wasm.sh.
 const WASM_SHA256 =
-  '6caf0765a6f993bff0bd25ff4553ba8ea5657d0a6b85c767aae44ac5dcf17de9';
+  'a079dffac5af1752e301f62a369c62a2bb76c5afe10205277fb8b3fdb6977c64';
 const RUNTIME_SHA256 =
   '0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14';
 

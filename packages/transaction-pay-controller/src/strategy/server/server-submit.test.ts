@@ -10,11 +10,14 @@ import type {
 import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockedFunction } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { PaymentOverride } from '../../constants.js';
+import type { TransactionPayControllerGetPaymentOverrideDataAction } from '../../TransactionPayController-method-action-types.js';
 import type {
   PayStrategyExecuteRequest,
+  TransactionPayControllerGetStateAction,
   TransactionPayQuote,
 } from '../../types.js';
 import {
@@ -133,6 +136,7 @@ const ORIGINAL_QUOTE_MOCK: ServerQuote = {
     raw: '1000000',
   },
   provider: 'relay',
+  sender: ORIGINAL_FROM_MOCK,
   steps: [
     {
       type: 'transaction' as const,
@@ -213,6 +217,7 @@ describe('submitServerQuotes', () => {
     getKeyringControllerStateMock,
     getPaymentOverrideDataMock,
     getTransactionControllerStateMock,
+    lighterSubmitTransferMock,
     messenger,
     updateTransactionMock,
   } = getMessengerMock();
@@ -537,6 +542,24 @@ describe('submitServerQuotes', () => {
         }),
       });
       expect(result).toStrictEqual({ transactionHash: SECOND_LEG_HASH_MOCK });
+    });
+
+    it('persists that a second leg is required before submitting', async () => {
+      submitServerIntentMock.mockImplementation(async () => {
+        expect(currentTransaction.metamaskPay?.requiresSecondLeg).toBe(true);
+        return { id: 'submitted-id-mock', success: true };
+      });
+
+      await submitServerQuotes(request);
+
+      expect(submitServerIntentMock).toHaveBeenCalled();
+      expect(currentTransaction.metamaskPay).toStrictEqual(
+        expect.objectContaining({
+          provider: ORIGINAL_QUOTE_MOCK.provider,
+          requestId: 'submitted-id-mock',
+          requiresSecondLeg: true,
+        }),
+      );
     });
 
     it('submits from the quote recipient when set', async () => {
@@ -1116,6 +1139,12 @@ describe('submitServerQuotes', () => {
       expect(currentTransaction.metamaskPay?.sourceHash).toBe(SOURCE_HASH_MOCK);
     });
 
+    it('does not persist the server request', async () => {
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay?.requestId).toBeUndefined();
+    });
+
     it('sweeps leftover USDC.e after confirmation', async () => {
       await submitServerQuotes(request);
 
@@ -1586,7 +1615,7 @@ describe('submitServerQuotes', () => {
         buildNonGaslessRequest({
           steps: [
             {
-              ...ORIGINAL_QUOTE_MOCK.steps[0],
+              ...(ORIGINAL_QUOTE_MOCK.steps[0] as ServerTransactionStep),
               gasLimit: '21000',
               maxFeePerGas: '1000000000',
               maxPriorityFeePerGas: '500000000',
@@ -1615,7 +1644,7 @@ describe('submitServerQuotes', () => {
         },
         steps: [
           {
-            ...ORIGINAL_QUOTE_MOCK.steps[0],
+            ...(ORIGINAL_QUOTE_MOCK.steps[0] as ServerTransactionStep),
             gasLimit: '30000',
           },
         ],
@@ -1828,6 +1857,126 @@ describe('submitServerQuotes', () => {
       await submitServerQuotes(req);
 
       expect(successfulFetchMock).toHaveBeenCalled();
+    });
+  });
+
+  describe('Lighter transfer steps', () => {
+    const getTransactionMock = vi.mocked(getTransaction);
+
+    const LIGHTER_STEP_MOCK = {
+      type: 'lighterTransfer' as const,
+      toAccountIndex: 723071,
+      assetIndex: 3,
+      fromRouteType: 0,
+      toRouteType: 0,
+      amount: 1000000,
+      usdcFee: 3000000,
+      memo: `0x${'ab'.repeat(32)}` as const,
+    };
+
+    const buildLighterRequest = (): PayStrategyExecuteRequest<ServerQuote> => {
+      const quote = cloneDeep(QUOTE_MOCK);
+      quote.original = {
+        ...quote.original,
+        sender: '770167',
+        steps: [LIGHTER_STEP_MOCK],
+        gasless: false,
+      };
+      return {
+        accountSupports7702: true,
+        isSmartTransaction: (): boolean => false,
+        messenger,
+        quotes: [quote],
+        transaction: cloneDeep(TRANSACTION_META_MOCK),
+      };
+    };
+
+    const mockTransferResult = (result: {
+      success: boolean;
+      error?: string;
+      txHash?: string;
+    }): void => {
+      lighterSubmitTransferMock.mockResolvedValue(result);
+    };
+
+    beforeEach(() => {
+      mockTransferResult({ success: true, txHash: '0x1234' });
+    });
+
+    it('sends the transfer to Lighter for the account that owns the Lighter account, which is the payer', async () => {
+      await submitServerQuotes(buildLighterRequest());
+
+      expect(lighterSubmitTransferMock).toHaveBeenCalledTimes(1);
+      expect(lighterSubmitTransferMock).toHaveBeenCalledWith({
+        accountIndex: 770167,
+        eoa: QUOTE_FROM_MOCK,
+        toAccountIndex: LIGHTER_STEP_MOCK.toAccountIndex,
+        assetIndex: LIGHTER_STEP_MOCK.assetIndex,
+        fromRouteType: LIGHTER_STEP_MOCK.fromRouteType,
+        toRouteType: LIGHTER_STEP_MOCK.toRouteType,
+        amount: LIGHTER_STEP_MOCK.amount,
+        usdcFee: LIGHTER_STEP_MOCK.usdcFee,
+        memo: LIGHTER_STEP_MOCK.memo,
+      });
+    });
+
+    it('polls the status without a source hash', async () => {
+      getTransactionMock.mockReturnValue({
+        ...TRANSACTION_META_MOCK,
+        metamaskPay: { sourceHash: 'a'.repeat(80) as Hex },
+      });
+
+      await submitServerQuotes(buildLighterRequest());
+
+      expect(getServerStatusMock).toHaveBeenCalledWith(messenger, {
+        elapsedMs: expect.any(Number),
+        hash: undefined,
+        id: ORIGINAL_QUOTE_MOCK.id,
+        logs: undefined,
+        provider: 'relay',
+      });
+    });
+
+    it('throws with the Lighter error and does not poll status when the transfer fails', async () => {
+      mockTransferResult({ success: false, error: 'nonce too low' });
+
+      await expect(submitServerQuotes(buildLighterRequest())).rejects.toThrow(
+        'nonce too low',
+      );
+      expect(getServerStatusMock).not.toHaveBeenCalled();
+    });
+
+    it('throws a generic error when a failed transfer has no message', async () => {
+      mockTransferResult({ success: false });
+
+      await expect(submitServerQuotes(buildLighterRequest())).rejects.toThrow(
+        'Lighter transfer failed',
+      );
+    });
+
+    it('sends each transfer step in order', async () => {
+      const lighterRequest = buildLighterRequest();
+      const secondMemo = `0x${'cd'.repeat(32)}` as const;
+      lighterRequest.quotes[0].original.steps = [
+        LIGHTER_STEP_MOCK,
+        { ...LIGHTER_STEP_MOCK, memo: secondMemo },
+      ];
+
+      await submitServerQuotes(lighterRequest);
+
+      expect(lighterSubmitTransferMock).toHaveBeenCalledTimes(2);
+      expect(lighterSubmitTransferMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ memo: secondMemo }),
+      );
+    });
+
+    it('does not submit on-chain transactions for a Lighter-only quote', async () => {
+      await submitServerQuotes(buildLighterRequest());
+
+      expect(addTxMock).not.toHaveBeenCalled();
+      expect(addTxBatchMock).not.toHaveBeenCalled();
+      expect(submitServerIntentMock).not.toHaveBeenCalled();
+      expect(getServerStatusMock).toHaveBeenCalled();
     });
   });
 
@@ -2183,6 +2332,124 @@ describe('submitServerQuotes', () => {
       await submitServerQuotes(req);
 
       expect(addTxMock).toHaveBeenCalled();
+    });
+  });
+
+  describe('resume', () => {
+    const getTransactionMock = vi.mocked(getTransaction);
+
+    it('persists the server request for a single quote', async () => {
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay).toStrictEqual(
+        expect.objectContaining({
+          provider: ORIGINAL_QUOTE_MOCK.provider,
+          requestId: ORIGINAL_QUOTE_MOCK.id,
+        }),
+      );
+    });
+
+    it('persists the server request before submitting', async () => {
+      submitServerIntentMock.mockImplementation(async () => {
+        expect(currentTransaction.metamaskPay?.requestId).toBe(
+          ORIGINAL_QUOTE_MOCK.id,
+        );
+        return { success: true };
+      });
+
+      await submitServerQuotes(request);
+
+      expect(submitServerIntentMock).toHaveBeenCalled();
+    });
+
+    it('persists the ID returned by submit', async () => {
+      submitServerIntentMock.mockResolvedValue({
+        id: 'submitted-id-mock',
+        success: true,
+      });
+
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay).toStrictEqual(
+        expect.objectContaining({
+          provider: ORIGINAL_QUOTE_MOCK.provider,
+          requestId: 'submitted-id-mock',
+        }),
+      );
+    });
+
+    it('does not persist the ID returned by submit for multiple quotes', async () => {
+      request.quotes = [cloneDeep(QUOTE_MOCK), cloneDeep(QUOTE_MOCK)];
+
+      submitServerIntentMock.mockResolvedValue({
+        id: 'submitted-id-mock',
+        success: true,
+      });
+
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay?.requestId).toBeUndefined();
+    });
+
+    it('does not persist the server request for multiple quotes', async () => {
+      request.quotes = [cloneDeep(QUOTE_MOCK), cloneDeep(QUOTE_MOCK)];
+
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay?.provider).toBeUndefined();
+      expect(currentTransaction.metamaskPay?.requestId).toBeUndefined();
+    });
+
+    it('does not persist a second leg when the quote embedded the calls', async () => {
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay?.requiresSecondLeg).toBeUndefined();
+    });
+
+    it('persists the payment override', async () => {
+      const controllerStateMock: MockedFunction<
+        TransactionPayControllerGetStateAction['handler']
+      > = getControllerStateMock;
+      const paymentOverrideDataMock: MockedFunction<
+        TransactionPayControllerGetPaymentOverrideDataAction['handler']
+      > = getPaymentOverrideDataMock;
+
+      controllerStateMock.mockReturnValue({ transactionData: {} });
+      paymentOverrideDataMock.mockResolvedValue({ calls: [] });
+
+      request.quotes[0].request.paymentOverride = PaymentOverride.MoneyAccount;
+
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay?.paymentOverride).toBe(
+        PaymentOverride.MoneyAccount,
+      );
+    });
+
+    it('does not persist a payment override when there is none', async () => {
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay).not.toHaveProperty(
+        'paymentOverride',
+      );
+    });
+
+    it('measures elapsed time from the parent submitted time', async () => {
+      const dateNowMock = vi.spyOn(Date, 'now').mockReturnValue(5000);
+
+      getTransactionMock.mockReturnValue({
+        ...TRANSACTION_META_MOCK,
+        submittedTime: 1000,
+      });
+
+      await submitServerQuotes(request);
+
+      expect(getServerStatusMock).toHaveBeenCalledWith(
+        messenger,
+        expect.objectContaining({ elapsedMs: 4000 }),
+      );
+
+      dateNowMock.mockRestore();
     });
   });
 });

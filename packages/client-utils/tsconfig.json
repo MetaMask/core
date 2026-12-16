@@ -14,5 +14,5 @@
       "path": "../utils"
     }
   ],
-  "include": ["../../types", "./src", "./test"]
+  "include": ["../../types", "./scripts", "./src", "./test"]
 }
