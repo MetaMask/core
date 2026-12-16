@@ -4,6 +4,7 @@ import {
 } from '@metamask/json-rpc-engine';
 import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
+import type { Messenger } from '@metamask/messenger';
 import { createPermissionMiddleware } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
@@ -12,6 +13,7 @@ import {
   createFilterMiddleware,
   createSubscriptionManager,
 } from '../middleware/filters.js';
+import type { LegacyApiActions } from '../handlers/index.js';
 import { createLegacyApiMiddleware } from '../middleware/legacy-api.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
@@ -61,10 +63,12 @@ export function createEip1193Engine({
   // the permission check.
   engine.push(
     asLegacyMiddleware(
-      createLegacyApiMiddleware(messenger) as unknown as JsonRpcMiddleware<
-        JsonRpcRequest,
-        Json
-      >,
+      // TODO: Remove this cast. The handlers require actions from
+      // AccountTreeController, which is not yet part of the Wallet library, so
+      // the root messenger is not assignable to the expected messenger type.
+      createLegacyApiMiddleware(
+        messenger as unknown as Messenger<string, LegacyApiActions>,
+      ) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>,
     ),
   );
 
