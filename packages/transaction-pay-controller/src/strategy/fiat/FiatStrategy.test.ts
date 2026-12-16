@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionPayControllerMessenger } from '../../index.js';
 import type {
+  PayStrategyGetQuotesRequest,
   PayStrategyResumeRequest,
   TransactionPayQuote,
 } from '../../types.js';
@@ -16,6 +17,10 @@ import type { FiatQuote } from './types.js';
 vi.mock(import('./fiat-quotes.js'));
 vi.mock(import('./fiat-resume.js'));
 vi.mock(import('./fiat-submit.js'));
+vi.mock(import('../../utils/legacy-quotes-request.js'), () => ({
+  // Strategy tests drive the legacy request directly.
+  toLegacyQuotesRequest: (request: unknown): never => request as never,
+}));
 
 const QUOTE_MOCK = {
   estimatedDuration: 5,
@@ -55,7 +60,7 @@ describe('FiatStrategy', () => {
             },
           ],
           transaction: {} as TransactionMeta,
-        }),
+        } as unknown as PayStrategyGetQuotesRequest),
       ).toBe(true);
     });
 
@@ -80,7 +85,7 @@ describe('FiatStrategy', () => {
             },
           ],
           transaction: {} as TransactionMeta,
-        }),
+        } as unknown as PayStrategyGetQuotesRequest),
       ).toBe(false);
     });
   });
@@ -91,7 +96,7 @@ describe('FiatStrategy', () => {
         messenger: MESSENGER_MOCK,
         requests: [],
         transaction: {} as TransactionMeta,
-      };
+      } as unknown as PayStrategyGetQuotesRequest;
 
       const result = await new FiatStrategy().getQuotes(request);
 

@@ -14,6 +14,7 @@ import {
   getServerEnabledTransactionTypes,
   isServerEnabled,
 } from '../../utils/feature-flags.js';
+import { toLegacyQuotesRequest } from '../../utils/legacy-quotes-request.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
 import { isLighterSourceRequest } from './lighter.js';
@@ -38,8 +39,10 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       return false;
     }
 
+    const { requests } = toLegacyQuotesRequest(request);
+
     if (
-      !request.requests.every(
+      !requests.every(
         (quoteRequest) =>
           isEvmQuoteRequest(quoteRequest) ||
           isLighterSourceRequest(quoteRequest),
@@ -52,7 +55,7 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       enabledTransactionTypes: getServerEnabledTransactionTypes(
         request.messenger,
       ),
-      requests: request.requests,
+      requests,
       transaction: request.transaction,
     });
 
@@ -71,7 +74,7 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
   async getQuotes(
     request: PayStrategyGetQuotesRequest,
   ): Promise<TransactionPayQuote<ServerQuote>[]> {
-    return getServerQuotes(request);
+    return getServerQuotes(toLegacyQuotesRequest(request));
   }
 
   async getBatchTransactions(): Promise<[]> {

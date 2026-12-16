@@ -9,7 +9,7 @@ import {
 } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  PayStrategyGetQuotesRequest,
+  LegacyPayStrategyQuotesRequest,
   QuoteRequest,
   TransactionFiatPayment,
   TransactionPayRequiredToken,
@@ -55,7 +55,7 @@ type FiatQuotePipelineOptions = {
  * @returns A single combined fiat strategy quote, or an empty array when inputs/quotes are unavailable.
  */
 export async function getFiatQuotes(
-  request: PayStrategyGetQuotesRequest,
+  request: LegacyPayStrategyQuotesRequest,
 ): Promise<TransactionPayQuote<FiatQuote>[]> {
   const { messenger, transaction } = request;
 
@@ -101,7 +101,7 @@ export async function getFiatQuotes(
 }
 
 async function executeFiatQuotePipeline(
-  request: PayStrategyGetQuotesRequest,
+  request: LegacyPayStrategyQuotesRequest,
   options: FiatQuotePipelineOptions,
 ): Promise<TransactionPayQuote<FiatQuote>[]> {
   const {
@@ -234,7 +234,7 @@ function buildRelayRequestFromAmountFiat({
     address: Hex;
     chainId: Hex;
   };
-  messenger: PayStrategyGetQuotesRequest['messenger'];
+  messenger: LegacyPayStrategyQuotesRequest['messenger'];
   requiredToken: TransactionPayRequiredToken;
   walletAddress: Hex;
 }): QuoteRequest | undefined {

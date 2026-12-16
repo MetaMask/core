@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+- Return a quote error when more than one required token needs a quote, instead of quoting each token ([#11848](https://github.com/MetaMask/core/pull/11848))
 
 ## [35.1.1]
 

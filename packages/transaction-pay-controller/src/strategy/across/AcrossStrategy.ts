@@ -11,6 +11,7 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
+import { toLegacyQuotesRequest } from '../../utils/legacy-quotes-request.js';
 import {
   isPerpsDepositRequest,
   isPerpsDepositTransaction,
@@ -34,17 +35,17 @@ export class AcrossStrategy implements PayStrategy<AcrossQuote> {
       return false;
     }
 
-    if (!request.requests.every(isDirectEvmQuoteRequest)) {
+    const { requests } = toLegacyQuotesRequest(request);
+
+    if (!requests.every(isDirectEvmQuoteRequest)) {
       return false;
     }
 
-    if (
-      request.requests.some((singleRequest) => singleRequest.isTrueExactOutput)
-    ) {
+    if (requests.some((singleRequest) => singleRequest.isTrueExactOutput)) {
       return false;
     }
 
-    const actionableRequests = request.requests.filter(isAcrossQuoteRequest);
+    const actionableRequests = requests.filter(isAcrossQuoteRequest);
 
     if (actionableRequests.length === 0) {
       return false;
@@ -131,7 +132,7 @@ export class AcrossStrategy implements PayStrategy<AcrossQuote> {
   async getQuotes(
     request: PayStrategyGetQuotesRequest,
   ): Promise<TransactionPayQuote<AcrossQuote>[]> {
-    return getAcrossQuotes(request);
+    return getAcrossQuotes(toLegacyQuotesRequest(request));
   }
 
   async execute(

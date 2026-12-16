@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionPayControllerMessenger } from '../../index.js';
 import type {
+  LegacyPayStrategyQuotesRequest,
   PayStrategyGetQuotesRequest,
   QuoteRequest,
   TransactionPayQuote,
@@ -23,6 +24,10 @@ vi.mock(import('./server-quotes.js'));
 vi.mock(import('./server-resume.js'));
 vi.mock(import('./server-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
+vi.mock(import('../../utils/legacy-quotes-request.js'), () => ({
+  // Strategy tests drive the legacy request directly.
+  toLegacyQuotesRequest: (request: unknown): never => request as never,
+}));
 vi.mock(import('../../utils/max-quote.js'));
 
 const QUOTE_MOCK = {
@@ -44,7 +49,7 @@ const SUPPORTS_REQUEST_MOCK = {
   messenger: {} as TransactionPayControllerMessenger,
   requests: [QUOTE_REQUEST_MOCK],
   transaction: { type: TransactionType.perpsDeposit } as TransactionMeta,
-} as PayStrategyGetQuotesRequest;
+} as LegacyPayStrategyQuotesRequest & PayStrategyGetQuotesRequest;
 
 describe('ServerStrategy', () => {
   const getServerQuotesMock = vi.mocked(getServerQuotes);
@@ -93,7 +98,7 @@ describe('ServerStrategy', () => {
         new ServerStrategy().supports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(false);
     });
 
@@ -102,7 +107,7 @@ describe('ServerStrategy', () => {
         new ServerStrategy().supports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(true);
     });
 
@@ -114,7 +119,7 @@ describe('ServerStrategy', () => {
         new ServerStrategy().supports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(false);
     });
 
@@ -129,7 +134,7 @@ describe('ServerStrategy', () => {
               isMaxAmount: true,
             },
           ],
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(false);
     });
 
@@ -145,7 +150,7 @@ describe('ServerStrategy', () => {
               sourceAssetId: 'lighter:mainnet/perps:usdc',
             },
           ],
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(true);
     });
 
@@ -167,7 +172,7 @@ describe('ServerStrategy', () => {
             nestedTransactions: [{ type: TransactionType.perpsWithdraw }],
             type: TransactionType.batch,
           } as TransactionMeta,
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(true);
     });
 
@@ -184,7 +189,7 @@ describe('ServerStrategy', () => {
                 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
             },
           ],
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(false);
     });
   });
@@ -196,7 +201,7 @@ describe('ServerStrategy', () => {
         messenger: {} as TransactionPayControllerMessenger,
         requests: [],
         transaction: {} as TransactionMeta,
-      });
+      } as unknown as PayStrategyGetQuotesRequest);
 
       expect(await result).toStrictEqual([QUOTE_MOCK]);
     });
