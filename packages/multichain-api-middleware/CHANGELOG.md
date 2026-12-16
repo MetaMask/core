@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **BREAKING:** Clients constructing `createMethodMiddleware` with the `methodHandlers` from this package must now pass a `getMetricsOrigin` key in the hooks object; it may be `undefined` when no mapping is needed ([#PR](https://github.com/MetaMask/core/pull/PR))
+- **BREAKING:** Clients constructing `createMethodMiddleware` with the `methodHandlers` from this package must now pass a `getMetricsOrigin` key in the hooks object; it may be `undefined` when no mapping is needed ([#12222](https://github.com/MetaMask/core/pull/12222))
   - The middleware asserts that every hook name declared by a handler is present in the hooks object, and the `wallet_invokeMethod` handler now declares `getMetricsOrigin`.
-- Add an optional `getMetricsOrigin` hook (`(origin: string) => string`) to the `wallet_invokeMethod` handler, which maps the request origin to the origin reported on the `Dapp Transaction Failed` event ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Add an optional `getMetricsOrigin` hook (`(origin: string) => string`) to the `wallet_invokeMethod` handler, which maps the request origin to the origin reported on the `Dapp Transaction Failed` event ([#12222](https://github.com/MetaMask/core/pull/12222))
   - Clients use the hook to replace a raw request origin, such as a WalletConnect pairing topic, with an analytics-safe origin. When the hook is absent or returns `undefined`, the raw request origin is reported unchanged.
   - The hook is applied inside the event's best-effort tracking path, so a hook that throws is logged and cannot change the outcome of the RPC request.
 - Emit a `Dapp Transaction Failed` analytics event when the non-EVM branch of the `wallet_invokeMethod` handler fails a transaction method, either by throwing an error or by resolving with an SEP-43 `{ error }` envelope ([#12195](https://github.com/MetaMask/core/pull/12195))
