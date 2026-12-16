@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore: bump keyring-api to ^24.4.0 and keyring-internal-api to ^12.2.0 ([#12058](https://github.com/MetaMask/core/pull/12058))
+
 ### Added
 
 - Add XRPL swap and bridge submission using the Bridge API's `trade.txHex` payload and both asset IDs required by the Snap. Poll the Bridge API for settlement, including for same-chain swaps. ([#12026](https://github.com/MetaMask/core/pull/12026))
