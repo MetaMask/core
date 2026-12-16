@@ -70,7 +70,7 @@
     "@metamask/ramps-controller": "^32.0.0",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/sentinel-api-service": "^2.5.0",
-    "@metamask/transaction-controller": "^74.9.0",
+    "@metamask/transaction-controller": "^74.10.0",
     "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",
     "bn.js": "^5.2.5",

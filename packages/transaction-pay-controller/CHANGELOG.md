@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
 ### Fixed
 
 - Simulate Relay and server quotes with the EIP-7702 authorization signed by the transaction account, such as a Money Account, when it is not the account sending the quote ([#12180](https://github.com/MetaMask/core/pull/12180))

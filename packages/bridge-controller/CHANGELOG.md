@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
+## [85.0.0]
+
 ### Added
 
 - Add XRPL support for bridge token flows: `isXrplChainId`, `ChainId.XRPL`, native XRP metadata, CAIP/decimal formatting aligned with Bridge API (`xrpl:0`), XRPL in `isNonEvmChainId`, `ALLOWED_BRIDGE_CHAIN_IDS`, XRPL issued-token CAIP-19 formatting, and support for Bridge API `trade.txHex` payloads in quote validation and Snap fee estimation ([#12026](https://github.com/MetaMask/core/pull/12026))
@@ -2317,7 +2323,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@85.0.0...HEAD
+[85.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.1...@metamask/bridge-controller@85.0.0
 [84.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.0...@metamask/bridge-controller@84.0.1
 [84.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@83.4.0...@metamask/bridge-controller@84.0.0
 [83.4.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@83.3.0...@metamask/bridge-controller@83.4.0
