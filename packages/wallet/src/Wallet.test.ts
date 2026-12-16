@@ -237,6 +237,19 @@ describe('Wallet', () => {
         isRampsSyncingEnabled: false,
       }),
     );
+    const multichainAccountServiceMessenger = new Messenger<
+      'MultichainAccountService',
+      Extract<
+        DefaultActions,
+        { type: 'MultichainAccountService:getMultichainAccountWallets' }
+      >,
+      never,
+      typeof messenger
+    >({ namespace: 'MultichainAccountService', parent: messenger });
+    multichainAccountServiceMessenger.registerActionHandler(
+      'MultichainAccountService:getMultichainAccountWallets',
+      () => [],
+    );
     const wallet = new Wallet({
       messenger,
       instanceOptions: getInstanceOptions(),

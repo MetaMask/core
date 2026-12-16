@@ -39,6 +39,7 @@ export const accountTreeController: InitializationConfiguration<
         'MultichainAccountService:createMultichainAccountGroup',
         'MultichainAccountService:createMultichainAccountGroups',
         'MultichainAccountService:createMultichainAccountWallet',
+        'MultichainAccountService:getMultichainAccountWallets',
         'MultichainAccountService:removeMultichainAccountWallet',
         'KeyringController:verifyPassword',
         'KeyringController:removeAccount',
@@ -54,6 +55,7 @@ export const accountTreeController: InitializationConfiguration<
         'AccountsController:selectedAccountChange',
         'UserStorageController:stateChange',
         'MultichainAccountService:walletStatusChange',
+        'MultichainAccountService:groupStatusChange',
       ],
     });
     return messenger;
