@@ -11,6 +11,7 @@ import { flushPromises } from '../../../../tests/vitest/helpers.js';
 import {
   BackendWebSocketService,
   getCloseReason,
+  SubscriptionRefusedError,
   WebSocketState,
   WebSocketSubscription,
 } from './BackendWebSocketService.js';
@@ -1376,6 +1377,74 @@ describe('BackendWebSocketService', () => {
         // Should reject due to failed channels
         await expect(subscriptionPromise).rejects.toThrow(
           'Request failed: test-channel-error',
+        );
+      });
+    });
+
+    it('rejects with a SubscriptionRefusedError when the gateway answers without opening the channels', async () => {
+      await withService(async ({ service, getMockWebSocket }) => {
+        await service.connect();
+        const mockWs = getMockWebSocket();
+
+        const refused = service.subscribe({
+          channels: ['channel-a'],
+          channelType: 'test-channel.v1',
+          callback: vi.fn(),
+          requestId: 'refused',
+        });
+        mockWs.simulateMessage(
+          createResponseMessage('refused', {
+            subscriptionId: 'sub',
+            succeeded: [],
+            failed: ['channel-a'],
+          }),
+        );
+        const malformed = service.subscribe({
+          channels: ['channel-a'],
+          channelType: 'test-channel.v1',
+          callback: vi.fn(),
+          requestId: 'malformed',
+        });
+        mockWs.simulateMessage(
+          createResponseMessage('malformed', {
+            succeeded: ['channel-a'],
+            failed: [],
+          }),
+        );
+
+        const refusal = await refused.catch((error: unknown) => error);
+        expect(refusal).toBeInstanceOf(SubscriptionRefusedError);
+        expect(refusal).toMatchObject({ failed: ['channel-a'] });
+        expect(String(refusal)).toBe('Error: Request failed: channel-a');
+        await expect(malformed).rejects.toBeInstanceOf(
+          SubscriptionRefusedError,
+        );
+      });
+    });
+
+    it('does not reject with a SubscriptionRefusedError when the request does not complete', async () => {
+      await withService(async ({ service, getMockWebSocket }) => {
+        const notConnected = await service
+          .subscribe({
+            channels: ['channel-a'],
+            channelType: 'test-channel.v1',
+            callback: vi.fn(),
+          })
+          .catch((error: unknown) => error);
+
+        await service.connect();
+        const mockWs = getMockWebSocket();
+        const interrupted = service.subscribe({
+          channels: ['channel-a'],
+          channelType: 'test-channel.v1',
+          callback: vi.fn(),
+        });
+        mockWs.simulateClose(1006, 'Abnormal closure');
+
+        expect(notConnected).toBeInstanceOf(Error);
+        expect(notConnected).not.toBeInstanceOf(SubscriptionRefusedError);
+        await expect(interrupted).rejects.not.toBeInstanceOf(
+          SubscriptionRefusedError,
         );
       });
     });
@@ -2798,6 +2867,1282 @@ describe('BackendWebSocketService', () => {
         expect(service.getConnectionInfo().state).toBe(
           WebSocketState.DISCONNECTED,
         );
+      });
+    });
+  });
+
+  // =====================================================
+  // SHARED SUBSCRIPTION REGISTRY TESTS
+  // =====================================================
+  describe('shared subscription registry', () => {
+    const CHANNEL = 'shared.v1.channel-a';
+    const OTHER_CHANNEL = 'shared.v1.channel-b';
+    const CHANNEL_TYPE = 'shared.v1';
+    const GRACE_PERIOD_MS = 3000;
+
+    type SentFrame = {
+      event: string;
+      data: { requestId: string; channels?: string[]; subscription?: string };
+    };
+
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 3; i++) {
+        await flushPromises();
+      }
+    };
+
+    const advance = async (ms: number): Promise<void> => {
+      vi.advanceTimersByTime(ms);
+      await flush();
+    };
+
+    const getSentFrames = (mockWs: MockWebSocket, event: string): SentFrame[] =>
+      mockWs.send.mock.calls
+        .map(([raw]) => JSON.parse(raw) as SentFrame)
+        .filter((frame) => frame.event === event);
+
+    const getSentChannels = (mockWs: MockWebSocket, event: string): string[] =>
+      getSentFrames(mockWs, event).flatMap(
+        (frame) => frame.data.channels ?? [],
+      );
+
+    const answerLastFrame = async (
+      mockWs: MockWebSocket,
+      event: string,
+      data: Record<string, unknown>,
+    ): Promise<void> => {
+      await flush();
+      const frame = getSentFrames(mockWs, event).at(-1);
+      if (!frame) {
+        throw new Error(`No ${event} frame was sent`);
+      }
+      mockWs.simulateMessage(createResponseMessage(frame.data.requestId, data));
+      await flush();
+    };
+
+    const acceptSubscribe = async (
+      mockWs: MockWebSocket,
+      channel: string,
+    ): Promise<void> =>
+      await answerLastFrame(mockWs, 'subscribe', {
+        subscriptionId: `sub-${channel}`,
+        succeeded: [channel],
+        failed: [],
+      });
+
+    const refuseSubscribe = async (
+      mockWs: MockWebSocket,
+      channel: string,
+    ): Promise<void> =>
+      await answerLastFrame(mockWs, 'subscribe', {
+        subscriptionId: `sub-${channel}`,
+        succeeded: [],
+        failed: [channel],
+      });
+
+    const buildNotification = (
+      channel: string,
+      subscriptionId?: string,
+    ): ServerNotificationMessage => ({
+      event: 'notification',
+      channel,
+      ...(subscriptionId === undefined ? {} : { subscriptionId }),
+      data: { value: 1 },
+      timestamp: Date.now(),
+    });
+
+    /**
+     * Drop the socket unexpectedly and wait for the service to reconnect.
+     *
+     * @param mockWs - The socket to drop.
+     * @param getMockWebSocket - Returns the most recent socket.
+     * @returns The socket the service reconnected with.
+     */
+    const dropAndReconnect = async (
+      mockWs: MockWebSocket,
+      getMockWebSocket: () => MockWebSocket,
+    ): Promise<MockWebSocket> => {
+      mockWs.simulateClose(1006, 'Abnormal closure');
+      await flush();
+      await advance(200);
+      const reconnected = getMockWebSocket();
+      expect(reconnected).not.toBe(mockWs);
+      return reconnected;
+    };
+
+    describe('subscribeShared', () => {
+      it('opens one server subscription for two holders of the same channel', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const firstCallback = vi.fn();
+          const secondCallback = vi.fn();
+
+          const first = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: firstCallback,
+          });
+          const second = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: secondCallback,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          await first.ready;
+          await second.ready;
+
+          expect(first.channel).toBe(CHANNEL);
+          expect(getSentFrames(mockWs, 'subscribe')).toStrictEqual([
+            {
+              event: 'subscribe',
+              data: { channels: [CHANNEL], requestId: expect.any(String) },
+            },
+          ]);
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+
+          const notification = buildNotification(CHANNEL, `sub-${CHANNEL}`);
+          mockWs.simulateMessage(notification);
+
+          expect(firstCallback).toHaveBeenCalledTimes(1);
+          expect(firstCallback).toHaveBeenCalledWith(notification);
+          expect(secondCallback).toHaveBeenCalledTimes(1);
+          expect(secondCallback).toHaveBeenCalledWith(notification);
+        });
+      });
+
+      it('unsubscribes on the server only after the last holder releases the channel and the grace period passes', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const firstCallback = vi.fn();
+          const secondCallback = vi.fn();
+          const first = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: firstCallback,
+          });
+          const second = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: secondCallback,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          await first.unsubscribe();
+          await advance(GRACE_PERIOD_MS);
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(firstCallback).not.toHaveBeenCalled();
+          expect(secondCallback).toHaveBeenCalledTimes(1);
+
+          await second.unsubscribe();
+          await advance(GRACE_PERIOD_MS - 1);
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+
+          await advance(1);
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toStrictEqual([
+            {
+              event: 'unsubscribe',
+              data: {
+                subscription: `sub-${CHANNEL}`,
+                channels: [CHANNEL],
+                requestId: expect.any(String),
+              },
+            },
+          ]);
+
+          await answerLastFrame(mockWs, 'unsubscribe', { failed: [] });
+
+          expect(service.channelHasSubscription(CHANNEL)).toBe(false);
+        });
+      });
+
+      it('releases a holder only once when unsubscribe is called twice', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const first = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          const second = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          await first.unsubscribe();
+          await first.unsubscribe();
+          await advance(GRACE_PERIOD_MS);
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+
+          await second.unsubscribe();
+          await advance(GRACE_PERIOD_MS);
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(1);
+        });
+      });
+
+      it('reuses the server subscription when a holder arrives during the grace period', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const first = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          await first.unsubscribe();
+          await advance(GRACE_PERIOD_MS - 1);
+
+          const secondCallback = vi.fn();
+          const second = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: secondCallback,
+          });
+          await second.ready;
+          await advance(GRACE_PERIOD_MS);
+
+          expect(getSentFrames(mockWs, 'subscribe')).toHaveLength(1);
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(secondCallback).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it("keeps another channel's grace period when a new channel is opened", async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const first = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          await first.unsubscribe();
+
+          const other = service.subscribeShared({
+            channel: OTHER_CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, OTHER_CHANNEL);
+          await other.ready;
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+        });
+      });
+
+      it('rejects ready and drops the hold when the gateway refuses the channel', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const callback = vi.fn();
+
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+          await refuseSubscribe(mockWs, CHANNEL);
+
+          await expect(hold.ready).rejects.toThrow(
+            `Request failed: ${CHANNEL}`,
+          );
+          await expect(hold.ready).rejects.toBeInstanceOf(
+            SubscriptionRefusedError,
+          );
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+          await hold.unsubscribe();
+          await advance(GRACE_PERIOD_MS);
+
+          expect(callback).not.toHaveBeenCalled();
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+        });
+      });
+
+      it('does not retry a refused channel after a reconnect', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await refuseSubscribe(mockWs, CHANNEL);
+          await expect(hold.ready).rejects.toThrow('Request failed');
+
+          const reconnected = await dropAndReconnect(mockWs, getMockWebSocket);
+
+          expect(reconnected.send).not.toHaveBeenCalled();
+        });
+      });
+
+      it('lets a second holder open the channel after the first attempt failed', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const failed = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          const callback = vi.fn();
+          const succeeded = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+
+          await refuseSubscribe(mockWs, CHANNEL);
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          await expect(failed.ready).rejects.toThrow('Request failed');
+          await succeeded.ready;
+
+          await failed.unsubscribe();
+          await advance(GRACE_PERIOD_MS);
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+          expect(callback).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('is available as a messenger action', async () => {
+        await withService(
+          async ({ service, rootMessenger, getMockWebSocket }) => {
+            await service.connect();
+            const mockWs = getMockWebSocket();
+            const callback = vi.fn();
+
+            const hold = rootMessenger.call(
+              'BackendWebSocketService:subscribeShared',
+              { channel: CHANNEL, channelType: CHANNEL_TYPE, callback },
+            );
+            await acceptSubscribe(mockWs, CHANNEL);
+            await hold.ready;
+            mockWs.simulateMessage(buildNotification(CHANNEL));
+
+            expect(callback).toHaveBeenCalledTimes(1);
+          },
+        );
+      });
+    });
+
+    describe('late subscribe guard', () => {
+      it('unsubscribes a channel whose subscribe completes after its last holder released it', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const callback = vi.fn();
+
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+          await flush();
+          const released = hold.unsubscribe();
+          await acceptSubscribe(mockWs, CHANNEL);
+          await released;
+
+          await expect(hold.ready).rejects.toThrow(
+            `Hold on ${CHANNEL} was released before the channel opened`,
+          );
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(callback).not.toHaveBeenCalled();
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+
+          await advance(GRACE_PERIOD_MS);
+
+          expect(getSentChannels(mockWs, 'unsubscribe')).toStrictEqual([
+            CHANNEL,
+          ]);
+
+          await answerLastFrame(mockWs, 'unsubscribe', { failed: [] });
+
+          expect(service.channelHasSubscription(CHANNEL)).toBe(false);
+        });
+      });
+
+      it('keeps the channel when another holder still wants it after an early release', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const callback = vi.fn();
+
+          const early = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          const kept = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+          await flush();
+          const released = early.unsubscribe();
+          await acceptSubscribe(mockWs, CHANNEL);
+          await released;
+          await kept.ready;
+          await advance(GRACE_PERIOD_MS);
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(callback).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('does not resubscribe a channel that was released while the socket was down', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          mockWs.simulateClose(1006, 'Abnormal closure');
+          await flush();
+          await hold.unsubscribe();
+          await advance(200);
+          const reconnected = getMockWebSocket();
+          await advance(GRACE_PERIOD_MS);
+
+          expect(reconnected).not.toBe(mockWs);
+          expect(reconnected.send).not.toHaveBeenCalled();
+        });
+      });
+    });
+
+    describe('deferred holds', () => {
+      /**
+       * Track whether a promise has settled, without waiting for it.
+       *
+       * @param promise - The promise to watch.
+       * @returns An object whose `state` follows the promise.
+       */
+      const watch = (
+        promise: Promise<void>,
+      ): { state: 'pending' | 'resolved' | 'rejected' } => {
+        const watched: { state: 'pending' | 'resolved' | 'rejected' } = {
+          state: 'pending',
+        };
+        const follow = async (): Promise<void> => {
+          try {
+            await promise;
+            watched.state = 'resolved';
+          } catch {
+            watched.state = 'rejected';
+          }
+        };
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
+        follow();
+        return watched;
+      };
+
+      it('keeps a hold taken while the socket cannot connect and opens it on the next connect', async () => {
+        await withService(async ({ service, mocks, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          mocks.getBearerToken.mockRejectedValueOnce(
+            new Error('Wallet is locked'),
+          );
+          const callback = vi.fn();
+
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+          const ready = watch(hold.ready);
+          await flush();
+
+          expect(service.getConnectionInfo().state).toBe(
+            WebSocketState.DISCONNECTED,
+          );
+          expect(ready.state).toBe('pending');
+
+          await advance(200);
+          const mockWs = getMockWebSocket();
+
+          expect(getSentFrames(mockWs, 'subscribe')).toStrictEqual([
+            {
+              event: 'subscribe',
+              data: { channels: [CHANNEL], requestId: expect.any(String) },
+            },
+          ]);
+          expect(ready.state).toBe('pending');
+
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          expect(ready.state).toBe('resolved');
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(callback).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('opens a deferred hold when the wallet is unlocked', async () => {
+        await withService(
+          async ({ service, mocks, rootMessenger, getMockWebSocket }) => {
+            mocks.getBearerToken.mockRejectedValueOnce(
+              new Error('Wallet is locked'),
+            );
+            const hold = service.subscribeShared({
+              channel: CHANNEL,
+              channelType: CHANNEL_TYPE,
+              callback: vi.fn(),
+            });
+            await flush();
+            // Cancel the reconnect the failed attempt scheduled, as a lock does.
+            service.disconnect();
+
+            rootMessenger.publish('KeyringController:unlock');
+            await flush();
+            const mockWs = getMockWebSocket();
+            await acceptSubscribe(mockWs, CHANNEL);
+
+            expect(getSentChannels(mockWs, 'subscribe')).toStrictEqual([
+              CHANNEL,
+            ]);
+            expect(await hold.ready).toBeUndefined();
+          },
+        );
+      });
+
+      it('opens a hold after a reconnect when its subscribe was interrupted by a disconnect', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const callback = vi.fn();
+
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+          const ready = watch(hold.ready);
+          await flush();
+
+          expect(getSentChannels(mockWs, 'subscribe')).toStrictEqual([CHANNEL]);
+
+          const reconnected = await dropAndReconnect(mockWs, getMockWebSocket);
+
+          expect(ready.state).toBe('pending');
+          expect(getSentChannels(reconnected, 'subscribe')).toStrictEqual([
+            CHANNEL,
+          ]);
+
+          await acceptSubscribe(reconnected, CHANNEL);
+
+          expect(ready.state).toBe('resolved');
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+
+          reconnected.simulateMessage(buildNotification(CHANNEL));
+
+          expect(callback).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it("opens a hold whose subscribe was in flight when another consumer's failure forced a reconnection", async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          const ready = watch(hold.ready);
+          await flush();
+
+          await service.forceReconnection();
+          await flush();
+
+          expect(ready.state).toBe('pending');
+
+          await advance(200);
+          const reconnected = getMockWebSocket();
+          await acceptSubscribe(reconnected, CHANNEL);
+
+          expect(reconnected).not.toBe(mockWs);
+          expect(getSentChannels(reconnected, 'subscribe')).toStrictEqual([
+            CHANNEL,
+          ]);
+          expect(ready.state).toBe('resolved');
+        });
+      });
+
+      it('resolves ready for every holder that joined a deferred channel once it opens', async () => {
+        await withService(async ({ service, mocks, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          mocks.getBearerToken.mockRejectedValueOnce(
+            new Error('Wallet is locked'),
+          );
+          const first = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          const second = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          const firstReady = watch(first.ready);
+          const secondReady = watch(second.ready);
+          await flush();
+
+          expect(firstReady.state).toBe('pending');
+          expect(secondReady.state).toBe('pending');
+
+          await advance(200);
+          const mockWs = getMockWebSocket();
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          expect(getSentFrames(mockWs, 'subscribe')).toHaveLength(1);
+          expect(firstReady.state).toBe('resolved');
+          expect(secondReady.state).toBe('resolved');
+        });
+      });
+
+      it('does not open a deferred hold that was released before the reconnect', async () => {
+        await withService(async ({ service, mocks, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          mocks.getBearerToken.mockRejectedValueOnce(
+            new Error('Wallet is locked'),
+          );
+          const callback = vi.fn();
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+          await flush();
+
+          await hold.unsubscribe();
+
+          await expect(hold.ready).rejects.toThrow(
+            `Hold on ${CHANNEL} was released before the channel opened`,
+          );
+
+          await advance(200);
+          const mockWs = getMockWebSocket();
+
+          expect(service.getConnectionInfo().state).toBe(
+            WebSocketState.CONNECTED,
+          );
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+          await advance(GRACE_PERIOD_MS);
+
+          expect(mockWs.send).not.toHaveBeenCalled();
+          expect(callback).not.toHaveBeenCalled();
+        });
+      });
+
+      it('does not open a hold released after its subscribe was interrupted by a disconnect', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await flush();
+          mockWs.simulateClose(1006, 'Abnormal closure');
+          await flush();
+
+          await hold.unsubscribe();
+          await advance(200);
+          const reconnected = getMockWebSocket();
+          await advance(GRACE_PERIOD_MS);
+
+          expect(reconnected).not.toBe(mockWs);
+          expect(reconnected.send).not.toHaveBeenCalled();
+        });
+      });
+
+      it('keeps the other holder when one of two deferred holders releases before the reconnect', async () => {
+        await withService(async ({ service, mocks, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          mocks.getBearerToken.mockRejectedValueOnce(
+            new Error('Wallet is locked'),
+          );
+          const released = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          const kept = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await flush();
+          await released.unsubscribe();
+
+          await advance(200);
+          const mockWs = getMockWebSocket();
+          await acceptSubscribe(mockWs, CHANNEL);
+          await advance(GRACE_PERIOD_MS);
+
+          expect(await kept.ready).toBeUndefined();
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+        });
+      });
+
+      it('drops a deferred hold the gateway refuses on the next connect, and does not try it again', async () => {
+        await withService(async ({ service, mocks, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          mocks.getBearerToken.mockRejectedValueOnce(
+            new Error('Wallet is locked'),
+          );
+          const callback = vi.fn();
+          const onError = vi.fn();
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+            onError,
+          });
+          await flush();
+          await advance(200);
+          const mockWs = getMockWebSocket();
+
+          await refuseSubscribe(mockWs, CHANNEL);
+
+          await expect(hold.ready).rejects.toThrow(
+            `Request failed: ${CHANNEL}`,
+          );
+          await expect(hold.ready).rejects.toBeInstanceOf(
+            SubscriptionRefusedError,
+          );
+          expect(onError).not.toHaveBeenCalled();
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+          await hold.unsubscribe();
+          await advance(GRACE_PERIOD_MS);
+          const reconnected = await dropAndReconnect(mockWs, getMockWebSocket);
+
+          expect(callback).not.toHaveBeenCalled();
+          expect(getSentFrames(mockWs, 'subscribe')).toHaveLength(1);
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+          expect(reconnected.send).not.toHaveBeenCalled();
+        });
+      });
+
+      it('on a refusal after a reconnect, keeps the holder that was open and drops the one that never was', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const establishedOnError = vi.fn();
+          const established = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+            onError: establishedOnError,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          await established.ready;
+
+          mockWs.simulateClose(1006, 'Abnormal closure');
+          await flush();
+          const lateOnError = vi.fn();
+          const late = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+            onError: lateOnError,
+          });
+          await advance(200);
+          const second = getMockWebSocket();
+          await refuseSubscribe(second, CHANNEL);
+
+          await expect(late.ready).rejects.toBeInstanceOf(
+            SubscriptionRefusedError,
+          );
+          expect(lateOnError).not.toHaveBeenCalled();
+          expect(establishedOnError).toHaveBeenCalledTimes(1);
+          expect(establishedOnError).toHaveBeenCalledWith(
+            `Error: Request failed: ${CHANNEL}`,
+          );
+
+          const third = await dropAndReconnect(second, getMockWebSocket);
+          await acceptSubscribe(third, CHANNEL);
+          await advance(GRACE_PERIOD_MS);
+
+          expect(getSentChannels(third, 'subscribe')).toStrictEqual([CHANNEL]);
+          expect(getSentFrames(third, 'unsubscribe')).toHaveLength(0);
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+        });
+      });
+
+      it('does not report a restore that was interrupted by another disconnect, and retries it', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const onError = vi.fn();
+          service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+            onError,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          const second = await dropAndReconnect(mockWs, getMockWebSocket);
+
+          expect(getSentChannels(second, 'subscribe')).toStrictEqual([CHANNEL]);
+
+          const third = await dropAndReconnect(second, getMockWebSocket);
+          await acceptSubscribe(third, CHANNEL);
+
+          expect(onError).not.toHaveBeenCalled();
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+        });
+      });
+
+      it('rejects a pending ready when the service is destroyed', async () => {
+        await withService(async ({ service, mocks }) => {
+          mocks.getBearerToken.mockRejectedValueOnce(
+            new Error('Wallet is locked'),
+          );
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await flush();
+
+          service.destroy();
+
+          await expect(hold.ready).rejects.toThrow(
+            'BackendWebSocketService was destroyed',
+          );
+        });
+      });
+    });
+
+    describe('reconnect', () => {
+      it('resubscribes every channel that still has a holder after an unexpected disconnect', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const firstCallback = vi.fn();
+          const secondCallback = vi.fn();
+          service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: firstCallback,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          service.subscribeShared({
+            channel: OTHER_CHANNEL,
+            channelType: 'other.v1',
+            callback: secondCallback,
+          });
+          await acceptSubscribe(mockWs, OTHER_CHANNEL);
+
+          const reconnected = await dropAndReconnect(mockWs, getMockWebSocket);
+          await acceptSubscribe(reconnected, CHANNEL);
+          await acceptSubscribe(reconnected, OTHER_CHANNEL);
+
+          expect(getSentChannels(reconnected, 'subscribe')).toStrictEqual([
+            CHANNEL,
+            OTHER_CHANNEL,
+          ]);
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+          expect(service.channelHasSubscription(OTHER_CHANNEL)).toBe(true);
+
+          reconnected.simulateMessage(
+            buildNotification(CHANNEL, `sub-${CHANNEL}`),
+          );
+          reconnected.simulateMessage(
+            buildNotification(OTHER_CHANNEL, `sub-${OTHER_CHANNEL}`),
+          );
+
+          expect(firstCallback).toHaveBeenCalledTimes(1);
+          expect(secondCallback).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('resubscribes after a deliberate disconnect once the service connects again', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          service.disconnect();
+          await flush();
+          await service.connect();
+          const reconnected = getMockWebSocket();
+          await flush();
+
+          expect(getSentChannels(reconnected, 'subscribe')).toStrictEqual([
+            CHANNEL,
+          ]);
+        });
+      });
+
+      it('reports a channel that could not be restored and tries it again on the next reconnect', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const onError = vi.fn();
+          service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+            onError,
+          });
+          service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+
+          const second = await dropAndReconnect(mockWs, getMockWebSocket);
+          await refuseSubscribe(second, CHANNEL);
+
+          expect(onError).toHaveBeenCalledTimes(1);
+          expect(onError).toHaveBeenCalledWith(
+            `Error: Request failed: ${CHANNEL}`,
+          );
+
+          const third = await dropAndReconnect(second, getMockWebSocket);
+          await acceptSubscribe(third, CHANNEL);
+
+          expect(getSentChannels(third, 'subscribe')).toStrictEqual([CHANNEL]);
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+          expect(onError).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    describe('forceReconnection', () => {
+      it("restores every consumer's held channels after forceReconnection", async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const firstCallback = vi.fn();
+          const secondCallback = vi.fn();
+          service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: firstCallback,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          service.subscribeShared({
+            channel: OTHER_CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: secondCallback,
+          });
+          await acceptSubscribe(mockWs, OTHER_CHANNEL);
+
+          await service.forceReconnection();
+          await flush();
+
+          expect(service.channelHasSubscription(CHANNEL)).toBe(false);
+          expect(service.channelHasSubscription(OTHER_CHANNEL)).toBe(false);
+
+          await advance(200);
+          const reconnected = getMockWebSocket();
+          await acceptSubscribe(reconnected, CHANNEL);
+          await acceptSubscribe(reconnected, OTHER_CHANNEL);
+
+          expect(reconnected).not.toBe(mockWs);
+          expect(service.channelHasSubscription(CHANNEL)).toBe(true);
+          expect(service.channelHasSubscription(OTHER_CHANNEL)).toBe(true);
+
+          reconnected.simulateMessage(buildNotification(CHANNEL));
+          reconnected.simulateMessage(buildNotification(OTHER_CHANNEL));
+
+          expect(firstCallback).toHaveBeenCalledTimes(1);
+          expect(secondCallback).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it("forces a reconnection when unsubscribe retries run out and restores the other holders' channels", async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          vi.spyOn(Math, 'random').mockReturnValue(0);
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const released = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: vi.fn(),
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          const keptCallback = vi.fn();
+          service.subscribeShared({
+            channel: OTHER_CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: keptCallback,
+          });
+          await acceptSubscribe(mockWs, OTHER_CHANNEL);
+
+          await released.unsubscribe();
+          await advance(GRACE_PERIOD_MS);
+          for (const retryDelay of [1000, 2000, 4000]) {
+            await answerLastFrame(mockWs, 'unsubscribe', { failed: [CHANNEL] });
+            await advance(retryDelay);
+          }
+
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(4);
+          expect(mockWs.close).not.toHaveBeenCalled();
+
+          await answerLastFrame(mockWs, 'unsubscribe', { failed: [CHANNEL] });
+
+          expect(mockWs.close).toHaveBeenCalledWith(
+            4998,
+            'Internal: Force reconnect',
+          );
+
+          await advance(200);
+          const reconnected = getMockWebSocket();
+          await acceptSubscribe(reconnected, OTHER_CHANNEL);
+
+          expect(reconnected).not.toBe(mockWs);
+          expect(getSentChannels(reconnected, 'subscribe')).toStrictEqual([
+            OTHER_CHANNEL,
+          ]);
+
+          reconnected.simulateMessage(buildNotification(OTHER_CHANNEL));
+
+          expect(keptCallback).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    describe('addChannelListener', () => {
+      it('calls every listener of a channel that has no server subscription', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const firstListener = vi.fn();
+          const secondListener = vi.fn();
+          service.addChannelListener({
+            channelName: 'batches.v1',
+            callback: firstListener,
+          });
+          service.addChannelListener({
+            channelName: 'batches.v1',
+            callback: secondListener,
+          });
+
+          const notification = buildNotification('batches.v1');
+          mockWs.simulateMessage(notification);
+          mockWs.simulateMessage(buildNotification('other.v1'));
+
+          expect(mockWs.send).not.toHaveBeenCalled();
+          expect(firstListener).toHaveBeenCalledTimes(1);
+          expect(firstListener).toHaveBeenCalledWith(notification);
+          expect(secondListener).toHaveBeenCalledTimes(1);
+          expect(secondListener).toHaveBeenCalledWith(notification);
+        });
+      });
+
+      it('delivers a batch that arrives on a top level channel under a per-asset subscription', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const assetCallback = vi.fn();
+          const batchListener = vi.fn();
+          service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback: assetCallback,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          service.addChannelListener({
+            channelName: CHANNEL_TYPE,
+            callback: batchListener,
+          });
+
+          const batch = buildNotification(CHANNEL_TYPE, `sub-${CHANNEL}`);
+          mockWs.simulateMessage(batch);
+
+          expect(batchListener).toHaveBeenCalledTimes(1);
+          expect(batchListener).toHaveBeenCalledWith(batch);
+          expect(assetCallback).not.toHaveBeenCalled();
+        });
+      });
+
+      it('calls listeners alongside a subscribe callback and an addChannelCallback callback', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const subscribeCallback = vi.fn();
+          const channelCallback = vi.fn();
+          const listener = vi.fn();
+          await createSubscription(service, mockWs, {
+            channels: [CHANNEL],
+            callback: subscribeCallback,
+            requestId: 'legacy-subscribe',
+            subscriptionId: 'legacy-sub',
+          });
+          service.addChannelCallback({
+            channelName: CHANNEL,
+            callback: channelCallback,
+          });
+          service.addChannelListener({
+            channelName: CHANNEL,
+            callback: listener,
+          });
+
+          mockWs.simulateMessage(buildNotification(CHANNEL, 'legacy-sub'));
+
+          expect(subscribeCallback).toHaveBeenCalledTimes(1);
+          expect(channelCallback).not.toHaveBeenCalled();
+          expect(listener).toHaveBeenCalledTimes(1);
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(subscribeCallback).toHaveBeenCalledTimes(1);
+          expect(channelCallback).toHaveBeenCalledTimes(1);
+          expect(listener).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('keeps calling the other listeners when one throws', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const listener = vi.fn();
+          service.addChannelListener({
+            channelName: CHANNEL,
+            callback: () => {
+              throw new Error('listener failed');
+            },
+          });
+          service.addChannelListener({
+            channelName: CHANNEL,
+            callback: listener,
+          });
+
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(listener).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('stops calling a listener once it is removed, and removing it again is a no-op', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const removedListener = vi.fn();
+          const keptListener = vi.fn();
+          const removeFirst = service.addChannelListener({
+            channelName: CHANNEL,
+            callback: removedListener,
+          });
+          const removeSecond = service.addChannelListener({
+            channelName: CHANNEL,
+            callback: keptListener,
+          });
+
+          removeFirst();
+          removeFirst();
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(removedListener).not.toHaveBeenCalled();
+          expect(keptListener).toHaveBeenCalledTimes(1);
+
+          removeSecond();
+          removeSecond();
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+
+          expect(keptListener).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('is available as a messenger action', async () => {
+        await withService(
+          async ({ service, rootMessenger, getMockWebSocket }) => {
+            await service.connect();
+            const mockWs = getMockWebSocket();
+            const listener = vi.fn();
+
+            const remove = rootMessenger.call(
+              'BackendWebSocketService:addChannelListener',
+              { channelName: CHANNEL, callback: listener },
+            );
+            mockWs.simulateMessage(buildNotification(CHANNEL));
+            remove();
+            mockWs.simulateMessage(buildNotification(CHANNEL));
+
+            expect(listener).toHaveBeenCalledTimes(1);
+          },
+        );
+      });
+    });
+
+    describe('destroy', () => {
+      it('drops listeners and pending grace-period unsubscribes', async () => {
+        await withService(async ({ service, getMockWebSocket }) => {
+          await service.connect();
+          const mockWs = getMockWebSocket();
+          const callback = vi.fn();
+          const hold = service.subscribeShared({
+            channel: CHANNEL,
+            channelType: CHANNEL_TYPE,
+            callback,
+          });
+          await acceptSubscribe(mockWs, CHANNEL);
+          const kept = vi.fn();
+          service.addChannelListener({ channelName: CHANNEL, callback: kept });
+          await hold.unsubscribe();
+
+          service.destroy();
+          mockWs.simulateMessage(buildNotification(CHANNEL));
+          await advance(GRACE_PERIOD_MS);
+
+          expect(kept).not.toHaveBeenCalled();
+          expect(getSentFrames(mockWs, 'unsubscribe')).toHaveLength(0);
+        });
       });
     });
   });

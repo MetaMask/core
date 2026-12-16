@@ -45,6 +45,9 @@ export type BackendWebSocketServiceDisconnectAction = {
  * - Disconnects cleanly to trigger subscription cleanup
  * - Schedules reconnection with exponential backoff to prevent rapid loops
  * - All subscriptions will be cleaned up automatically on disconnect
+ * - Channels held through `subscribeShared` are opened again for every
+ * holder once the socket reconnects. Subscriptions created with `subscribe`
+ * are not restored; their owners resubscribe on `connectionStateChanged`
  *
  * Use cases:
  * - Recovering from subscription/unsubscription issues
@@ -205,6 +208,83 @@ export type BackendWebSocketServiceGetChannelCallbacksAction = {
 };
 
 /**
+ * Register a callback for a channel in the shared subscription registry,
+ * without creating a server subscription.
+ *
+ * Unlike `addChannelCallback`, any number of consumers can listen to the
+ * same channel, and each gets every notification whose `channel` matches,
+ * whether or not the notification also belongs to a subscription. Use it for
+ * channels the gateway delivers on without a subscription of their own, such
+ * as `system-notifications.v1.<domain>` or a top level channel that carries
+ * batches for per-asset subscriptions (for example `market-stats.v1`).
+ *
+ * @param options - Listener configuration
+ * @param options.channelName - Channel name to match exactly
+ * @param options.callback - Function to call for each matching notification
+ * @returns A function that removes this listener. Calling it more than once
+ * is a no-op.
+ */
+export type BackendWebSocketServiceAddChannelListenerAction = {
+  type: `BackendWebSocketService:addChannelListener`;
+  handler: BackendWebSocketService['addChannelListener'];
+};
+
+/**
+ * Hold a channel through the shared subscription registry.
+ *
+ * Use this instead of `subscribe` when several consumers may want the same
+ * channel, or when the subscription should survive a reconnect:
+ * - The first holder opens the channel on the server. Later holders of the
+ * same channel reuse that server subscription.
+ * - Every holder has its own callback, called for each notification whose
+ * `channel` equals the held channel. A domain that delivers batches on a
+ * top level channel needs `addChannelListener` for that channel as well.
+ * - The channel is closed on the server only after the last holder releases
+ * it and a grace period passes. A holder that arrives during the grace
+ * period reuses the open subscription.
+ * - After a reconnect, including one caused by `forceReconnection`, every
+ * channel that still has a holder is opened again.
+ * - A hold stays wanted until it is released, even when the channel could
+ * not be opened yet: the socket was not connected (wallet locked, signed
+ * out, connecting), or the subscribe was interrupted by a disconnect or a
+ * forced reconnection. Such a hold is deferred and the channel is opened on
+ * the next connect.
+ * - A hold can be released before `ready` settles. The release then waits
+ * for the subscribe in flight, so the channel is closed on the server and
+ * not left open with no holder. A deferred hold that is released is not
+ * opened on the next connect.
+ *
+ * A gateway refusal is different from a deferral and is never retried in a
+ * loop. The gateway answered the subscribe request and did not open the
+ * channel, for example because of a per-session limit:
+ * - A hold that was never open is dropped and `ready` rejects with a
+ * `SubscriptionRefusedError`.
+ * - A hold that was open before and is refused after a reconnect is kept.
+ * `onError` is called, and the channel is tried once more on each later
+ * reconnect.
+ *
+ * Do not hold a channel here that another consumer opens with `subscribe`.
+ * The registry would reuse and later close that consumer's subscription.
+ *
+ * @param options - Hold configuration
+ * @param options.channel - Fully-qualified channel name
+ * @param options.channelType - Channel type with version (e.g.,
+ * 'account-activity.v1') for tracing and monitoring. The holder that opens
+ * the channel sets it.
+ * @param options.callback - Handler for notifications on the channel
+ * @param options.onError - Called when the gateway refuses to open a channel
+ * again after a reconnect, for a hold that was open before. The hold is kept
+ * and tried again on the next reconnect. Not called when the restore merely
+ * did not complete; that is retried on the next connect without a report.
+ * @returns The hold, with a `ready` promise and an `unsubscribe` function.
+ * See `SharedChannelSubscription` for when `ready` settles.
+ */
+export type BackendWebSocketServiceSubscribeSharedAction = {
+  type: `BackendWebSocketService:subscribeShared`;
+  handler: BackendWebSocketService['subscribeShared'];
+};
+
+/**
  * Create and manage a subscription with server-side registration (recommended for most use cases)
  *
  * This is the recommended subscription API for high-level services. It creates a proper
@@ -290,5 +370,7 @@ export type BackendWebSocketServiceMethodActions =
   | BackendWebSocketServiceAddChannelCallbackAction
   | BackendWebSocketServiceRemoveChannelCallbackAction
   | BackendWebSocketServiceGetChannelCallbacksAction
+  | BackendWebSocketServiceAddChannelListenerAction
+  | BackendWebSocketServiceSubscribeSharedAction
   | BackendWebSocketServiceSubscribeAction
   | BackendWebSocketServiceUnsubscribeChannelsAction;

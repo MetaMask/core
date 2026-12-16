@@ -635,10 +635,54 @@ interface BackendWebSocketServiceOptions {
 - `connect(): Promise<void>` - Establish authenticated WebSocket connection
 - `disconnect(): Promise<void>` - Close WebSocket connection
 - `subscribe(options: SubscriptionOptions): Promise<SubscriptionResult>` - Subscribe to channels
+- `subscribeShared(options): SharedChannelSubscription` - Hold a channel through the shared subscription registry (see below)
+- `addChannelListener(options): () => void` - Listen to a channel without a server subscription; any number of listeners per channel
 - `sendRequest(message: ClientRequestMessage): Promise<ServerResponseMessage>` - Send request/response messages
 - `channelHasSubscription(channel: string): boolean` - Check subscription status
 - `findSubscriptionsByChannelPrefix(prefix: string): SubscriptionInfo[]` - Find subscriptions by prefix
 - `getConnectionInfo(): WebSocketConnectionInfo` - Get detailed connection state
+
+#### Shared subscription registry
+
+`subscribe` creates one server subscription per call with one callback, and the caller has to resubscribe after a reconnect. `subscribeShared` is for channels that several consumers may want, or that should survive a reconnect:
+
+```typescript
+const hold = backendWebSocketService.subscribeShared({
+  channel: 'account-activity.v1.eip155:0:0x1234...',
+  channelType: 'account-activity.v1',
+  callback: (notification) => handleActivity(notification.data),
+  onError: (error) => console.warn('The gateway refused the channel', error),
+});
+
+// Optional. Do not block on it: it stays pending while the socket is down.
+hold.ready.then(
+  () => console.log('Channel is open'),
+  (error) => console.warn('Hold ended before the channel opened', error),
+);
+
+// Later. Safe to call before `ready` settles, and more than once.
+await hold.unsubscribe();
+```
+
+- Holders of the same channel share one server subscription. Each holder has its own callback.
+- The channel is closed on the server after the last holder releases it and a 3 second grace period passes.
+- After a reconnect, including one caused by `forceReconnection`, every channel that still has a holder is opened again.
+- A hold stays wanted until `unsubscribe()` is called, even when the channel could not be opened yet. Subscribing while the socket is not connected (wallet locked, signed out, connecting), or having the subscribe interrupted by a disconnect or a forced reconnection, defers the hold: the channel is opened on the next connect. A deferred hold that is released is not opened.
+- A gateway refusal is different and is not retried in a loop. It means the gateway answered the subscribe request and did not open the channel, for example because of a per-session limit. `subscribe` rejects with a `SubscriptionRefusedError` in that case, and with a plain `Error` when the request did not complete.
+  - A hold that was never open is dropped, and `ready` rejects with the `SubscriptionRefusedError`.
+  - A hold that was open before and is refused after a reconnect is kept. `onError` is called, and the channel is tried once more on each later reconnect.
+- `ready` settles once. It resolves when the channel is first open, stays pending while the hold is deferred, and rejects on a refusal or when the hold is released (or the service destroyed) before the channel opened. The rejection is already handled, so `ready` can be ignored.
+- `onError` is only called for a refusal of a hold that was open before. A restore that did not complete is retried on the next connect without a report.
+- A callback receives the notifications whose `channel` equals the held channel. Some domains deliver batches on a top level channel (`market-stats.v1`) and not on the per-asset channel that was subscribed. Add a listener for that channel as well:
+
+```typescript
+const removeListener = backendWebSocketService.addChannelListener({
+  channelName: 'market-stats.v1',
+  callback: (notification) => handleBatch(notification.data),
+});
+```
+
+A channel should be held either through the registry or through `subscribe`, not both: the registry would reuse and later close the other caller's subscription.
 
 ### AccountActivityService
 
