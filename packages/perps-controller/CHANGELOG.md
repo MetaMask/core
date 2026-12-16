@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- Release 1520.0.0 ([#12208](https://github.com/MetaMask/core/pull/12208))
+
 ### Changed
 
 - **BREAKING:** Remove the `useTerminalApi` option from `GetMarketsParams` and `GetMarketDataWithPricesParams`. Direct HyperLiquid reads now always use the Terminal API and fall back to the provider when a Terminal request fails; aggregated and Lighter reads are unchanged. ([#12214](https://github.com/MetaMask/core/pull/12214))
