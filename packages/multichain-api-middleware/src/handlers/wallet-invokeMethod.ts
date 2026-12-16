@@ -36,7 +36,7 @@ import {
   isDappTransactionMethod,
   trackDappTransactionFailed,
 } from './dapp-transaction-failed-metrics.js';
-import type { Caip25Caveat } from './types.js';
+import type { Caip25Caveat, GetMetricsOriginHook } from './types.js';
 
 export type WalletInvokeMethodParams = {
   scope: ExternalScopeString;
@@ -47,6 +47,8 @@ export type WalletInvokeMethodRequest =
   JsonRpcRequest<WalletInvokeMethodParams> & {
     origin: string;
   };
+
+export type WalletInvokeMethodHooks = GetMetricsOriginHook;
 
 export type WalletInvokeMethodActions =
   | AnalyticsControllerTrackEventAction
@@ -65,7 +67,9 @@ export type WalletInvokeMethodActions =
  * @param response - The response object. Unused.
  * @param next - The next middleware function.
  * @param end - The end function.
- * @param _hooks - The hooks object. Unused.
+ * @param hooks - The hooks object.
+ * @param hooks.getMetricsOrigin - An optional function that maps the request
+ * origin to the origin reported on the `Dapp Transaction Failed` event.
  * @param messenger - The messenger.
  * @returns Nothing.
  */
@@ -74,7 +78,7 @@ async function handleWalletInvokeMethod(
   response: PendingJsonRpcResponse<Json>,
   next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
-  _hooks: never,
+  hooks: WalletInvokeMethodHooks,
   messenger: Messenger<string, WalletInvokeMethodActions>,
 ) {
   if (!isObject(request.params)) {
@@ -166,6 +170,7 @@ async function handleWalletInvokeMethod(
         scope,
         method: wrappedRequest.method,
         error: result.error,
+        getMetricsOrigin: hooks.getMetricsOrigin,
       });
     }
   } catch (error) {
@@ -175,6 +180,7 @@ async function handleWalletInvokeMethod(
         scope,
         method: wrappedRequest.method,
         error,
+        getMetricsOrigin: hooks.getMetricsOrigin,
       });
     }
     return end(error);
@@ -183,7 +189,7 @@ async function handleWalletInvokeMethod(
 }
 
 export type WalletInvokeMethodHandler = MethodHandler<
-  never,
+  WalletInvokeMethodHooks,
   WalletInvokeMethodActions,
   WalletInvokeMethodParams,
   Json,
@@ -192,6 +198,9 @@ export type WalletInvokeMethodHandler = MethodHandler<
 
 export const walletInvokeMethodHandler = {
   implementation: handleWalletInvokeMethod,
+  hookNames: {
+    getMetricsOrigin: true,
+  },
   actionNames: [
     'AnalyticsController:trackEvent',
     'PermissionController:getCaveat',

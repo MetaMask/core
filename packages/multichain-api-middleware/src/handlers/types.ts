@@ -22,3 +22,10 @@ export type GetCapabilitiesHook = {
     chainIds: Hex[];
   }) => Promise<Record<Hex, Record<string, Json>>>;
 };
+
+/**
+ * Maps a request origin to the origin reported on analytics events.
+ */
+export type GetMetricsOriginHook = {
+  getMetricsOrigin?: (origin: string) => string;
+};

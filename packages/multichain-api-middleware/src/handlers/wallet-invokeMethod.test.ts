@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   WalletInvokeMethodActions,
+  WalletInvokeMethodHooks,
   WalletInvokeMethodRequest,
 } from './wallet-invokeMethod.js';
 import { walletInvokeMethodHandler } from './wallet-invokeMethod.js';
@@ -29,7 +30,7 @@ const createMockedRequest = () => ({
   },
 });
 
-const createMockedHandler = () => {
+const createMockedHandler = (hooks: WalletInvokeMethodHooks = {}) => {
   const next = vi.fn();
   const end = vi.fn();
   const getCaveatForOrigin = vi.fn().mockReturnValue({
@@ -114,7 +115,7 @@ const createMockedHandler = () => {
       response,
       next,
       end,
-      undefined as never,
+      hooks,
       messenger,
     );
 
@@ -791,6 +792,105 @@ describe('wallet_invokeMethod', () => {
         await handler(createTransactionMethodRequest());
 
         expect(end).toHaveBeenCalledWith(error);
+      });
+
+      it('reports the raw origin when no getMetricsOrigin hook is provided', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler({});
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler(createTransactionMethodRequest());
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              origin: 'http://test.com',
+            }),
+          }),
+        );
+      });
+
+      it('reports the origin mapped by the getMetricsOrigin hook', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const getMetricsOrigin = vi.fn(() => 'analytics-origin');
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler({ getMetricsOrigin });
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler(createTransactionMethodRequest());
+
+        expect(getMetricsOrigin).toHaveBeenCalledWith('http://test.com');
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              origin: 'analytics-origin',
+            }),
+          }),
+        );
+      });
+
+      it('ends with the error when the getMetricsOrigin hook throws', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const hookError = new Error('getMetricsOrigin failed');
+        const consoleErrorSpy = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => undefined);
+        const { handler, end, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler({
+            getMetricsOrigin: () => {
+              throw hookError;
+            },
+          });
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler(createTransactionMethodRequest());
+
+        expect(end).toHaveBeenCalledWith(error);
+        expect(trackEvent).not.toHaveBeenCalled();
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          'Failed to track Dapp Transaction Failed event',
+          hookError,
+        );
+        consoleErrorSpy.mockRestore();
+      });
+
+      it('returns the error envelope unchanged when the getMetricsOrigin hook throws', async () => {
+        const envelope = {
+          error: {
+            code: -32000,
+            data: {
+              failure_phase: 'broadcast',
+              error_code: 'sequence_conflict',
+            },
+          },
+        };
+        const consoleErrorSpy = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => undefined);
+        const {
+          handler,
+          end,
+          response,
+          handleNonEvmRequestForOrigin,
+          trackEvent,
+        } = createMockedHandler({
+          getMetricsOrigin: () => {
+            throw new Error('getMetricsOrigin failed');
+          },
+        });
+        handleNonEvmRequestForOrigin.mockResolvedValue(envelope);
+
+        await handler(createTransactionMethodRequest());
+
+        expect(response).toStrictEqual({
+          jsonrpc: '2.0',
+          id: 1,
+          result: envelope,
+        });
+        expect(end).toHaveBeenCalledWith();
+        expect(trackEvent).not.toHaveBeenCalled();
+        consoleErrorSpy.mockRestore();
       });
     });
   });

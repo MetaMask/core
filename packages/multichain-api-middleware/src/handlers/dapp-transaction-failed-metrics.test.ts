@@ -247,4 +247,50 @@ describe('trackDappTransactionFailed', () => {
     );
     consoleErrorSpy.mockRestore();
   });
+
+  it('maps the origin through getMetricsOrigin when the hook is provided', () => {
+    const { messenger, trackEvent } = createMockedMessenger();
+
+    trackDappTransactionFailed(messenger, {
+      origin: ORIGIN,
+      scope: SCOPE,
+      method: 'signAndSendTransaction',
+      error: { code: 4001, message: 'User rejected the request.' },
+      getMetricsOrigin: (origin) => `mapped:${origin}`,
+    });
+
+    expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        properties: expect.objectContaining({
+          origin: `mapped:${ORIGIN}`,
+        }),
+      }),
+    );
+  });
+
+  it('does not throw and reports nothing when the getMetricsOrigin hook throws', () => {
+    const { messenger, trackEvent } = createMockedMessenger();
+    const hookError = new Error('getMetricsOrigin failed');
+    const consoleErrorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    expect(() =>
+      trackDappTransactionFailed(messenger, {
+        origin: ORIGIN,
+        scope: SCOPE,
+        method: 'signTransaction',
+        error: { code: -32000 },
+        getMetricsOrigin: () => {
+          throw hookError;
+        },
+      }),
+    ).not.toThrow();
+    expect(trackEvent).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      'Failed to track Dapp Transaction Failed event',
+      hookError,
+    );
+    consoleErrorSpy.mockRestore();
+  });
 });

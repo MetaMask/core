@@ -7,6 +7,7 @@ import type { MethodHandlerHooks } from './index.js';
 
 const makeMockHooks = (): MethodHandlerHooks => ({
   getCapabilities: () => Promise.resolve({}),
+  getMetricsOrigin: (origin) => origin,
 });
 
 describe('methodHandlers', () => {
