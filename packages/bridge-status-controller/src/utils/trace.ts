@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
-import type {
-  QuoteResponseV1} from '@metamask/bridge-controller';
+import type { QuoteResponseV1 } from '@metamask/bridge-controller';
 import {
   formatChainIdToCaip,
   formatProviderLabel,

@@ -1,4 +1,4 @@
-import type { BridgeClientId} from '@metamask/bridge-controller';
+import type { BridgeClientId } from '@metamask/bridge-controller';
 import { StatusTypes } from '@metamask/bridge-controller';
 
 import type {
@@ -7,9 +7,7 @@ import type {
 } from './types.js';
 import type { BridgeHistoryItem } from './types.js';
 import { getJwt } from './utils/authentication.js';
-import type {
-  IntentApi,
-  IntentBridgeStatus} from './utils/intent-api.js';
+import type { IntentApi, IntentBridgeStatus } from './utils/intent-api.js';
 import {
   IntentApiImpl,
   translateIntentOrderToBridgeStatus,
@@ -18,7 +16,10 @@ import {
   getTransactionMetaById,
   updateTransaction,
 } from './utils/transaction.js';
-import type { IntentStatusResponse, IntentOrderStatus } from './utils/validators.js';
+import type {
+  IntentStatusResponse,
+  IntentOrderStatus,
+} from './utils/validators.js';
 
 type IntentStatuses = {
   orderStatus: IntentOrderStatus;

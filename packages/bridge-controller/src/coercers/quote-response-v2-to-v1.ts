@@ -1,11 +1,10 @@
-import type {
-  Infer} from '@metamask/superstruct';
+import type { Infer } from '@metamask/superstruct';
 import {
   create,
   coerce,
   is,
   StructError,
-  intersection
+  intersection,
 } from '@metamask/superstruct';
 import { parseCaipAssetType } from '@metamask/utils';
 
@@ -26,13 +25,8 @@ import { QuoteResponseSchemaV1 } from '../validators/quote-response-v1.js';
 import type { QuoteResponseV1 } from '../validators/quote-response-v1.js';
 import { QuoteResponseSchemaV2 } from '../validators/quote-response.js';
 import type { QuoteResponse } from '../validators/quote-response.js';
-import type {
-  Quote} from '../validators/quote.js';
-import {
-  QuoteSchemaV2,
-  FeeType,
-  QuoteSchema,
-} from '../validators/quote.js';
+import type { Quote } from '../validators/quote.js';
+import { QuoteSchemaV2, FeeType, QuoteSchema } from '../validators/quote.js';
 import { StepSchemaV2, StepSchema } from '../validators/step.js';
 
 const BridgeAssetV1FromV2 = coerce(

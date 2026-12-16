@@ -1,5 +1,4 @@
-import type {
-  Trade} from '../validators/trade.js';
+import type { Trade } from '../validators/trade.js';
 import {
   isBitcoinTrade,
   isTronTrade,

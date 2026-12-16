@@ -8,14 +8,14 @@ import type {
   FailureTelemetryData,
   QuoteMetadataMigrationPhase,
   SwapTraceFunction,
-
   QuoteMetadata,
   RequiredEventContextFromClient,
   QuoteResponseV1,
   Trade,
   BatchSellTradesResponse,
   InputPrimaryDenomination,
-  QuoteResponse} from '@metamask/bridge-controller';
+  QuoteResponse,
+} from '@metamask/bridge-controller';
 import {
   isNonEvmChainId,
   StatusTypes,
@@ -37,8 +37,10 @@ import {
   TransactionType,
   generateBatchId,
 } from '@metamask/transaction-controller';
-import type { TransactionMeta ,
-  TransactionController} from '@metamask/transaction-controller';
+import type {
+  TransactionMeta,
+  TransactionController,
+} from '@metamask/transaction-controller';
 import { parseCaipAssetType } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 

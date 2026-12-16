@@ -1,7 +1,4 @@
-import type {
-  Infer,
-  Describe,
-  AnyStruct} from '@metamask/superstruct';
+import type { Infer, Describe, AnyStruct } from '@metamask/superstruct';
 import {
   assert,
   number,
@@ -12,10 +9,9 @@ import {
   intersection,
   nullable,
   enums,
-  literal
+  literal,
 } from '@metamask/superstruct';
-import type {
-  CaipChainId} from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 import {
   CaipChainIdStruct,
   KnownCaipNamespace,
@@ -31,7 +27,8 @@ import type {
   StellarTradeData,
   TronTradeData,
   TxData,
-  XrplTradeData} from './trade.js';
+  XrplTradeData,
+} from './trade.js';
 import {
   BitcoinTradeDataSchema,
   StellarTradeDataSchema,

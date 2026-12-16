@@ -14,7 +14,10 @@ import {
   QuoteStatusUpdateBackendOnChainMismatchTypes,
   QuoteStatusBackendValues,
 } from './constants.js';
-import type { QuoteStatusGetResponse, QuoteStatusUpdateResponse } from './types.js';
+import type {
+  QuoteStatusGetResponse,
+  QuoteStatusUpdateResponse,
+} from './types.js';
 
 const QuoteStatusUpdateResponseWithCurrentStatusSchema = type({
   statusCode: number(),

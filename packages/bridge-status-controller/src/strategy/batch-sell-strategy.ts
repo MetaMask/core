@@ -1,6 +1,8 @@
-import type { BatchSellTradesResponse, TxData } from '@metamask/bridge-controller';
 import type {
-  TransactionMeta} from '@metamask/transaction-controller';
+  BatchSellTradesResponse,
+  TxData,
+} from '@metamask/bridge-controller';
+import type { TransactionMeta } from '@metamask/transaction-controller';
 import {
   generateBatchId,
   TransactionType,

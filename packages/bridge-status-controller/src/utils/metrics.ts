@@ -32,9 +32,9 @@ import type {
   RequiredEventContextFromClient,
   HashPresenceProperties,
   FailureTelemetryProperties,
-
   MetaMetricsSwapsEventSource,
-  UnifiedSwapBridgeEventName} from '@metamask/bridge-controller';
+  UnifiedSwapBridgeEventName,
+} from '@metamask/bridge-controller';
 import type { Hex } from '@metamask/byte-utils';
 import {
   TransactionStatus,

@@ -6,7 +6,8 @@ import type {
   Trade,
   TronTradeData,
   TxData,
-  XrplTradeData} from '@metamask/bridge-controller';
+  XrplTradeData,
+} from '@metamask/bridge-controller';
 import {
   ChainId,
   isBitcoinTrade,
@@ -14,7 +15,7 @@ import {
   isNonEvmChainId,
   isStellarTrade,
   isTronTrade,
-  isXrplTrade
+  isXrplTrade,
 } from '@metamask/bridge-controller';
 
 import { Operation } from '../types.js';

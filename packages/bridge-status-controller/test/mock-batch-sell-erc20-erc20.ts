@@ -5,13 +5,14 @@ import {
   StatusTypes,
   FeatureId,
 } from '@metamask/bridge-controller';
-import type { QuoteResponseV1 ,
+import type {
+  QuoteResponseV1,
   BatchSellTradesResponse,
   Quote,
-  TxData} from '@metamask/bridge-controller';
+  TxData,
+} from '@metamask/bridge-controller';
 import { toHex } from '@metamask/controller-utils';
-import type {
-  TransactionMeta} from '@metamask/transaction-controller';
+import type { TransactionMeta } from '@metamask/transaction-controller';
 import {
   TransactionStatus,
   TransactionType,

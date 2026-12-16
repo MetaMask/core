@@ -1,10 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
-import type {
-  TxData} from '@metamask/bridge-controller';
-import {
-  formatChainIdToHex,
-  isEvmTxData
-} from '@metamask/bridge-controller';
+import type { TxData } from '@metamask/bridge-controller';
+import { formatChainIdToHex, isEvmTxData } from '@metamask/bridge-controller';
 import { TransactionType } from '@metamask/transaction-controller';
 
 import { getJwt } from '../utils/authentication.js';
@@ -20,7 +16,7 @@ import {
   waitForTxConfirmation,
 } from '../utils/transaction.js';
 import { handleEvmApprovals } from './evm-strategy.js';
-import type { SubmitStrategyParams, SubmitStepResult} from './types.js';
+import type { SubmitStrategyParams, SubmitStepResult } from './types.js';
 import { SubmitStep } from './types.js';
 
 /**

@@ -2,11 +2,8 @@ import { merge } from 'lodash-es';
 
 import { toQuoteResponseV2 } from '../src/index.js';
 import type { DeepPartial } from '../src/types.js';
-import type {
-  QuoteResponseV1} from '../src/validators/quote-response-v1.js';
-import {
-  validateQuoteResponseV1
-} from '../src/validators/quote-response-v1.js';
+import type { QuoteResponseV1 } from '../src/validators/quote-response-v1.js';
+import { validateQuoteResponseV1 } from '../src/validators/quote-response-v1.js';
 import type { QuoteResponse } from '../src/validators/quote-response.js';
 import { ActionTypes } from '../src/validators/step.js';
 
