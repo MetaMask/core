@@ -771,6 +771,7 @@ describe('BridgeController SSE', function () {
             }).map((quote) => ({
               ...quote,
               featureId: FeatureId.UNIFIED_SWAP_BRIDGE,
+              isCoercedToV2: false,
               resetApproval: tradeData
                 ? {
                     ...quote.approval,
@@ -991,7 +992,7 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
@@ -1097,7 +1098,7 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
@@ -1196,14 +1197,14 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
         });
         mockFetchFn.mockRejectedValueOnce('Network error');
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             [
               ...mockBridgeQuotesNativeErc20V1,
               ...mockBridgeQuotesNativeErc20V1,
@@ -1380,14 +1381,14 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
         });
         mockFetchFn.mockRejectedValueOnce('Network error');
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             [
               ...mockBridgeQuotesNativeErc20V1,
               ...mockBridgeQuotesNativeErc20V1,
@@ -1397,7 +1398,7 @@ describe('BridgeController SSE', function () {
         });
         mockFetchFn.mockImplementationOnce(async () => {
           const { quote, ...rest } = mockBridgeQuotesNativeErc20V1[0];
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             [
               {
                 ...mockBridgeQuotesNativeErc20EthV1[1],
