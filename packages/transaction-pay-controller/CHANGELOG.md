@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add the optional `secondLeg` flag to `GetPaymentOverrideDataRequest`, set only when building calls for the settled amount in the non-atomic second leg
+- Add the optional `secondLeg` flag to `GetPaymentOverrideDataRequest`, set only when building calls for the settled amount in the non-atomic second leg ([#12218](https://github.com/MetaMask/core/pull/12218))
 
 ## [35.1.2]
 
