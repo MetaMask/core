@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. Lighter now always merges its snapshot's `marketKey`, `priceScale` and display fields into its live rows, and the HyperLiquid fallback and `getMarkets` keep the snapshot identity, so BTC and other shared markets no longer show up once per venue. Prices and funding stay live. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. Lighter now always merges its snapshot's `marketKey`, `priceScale` and display fields into its live rows, and the HyperLiquid fallback and `getMarkets` keep the snapshot identity, so BTC and other shared markets no longer show up once per venue. Prices and funding stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]
