@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
 - Bump `@metamask/slip44` from `^4.5.0` to `^4.6.0` ([#12221](https://github.com/MetaMask/core/pull/12221))
+- Bump `eth-chainlist` from `^0.0.892` to `^0.0.897` ([#12210](https://github.com/MetaMask/core/pull/12210))
 
 ## [3.6.0]
 
