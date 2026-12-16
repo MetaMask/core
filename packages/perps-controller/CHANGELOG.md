@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Make the MetaMask tier move work against Lighter mainnet: the move now sends the `mm-base` `new_tier` value the venue accepts for the MetaMask Base tier, and it first ensures the account's `ApproveIntegrator` approval, because Lighter grants the private MetaMask tier only to accounts that have approved the client's integrator account (Partner Attribution). ([#12207](https://github.com/MetaMask/core/pull/12207))
+  - The approval is skipped without a signature when the account already covers the client's collector; a missing, declined or unconfirmed approval defers the move without ever blocking or failing trading, and an approval that lands later in the session re-kicks it. A client with no integrator index configured for its network defers both the fee and the move.
+  - The venue's `mm-base` tier name now classifies as `metamask_base`; a tier name this client does not map classifies as `unknown`, and the move postpones on it instead of acting, so only confirmed Standard accounts are ever moved.
+
 ## [30.0.0]
 
 ### Added

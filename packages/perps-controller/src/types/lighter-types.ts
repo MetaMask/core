@@ -509,7 +509,9 @@ export type LighterAuthConfig = {
    * The client's MetaMask fee collector account index — the integrator
    * Lighter credits the MetaMask fee to (mainnet and testnet resolved
    * separately by the controller from `providerCredentials.lighter`).
-   * Without one this provider charges no integrator fee.
+   * Without one this provider charges no integrator fee and the MetaMask
+   * tier move defers: the venue grants the private MetaMask tier only to
+   * accounts that have approved the integrator (Partner Attribution).
    */
   integratorAccountIndex?: number;
 };

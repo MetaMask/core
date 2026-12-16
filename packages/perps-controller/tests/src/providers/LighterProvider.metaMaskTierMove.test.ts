@@ -37,6 +37,29 @@ const TIER_MOVE_KEY = 'lighterTierMove:testnet:28';
 const REGISTERED_KEY = '9c'.repeat(40);
 const SWITCHED_ADDRESS = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
+/**
+ * The client's integrator (fee collector) index the harness configures.
+ * Distinct from every fee collector wallet so the collector-guard tests
+ * stay independent of the approval prerequisite.
+ */
+const TIER_MOVE_INTEGRATOR_INDEX = 768709;
+const APPROVAL_EXPIRY = Date.now() + 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * The approved-integrator row the harness reports for the collector the
+ * tier move's prerequisite approval must cover (platform-cap fees, long
+ * expiry — the shape a settled approval leaves behind).
+ */
+const TIER_MOVE_APPROVAL = {
+  accountIndex: TIER_MOVE_INTEGRATOR_INDEX,
+  name: 'MetaMask',
+  maxPerpsTakerFee: 1000,
+  maxPerpsMakerFee: 1000,
+  maxSpotTakerFee: 0,
+  maxSpotMakerFee: 0,
+  approvalExpiry: APPROVAL_EXPIRY,
+};
+
 type TierMoveRecordLike = {
   version: number;
   status: string;
@@ -112,6 +135,12 @@ type TierMoveHarness = {
  * @param options.infrastructure - Platform dependencies override.
  * @param options.accountIndex - Venue account index the venue reports.
  * @param options.isTestnet - Network the provider targets.
+ * @param options.integratorAccountIndex - The client's integrator account
+ * index; `null` builds a provider with none configured, which the tier
+ * move's approval prerequisite cannot satisfy. Defaults to the harness
+ * collector.
+ * @param options.approved - Whether the venue reports the account's
+ * approval of the collector (default true).
  * @returns The built provider, its infrastructure, and a flag setter.
  */
 const buildTierMoveProvider = (
@@ -122,6 +151,8 @@ const buildTierMoveProvider = (
     infrastructure?: MockInfrastructure;
     accountIndex?: number;
     isTestnet?: boolean;
+    integratorAccountIndex?: number | null;
+    approved?: boolean;
   } = {},
 ): TierMoveHarness => {
   const infrastructure = options.infrastructure ?? createMockInfrastructure();
@@ -140,6 +171,10 @@ const buildTierMoveProvider = (
     }),
   });
   const accountIndex = options.accountIndex ?? 28;
+  const integratorAccountIndex =
+    options.integratorAccountIndex === null
+      ? undefined
+      : (options.integratorAccountIndex ?? TIER_MOVE_INTEGRATOR_INDEX);
   const built = buildProvider({
     platformDependencies: infrastructure,
     messenger,
@@ -149,13 +184,27 @@ const buildTierMoveProvider = (
       ? {}
       : { isTestnet: options.isTestnet }),
     ...(accountIndex === 28 ? {} : { configuredAccountIndex: accountIndex }),
+    ...(integratorAccountIndex === undefined ? {} : { integratorAccountIndex }),
   });
-  if (accountIndex !== 28) {
-    built.clientInstance.getAccountByIndex.mockResolvedValue({
-      code: 200,
-      accounts: [{ ...ACCOUNT, index: accountIndex }],
-    });
-  }
+  // The account row the tier move's approval prerequisite reads: approval
+  // rows only when the harness's collector is configured and the account
+  // has approved it.
+  built.clientInstance.getAccountByIndex.mockResolvedValue({
+    code: 200,
+    accounts: [
+      {
+        ...ACCOUNT,
+        index: accountIndex,
+        ...(options.approved === false || integratorAccountIndex === undefined
+          ? {}
+          : {
+              approvedIntegrators: [
+                { ...TIER_MOVE_APPROVAL, accountIndex: integratorAccountIndex },
+              ],
+            }),
+      },
+    ],
+  });
   return {
     built,
     infrastructure,
@@ -336,8 +385,8 @@ describe('Lighter MetaMask tier move', () => {
         })
         .mockResolvedValue({
           code: 200,
-          userTier: 'metamask',
-          userTierName: 'metamask',
+          userTier: 'mm-base',
+          userTierName: 'mm-base',
           currentMakerFeeTick: 50,
           currentTakerFeeTick: 50,
         });
@@ -433,12 +482,12 @@ describe('Lighter MetaMask tier move', () => {
       },
     );
 
-    it('skips an account already on the MetaMask tier', async () => {
+    it('skips an account already on the MetaMask Base tier', async () => {
       const { built, infrastructure } = buildTierMoveProvider();
       built.clientInstance.getAccountLimits.mockResolvedValue({
         code: 200,
-        userTier: 'metamask',
-        userTierName: 'metamask',
+        userTier: 'mm-base',
+        userTierName: 'mm-base',
         currentMakerFeeTick: 50,
         currentTakerFeeTick: 50,
       });
@@ -506,6 +555,147 @@ describe('Lighter MetaMask tier move', () => {
       );
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
       expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+
+    it('postpones an account still reported under the retired tier value', async () => {
+      // The tier value this integration sent before is not a tier name
+      // the venue reports for an account this client maps; until an
+      // account reads back under a mapped name, the move must not act.
+      const { built, infrastructure } = buildTierMoveProvider();
+      built.clientInstance.getAccountLimits.mockResolvedValue({
+        code: 200,
+        userTier: 'metamask',
+        userTierName: 'metamask',
+        currentMakerFeeTick: 50,
+        currentTakerFeeTick: 50,
+      });
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'postponed',
+      );
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('integrator approval prerequisite', () => {
+    it('moves without a signature when the approval already covers the collector', async () => {
+      const { built, infrastructure } = buildTierMoveProvider();
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
+      // An already-covered account skips the approval flow entirely: no
+      // signature and no ApproveIntegrator dispatch.
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+      const approvalCalls = built.calls.filter((call) =>
+        ['_getApproveIntegratorTransaction', '_signApproveIntegrator'].includes(
+          call.function,
+        ),
+      );
+      expect(approvalCalls).toHaveLength(0);
+    });
+
+    it('defers the move until the account approves the integrator, then completes in the session', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
+      await runSetup(built);
+      // The approval is requested and the user signs, but the venue still
+      // reports the account without the approval.
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length === 1,
+      );
+      await waitFor(
+        () => built.clientInstance.getAccountByIndex.mock.calls.length >= 2,
+      );
+      await tick();
+      await tick();
+      // The tier change waits: the venue refuses it without the approval.
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      // Nothing is persisted for an approval the venue has not confirmed;
+      // the next kick re-derives the whole decision from live state.
+      expect(await readRecord(infrastructure)).toBeNull();
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+
+      // The approval lands and the pre-trade session's approval kick
+      // re-kicks the deferred move within the same session.
+      built.clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [{ ...ACCOUNT, approvedIntegrators: [TIER_MOVE_APPROVAL] }],
+      });
+      await built.provider.prepareTradingWallet();
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+    });
+
+    it('defers the move when the approval signature is declined, without reporting a failure', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
+      built.signPersonalMessageMock.mockRejectedValueOnce(
+        new Error('user rejected the request'),
+      );
+      await runSetup(built);
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length === 1,
+      );
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      // A declined signature is the user's call: nothing persisted, and
+      // nothing reported — the approval stays retryable.
+      expect(await readRecord(infrastructure)).toBeNull();
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+
+    it('defers the move while no integrator is configured for the client', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        integratorAccountIndex: null,
+      });
+      await runSetup(built);
+      await tick();
+      await tick();
+      // The tier was still read; only the tier change waits.
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(1);
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      // No collector configured: nothing to approve and nothing persisted.
+      expect(await readRecord(infrastructure)).toBeNull();
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+
+    it('defers the move and reports when the approval flow fails', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
+      // A signature failure that is not a decline — the approval flow
+      // reports it, and the move waits instead of spending the tier
+      // change's budget on a request the venue would refuse.
+      built.signPersonalMessageMock.mockRejectedValueOnce(
+        new Error('venue unreachable'),
+      );
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(await readRecord(infrastructure)).toBeNull();
+      const errorLogs = getLoggerErrorMock(infrastructure).mock.calls;
+      expect(errorLogs).toHaveLength(1);
+      const [, options] = errorLogs[0] as unknown as [
+        Error,
+        {
+          tags?: Record<string, string | number>;
+          context?: { data: Record<string, unknown> };
+        },
+      ];
+      expect(options.tags?.action).toBe('integrator_approval');
+      expect(options.context?.data).toMatchObject({ accountIndex: 28 });
     });
   });
 

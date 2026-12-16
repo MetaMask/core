@@ -50,8 +50,8 @@ const APPROVAL_EXPIRY = Date.now() + 365 * 24 * 60 * 60 * 1000;
  */
 const METAMASK_LIMITS = {
   code: 200,
-  userTier: 'metamask',
-  userTierName: 'metamask',
+  userTier: 'mm-base',
+  userTierName: 'mm-base',
   currentMakerFeeTick: LIGHTER_METAMASK_TIER_FEES.metamask_base.makerFeeTicks,
   currentTakerFeeTick: LIGHTER_METAMASK_TIER_FEES.metamask_base.takerFeeTicks,
 };

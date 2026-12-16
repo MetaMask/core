@@ -712,6 +712,12 @@ export const LIGHTER_TIER_MOVE_CONFIG = {
  * the mobile fee wallet in Terminal), so per-repo injection would weaken
  * it. Per-client builder-fee configuration, if ever needed, can be passed
  * down separately; this skip list must stay the union.
+ *
+ * These collectors are also the integrator accounts the MetaMask tier
+ * move's prerequisite approval must cover: the venue grants the private
+ * MetaMask tier only to accounts that have approved one of them (Partner
+ * Attribution), so a client's users can only reach the tier through the
+ * collector that client configures.
  */
 export const LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES = {
   terminal: 768703,

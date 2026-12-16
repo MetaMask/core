@@ -41,14 +41,11 @@ export type LighterAccountTier = PerpsAccountTier;
  * (`std`) and the human `user_tier_name` (`standard`), which
  * `/api/v1/feeTiers` also lists (`plus`, `premium`, and `premium_1`..
  * `premium_7`, the staked-LIT premium levels, sharing the premium label
- * here). `metamask` is the tier value the venue uses for the MetaMask Base
- * tier — the same value `changeAccountTier` accepts as `new_tier`.
+ * here).
  *
- * TODO: The identifier Lighter reports for the private MetaMask VIP tier is
- * not confirmed yet — it is absent from `feeTiers` because the tier is
- * private. Add its value here as a one-line entry once captured; an
- * unmapped name classifies as `'unknown'` in the meantime and never blocks
- * the account.
+ * The private MetaMask Base tier is named `mm-base`, the tier MetaMask
+ * moves its Standard users to. A tier name the venue reports that this
+ * map does not carry classifies as `'unknown'` and is never moved.
  */
 const LIGHTER_TIER_NAMES: Readonly<Record<string, PerpsAccountTier>> = {
   std: 'standard',
@@ -62,7 +59,7 @@ const LIGHTER_TIER_NAMES: Readonly<Record<string, PerpsAccountTier>> = {
   premium_5: 'premium',
   premium_6: 'premium',
   premium_7: 'premium',
-  metamask: 'metamask_base',
+  'mm-base': 'metamask_base',
 };
 
 /**
@@ -75,8 +72,8 @@ const LIGHTER_TIER_NAMES: Readonly<Record<string, PerpsAccountTier>> = {
 const LIGHTER_CHANGE_ACCOUNT_TIER_VALUES: Readonly<
   Partial<Record<PerpsAccountTier, string>>
 > = {
-  // The venue's API value for the MetaMask Base tier is exactly `metamask`.
-  metamask_base: 'metamask',
+  // The venue's tier value for the MetaMask Base tier is `mm-base`.
+  metamask_base: 'mm-base',
 };
 
 /**
@@ -103,8 +100,7 @@ export function getLighterChangeAccountTierValue(
  * @param tierName - The `user_tier_name` (or compact `user_tier` code) from
  * `accountLimits`, when the venue reported one.
  * @returns The MetaMask tier classification; `'unknown'` for a name this
- * client does not map (including the private MetaMask tiers until their
- * names are confirmed).
+ * client does not map.
  */
 export function getLighterAccountTier(
   tierName: string | undefined,
