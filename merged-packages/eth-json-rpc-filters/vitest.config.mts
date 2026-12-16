@@ -11,7 +11,7 @@ export default defineConfig({
     watch: false,
 
     // The files to include in the test run.
-    include: ['tests/**/*.test.js'],
+    include: ['tests/**/*.test.ts'],
 
     // The ganache-backed tests mine blocks and poll for them, so they need
     // more than the default timeout.
@@ -29,7 +29,7 @@ export default defineConfig({
       provider: 'istanbul',
 
       // The files to include in the coverage report.
-      include: ['src/**/*.js'],
+      include: ['src/**/*.ts'],
 
       // Coverage thresholds. If the coverage is below these thresholds, the
       // test will fail.
@@ -39,11 +39,15 @@ export default defineConfig({
         // above the current thresholds.
         autoUpdate: true,
 
-        branches: 42.57,
-        functions: 52.43,
-        lines: 59.46,
-        statements: 56.02,
+        branches: 70.11,
+        functions: 89.87,
+        lines: 84.43,
+        statements: 84.84,
       },
+    },
+
+    typecheck: {
+      enabled: true,
     },
   },
 });

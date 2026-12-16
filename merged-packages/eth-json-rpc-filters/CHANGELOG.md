@@ -5,10 +5,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Publish type declarations as a part of migrating this package to TypeScript ([#235](https://github.com/MetaMask/eth-json-rpc-filters/pull/235))
+  - The `provider` option is typed as `FilterProvider`, which only requires the `request` and `sendAsync` methods. This accepts an `InternalProvider` with any middleware context, such as the one that `NetworkController` creates.
+  - The filter creation methods return an `InstalledFilter`, which has the `id` and `idHex` that the middleware assigns on installation, so the ID can be passed to `getFilterChanges`, `getFilterLogs` and `uninstallFilter` without a cast.
+  - The `BaseFilter`, `BlockFilter`, `LogFilter` and `TxFilter` types are exported, since the filter creation methods return them.
+  - The block and transaction filters return `Hex` values.
+- Add named exports for `createEthFilterMiddleware` and `createSubscriptionMiddleware`, and export the `SubscriptionMiddleware` type, from the package root ([#235](https://github.com/MetaMask/eth-json-rpc-filters/pull/235))
+
 ### Changed
 - **BREAKING:** Drop support for Node.js v18, v20 and v23; require `^22.14.0 || ^24 || ^26` ([#227](https://github.com/MetaMask/eth-json-rpc-filters/pull/227))
+- **BREAKING:** Restrict import paths to the package root ([#235](https://github.com/MetaMask/eth-json-rpc-filters/pull/235))
+  - The package now has an `exports` map, and only `@metamask/eth-json-rpc-filters` can be imported. Import `createSubscriptionMiddleware` from `@metamask/eth-json-rpc-filters` instead of `@metamask/eth-json-rpc-filters/subscriptionManager`.
+- Remove `pify` dependency ([#235](https://github.com/MetaMask/eth-json-rpc-filters/pull/235))
+- Add `@metamask/byte-utils`, `@metamask/eth-block-tracker` and `@metamask/utils` as dependencies, since their types are part of the public API ([#235](https://github.com/MetaMask/eth-json-rpc-filters/pull/235))
 - Bump `@metamask/json-rpc-engine` from `^10.0.0` to `^11.1.0` ([#230](https://github.com/MetaMask/eth-json-rpc-filters/pull/230))
 - Bump `@metamask/safe-event-emitter` from `^3.0.0` to `^3.1.3` ([#230](https://github.com/MetaMask/eth-json-rpc-filters/pull/230))
+
+### Removed
+- **BREAKING:** Drop CommonJS support ([#235](https://github.com/MetaMask/eth-json-rpc-filters/pull/235))
+  - This package is now ESM-only, but can still be used in CommonJS projects via `require(esm)` in Node.js 22 and later. With `require`, the function is on `.default` or the named export.
 
 ## [9.0.0]
 ### Changed
