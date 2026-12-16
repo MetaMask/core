@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Subscribe to the block tracker only once when filters are installed at the same time, so that filters no longer return duplicate results and `destroy` removes every listener ([#249](https://github.com/MetaMask/eth-json-rpc-filters/pull/249))
 - Fix the transaction filter (`eth_newPendingTransactionFilter`) to query the blocks up to the new block instead of up to the old block, so that it returns the transactions of new blocks ([#250](https://github.com/MetaMask/eth-json-rpc-filters/pull/250))
+- Respond with an error when any of the filter middleware cannot wait for its mutex, instead of leaving the request without a response and causing an unhandled rejection ([#252](https://github.com/MetaMask/eth-json-rpc-filters/pull/252))
 
 ## [9.0.0]
 
