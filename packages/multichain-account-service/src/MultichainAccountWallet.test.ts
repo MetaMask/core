@@ -471,6 +471,51 @@ describe('MultichainAccountWallet', () => {
       ]);
     });
 
+    it('keeps every group in the range that got accounts when a provider fails (waitForAllProvidersToFinishCreatingAccounts = true)', async () => {
+      const { wallet, providers } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], [MOCK_WALLET_1_SOL_ACCOUNT]],
+      });
+
+      const [evmProvider, solProvider] = providers;
+
+      // Group 0 already exists from `setup`, so the range below creates 1 and 2.
+      const evmAccounts = [1, 2].map((groupIndex) =>
+        MockAccountBuilder.from(MOCK_WALLET_1_EVM_ACCOUNT)
+          .withEntropySource(MOCK_WALLET_1_ENTROPY_SOURCE)
+          .withGroupIndex(groupIndex)
+          .withUuid()
+          .get(),
+      );
+
+      for (const account of evmAccounts) {
+        evmProvider.accounts.add(account.id);
+      }
+
+      evmProvider.createAccounts.mockResolvedValueOnce(evmAccounts);
+      solProvider.createAccounts.mockRejectedValueOnce(
+        new Error('Solana failed'),
+      );
+
+      await expect(
+        wallet.createMultichainAccountGroups(
+          { from: 0, to: 2 },
+          { waitForAllProvidersToFinishCreatingAccounts: true },
+        ),
+      ).rejects.toThrow('Solana failed');
+
+      // One provider failing must not discard the whole range. Every index that
+      // got an account keeps its group, and the next group index stays correct.
+      expect(
+        wallet.getAccountGroups().map((group) => group.groupIndex),
+      ).toStrictEqual([0, 1, 2]);
+      expect(wallet.getNextGroupIndex()).toBe(3);
+
+      // The groups that are missing the failed provider's account report as
+      // misaligned, rather than being lost.
+      expect(wallet.getMultichainAccountGroup(1)?.status).toBe('misaligned');
+      expect(wallet.getMultichainAccountGroup(2)?.status).toBe('misaligned');
+    });
+
     it('captures an error when a provider fails to create its account', async () => {
       const groupIndex = 1;
       const { wallet, providers, messenger } = setup({
