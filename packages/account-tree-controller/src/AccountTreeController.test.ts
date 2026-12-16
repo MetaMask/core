@@ -1403,7 +1403,7 @@ describe('AccountTreeController', () => {
       ).toBeUndefined();
     });
 
-    it('reads wallet status from the service when it is already initialized', () => {
+    it('reads wallet status from the service when it is already initialized', async () => {
       const { controller, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -1419,7 +1419,7 @@ describe('AccountTreeController', () => {
         ],
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = MOCK_PREPOPULATED_WALLET_ID;
       expect(controller.state.accountTree.wallets[walletId]?.status).toBe(
@@ -1427,7 +1427,7 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('falls back to uninitialized for wallet when the service has no record yet', () => {
+    it('falls back to uninitialized for wallet when the service has no record yet', async () => {
       const { controller, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -1437,7 +1437,7 @@ describe('AccountTreeController', () => {
         [],
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = MOCK_PREPOPULATED_WALLET_ID;
       expect(controller.state.accountTree.wallets[walletId]?.status).toBe(
@@ -1447,7 +1447,7 @@ describe('AccountTreeController', () => {
 
     it.each(['aligned', 'misaligned'] as const)(
       'recovers uninitialized wallet and group statuses when the service initializes a %s group',
-      (status) => {
+      async (status) => {
         const { controller, mocks, messenger } = setup({
           accounts: [MOCK_HD_ACCOUNT_1],
           keyrings: [MOCK_HD_KEYRING_1],
@@ -1455,7 +1455,7 @@ describe('AccountTreeController', () => {
         mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
           [],
         );
-        controller.init();
+        await controller.ensureReady();
         expect(
           controller.state.accountTree.wallets[MOCK_PREPOPULATED_WALLET_ID],
         ).toMatchObject({
@@ -1483,7 +1483,7 @@ describe('AccountTreeController', () => {
       },
     );
 
-    it('reads group status from the service when it is already initialized', () => {
+    it('reads group status from the service when it is already initialized', async () => {
       const { controller, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -1502,7 +1502,7 @@ describe('AccountTreeController', () => {
         ],
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const groupId = MOCK_PREPOPULATED_GROUP_ID;
       const walletId = MOCK_PREPOPULATED_WALLET_ID;
@@ -1511,13 +1511,13 @@ describe('AccountTreeController', () => {
       ).toMatchObject({ status: 'aligned' });
     });
 
-    it('falls back to uninitialized when the service has no record for the group yet', () => {
+    it('falls back to uninitialized when the service has no record for the group yet', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
       // Default setup returns undefined for getMultichainAccountGroup — fallback should apply.
-      controller.init();
+      await controller.ensureReady();
 
       const groupId = MOCK_PREPOPULATED_GROUP_ID;
       const walletId = MOCK_PREPOPULATED_WALLET_ID;
@@ -1526,7 +1526,7 @@ describe('AccountTreeController', () => {
       ).toMatchObject({ status: 'uninitialized' });
     });
 
-    it('throws when MultichainAccountService:getMultichainAccountWallets is not registered', () => {
+    it('rejects when MultichainAccountService:getMultichainAccountWallets is not registered', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -1535,7 +1535,7 @@ describe('AccountTreeController', () => {
         'MultichainAccountService:getMultichainAccountWallets',
       );
 
-      expect(() => controller.init()).toThrow(
+      await expect(controller.ensureReady()).rejects.toThrow(
         'A handler for MultichainAccountService:getMultichainAccountWallets has not been registered',
       );
     });
@@ -2735,12 +2735,12 @@ describe('AccountTreeController', () => {
   });
 
   describe('on MultichainAccountService:groupStatusChange', () => {
-    it('updates the group status when the event is published', () => {
+    it('updates the group status when the event is published', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = MOCK_PREPOPULATED_WALLET_ID;
       const groupId = MOCK_PREPOPULATED_GROUP_ID;
@@ -2768,12 +2768,12 @@ describe('AccountTreeController', () => {
       ).toMatchObject({ status: 'aligned' });
     });
 
-    it('does nothing when the group ID is unknown', () => {
+    it('does nothing when the group ID is unknown', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      controller.init();
+      await controller.ensureReady();
 
       expect(() =>
         messenger.publish(
