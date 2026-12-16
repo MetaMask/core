@@ -353,11 +353,16 @@ describe('connectProviderRpc', () => {
         (address) => ({ groupId: address }) as never,
       );
 
+      const lastSelectedByGroup: Record<string, number> = {
+        [first]: 1,
+        [second]: 2,
+      };
+
       accountTreeMessenger.registerActionHandler(
         'AccountTreeController:getAccountGroupObject',
         (groupId) =>
           ({
-            metadata: { lastSelected: groupId === second ? 2 : 1 },
+            metadata: { lastSelected: lastSelectedByGroup[groupId] },
           }) as never,
       );
 
@@ -366,7 +371,10 @@ describe('connectProviderRpc', () => {
           'AccountTreeController:getAccountContextByAddress',
           'AccountTreeController:getAccountGroupObject',
         ],
-        messenger: wallet.messenger,
+        messenger: wallet.messenger as unknown as Messenger<
+          string,
+          GetLastSelectedActions
+        >,
       });
 
       wallet.messenger.call('PermissionController:grantPermissions', {
