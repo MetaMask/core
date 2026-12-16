@@ -93,10 +93,10 @@ export function createEip1193Engine({
 
   engine.push(
     asLegacyMiddleware(
-      createNetworkClientMiddleware(messenger) as unknown as JsonRpcMiddleware<
-        JsonRpcRequest,
-        Json
-      >,
+      createNetworkClientMiddleware(
+        messenger,
+        true,
+      ) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>,
     ),
   );
 
