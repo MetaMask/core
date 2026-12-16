@@ -1221,7 +1221,9 @@ describe('PerpsController', () => {
       // An account with an empty address stands for no selection. A getter
       // answers with the account selected at each call.
       selectedAccount?:
-        { address: string } | null | (() => { address: string } | null);
+        | { address: string }
+        | null
+        | (() => { address: string } | null);
     }): Mock {
       return vi.fn().mockImplementation((action: string) => {
         if (action === 'KeyringController:getState') {
