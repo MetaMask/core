@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Export `sortCaipAccountIdsByLastSelected` and `sortAddressesByLastSelected`, which sort CAIP account IDs and raw account addresses respectively by the last selected time of their account group, along with the `GetLastSelectedActions` type ([#12205](https://github.com/MetaMask/core/pull/12209))
+- Export `sortCaipAccountIdsByLastSelected` and `sortAddressesByLastSelected`, which sort CAIP account IDs and raw account addresses respectively by the last selected time of their account group, along with the `GetLastSelectedActions` type ([#12209](https://github.com/MetaMask/core/pull/12209))
 
 ### Changed
 
