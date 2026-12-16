@@ -4,7 +4,7 @@ import type {
   NetworkControllerGetNetworkClientByIdAction,
   NetworkControllerGetStateAction,
 } from '@metamask/network-controller';
-import { PermissionControllerHasPermissionsAction } from '@metamask/permission-controller';
+import type { PermissionControllerHasPermissionsAction } from '@metamask/permission-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import type { DefaultMiddlewareContext } from '../types.js';

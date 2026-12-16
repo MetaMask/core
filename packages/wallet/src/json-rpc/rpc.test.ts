@@ -1,5 +1,11 @@
+import {
+  Caip25EndowmentPermissionName,
+  createCaip25Caveat,
+} from '@metamask/chain-agnostic-permission';
+import type { GetLastSelectedActions } from '@metamask/chain-agnostic-permission';
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import { JsonRpcEngineV2 } from '@metamask/json-rpc-engine/v2';
+import { Messenger } from '@metamask/messenger';
 import ObjectMultiplex from '@metamask/object-multiplex';
 import { SubjectType } from '@metamask/permission-controller';
 import { assertIsJsonRpcSuccess } from '@metamask/utils';
@@ -313,6 +319,81 @@ describe('connectProviderRpc', () => {
         subscription: response.result,
         result: expect.objectContaining({ number: '0x2' }),
       },
+    });
+  });
+
+  describe('eth_accounts', () => {
+    it('returns an empty array when the origin has no permission', async () => {
+      const { requestEip1193 } = await connect();
+
+      expect(await requestEip1193({ method: 'eth_accounts' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: [],
+      });
+    });
+
+    it('returns the permitted accounts sorted by last selected', async () => {
+      const { wallet, requestEip1193 } = await connect();
+
+      await wallet.messenger.call('KeyringController:addNewAccount');
+
+      const [first, second] = (
+        await wallet.messenger.call('KeyringController:getAccounts')
+      ).map((address) => address.toLowerCase());
+
+      // TODO: Remove this once AccountTreeController is in wallet.
+      const accountTreeMessenger = new Messenger<
+        'AccountTreeController',
+        GetLastSelectedActions
+      >({ namespace: 'AccountTreeController' });
+
+      accountTreeMessenger.registerActionHandler(
+        'AccountTreeController:getAccountContextByAddress',
+        (address) => ({ groupId: address }) as never,
+      );
+
+      accountTreeMessenger.registerActionHandler(
+        'AccountTreeController:getAccountGroupObject',
+        (groupId) =>
+          ({
+            metadata: { lastSelected: groupId === second ? 2 : 1 },
+          }) as never,
+      );
+
+      accountTreeMessenger.delegate({
+        actions: [
+          'AccountTreeController:getAccountContextByAddress',
+          'AccountTreeController:getAccountGroupObject',
+        ],
+        messenger: wallet.messenger,
+      });
+
+      wallet.messenger.call('PermissionController:grantPermissions', {
+        subject: { origin: ORIGIN },
+        approvedPermissions: {
+          [Caip25EndowmentPermissionName]: {
+            caveats: [
+              createCaip25Caveat({
+                requiredScopes: {},
+                optionalScopes: {
+                  'eip155:1': {
+                    accounts: [`eip155:1:${first}`, `eip155:1:${second}`],
+                  },
+                },
+                sessionProperties: {},
+                isMultichainOrigin: false,
+              }),
+            ],
+          },
+        },
+      });
+
+      expect(await requestEip1193({ method: 'eth_accounts' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: [second, first],
+      });
     });
   });
 
