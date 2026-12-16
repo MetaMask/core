@@ -1,9 +1,6 @@
 import { TransactionStatus } from '@metamask/transaction-controller';
 
-import type {
-  BridgeClientId,
-  BridgeStatusControllerMessenger,
-} from '../types.js';
+import { BridgeClientId, BridgeStatusControllerMessenger } from '../types.js';
 import {
   getTransactionMetaById,
   hasNestedSwapTransactions,
@@ -19,13 +16,10 @@ import {
 import { QuoteStatusUpdateError } from './errors.js';
 import { QuoteStatusApiService } from './quote-status-api-service.js';
 import { QuoteStatusEntryStore } from './quote-status-entry-store.js';
-import type { QuoteStatusGetWithRetryOutcome } from './quote-status-get-with-retry-outcome.js';
+import { QuoteStatusGetWithRetryOutcome } from './quote-status-get-with-retry-outcome.js';
 import { QuoteStatusStateFsm } from './quote-status-state-fsm.js';
-import type { QuoteStatusUpdateWithRetryOutcome } from './quote-status-update-with-retry-outcome.js';
-import type {
-  QuoteStatusPersistEntry,
-  QuoteStatusRuntimeEntry,
-} from './types.js';
+import { QuoteStatusUpdateWithRetryOutcome } from './quote-status-update-with-retry-outcome.js';
+import { QuoteStatusPersistEntry, QuoteStatusRuntimeEntry } from './types.js';
 
 /**
  * Tracks bridge/swap quotes through their lifecycle and keeps the backend in
@@ -380,7 +374,7 @@ export class QuoteStatusManager {
       // Errors already reported by #onError handlers of `getQuoteStatusWithRetry()`
       .catch(() => undefined);
 
-    return await response;
+    return response;
   }
 
   /**

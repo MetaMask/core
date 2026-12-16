@@ -14,7 +14,9 @@ import {
   formatAddressToAssetId,
   MetricsActionType,
   MetricsSwapType,
+  MetaMetricsSwapsEventSource,
   FeatureId,
+  UnifiedSwapBridgeEventName,
   FailurePhase,
   SwapBridgeErrorCode,
   MoneyAccountAction,
@@ -32,8 +34,6 @@ import type {
   RequiredEventContextFromClient,
   HashPresenceProperties,
   FailureTelemetryProperties,
-  MetaMetricsSwapsEventSource,
-  UnifiedSwapBridgeEventName,
 } from '@metamask/bridge-controller';
 import type { Hex } from '@metamask/byte-utils';
 import {

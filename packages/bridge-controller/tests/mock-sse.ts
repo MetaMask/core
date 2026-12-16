@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 
 import { flushPromises } from '../../../tests/vitest/helpers.js';
 import type { QuoteStreamCompleteData, TokenFeature } from '../src/index.js';
-import type { QuoteResponseV1 } from '../src/validators/quote-response-v1.js';
+import { QuoteResponseV1 } from '../src/validators/quote-response-v1.js';
 
 type MockSseResponse = { status: number; ok: boolean; body: ReadableStream };
 

@@ -991,7 +991,7 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return await mockSseEventSourceWithMultipleDelays(
+          return mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
@@ -1097,7 +1097,7 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return await mockSseEventSourceWithMultipleDelays(
+          return mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
@@ -1196,14 +1196,14 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return await mockSseEventSourceWithMultipleDelays(
+          return mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
         });
         mockFetchFn.mockRejectedValueOnce('Network error');
         mockFetchFn.mockImplementationOnce(async () => {
-          return await mockSseEventSourceWithMultipleDelays(
+          return mockSseEventSourceWithMultipleDelays(
             [
               ...mockBridgeQuotesNativeErc20V1,
               ...mockBridgeQuotesNativeErc20V1,
@@ -1380,14 +1380,14 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return await mockSseEventSourceWithMultipleDelays(
+          return mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
         });
         mockFetchFn.mockRejectedValueOnce('Network error');
         mockFetchFn.mockImplementationOnce(async () => {
-          return await mockSseEventSourceWithMultipleDelays(
+          return mockSseEventSourceWithMultipleDelays(
             [
               ...mockBridgeQuotesNativeErc20V1,
               ...mockBridgeQuotesNativeErc20V1,
@@ -1397,7 +1397,7 @@ describe('BridgeController SSE', function () {
         });
         mockFetchFn.mockImplementationOnce(async () => {
           const { quote, ...rest } = mockBridgeQuotesNativeErc20V1[0];
-          return await mockSseEventSourceWithMultipleDelays(
+          return mockSseEventSourceWithMultipleDelays(
             [
               {
                 ...mockBridgeQuotesNativeErc20EthV1[1],

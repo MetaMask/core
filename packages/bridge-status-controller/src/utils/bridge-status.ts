@@ -8,7 +8,7 @@ import type { Provider } from '@metamask/network-controller';
 import { StructError } from '@metamask/superstruct';
 
 import { REFRESH_INTERVAL_MS } from '../constants.js';
-import type { QuoteStatusManager } from '../quote-status-manager/quotes-status-manager.js';
+import { QuoteStatusManager } from '../quote-status-manager/quotes-status-manager.js';
 import type {
   StatusResponse,
   StatusRequestWithSrcTxHash,
@@ -183,7 +183,7 @@ export const shouldWaitForFinalBridgeStatus = async (
   }
 
   // Otherwise check if the tx has been mined on chain
-  return await provider
+  return provider
     .request({
       method: 'eth_getTransactionReceipt',
       params: [historyItem.status.srcChain.txHash],

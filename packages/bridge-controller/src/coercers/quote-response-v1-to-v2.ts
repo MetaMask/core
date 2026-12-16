@@ -1,5 +1,4 @@
-import type { Infer } from '@metamask/superstruct';
-import { create, coerce, is, intersection } from '@metamask/superstruct';
+import { create, coerce, Infer, is, intersection } from '@metamask/superstruct';
 import { parseCaipAssetType } from '@metamask/utils';
 
 import { assetIdsMatch } from '../utils/assets.js';

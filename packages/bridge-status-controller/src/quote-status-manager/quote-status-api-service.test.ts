@@ -2,8 +2,7 @@ import { StatusTypes } from '@metamask/bridge-controller';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 
-import type { BridgeStatusControllerMessenger } from '../types.js';
-import { BridgeClientId } from '../types.js';
+import { BridgeClientId, BridgeStatusControllerMessenger } from '../types.js';
 import {
   QuoteStatusUpdateBackendErrorType,
   QuoteStatusBackendStatus,

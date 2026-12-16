@@ -1,20 +1,17 @@
 import { getClientHeaders } from '@metamask/bridge-controller';
 import { StructError } from '@metamask/superstruct';
 
-import type {
-  BridgeClientId,
-  BridgeStatusControllerMessenger,
-} from '../types.js';
+import { BridgeClientId, BridgeStatusControllerMessenger } from '../types.js';
 import { getJwt } from '../utils/authentication.js';
-import type { QuoteStatusBackendStatus } from './constants.js';
 import {
+  QuoteStatusBackendStatus,
   QuoteStatusUpdateRetryableBackendTypes,
   QuoteStatusFetchWithRetryOutcomeType,
 } from './constants.js';
 import { QuoteStatusGetError, QuoteStatusUpdateError } from './errors.js';
 import { QuoteStatusGetWithRetryOutcome } from './quote-status-get-with-retry-outcome.js';
 import { QuoteStatusUpdateWithRetryOutcome } from './quote-status-update-with-retry-outcome.js';
-import type {
+import {
   QuoteStatusApiServiceOptions,
   QuoteStatusGetResponse,
   QuoteStatusUpdateResponse,

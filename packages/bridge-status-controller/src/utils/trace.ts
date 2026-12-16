@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
-import type { QuoteResponseV1 } from '@metamask/bridge-controller';
 import {
   formatChainIdToCaip,
   formatProviderLabel,
   FeatureId,
   getSwapType,
   isCrossChain,
+  QuoteResponseV1,
   BRIDGE_FEATURE_ID_TO_FEATURE_TAG,
 } from '@metamask/bridge-controller';
 

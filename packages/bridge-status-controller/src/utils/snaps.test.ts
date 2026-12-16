@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import type { BridgeStatusControllerMessenger } from '../types.js';
+import { BridgeStatusControllerMessenger } from '../types.js';
 import { createClientTransactionRequest, handleNonEvmTx } from './snaps.js';
 
 vi.mock('uuid', () => ({

@@ -68,9 +68,9 @@ import type {
 import type { CaipAssetType } from '@metamask/utils';
 
 import type { BridgeStatusControllerMethodActions } from './bridge-status-controller-method-action-types.js';
-import type { BRIDGE_STATUS_CONTROLLER_NAME } from './constants.js';
-import type { QuoteStatusState } from './quote-status-manager/constants.js';
-import type { StatusResponseSchema } from './utils/validators.js';
+import { BRIDGE_STATUS_CONTROLLER_NAME } from './constants.js';
+import { QuoteStatusState } from './quote-status-manager/constants.js';
+import { StatusResponseSchema } from './utils/validators.js';
 
 // All fields need to be types not interfaces, same with their children fields
 // o/w you get a type error

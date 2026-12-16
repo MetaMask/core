@@ -1,5 +1,4 @@
-import type { Failure } from '@metamask/superstruct';
-import { StructError } from '@metamask/superstruct';
+import { Failure, StructError } from '@metamask/superstruct';
 import { KnownCaipNamespace } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 

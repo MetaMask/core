@@ -16,7 +16,7 @@ import {
   isXrplChainId,
 } from '@metamask/bridge-controller';
 import type { Hex } from '@metamask/byte-utils';
-import type { SnapController } from '@metamask/snaps-controllers';
+import { SnapController } from '@metamask/snaps-controllers';
 import {
   CHAIN_IDS,
   TransactionStatus,

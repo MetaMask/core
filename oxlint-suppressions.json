@@ -1458,6 +1458,9 @@
     "typescript/no-unsafe-return": {
       "count": 2
     },
+    "typescript/return-await": {
+      "count": 7
+    },
     "vitest/no-conditional-in-test": {
       "count": 2
     }
@@ -1493,12 +1496,33 @@
       "count": 1
     }
   },
+  "packages/bridge-controller/src/coercers/quote-response-v1-to-v2.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-controller/src/coercers/quote-response-v1-to-v2.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-controller/src/coercers/quote-response-v2-to-v1.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
   "packages/bridge-controller/src/coercers/quote-response-v2-to-v1.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 2
+    },
     "typescript/no-unsafe-assignment": {
       "count": 1
     }
   },
   "packages/bridge-controller/src/selectors.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    },
     "typescript/no-unsafe-member-access": {
       "count": 4
     },
@@ -1520,6 +1544,9 @@
   "packages/bridge-controller/src/types.ts": {
     "id-length": {
       "count": 3
+    },
+    "typescript/consistent-type-imports": {
+      "count": 1
     }
   },
   "packages/bridge-controller/src/utils/assets.ts": {
@@ -1596,6 +1623,9 @@
   "packages/bridge-controller/src/utils/metrics/types.ts": {
     "id-length": {
       "count": 1
+    },
+    "typescript/consistent-type-imports": {
+      "count": 1
     }
   },
   "packages/bridge-controller/src/utils/quote-fees.ts": {
@@ -1610,6 +1640,9 @@
     }
   },
   "packages/bridge-controller/src/utils/quote-metadata/calculators.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 3
     }
@@ -1617,6 +1650,11 @@
   "packages/bridge-controller/src/utils/quote-metadata/merge.ts": {
     "typescript/no-unsafe-return": {
       "count": 2
+    }
+  },
+  "packages/bridge-controller/src/utils/quote-metadata/to-currency-values.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
     }
   },
   "packages/bridge-controller/src/utils/quote-metadata/types.ts": {
@@ -1650,11 +1688,22 @@
   "packages/bridge-controller/src/utils/trade-utils.ts": {
     "no-undef": {
       "count": 1
+    },
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-controller/src/validators/amount-and-asset.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
     }
   },
   "packages/bridge-controller/src/validators/quote-response.ts": {
     "no-redeclare": {
       "count": 1
+    },
+    "typescript/consistent-type-imports": {
+      "count": 3
     }
   },
   "packages/bridge-controller/src/validators/validators.test.ts": {
@@ -1662,8 +1711,21 @@
       "count": 1
     }
   },
+  "packages/bridge-controller/tests/mock-quotes-erc20-erc20.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-controller/tests/mock-quotes-native-erc20.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
   "packages/bridge-controller/tests/mock-sse.ts": {
     "no-shadow": {
+      "count": 1
+    },
+    "typescript/consistent-type-imports": {
       "count": 1
     }
   },
@@ -1680,7 +1742,7 @@
   },
   "packages/bridge-status-controller/src/bridge-status-controller.deposit.test.ts": {
     "typescript/consistent-type-imports": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/bridge-status-controller/src/bridge-status-controller.intent-manager.test.ts": {
@@ -1690,6 +1752,9 @@
   },
   "packages/bridge-status-controller/src/bridge-status-controller.intent.test.ts": {
     "no-useless-return": {
+      "count": 1
+    },
+    "typescript/consistent-type-imports": {
       "count": 1
     },
     "typescript/no-unsafe-argument": {
@@ -1706,6 +1771,11 @@
     },
     "vitest/no-conditional-in-test": {
       "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/bridge-status-controller.intent.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 3
     }
   },
   "packages/bridge-status-controller/src/bridge-status-controller.test.ts": {
@@ -1725,12 +1795,25 @@
       "count": 18
     }
   },
+  "packages/bridge-status-controller/src/bridge-status-controller.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 3
+    }
+  },
   "packages/bridge-status-controller/src/bridge-status-controller.withdraw.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
     }
   },
+  "packages/bridge-status-controller/src/quote-status-manager/errors.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
   "packages/bridge-status-controller/src/quote-status-manager/quote-status-api-service.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    },
     "typescript/no-unsafe-member-access": {
       "count": 11
     },
@@ -1739,12 +1822,33 @@
     }
   },
   "packages/bridge-status-controller/src/quote-status-manager/quote-status-api-service.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 3
+    },
     "typescript/no-unsafe-assignment": {
+      "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/quote-status-manager/quote-status-entry-store.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/quote-status-manager/quote-status-get-with-retry-outcome.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 3
+    }
+  },
+  "packages/bridge-status-controller/src/quote-status-manager/quote-status-update-with-retry-outcome.ts": {
+    "typescript/consistent-type-imports": {
       "count": 2
     }
   },
   "packages/bridge-status-controller/src/quote-status-manager/quotes-status-manager.test.ts": {
     "no-useless-return": {
+      "count": 1
+    },
+    "typescript/consistent-type-imports": {
       "count": 1
     },
     "typescript/no-unsafe-member-access": {
@@ -1757,10 +1861,74 @@
   "packages/bridge-status-controller/src/quote-status-manager/quotes-status-manager.ts": {
     "no-useless-return": {
       "count": 2
+    },
+    "typescript/consistent-type-imports": {
+      "count": 4
+    },
+    "typescript/return-await": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/quote-status-manager/types.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 7
     }
   },
   "packages/bridge-status-controller/src/quote-status-manager/utils.ts": {
     "jsdoc/require-returns": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/quote-status-manager/validators.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/strategy/batch-sell-strategy.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 3
+    }
+  },
+  "packages/bridge-status-controller/src/strategy/deposit-strategy.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/strategy/evm-strategy.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/strategy/index.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/strategy/intent-strategy.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/types.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 3
+    }
+  },
+  "packages/bridge-status-controller/src/utils/bridge-status.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "typescript/return-await": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/utils/bridge.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/utils/feature-flags.ts": {
+    "typescript/consistent-type-imports": {
       "count": 1
     }
   },
@@ -1775,13 +1943,46 @@
       "count": 8
     }
   },
+  "packages/bridge-status-controller/src/utils/intent-api.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/utils/metrics.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/utils/quotes.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
   "packages/bridge-status-controller/src/utils/snaps.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    },
     "vitest/no-conditional-in-test": {
       "count": 3
     }
   },
+  "packages/bridge-status-controller/src/utils/snaps.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/utils/subscriptions.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    }
+  },
   "packages/bridge-status-controller/src/utils/swap-received-amount.test.ts": {
     "typescript/explicit-function-return-type": {
+      "count": 1
+    }
+  },
+  "packages/bridge-status-controller/src/utils/trace.ts": {
+    "typescript/consistent-type-imports": {
       "count": 1
     }
   },
@@ -1791,6 +1992,16 @@
     },
     "typescript/no-unsafe-return": {
       "count": 2
+    }
+  },
+  "packages/bridge-status-controller/src/utils/with-mm-pay-approval.test.ts": {
+    "typescript/return-await": {
+      "count": 3
+    }
+  },
+  "packages/bridge-status-controller/test/mock-batch-sell-erc20-erc20.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 3
     }
   },
   "packages/build-utils/src/transforms/remove-fenced-code.test.ts": {

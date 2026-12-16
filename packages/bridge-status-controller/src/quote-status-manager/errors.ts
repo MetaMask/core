@@ -1,4 +1,4 @@
-import type {
+import {
   QuoteStatusGetErrorDetails,
   QuoteStatusUpdateErrorDetails,
 } from './types.js';

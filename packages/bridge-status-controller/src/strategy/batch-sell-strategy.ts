@@ -1,14 +1,11 @@
-import type {
-  BatchSellTradesResponse,
-  TxData,
-} from '@metamask/bridge-controller';
-import type { TransactionMeta } from '@metamask/transaction-controller';
+import { BatchSellTradesResponse, TxData } from '@metamask/bridge-controller';
 import {
   generateBatchId,
+  TransactionMeta,
   TransactionType,
 } from '@metamask/transaction-controller';
 
-import type { QuoteAndTxMetadata } from '../types.js';
+import { QuoteAndTxMetadata } from '../types.js';
 import { getHistoryOverridesFromTxMeta } from '../utils/history.js';
 import {
   findAllTransactionsInBatch,

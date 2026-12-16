@@ -1,5 +1,4 @@
-import type { Infer } from '@metamask/superstruct';
-import { type, optional, union, string } from '@metamask/superstruct';
+import { type, optional, union, string, Infer } from '@metamask/superstruct';
 
 import { BridgeAssetV2Schema } from './bridge-asset.js';
 import { PositiveNumberStringSchema, FloatStringSchema } from './number.js';

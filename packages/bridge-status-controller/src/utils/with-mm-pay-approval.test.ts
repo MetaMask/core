@@ -343,7 +343,7 @@ describe('withMmPayApproval', () => {
     try {
       const pending = runWithMmPay(messenger, async () => {
         publishUnapproved(rootMessenger, depositTxMeta());
-        return await new Promise(() => undefined);
+        return new Promise(() => undefined);
       });
       await flushPromises();
       vi.advanceTimersByTime(ADD_BATCH_TX_TIMEOUT_MS);
@@ -367,7 +367,7 @@ describe('withMmPayApproval', () => {
     try {
       const pending = runWithMmPay(messenger, async () => {
         publishUnapproved(rootMessenger, depositTxMeta());
-        return await new Promise(() => undefined);
+        return new Promise(() => undefined);
       });
       await flushPromises();
       vi.advanceTimersByTime(ADD_BATCH_TX_TIMEOUT_MS);
@@ -412,7 +412,7 @@ describe('withMmPayApproval', () => {
         await flushPromises();
         publishPayQuotes(rootMessenger, [getMockPayQuote()]);
         await flushPromises();
-        return await new Promise(() => undefined);
+        return new Promise(() => undefined);
       });
       await flushPromises();
       expect(
