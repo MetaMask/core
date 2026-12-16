@@ -512,15 +512,26 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
     }));
   const before = await registeredKeys();
   const occupied = new Set(before.map((key) => key.apiKeyIndex));
-  let slot = LIGHTER_MAX_TRADING_API_KEY_INDEX;
-  while (slot >= LIGHTER_MIN_TRADING_API_KEY_INDEX && occupied.has(slot)) {
-    slot -= 1;
-  }
+  const freeSlots = Array.from(
+    {
+      length:
+        LIGHTER_MAX_TRADING_API_KEY_INDEX -
+        LIGHTER_MIN_TRADING_API_KEY_INDEX +
+        1,
+    },
+    (_, index) => LIGHTER_MAX_TRADING_API_KEY_INDEX - index,
+  ).filter((index) => !occupied.has(index));
+  // The replacement takes one free slot and the losing racer another.
   check(
     result,
-    'a free trading slot exists',
-    slot >= LIGHTER_MIN_TRADING_API_KEY_INDEX,
+    'two free trading slots exist before any write',
+    freeSlots.length >= 2,
+    `${freeSlots.length} free`,
   );
+  if (freeSlots.length < 2) {
+    return;
+  }
+  const slot = freeSlots[0];
 
   // Reports only slots its own key was registered in, as the hook requires.
   const localKeyBridge = async (
@@ -585,6 +596,16 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
   };
   const nonceAt = async (apiKeyIndex = slot): Promise<number> =>
     (await client.getNextNonce(ACCOUNT_INDEX, apiKeyIndex)).nonce;
+  const recordsNonce = (raw: string | undefined, nonce: number): boolean => {
+    const ledger = JSON.parse(raw ?? 'null') as {
+      consumedFloor?: number;
+      entries?: { nonce: number }[];
+    } | null;
+    return (
+      (ledger?.consumedFloor ?? 0) > nonce ||
+      (ledger?.entries ?? []).some((entry) => entry.nonce === nonce)
+    );
+  };
   const keyIn = (keys: RegisteredKey[], apiKeyIndex: number): string | null =>
     keys.find((key) => key.apiKeyIndex === apiKeyIndex)?.publicKey ?? null;
 
@@ -625,8 +646,10 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
     replacedInPlace: keyIn(afterB, slot) === second.publicKey,
     noExtraSlot: afterB.length === afterA.length,
     slotNonceAdvanced: nonceAfterB > nonceAfterA,
-    nonceLedgerRecorded: storage.has(
-      `lighterNonceLedger:testnet:${ACCOUNT_INDEX}:${slot}`,
+    // The replacement signed with the slot nonce key A left behind.
+    nonceLedgerRecorded: recordsNonce(
+      storage.get(`lighterNonceLedger:testnet:${ACCOUNT_INDEX}:${slot}`),
+      nonceAfterA,
     ),
     pendingRecordWrittenWithReplacedKey: pendingRecords.some(
       (pending) =>
@@ -664,7 +687,11 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
     proof.slotNonceAdvanced,
     `${nonceAfterA} -> ${nonceAfterB}`,
   );
-  check(result, 'nonce ledger recorded the slot', proof.nonceLedgerRecorded);
+  check(
+    result,
+    'nonce ledger recorded the replacement nonce',
+    proof.nonceLedgerRecorded,
+  );
   check(
     result,
     'pending record named the replaced key',
