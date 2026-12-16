@@ -13,7 +13,6 @@ import { balanceGte } from './utils.js';
  * @param options - The options for the function
  * @param options.balances - The normalized balances of the wallet, indexed by assetId
  * @param options.quote - The quote to validate
- * @param options.minimumBalance - The minimum balance required in the wallet after the quote is executed
  * @param options.additionalFeeData - Additional fee data to include in the balance check. For example, delegation fees, client-calculated reserve amounts, etc
  * @param options.ignoreGasLessFlags - If true, perform balance check regardless of the gasless flags (i.e for metrics)
  * @returns true if the balance is greater than or equal to the total fees OR if the quote has no network fee, false otherwise
@@ -21,7 +20,6 @@ import { balanceGte } from './utils.js';
 export const hasSufficientGasForQuote = ({
   balances,
   quote,
-  minimumBalance,
   additionalFeeData,
   ignoreGasLessFlags = false,
 }: {
@@ -31,7 +29,6 @@ export const hasSufficientGasForQuote = ({
   >;
   quote: DeepPartial<QuoteResponse['quote']>;
   additionalFeeData?: AmountsAndAsset[];
-  minimumBalance?: AmountsAndAsset;
   ignoreGasLessFlags?: boolean;
 }): boolean => {
   const { feeData, src, gasIncluded, gasIncluded7702, gasSponsored } = quote;
@@ -53,7 +50,6 @@ export const hasSufficientGasForQuote = ({
     feeData?.relayer,
     // Include src amount in balance check if src asset is native
     isNativeAddress(src?.asset?.assetId) ? [src] : undefined,
-    minimumBalance ? [minimumBalance] : undefined,
     // If a minimum post-swap balance is required, include it in the validation
     reserve,
     additionalFeeData,
