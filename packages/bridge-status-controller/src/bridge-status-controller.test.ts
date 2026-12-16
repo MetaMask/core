@@ -26,6 +26,8 @@ import {
   validateQuoteResponseV1,
   toQuoteResponseV2,
 } from '@metamask/bridge-controller';
+import { numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceRequest } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
@@ -45,8 +47,6 @@ import type {
   TransactionParams,
 } from '@metamask/transaction-controller';
 import type { CaipAssetType } from '@metamask/utils';
-import { numberToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 
