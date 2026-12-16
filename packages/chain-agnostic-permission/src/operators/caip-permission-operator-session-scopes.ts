@@ -1,13 +1,5 @@
-import type {
-  AccountTreeControllerGetAccountContextByAddressAction,
-  AccountTreeControllerGetAccountGroupObjectAction,
-} from '@metamask/account-tree-controller';
 import type { Messenger } from '@metamask/messenger';
-import {
-  isCaipChainId,
-  KnownCaipNamespace,
-  parseCaipAccountId,
-} from '@metamask/utils';
+import { isCaipChainId, KnownCaipNamespace } from '@metamask/utils';
 import type { CaipAccountId, CaipChainId, Hex, Json } from '@metamask/utils';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';
@@ -23,7 +15,11 @@ import type {
   NormalizedScopesObject,
 } from '../scope/types.js';
 import { parseScopeString } from '../scope/types.js';
-import { getEthAccounts } from './caip-permission-operator-accounts.js';
+import {
+  getEthAccounts,
+  sortCaipAccountIdsByLastSelected,
+} from './caip-permission-operator-accounts.js';
+import type { GetLastSelectedActions } from './caip-permission-operator-accounts.js';
 import { getPermittedEthChainIds } from './caip-permission-operator-permittedChains.js';
 
 /**
@@ -37,8 +33,7 @@ type MultichainRoutingServiceGetSupportedMethodsAction = {
 
 export type GetSessionScopesActions =
   | MultichainRoutingServiceGetSupportedMethodsAction
-  | AccountTreeControllerGetAccountContextByAddressAction
-  | AccountTreeControllerGetAccountGroupObjectAction;
+  | GetLastSelectedActions;
 
 /**
  * Converts an NormalizedScopesObject to a InternalScopesObject.
@@ -152,7 +147,7 @@ export const getSessionScopes = (
     const scope = scopeString as keyof typeof mergedScopes;
     const scopeObject = mergedScopes[scope];
     if (scopeObject && scopeObject.accounts.length > 1) {
-      scopeObject.accounts = sortAccountsByLastSelected(
+      scopeObject.accounts = sortCaipAccountIdsByLastSelected(
         messenger,
         scopeObject.accounts,
       );
@@ -161,48 +156,6 @@ export const getSessionScopes = (
 
   return mergedScopes;
 };
-
-/**
- * Sorts CAIP account IDs by the last selected time of the account group that
- * the account belongs to, most recently selected first. Accounts that cannot
- * be resolved to an account group are ranked last, keeping their relative
- * order.
- *
- * @param messenger - The messenger.
- * @param accountIds - The CAIP account IDs to sort.
- * @returns A new array of CAIP account IDs sorted by last selected.
- */
-function sortAccountsByLastSelected(
-  messenger: Messenger<string, GetSessionScopesActions>,
-  accountIds: CaipAccountId[],
-): CaipAccountId[] {
-  const getLastSelected = (accountId: CaipAccountId): number => {
-    const { address } = parseCaipAccountId(accountId);
-    const context = messenger.call(
-      'AccountTreeController:getAccountContextByAddress',
-      address,
-    );
-
-    if (!context) {
-      return 0;
-    }
-
-    const group = messenger.call(
-      'AccountTreeController:getAccountGroupObject',
-      context.groupId,
-    );
-
-    return group?.metadata.lastSelected ?? 0;
-  };
-
-  return accountIds
-    .map((accountId) => ({
-      accountId,
-      lastSelected: getLastSelected(accountId),
-    }))
-    .sort((first, second) => second.lastSelected - first.lastSelected)
-    .map(({ accountId }) => accountId);
-}
 
 /**
  * Builds the session properties for an endowment:caip25 permission caveat value,
