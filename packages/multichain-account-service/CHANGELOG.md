@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `MultichainAccountGroupStatus` type and `MultichainAccountServiceGroupStatusChangeEvent` event ([#12108](https://github.com/MetaMask/core/pull/12108))
+  - `MultichainAccountGroup` exposes a `status` field (`'uninitialized' | 'aligned' | 'misaligned'`).
+  - The service messenger emits `MultichainAccountService:groupStatusChange` whenever a group's status changes.
+  - Publish each group's settled status during initialization so consumers that initialize first do not retain an `uninitialized` group status.
+  - A group remains `misaligned` while it is missing accounts from enabled providers, including during deferred creation.
 - Add `XrpAccountProvider` for XRPL/Ripple account support ([#12024](https://github.com/MetaMask/core/pull/12024))
   - Export `XrpAccountProvider`, `XRP_ACCOUNT_PROVIDER_NAME`, and `XrpAccountProviderConfig`.
   - Not registered as a built-in `MultichainAccountService` provider yet — clients should pass it via the `providers` option.
@@ -17,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Emit `MultichainAccountService:walletStatusChange` with `'ready'` when a wallet first initializes ([#12108](https://github.com/MetaMask/core/pull/12108))
 - Bump `@metamask/eth-snap-keyring` from `^24.2.0` to `^25.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 - Bump `@metamask/keyring-utils` from `^5.0.0` to `^6.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 - Stop publishing the `tests` directory, which was never reachable through the package's `exports` field ([#10916](https://github.com/MetaMask/core/pull/10916))
