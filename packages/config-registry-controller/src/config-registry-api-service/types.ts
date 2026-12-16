@@ -6,6 +6,7 @@ import {
   nullable,
   number,
   optional,
+  pattern,
   record,
   string,
   type,
@@ -63,8 +64,22 @@ const NetworkContractsSchema = type({
 });
 
 /**
+ * Chain-level feature support published by the registry. Records whether a
+ * chain supports a feature at all; temporary enable/disable overlays remain the
+ * responsibility of remote feature flags.
+ */
+export const RegistryCapabilitiesSchema = type({
+  supportsBatchSell: boolean(),
+  isGasSponsored: boolean(),
+  supportsSmartTransactions: boolean(),
+});
+
+/**
  * Schema for a single chain in the CAIP-2 config registry API response.
  * chainId is in CAIP-2 format (e.g. "eip155:1", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp").
+ *
+ * `capabilities` and `landingPageUrl` are optional so responses and fallbacks
+ * produced before the registry rollout keep validating.
  */
 export const RegistryNetworkConfigSchema = type({
   chainId: CaipChainIdStruct,
@@ -76,6 +91,8 @@ export const RegistryNetworkConfigSchema = type({
   rpcProviders: RpcProvidersSchema,
   blockExplorerUrls: BlockExplorerUrlsSchema,
   config: ChainConfigSchema,
+  capabilities: optional(RegistryCapabilitiesSchema),
+  landingPageUrl: optional(pattern(string(), /^https:\/\//u)),
   contracts: optional(NetworkContractsSchema),
 });
 
@@ -91,6 +108,8 @@ export const RegistryConfigApiResponseSchema = type({
 });
 
 export type RegistryNetworkConfig = Infer<typeof RegistryNetworkConfigSchema>;
+
+export type RegistryCapabilities = Infer<typeof RegistryCapabilitiesSchema>;
 
 export type RegistryConfigApiResponse = Infer<
   typeof RegistryConfigApiResponseSchema

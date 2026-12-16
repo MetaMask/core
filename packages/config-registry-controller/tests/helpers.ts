@@ -57,6 +57,11 @@ export function createMockNetworkConfig(
       default: 'https://etherscan.io',
       fallbacks: [],
     },
+    capabilities: {
+      supportsBatchSell: false,
+      isGasSponsored: false,
+      supportsSmartTransactions: false,
+    },
     config: { ...DEFAULT_CHAIN_CONFIG },
   };
   const { config: configOverride, ...rest } = overrides;

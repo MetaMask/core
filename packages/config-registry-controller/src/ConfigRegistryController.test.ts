@@ -10,7 +10,10 @@ import type { Mock } from 'vitest';
 import { createMockNetworkConfig } from '../tests/helpers.js';
 import type { RegistryNetworkConfig } from './config-registry-api-service/types.js';
 import type { FetchConfigResult } from './config-registry-api-service/types.js';
-import type { ConfigRegistryControllerMessenger } from './ConfigRegistryController.js';
+import type {
+  ConfigRegistryControllerMessenger,
+  ConfigRegistryControllerState,
+} from './ConfigRegistryController.js';
 import {
   ConfigRegistryController,
   DEFAULT_POLLING_INTERVAL,
@@ -273,6 +276,48 @@ describe('ConfigRegistryController', () => {
         await vi.advanceTimersByTimeAsync(DEFAULT_POLLING_INTERVAL);
         expect(mockApiServiceHandler).not.toHaveBeenCalled();
       });
+    });
+
+    it('replaces fallback config once the remote fetch succeeds', async () => {
+      const fetchedNetwork = createMockNetworkConfig({
+        chainId: 'eip155:1',
+        name: 'Ethereum Mainnet',
+      });
+
+      await withController(
+        { options: { fallbackConfig: MOCK_FALLBACK_CONFIG } },
+        async ({
+          controller,
+          rootMessenger,
+          mockRemoteFeatureFlagGetState,
+          mockApiServiceHandler,
+        }) => {
+          mockRemoteFeatureFlagGetState.mockReturnValue({
+            remoteFeatureFlags: {
+              configRegistryApiEnabled: true,
+            },
+            cacheTimestamp: Date.now(),
+          });
+          mockApiServiceHandler.mockResolvedValue({
+            data: {
+              data: {
+                version: '1.0.0',
+                timestamp: Date.now(),
+                chains: [fetchedNetwork],
+              },
+            },
+            modified: true,
+            etag: '"test-etag"',
+          });
+
+          rootMessenger.call('ConfigRegistryController:startPolling', null);
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(controller.state.configs.networks).toStrictEqual({
+            'eip155:1': fetchedNetwork,
+          });
+        },
+      );
     });
 
     it('uses fallback config when no configs exist', async () => {
@@ -716,8 +761,10 @@ describe('ConfigRegistryController', () => {
         {
           options: {
             fallbackConfig: MOCK_FALLBACK_CONFIG,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            state: { configs: null as any },
+            state: {
+              configs:
+                null as unknown as ConfigRegistryControllerState['configs'],
+            },
           },
         },
         async ({

@@ -196,7 +196,9 @@ export class ConfigRegistryController extends StaticIntervalPollingController<nu
    *   messenger).
    * @param options.state - Initial state.
    * @param options.pollingInterval - Polling interval in milliseconds.
-   * @param options.fallbackConfig - Fallback configuration.
+   * @param options.fallbackConfig - Fallback configuration used when no
+   * persisted network configs exist. Clients may derive this from a pinned
+   * registry snapshot via `chainsSnapshotToFallbackConfig`.
    */
   constructor({
     messenger,

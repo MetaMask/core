@@ -58,4 +58,61 @@ describe('RegistryNetworkConfigSchema', () => {
 
     expect(isValidChain(invalidChain)).toBe(false);
   });
+
+  it('accepts a chain with capabilities and a valid HTTPS landingPageUrl', () => {
+    expect(
+      isValidChain(
+        createMockNetworkConfig({
+          capabilities: {
+            supportsBatchSell: true,
+            isGasSponsored: true,
+            supportsSmartTransactions: true,
+          },
+          landingPageUrl: 'https://portfolio.metamask.io/networks/ethereum',
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('still accepts a chain without capabilities or landingPageUrl', () => {
+    const { capabilities: _capabilities, ...withoutCapabilities } =
+      createMockNetworkConfig();
+
+    expect(isValidChain(withoutCapabilities)).toBe(true);
+  });
+
+  it('rejects capabilities with missing or non-boolean fields', () => {
+    const validChain = createMockNetworkConfig();
+
+    expect(
+      isValidChain({
+        ...validChain,
+        capabilities: {
+          supportsBatchSell: true,
+          isGasSponsored: true,
+        },
+      }),
+    ).toBe(false);
+
+    expect(
+      isValidChain({
+        ...validChain,
+        capabilities: {
+          supportsBatchSell: true,
+          isGasSponsored: true,
+          supportsSmartTransactions: 'yes',
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it('rejects a landingPageUrl that is not HTTPS', () => {
+    expect(
+      isValidChain(
+        createMockNetworkConfig({
+          landingPageUrl: 'http://portfolio.metamask.io/ethereum',
+        }),
+      ),
+    ).toBe(false);
+  });
 });
