@@ -109,20 +109,7 @@ describe('addTransactionData', () => {
 
       expect(
         vi.mocked(request.dependencies.updateGasEstimate),
-      ).toHaveBeenCalledWith(request.transactionMeta, {
-        requireApproval: false,
-      });
-    });
-
-    it('omits requireApproval override when requireApproval is not false', async () => {
-      const { request } = buildLifecycleMocks();
-      request.addTransactionRequest.options.requireApproval = true;
-
-      await addTransactionData(request);
-
-      expect(
-        vi.mocked(request.dependencies.updateGasEstimate),
-      ).toHaveBeenCalledWith(request.transactionMeta, undefined);
+      ).toHaveBeenCalledWith(request.transactionMeta);
     });
 
     it('calls getEIP1559Compatibility with the transaction networkClientId', async () => {
@@ -248,8 +235,6 @@ describe('addTransactionData', () => {
       vi.mocked(request.dependencies.updateGasEstimate).mockImplementation(
         async (tx) => {
           tx.txParams.gas = '0xbeef';
-          tx.isDappGasLimitTooLow = true;
-          tx.originalGasEstimate = '0xdead';
         },
       );
 
@@ -269,8 +254,6 @@ describe('addTransactionData', () => {
 
       // The in-memory store should reflect the gas written back.
       expect(getTransaction().txParams.gas).toBe('0xbeef');
-      expect(getTransaction().isDappGasLimitTooLow).toBe(true);
-      expect(getTransaction().originalGasEstimate).toBe('0xdead');
     });
 
     it('silently swallows background estimation errors (noop .catch)', async () => {
@@ -285,32 +268,6 @@ describe('addTransactionData', () => {
 
       // Should not throw after flushing.
       expect(await flushMicrotasks()).toBeUndefined();
-    });
-
-    it('deletes isDappGasLimitTooLow when background estimation resolves without flag', async () => {
-      const { request, getTransaction, setTransaction } = buildLifecycleMocks();
-      request.addTransactionRequest.options.skipInitialGasEstimate = true;
-      setTransaction({
-        ...getTransaction(),
-        isDappGasLimitTooLow: true,
-      });
-
-      vi.mocked(request.dependencies.updateGasEstimate).mockImplementation(
-        async (tx) => {
-          tx.txParams.gas = '0x5208';
-          delete tx.isDappGasLimitTooLow;
-        },
-      );
-
-      await addTransactionData(request);
-      await flushMicrotasks();
-
-      expect(
-        Object.prototype.hasOwnProperty.call(
-          getTransaction(),
-          'isDappGasLimitTooLow',
-        ),
-      ).toBe(false);
     });
   });
 

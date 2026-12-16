@@ -154,6 +154,7 @@ export function buildLifecycleMocks({
       } as unknown as TransactionControllerMessenger,
       publishTransaction: vi.fn().mockResolvedValue(TRANSACTION_HASH_MOCK),
       skipSimulationTransactionIds: new Set<string>(),
+      updateDappGasLimit: vi.fn().mockResolvedValue(undefined),
       updateGasEstimate: vi.fn().mockResolvedValue(undefined),
       updateSimulationData: vi.fn().mockResolvedValue(undefined),
       updateState: vi.fn(),

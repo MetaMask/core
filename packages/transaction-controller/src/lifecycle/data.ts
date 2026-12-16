@@ -139,18 +139,12 @@ async function updateTransactionGas(
   traceContext?: TraceContext,
 ): Promise<void> {
   const {
-    addTransactionRequest: {
-      options: { requireApproval },
-    },
     constructorOptions: { trace },
     dependencies,
   } = request;
 
   await trace({ name: 'Update Gas', parentContext: traceContext }, async () => {
-    await dependencies.updateGasEstimate(
-      transactionMeta,
-      requireApproval === false ? { requireApproval: false } : undefined,
-    );
+    await dependencies.updateGasEstimate(transactionMeta);
   });
 }
 
@@ -279,16 +273,6 @@ function estimateGasPropertiesInBackground(
           tx.txParams.maxFeePerGas = newTransactionMeta.txParams.maxFeePerGas;
           tx.txParams.maxPriorityFeePerGas =
             newTransactionMeta.txParams.maxPriorityFeePerGas;
-
-          if (newTransactionMeta.originalGasEstimate !== undefined) {
-            tx.originalGasEstimate = newTransactionMeta.originalGasEstimate;
-          }
-
-          if (newTransactionMeta.isDappGasLimitTooLow) {
-            tx.isDappGasLimitTooLow = true;
-          } else {
-            delete tx.isDappGasLimitTooLow;
-          }
         },
       );
     })

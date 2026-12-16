@@ -115,8 +115,10 @@ import { updateGasFees } from './utils/gas-fees.js';
 import { getGasFeeFlow } from './utils/gas-flow.js';
 import {
   addGasBuffer,
+  estimateDappGasComparison,
   estimateGas,
   estimateGasBatch,
+  getActiveDappGasLimit,
   updateGas,
 } from './utils/gas.js';
 import {
@@ -434,6 +436,8 @@ describe('TransactionController', () => {
   const uuidV1Mock = vi.mocked<() => string>(uuidV1);
   const rpcRequestMock = vi.mocked(rpcRequest);
   const updateGasMock = vi.mocked(updateGas);
+  const estimateDappGasComparisonMock = vi.mocked(estimateDappGasComparison);
+  const getActiveDappGasLimitMock = vi.mocked(getActiveDappGasLimit);
   const updateGasFeesMock = vi.mocked(updateGasFees);
   const estimateGasMock = vi.mocked(estimateGas);
   const estimateGasBatchMock = vi.mocked(estimateGasBatch);
@@ -2448,29 +2452,164 @@ describe('TransactionController', () => {
       });
     });
 
-    it('passes requireApproval false to updateGas when requireApproval is false', async () => {
-      const { controller } = setupController();
+    describe('updates dapp gas limit status in background', () => {
+      it('sets isDappGasLimitTooLow and originalGasEstimate when dapp gas is too low', async () => {
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+        estimateDappGasComparisonMock.mockResolvedValueOnce({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
 
-      await controller.addTransaction(
-        {
-          from: ACCOUNT_MOCK,
-          gas: '0x5208',
-          to: ACCOUNT_MOCK,
-        },
-        {
-          networkClientId: NETWORK_CLIENT_ID_MOCK,
-          origin: 'https://dapp.example',
-          requireApproval: false,
-        },
-      );
+        const { controller } = setupController();
 
-      expect(updateGasMock).toHaveBeenCalledWith({
-        isCustomNetwork: false,
-        isSimulationEnabled: true,
-        getSimulationConfig: expect.any(Function),
-        messenger: expect.any(Object),
-        requireApproval: false,
-        txMeta: expect.any(Object),
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        await flushPromises();
+
+        expect(controller.state.transactions[0]).toMatchObject({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
+      });
+
+      it('omits isDappGasLimitTooLow and sets originalGasEstimate when dapp gas is sufficient', async () => {
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+        estimateDappGasComparisonMock.mockResolvedValueOnce({
+          isDappGasLimitTooLow: false,
+          originalGasEstimate: '0x7b0c',
+        });
+
+        const { controller } = setupController();
+
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        await flushPromises();
+
+        expect(
+          controller.state.transactions[0].isDappGasLimitTooLow,
+        ).toBeUndefined();
+        expect(controller.state.transactions[0].originalGasEstimate).toBe(
+          '0x7b0c',
+        );
+      });
+
+      it('ignores stale comparison when user edits gas before comparison resolves', async () => {
+        const deferred = createDeferredPromise<{
+          isDappGasLimitTooLow: boolean;
+          originalGasEstimate: string;
+        }>();
+        getActiveDappGasLimitMock
+          .mockReturnValueOnce('0x5208')
+          .mockReturnValueOnce(undefined);
+        estimateDappGasComparisonMock.mockReturnValueOnce(deferred.promise);
+
+        const { controller } = setupController();
+
+        const { transactionMeta } = await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        controller.updateTransactionGasFees(transactionMeta.id, {
+          gas: '0x6000',
+          userEditedGasLimit: true,
+        });
+
+        deferred.resolve({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
+        await flushPromises();
+
+        expect(
+          controller.state.transactions[0].isDappGasLimitTooLow,
+        ).toBeUndefined();
+        expect(
+          controller.state.transactions[0].originalGasEstimate,
+        ).toBeUndefined();
+      });
+
+      it('skips update when transaction is removed before comparison resolves', async () => {
+        const deferred = createDeferredPromise<{
+          isDappGasLimitTooLow: boolean;
+          originalGasEstimate: string;
+        }>();
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+        estimateDappGasComparisonMock.mockReturnValueOnce(deferred.promise);
+
+        const { controller } = setupController();
+
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        controller.wipeTransactions();
+
+        deferred.resolve({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
+        await flushPromises();
+
+        expect(controller.state.transactions).toHaveLength(0);
+      });
+
+      it('does not run comparison when requireApproval is false', async () => {
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+
+        const { controller } = setupController();
+
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+            requireApproval: false,
+          },
+        );
+
+        await flushPromises();
+
+        expect(estimateDappGasComparisonMock).not.toHaveBeenCalled();
       });
     });
 
@@ -9990,73 +10129,6 @@ describe('TransactionController', () => {
         );
 
         expect(controller.state.transactions[0].txParams.value).toBe('0x1');
-      });
-
-      it('clears isDappGasLimitTooLow on gas or dapp gas updates and preserves it on nonce-only updates', () => {
-        const transaction: TransactionMeta = {
-          ...TRANSACTION_META_MOCK,
-          dappSuggestedGasFees: { gas: '0x5208' },
-          isDappGasLimitTooLow: true,
-          status: TransactionStatus.unapproved,
-          txParams: {
-            from: ACCOUNT_MOCK,
-            gas: '0x5208',
-            to: ACCOUNT_2_MOCK,
-            value: '0x1',
-          },
-        };
-        const { controller } = setupController({
-          options: {
-            state: {
-              transactions: [transaction],
-            },
-          },
-          updateToInitialState: true,
-        });
-
-        controller.updateTransaction(
-          {
-            ...controller.state.transactions[0],
-            customNonceValue: '5',
-            txParams: {
-              ...controller.state.transactions[0].txParams,
-              nonce: '0x5',
-            },
-          },
-          'Update nonce only',
-        );
-        expect(controller.state.transactions[0].isDappGasLimitTooLow).toBe(
-          true,
-        );
-
-        controller.updateTransaction(
-          {
-            ...controller.state.transactions[0],
-            dappSuggestedGasFees: { gas: '0x6000' },
-          },
-          'Update dappSuggestedGasFees.gas',
-        );
-        expect(
-          controller.state.transactions[0].isDappGasLimitTooLow,
-        ).toBeUndefined();
-
-        controller.updateTransaction(
-          {
-            ...controller.state.transactions[0],
-            isDappGasLimitTooLow: true,
-          },
-          'Set flag explicitly',
-        );
-        controller.updateTransaction(
-          {
-            ...controller.state.transactions[0],
-            userEditedGasLimit: true,
-          },
-          'Mark gas limit edited',
-        );
-        expect(
-          controller.state.transactions[0].isDappGasLimitTooLow,
-        ).toBeUndefined();
       });
     });
 

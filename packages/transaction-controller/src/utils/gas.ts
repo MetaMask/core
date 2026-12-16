@@ -51,7 +51,6 @@ export type UpdateGasRequest = {
   isCustomNetwork: boolean;
   isSimulationEnabled: boolean;
   messenger: TransactionControllerMessenger;
-  requireApproval?: boolean;
   txMeta: TransactionMeta;
 };
 
@@ -127,15 +126,11 @@ export const REPLACE_AUTHORIZATION_GAS = Math.max(
 );
 
 /**
- * Result of determining gas properties for a transaction.
+ * Result of comparing a dapp-supplied gas limit against the node estimate.
  */
-type GasEstimateResult = {
-  gas: string;
-  gasLimitNoBuffer?: string;
-  gasRevert?: Revert;
-  isDappGasLimitTooLow?: true;
-  originalGasEstimate?: string;
-  simulationFails?: TransactionMeta['simulationFails'];
+export type DappGasComparisonResult = {
+  isDappGasLimitTooLow: boolean;
+  originalGasEstimate: string;
 };
 
 /**
@@ -151,15 +146,10 @@ class SimulatedTransactionError extends Error {}
  */
 export async function updateGas(request: UpdateGasRequest): Promise<void> {
   const { txMeta } = request;
+  const initialParams = { ...txMeta.txParams };
 
-  const {
-    gas,
-    gasLimitNoBuffer,
-    gasRevert,
-    isDappGasLimitTooLow,
-    originalGasEstimate,
-    simulationFails,
-  } = await getGas(request);
+  const [gas, simulationFails, gasLimitNoBuffer, gasRevert] =
+    await getGas(request);
 
   txMeta.txParams.gas = gas;
   txMeta.simulationFails = simulationFails;
@@ -169,14 +159,8 @@ export async function updateGas(request: UpdateGasRequest): Promise<void> {
     txMeta.revert = { ...txMeta.revert, gas: gasRevert };
   }
 
-  if (originalGasEstimate !== undefined) {
-    txMeta.originalGasEstimate = originalGasEstimate;
-  }
-
-  if (isDappGasLimitTooLow) {
-    txMeta.isDappGasLimitTooLow = true;
-  } else {
-    delete txMeta.isDappGasLimitTooLow;
+  if (!initialParams.gas) {
+    txMeta.originalGasEstimate = txMeta.txParams.gas;
   }
 
   txMeta.defaultGasEstimates ??= {};
@@ -263,8 +247,6 @@ export async function estimateGas({
     chainId,
   );
 
-  delete request.gas;
-  delete request.gasLimit;
   delete request.gasPrice;
   delete request.maxFeePerGas;
   delete request.maxPriorityFeePerGas;
@@ -620,14 +602,13 @@ export async function simulateGasBatch({
  * @param txMeta - The transaction metadata.
  * @returns The active dapp gas limit, or `undefined`.
  */
-function getActiveDappGasLimit(txMeta: TransactionMeta): string | undefined {
+export function getActiveDappGasLimit(
+  txMeta: TransactionMeta,
+): string | undefined {
   const dappGas = txMeta.dappSuggestedGasFees?.gas;
 
   if (
     !txMeta.txParams.gas ||
-    txMeta.isInternal ||
-    txMeta.isStateOnly ||
-    !txMeta.origin ||
     txMeta.origin === ORIGIN_METAMASK ||
     !dappGas ||
     txMeta.txParams.gas !== dappGas
@@ -639,54 +620,101 @@ function getActiveDappGasLimit(txMeta: TransactionMeta): string | undefined {
 }
 
 /**
- * Determine the gas for the provided request.
+ * Estimate gas without the dapp-supplied limit and compare it with that limit.
  *
- * @param request - The request object including the necessary parameters.
- * @returns The final gas value and the estimate used.
+ * @param request - The request object including the transaction metadata and estimation options.
+ * @returns The comparison result and buffered estimate, or `undefined` if not applicable or estimation failed.
  */
-async function getGas(request: UpdateGasRequest): Promise<GasEstimateResult> {
+export async function estimateDappGasComparison(
+  request: UpdateGasRequest,
+): Promise<DappGasComparisonResult | undefined> {
   const {
+    getSimulationConfig,
     isCustomNetwork,
     isSimulationEnabled,
-    getSimulationConfig,
     messenger,
-    requireApproval,
     txMeta,
   } = request;
-  const { networkClientId } = txMeta;
-  const chainId = getChainId({ messenger, networkClientId });
-  const { disableGasBuffer } = txMeta;
-  const dappGas =
-    requireApproval === false ? undefined : getActiveDappGasLimit(txMeta);
 
-  if (txMeta.txParams.gas && !dappGas) {
-    log('Using value from request', txMeta.txParams.gas);
-    return {
-      gas: txMeta.txParams.gas,
-      gasLimitNoBuffer: txMeta.txParams.gas,
-    };
+  const dappGas = getActiveDappGasLimit(txMeta);
+
+  if (!dappGas) {
+    return undefined;
   }
+
+  const txParamsWithoutGas = { ...txMeta.txParams };
+  delete txParamsWithoutGas.gas;
+  delete txParamsWithoutGas.gasLimit;
 
   let estimateResult: Awaited<ReturnType<typeof estimateGas>>;
 
   try {
     estimateResult = await estimateGas({
-      isSimulationEnabled,
       getSimulationConfig,
+      isSimulationEnabled,
       messenger,
-      networkClientId,
-      txParams: txMeta.txParams,
+      networkClientId: txMeta.networkClientId,
+      txParams: txParamsWithoutGas,
     });
   } catch (error) {
-    if (dappGas) {
-      log('Failed to estimate gas for dapp gas comparison', error);
-      return {
-        gas: dappGas,
-        gasLimitNoBuffer: dappGas,
-      };
-    }
+    log('Failed to estimate gas for dapp gas comparison', error);
+    return undefined;
+  }
 
-    throw error;
+  const { blockGasLimit, estimatedGas, isUpgradeWithData, simulationFails } =
+    estimateResult;
+
+  if (simulationFails) {
+    log('Skipping dapp gas comparison as estimation failed');
+    return undefined;
+  }
+
+  let suggestedGas = estimatedGas;
+
+  if (!txMeta.disableGasBuffer) {
+    const chainId = getChainId({
+      messenger,
+      networkClientId: txMeta.networkClientId,
+    });
+    const bufferMultiplier = getGasEstimateBuffer({
+      chainId,
+      isCustomRPC: isCustomNetwork,
+      isUpgradeWithData,
+      messenger,
+    });
+
+    suggestedGas = addGasBuffer(estimatedGas, blockGasLimit, bufferMultiplier);
+  }
+
+  return {
+    isDappGasLimitTooLow: hexToBN(dappGas).lt(hexToBN(estimatedGas)),
+    originalGasEstimate: suggestedGas,
+  };
+}
+
+/**
+ * Determine the gas for the provided request.
+ *
+ * @param request - The request object including the necessary parameters.
+ * @returns The final gas value and the estimate used.
+ */
+async function getGas(
+  request: UpdateGasRequest,
+): Promise<[string, TransactionMeta['simulationFails']?, string?, Revert?]> {
+  const {
+    isCustomNetwork,
+    isSimulationEnabled,
+    getSimulationConfig,
+    messenger,
+    txMeta,
+  } = request;
+  const { networkClientId } = txMeta;
+  const chainId = getChainId({ messenger, networkClientId });
+  const { disableGasBuffer } = txMeta;
+
+  if (txMeta.txParams.gas) {
+    log('Using value from request', txMeta.txParams.gas);
+    return [txMeta.txParams.gas, undefined, txMeta.txParams.gas];
   }
 
   const {
@@ -695,66 +723,44 @@ async function getGas(request: UpdateGasRequest): Promise<GasEstimateResult> {
     gasRevert,
     isUpgradeWithData,
     simulationFails,
-  } = estimateResult;
+  } = await estimateGas({
+    isSimulationEnabled,
+    getSimulationConfig,
+    messenger,
+    networkClientId,
+    txParams: txMeta.txParams,
+  });
 
   log('Original estimated gas', estimatedGas);
 
   if (simulationFails) {
-    if (dappGas) {
-      log('Using dapp gas as estimation failed');
-      return {
-        gas: dappGas,
-        gasLimitNoBuffer: dappGas,
-      };
-    }
-
     log('Using original fallback estimate as simulation failed');
-    return {
-      gas: estimatedGas,
-      gasLimitNoBuffer: estimatedGas,
-      gasRevert,
-      originalGasEstimate: estimatedGas,
-      simulationFails,
-    };
-  }
-
-  let suggestedGas = estimatedGas;
-
-  if (disableGasBuffer) {
+  } else if (disableGasBuffer) {
     log('Gas buffer disabled');
-  } else {
-    const bufferMultiplier = getGasEstimateBuffer({
-      chainId,
-      isCustomRPC: isCustomNetwork,
-      isUpgradeWithData,
-      messenger,
-    });
-
-    log('Buffer', bufferMultiplier);
-
-    suggestedGas = addGasBuffer(estimatedGas, blockGasLimit, bufferMultiplier);
-
-    log('Buffered gas', suggestedGas);
   }
 
-  if (dappGas) {
-    return {
-      gas: dappGas,
-      gasLimitNoBuffer: dappGas,
-      isDappGasLimitTooLow: hexToBN(dappGas).lt(hexToBN(estimatedGas))
-        ? true
-        : undefined,
-      originalGasEstimate: suggestedGas,
-    };
+  if (simulationFails || disableGasBuffer) {
+    return [estimatedGas, simulationFails, estimatedGas, gasRevert];
   }
 
-  return {
-    gas: suggestedGas,
-    gasLimitNoBuffer: estimatedGas,
-    gasRevert,
-    originalGasEstimate: suggestedGas,
-    simulationFails,
-  };
+  const bufferMultiplier = getGasEstimateBuffer({
+    chainId,
+    isCustomRPC: isCustomNetwork,
+    isUpgradeWithData,
+    messenger,
+  });
+
+  log('Buffer', bufferMultiplier);
+
+  const bufferedGas = addGasBuffer(
+    estimatedGas,
+    blockGasLimit,
+    bufferMultiplier,
+  );
+
+  log('Buffered gas', bufferedGas);
+
+  return [bufferedGas, simulationFails, estimatedGas, gasRevert];
 }
 
 /**

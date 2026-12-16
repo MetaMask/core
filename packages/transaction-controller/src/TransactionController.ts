@@ -152,8 +152,10 @@ import { getGasFeeFlow } from './utils/gas-flow.js';
 import type { EstimateGasBatchResult } from './utils/gas.js';
 import {
   addGasBuffer,
+  estimateDappGasComparison,
   estimateGas,
   estimateGasBatch,
+  getActiveDappGasLimit,
   updateGas,
 } from './utils/gas.js';
 import {
@@ -1375,35 +1377,9 @@ export class TransactionController extends BaseController<
   updateTransaction(transactionMeta: TransactionMeta, note: string): void {
     const { id: transactionId } = transactionMeta;
 
-    this.#updateTransactionInternal(
-      { transactionId },
-      (originalTransactionMeta) => {
-        const updatedTransactionMeta = { ...transactionMeta };
-
-        if (
-          originalTransactionMeta.isDappGasLimitTooLow &&
-          updatedTransactionMeta.isDappGasLimitTooLow &&
-          (updatedTransactionMeta.txParams.gas !==
-            originalTransactionMeta.txParams.gas ||
-            updatedTransactionMeta.txParams.data !==
-              originalTransactionMeta.txParams.data ||
-            updatedTransactionMeta.txParams.from !==
-              originalTransactionMeta.txParams.from ||
-            updatedTransactionMeta.txParams.to !==
-              originalTransactionMeta.txParams.to ||
-            updatedTransactionMeta.txParams.value !==
-              originalTransactionMeta.txParams.value ||
-            updatedTransactionMeta.dappSuggestedGasFees?.gas !==
-              originalTransactionMeta.dappSuggestedGasFees?.gas ||
-            (updatedTransactionMeta.userEditedGasLimit === true &&
-              originalTransactionMeta.userEditedGasLimit !== true))
-        ) {
-          delete updatedTransactionMeta.isDappGasLimitTooLow;
-        }
-
-        return updatedTransactionMeta;
-      },
-    );
+    this.#updateTransactionInternal({ transactionId }, () => ({
+      ...transactionMeta,
+    }));
 
     log('Transaction updated', { transactionId, note });
   }
@@ -1924,6 +1900,16 @@ export class TransactionController extends BaseController<
     ) as TransactionParams;
 
     const updatedTransaction = merge({}, transactionMeta, editableParams);
+
+    if (
+      (gas !== undefined && gas !== transactionMeta.txParams.gas) ||
+      (data !== undefined && data !== transactionMeta.txParams.data) ||
+      (from !== undefined && from !== transactionMeta.txParams.from) ||
+      (to !== undefined && to !== transactionMeta.txParams.to) ||
+      (value !== undefined && value !== transactionMeta.txParams.value)
+    ) {
+      delete updatedTransaction.isDappGasLimitTooLow;
+    }
 
     const { networkClientId } = transactionMeta;
 
@@ -2484,8 +2470,6 @@ export class TransactionController extends BaseController<
       transactionMeta.txParams.gas = draftTransaction.txParams.gas;
       transactionMeta.simulationFails = draftTransaction.simulationFails;
       transactionMeta.gasLimitNoBuffer = draftTransaction.gasLimitNoBuffer;
-      transactionMeta.isDappGasLimitTooLow =
-        draftTransaction.isDappGasLimitTooLow;
 
       const draftGasRevert = draftTransaction.revert?.gas;
       if (draftGasRevert) {
@@ -2666,6 +2650,7 @@ export class TransactionController extends BaseController<
       messenger: this.messenger,
       publishTransaction: this.#publishTransaction.bind(this),
       skipSimulationTransactionIds: this.#skipSimulationTransactionIds,
+      updateDappGasLimit: this.#updateDappGasLimit.bind(this),
       updateGasEstimate: this.#updateGasEstimate.bind(this),
       updateSimulationData: this.#updateSimulationData.bind(this),
       updateState: this.update.bind(this),
@@ -3534,10 +3519,66 @@ export class TransactionController extends BaseController<
     return networkClient.configuration.type === NetworkClientType.Custom;
   }
 
-  async #updateGasEstimate(
-    transactionMeta: TransactionMeta,
-    options?: { requireApproval?: boolean },
-  ): Promise<void> {
+  async #updateDappGasLimit(transactionMeta: TransactionMeta): Promise<void> {
+    if (!getActiveDappGasLimit(transactionMeta)) {
+      return;
+    }
+
+    const { networkClientId } = transactionMeta;
+
+    const networkClient = this.#multichainTrackingHelper.getNetworkClient({
+      networkClientId,
+    });
+    const isCustomNetwork = this.#isCustomNetwork(networkClient);
+
+    const {
+      getSimulationConfig = DEFAULT_GET_SIMULATION_CONFIG,
+      isSimulationEnabled = DEFAULT_IS_SIMULATION_ENABLED,
+    } = this.#options;
+
+    const comparison = await estimateDappGasComparison({
+      getSimulationConfig,
+      isCustomNetwork,
+      isSimulationEnabled: isSimulationEnabled(transactionMeta),
+      messenger: this.messenger,
+      txMeta: transactionMeta,
+    });
+
+    if (!comparison || !this.#getTransaction(transactionMeta.id)) {
+      return;
+    }
+
+    this.#updateTransactionInternal(
+      {
+        transactionId: transactionMeta.id,
+        skipResimulateCheck: true,
+        skipValidation: true,
+      },
+      (txMeta) => {
+        if (
+          !getActiveDappGasLimit(txMeta) ||
+          txMeta.userEditedGasLimit ||
+          txMeta.txParams.gas !== transactionMeta.txParams.gas ||
+          txMeta.txParams.data !== transactionMeta.txParams.data ||
+          txMeta.txParams.from !== transactionMeta.txParams.from ||
+          txMeta.txParams.to !== transactionMeta.txParams.to ||
+          txMeta.txParams.value !== transactionMeta.txParams.value
+        ) {
+          return;
+        }
+
+        txMeta.originalGasEstimate = comparison.originalGasEstimate;
+
+        if (comparison.isDappGasLimitTooLow) {
+          txMeta.isDappGasLimitTooLow = true;
+        } else {
+          delete txMeta.isDappGasLimitTooLow;
+        }
+      },
+    );
+  }
+
+  async #updateGasEstimate(transactionMeta: TransactionMeta): Promise<void> {
     const { networkClientId } = transactionMeta;
 
     const networkClient = this.#multichainTrackingHelper.getNetworkClient({
@@ -3555,7 +3596,6 @@ export class TransactionController extends BaseController<
       isSimulationEnabled: isSimulationEnabled(transactionMeta),
       getSimulationConfig,
       messenger: this.messenger,
-      ...(options?.requireApproval === false ? { requireApproval: false } : {}),
       txMeta: transactionMeta,
     });
   }

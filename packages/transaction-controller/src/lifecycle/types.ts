@@ -99,10 +99,8 @@ export type TransactionStageDependencies = {
     options?: { skipSubmitHistory?: boolean },
   ) => Promise<string>;
   skipSimulationTransactionIds: Set<string>;
-  updateGasEstimate: (
-    transactionMeta: TransactionMeta,
-    options?: { requireApproval?: boolean },
-  ) => Promise<void>;
+  updateDappGasLimit: (transactionMeta: TransactionMeta) => Promise<void>;
+  updateGasEstimate: (transactionMeta: TransactionMeta) => Promise<void>;
   updateSimulationData: (
     transactionMeta: TransactionMeta,
     options?: { blockTime?: number; traceContext?: TraceContext },
