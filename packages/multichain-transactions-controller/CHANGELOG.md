@@ -9,12 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
-- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.1` ([#12058](https://github.com/MetaMask/core/pull/12058), [#12189](https://github.com/MetaMask/core/pull/12189))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.1` ([#12058](https://github.com/MetaMask/core/pull/12058), [#12189](https://github.com/MetaMask/core/pull/12189))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `immer` from `^11.2.10` to `^11.2.14` ([#11815](https://github.com/MetaMask/core/pull/11815), [#11965](https://github.com/MetaMask/core/pull/11965))
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/keyring-snap-client` from `^10.0.1` to `^10.0.3` ([#12189](https://github.com/MetaMask/core/pull/12189))
 
 ## [9.0.0]
 

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+- Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.1` ([#12189](https://github.com/MetaMask/core/pull/12189))
 
 ## [85.0.0]
 
