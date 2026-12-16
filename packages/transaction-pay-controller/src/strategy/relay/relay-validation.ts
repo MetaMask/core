@@ -21,6 +21,7 @@ import {
   isPredictWithdraw,
 } from '../../utils/polymarket/withdraw.js';
 import {
+  addSignerAuthorization,
   build7702BatchSimulation,
   buildCallsSimulation,
   buildDelegationSimulation,
@@ -128,12 +129,19 @@ async function buildValidationSimulation(
       })
     : undefined;
 
-  return buildRelayValidationSimulation(
+  const simulation = buildRelayValidationSimulation(
     request.messenger,
     quote,
     calls,
     executeRequest,
   );
+
+  return addSignerAuthorization(simulation, {
+    authorizationList: quote.original.request.authorizationList,
+    chainId: getEvmQuoteSource(quote.request).chainId,
+    from: quote.request.from,
+    signer: request.transaction.txParams.from as Hex,
+  });
 }
 
 function buildRelayValidationSimulation(
