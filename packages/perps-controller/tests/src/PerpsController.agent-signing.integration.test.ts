@@ -551,7 +551,10 @@ describe('PerpsController agent signing with a real HyperLiquid provider', () =>
         provider: 'hyperliquid',
       },
     });
-    expect(mockVenue.networks).toStrictEqual([]);
+    // No trading wallet is prepared while the keyring is locked, but the
+    // controller's confirmed-balance refresh still performs its read-only
+    // account snapshot for the registered venue.
+    expect(mockVenue.networks).toStrictEqual(['mainnet']);
     expect(mockVenue.writes).toStrictEqual([]);
     expectHostSaw(call, {
       agentRequests: [],
@@ -829,7 +832,10 @@ describe('PerpsController agent signing with a real HyperLiquid provider', () =>
         provider: 'hyperliquid',
       },
     });
-    expect(mockVenue.networks).toStrictEqual([]);
+    // No trading wallet is prepared while the keyring is locked, but the
+    // controller's confirmed-balance refresh still performs its read-only
+    // account snapshot for the registered venue.
+    expect(mockVenue.networks).toStrictEqual(['mainnet']);
     expect(mockVenue.writes).toStrictEqual([]);
     expect(accountSigner.signTypedData).not.toHaveBeenCalled();
     expectHostSaw(call, { agentRequests: [] });

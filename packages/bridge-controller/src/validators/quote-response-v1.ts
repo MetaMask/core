@@ -18,12 +18,14 @@ import {
   TronTradeDataSchema,
   BitcoinTradeDataSchema,
   StellarTradeDataSchema,
+  XrplTradeDataSchema,
 } from './trade.js';
 import type {
   BitcoinTradeData,
   StellarTradeData,
   TronTradeData,
   TxData,
+  XrplTradeData,
 } from './trade.js';
 
 export const QuoteResponseSchemaV1 = type({
@@ -37,6 +39,7 @@ export const QuoteResponseSchemaV1 = type({
     BitcoinTradeDataSchema,
     TronTradeDataSchema,
     StellarTradeDataSchema,
+    XrplTradeDataSchema,
     string(),
   ]),
   l1GasFeesInHexWei: optional(StrictHexStruct),
@@ -63,7 +66,8 @@ export type QuoteResponseV1<
     | string
     | BitcoinTradeData
     | TronTradeData
-    | StellarTradeData,
+    | StellarTradeData
+    | XrplTradeData,
   ApprovalType = TxData | TronTradeData,
 > = Infer<typeof QuoteResponseSchemaV1> & {
   trade: TxDataType;

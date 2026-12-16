@@ -21,6 +21,11 @@ import {
   TRIGGER_ORDER_TYPES,
 } from '../utils/orderTypes.js';
 import {
+  ARBITRUM_MAINNET_CAIP_CHAIN_ID,
+  USDC_ARBITRUM_MAINNET_ADDRESS,
+  USDC_ETHEREUM_MAINNET_ADDRESS,
+} from './evmAssets.js';
+import {
   CHASE_ORDER_CONFIG,
   HYPERLIQUID_TWAP_LIMITS,
   PROVIDER_CONFIG,
@@ -30,7 +35,6 @@ import {
 export const ARBITRUM_MAINNET_CHAIN_ID_HEX = '0xa4b1' as const;
 export const ARBITRUM_MAINNET_CHAIN_ID = '42161';
 export const ARBITRUM_TESTNET_CHAIN_ID = '421614';
-export const ARBITRUM_MAINNET_CAIP_CHAIN_ID = `eip155:${ARBITRUM_MAINNET_CHAIN_ID}`;
 export const ARBITRUM_TESTNET_CAIP_CHAIN_ID = `eip155:${ARBITRUM_TESTNET_CHAIN_ID}`;
 
 // Hyperliquid chain constants
@@ -63,11 +67,13 @@ export const TOKEN_DECIMALS = 18;
 // Network constants
 export const ARBITRUM_SEPOLIA_CHAIN_ID = '0x66eee'; // 421614 in decimal
 
-// USDC token addresses
-export const USDC_ETHEREUM_MAINNET_ADDRESS =
-  '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
-export const USDC_ARBITRUM_MAINNET_ADDRESS =
-  '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
+// USDC token addresses. Shared EVM asset facts live in the
+// provider-neutral evmAssets module.
+export {
+  ARBITRUM_MAINNET_CAIP_CHAIN_ID,
+  USDC_ARBITRUM_MAINNET_ADDRESS,
+  USDC_ETHEREUM_MAINNET_ADDRESS,
+};
 // USDC2: the token the Arbitrum Sepolia bridge credits (its usdcToken())
 export const USDC_ARBITRUM_TESTNET_ADDRESS =
   '0x1baAbB04529D43a73232B713C0FE471f7c7334d5';

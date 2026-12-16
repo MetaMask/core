@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
+## [35.1.1]
+
+### Changed
+
+- Bump `@metamask/perps-controller` from `^29.1.1` to `^30.0.0` ([#12196](https://github.com/MetaMask/core/pull/12196))
+
+## [35.1.0]
+
 ### Added
 
 - Quote non-EVM target assets, such as Solana tokens, through `ServerStrategy` when a required asset of the transaction has a non-EVM `assetId` ([#11889](https://github.com/MetaMask/core/pull/11889))
@@ -20,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
-- Bump `@metamask/perps-controller` from `^29.0.0` to `^29.1.0` ([#12143](https://github.com/MetaMask/core/pull/12143))
+- Bump `@metamask/perps-controller` from `^29.0.0` to `^29.1.1` ([#12143](https://github.com/MetaMask/core/pull/12143), [#12145](https://github.com/MetaMask/core/pull/12145))
 
 ## [35.0.2]
 
@@ -2149,7 +2161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.1...HEAD
+[35.1.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.0...@metamask/transaction-pay-controller@35.1.1
+[35.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.2...@metamask/transaction-pay-controller@35.1.0
 [35.0.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.1...@metamask/transaction-pay-controller@35.0.2
 [35.0.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.0...@metamask/transaction-pay-controller@35.0.1
 [35.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.1.0...@metamask/transaction-pay-controller@35.0.0

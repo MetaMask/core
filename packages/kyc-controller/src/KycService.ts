@@ -1222,6 +1222,12 @@ export class KycService extends BaseDataService<
     if (clientContext.mfaCompleted) {
       url.searchParams.set('mfaCompleted', 'true');
     }
+    if (clientContext.sumsubSubmittedAt) {
+      url.searchParams.set(
+        'sumsubSubmittedAt',
+        clientContext.sumsubSubmittedAt,
+      );
+    }
     const data = await this.#requestJson(url, { method: 'GET' });
     const { step, status, sessionId, reasons } = this.#validateResponse(
       data,

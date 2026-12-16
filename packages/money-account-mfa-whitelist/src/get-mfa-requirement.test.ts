@@ -1,4 +1,6 @@
 import { encode } from '@metamask/abi-utils';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   ROOT_AUTHORITY,
   createAllowedCalldataTerms,
@@ -10,8 +12,6 @@ import {
   createValueLteTerms,
 } from '@metamask/delegation-core';
 import { generateEIP7702BatchTransaction } from '@metamask/transaction-controller';
-import { bytesToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { describe, it, expect } from 'vitest';
 
 import {

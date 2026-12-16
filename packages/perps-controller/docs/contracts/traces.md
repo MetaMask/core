@@ -2,7 +2,7 @@
 
 Core starts traces and sets measurements through the injected `tracer` dependency (`trace`, `endTrace`, `setMeasurement`). The client maps them to its tracing SDK. Mobile's UI, stream, connection and session traces are in [metamask-mobile/docs/perps/instrumentation.md](https://github.com/MetaMask/metamask-mobile/blob/main/docs/perps/instrumentation.md).
 
-Code: `src/types/index.ts` `PerpsPlatformDependencies`
+Code: `src/types/platform.ts` `PerpsPlatformDependencies`
 
 ## Operations
 
@@ -12,7 +12,7 @@ Code: `src/types/index.ts` `PerpsPlatformDependencies`
 | `PerpsTraceOperations.PositionManagement` | `perps.position_management` | Close, TP/SL, margin, flip                  |
 | `PerpsTraceOperations.Operation`          | `perps.operation`           | Withdraw, data fetches, preloads, data lake |
 
-Code: `src/types/index.ts` `PerpsTraceOperations`
+Code: `src/types/platform.ts` `PerpsTraceOperations`
 
 ## Traces Core starts
 
@@ -43,7 +43,7 @@ Code: `src/types/index.ts` `PerpsTraceOperations`
 - Batch close and batch cancel reuse the single-operation trace name and add the `isBatch: 'true'` tag. Batch close adds `closeAll` to the trace data. Batch cancel adds `cancelAll`.
 - `startMarketDataPreload` runs both preloads at once, then every 5 minutes. Each preload skips a run when its cached entry is younger than 30 seconds. The user data preload also skips when a matching cache exists and the WebSocket is connected.
 
-Code: `src/types/index.ts` `PerpsTraceNames`; `src/services/TradingService.ts`; `src/services/AccountService.ts` `withdraw`; `src/services/MarketDataService.ts`; `src/services/DataLakeService.ts` `reportOrder`; `src/PerpsController.ts` `startMarketDataPreload`, `#performMarketDataPreload`, `#performUserDataPreload`, `resolveRecoveryProtection`
+Code: `src/types/platform.ts` `PerpsTraceNames`; `src/services/TradingService.ts`; `src/services/AccountService.ts` `withdraw`; `src/services/MarketDataService.ts`; `src/services/DataLakeService.ts` `reportOrder`; `src/PerpsController.ts` `startMarketDataPreload`, `#performMarketDataPreload`, `#performUserDataPreload`, `resolveRecoveryProtection`
 
 ## Measurements Core sets
 
@@ -72,7 +72,7 @@ Core defines these names and never starts or sets them.
 
 Core also never starts `Perps WebSocket Disconnected`. The `PerpsTraceName` type also lists `Perps Open Position` and the UI view names (`Perps Order View`, `Perps Market List View` and others). Core starts none of them.
 
-Code: `src/types/index.ts` `PerpsTraceName`, `PerpsTraceNames`, `PerpsTraceOperations`; `src/constants/performanceMetrics.ts` `PerpsMeasurementName`
+Code: `src/types/platform.ts` `PerpsTraceName`, `PerpsTraceNames`, `PerpsTraceOperations`; `src/constants/performanceMetrics.ts` `PerpsMeasurementName`
 
 ## Adding a trace or measurement
 
@@ -80,4 +80,4 @@ Code: `src/types/index.ts` `PerpsTraceName`, `PerpsTraceNames`, `PerpsTraceOpera
 2. Start it in Core code through `this.#deps.tracer`.
 3. Mirror a new trace name in the client's own trace-name list.
 
-Code: `src/types/index.ts` `PerpsTraceName`, `PerpsTraceNames`; `src/constants/performanceMetrics.ts` `PerpsMeasurementName`
+Code: `src/types/platform.ts` `PerpsTraceName`, `PerpsTraceNames`; `src/constants/performanceMetrics.ts` `PerpsMeasurementName`

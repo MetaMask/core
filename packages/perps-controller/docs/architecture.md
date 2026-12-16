@@ -27,7 +27,7 @@ graph TD
     LTS --> LTAPI[LIGHTER_ENDPOINTS]
 ```
 
-Code: `src/PerpsController.ts` `PerpsController`; `src/types/index.ts` `PerpsProvider`, `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
+Code: `src/PerpsController.ts` `PerpsController`; `src/types/provider.ts` `PerpsProvider`; `src/types/platform.ts` `PerpsPlatformDependencies`; `src/providers/`; `src/services/HyperLiquidClientService.ts` `#createTransports`; `src/constants/lighterConfig.ts` `LIGHTER_ENDPOINTS`.
 
 ## What the controller owns
 
@@ -46,7 +46,7 @@ Code: `src/PerpsController.ts` `PerpsController`; `src/types/index.ts` `PerpsPro
 | Analytics properties                 | `src/constants/eventNames.ts` `PERPS_EVENT_PROPERTY`, `PERPS_EVENT_VALUE`; sent through the injected `metrics`                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Errors                               | `src/perpsErrorCodes.ts`, `src/errors.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
-Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/PerpsController.ts` `PerpsControllerState`.
+Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/controller/state.ts` `PerpsControllerState`.
 
 ## Providers
 
@@ -168,15 +168,18 @@ With snapshots configured, a missing or expired slice of a registered venue inva
 | `subscription`          | no       | `getPerpsBenefits`, optional `registerTradingAddress`                                                  |
 | `accountSigner`         | no       | Main-account signer for clients without a `KeyringController`                                          |
 
-Code: `src/types/index.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`, `MarketDataFormatters`; `src/PerpsController.ts` `PerpsControllerOptions`.
+Code: `src/types/platform.ts` `PerpsPlatformDependencies`, `PerpsCacheInvalidator`, `MarketDataFormatters`; `src/controller/messenger.ts` `PerpsControllerOptions`.
 
 ## Messenger surface
 
 - Method actions named `PerpsController:<method>` are generated into `PerpsController-method-action-types.ts` from `MESSENGER_EXPOSED_METHODS`, plus `PerpsController:getState`. Handlers are registered on the first `init()`, not in the constructor.
+- `getDepositDescriptor`, `getWithdrawRequiredAsset`, `updateDepositAmount`, `isDepositAccountCreation` and `getMaxDepositAmount` synchronously route to the named registered provider without initializing a connection. Clients must gate them on `initializationState === InitializationState.Initialized` and handle `CLIENT_NOT_INITIALIZED` or `CLIENT_REINITIALIZING` if the lifecycle changes while a confirmation opens. Clients submit on the descriptor's `chainId`, discard confirmations when account or network changes, and block submission on a matched edit with an `errorCode`. Use the amount returned by a successful edit for the required asset so the displayed and encoded amounts agree. A venue without the requested capability returns `PROVIDER_NOT_FOUND`. All five Lighter confirmation actions reject testnet with `PROVIDER_NOT_AVAILABLE`: Pay resolves Lighter accounts and quote destinations on mainnet only. Mainnet confirmations support Ethereum USDC and, for withdrawals, Arbitrum USDC. If `getMaxDepositAmount` returns `DEPOSIT_MINIMUM_AMOUNT`, disable MAX and use `minimumAmountUsdc` for the localized minimum; there is no executable amount in that result.
+- For an empty or zero amount, Lighter’s `getDepositDescriptor` returns `kind: 'draft'` without executable calls or a required asset. Keep confirmation disabled and rebuild the descriptor once the user enters a valid amount; use `updateDepositAmount` only for edits to a built confirmation. `getWithdrawRequiredAsset` keeps the confirmation’s USDC address and chain and uses the Lighter `assetId` to reserve funds from the venue.
+- `getExchangeAccountStatus` remains a read-only registration lookup. `refreshVenueAccount({ providerId })` refreshes that venue’s confirmed balance and registration from a single account snapshot. Call it after a deposit or withdrawal settles, including for venues not covered by the active account stream, or to retry a failed snapshot. It clears the earlier balance at the start; only a fresh read or a newer confirmed stream observation can restore it. The result is `ready` only if this call published a fresh balance and registration, `error` with a stable code in `error` on a failed read, or `skipped` when superseded by a new context, read, or observation from that same venue. A superseded balance read can still publish registration; a `ready` registration entry alone does not confirm settlement. Cached entries included in another venue’s stream update do not supersede the refresh. The action rejects with `NO_ACCOUNT_SELECTED` if there is no selected wallet.
 - 3 own events: `stateChange`, `stateChanged` and `chaseOrderMaxDistanceReached`.
 - 16 allowed external actions and 3 allowed external events (`RemoteFeatureFlagController:stateChange`, `AccountsController:selectedAccountChange`, `AccountTreeController:selectedAccountGroupChange`).
 
-Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `MESSENGER_EXPOSED_METHODS`, `PerpsControllerEvents`, `PerpsControllerActions`; `src/types/messenger.ts` `PerpsControllerAllowedActions`, `PerpsControllerAllowedEvents`.
+Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `MESSENGER_EXPOSED_METHODS`; `src/controller/messenger.ts` `PerpsControllerEvents`, `PerpsControllerActions`; `src/types/messenger.ts` `PerpsControllerAllowedActions`, `PerpsControllerAllowedEvents`.
 
 ## State, caches and persistence
 
@@ -186,6 +189,10 @@ Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `ME
 | `cachedUserDataByProvider` (state, not persisted)   | Positions, orders, `accountState`, address | `providerId:network`                                             | Kept on disconnect. Read TTL 60 s unless `skipTTL`. Reads return null when the stored address is not the selected EVM account; HyperLiquid entries also need the current HIP-3 version and DEX list. |
 | Standalone `HyperLiquidProvider`                    | Provider for reads before `init()`         | one instance                                                     | Recreated when `isTestnet` or `hip3ConfigVersion` changes; retired on init, `toggleTestnet`, `disconnect` and `stopMarketDataPreload`                                                                |
 | `TradingReadinessCache`                             | Signing state and in-flight locks          | `network:userAddress`; locks `operationType:network:userAddress` | Global singleton; clear methods exist but nothing in the package calls them                                                                                                                          |
+
+`perpsBalances` contains the last confirmed observation for each venue. Initial and wallet-change REST reads seed balances even in direct mode; account streams update the venues they cover. A failed seed does not clear a newer stream result. Restored balances are not proof of ownership and are cleared before a fresh selection is seeded.
+
+`exchangeAccountStatuses` is a non-persisted per-venue map scoped to the selected wallet and network. It is seeded from the same account snapshots when they report registration, and refreshed by account stream snapshots that carry registration. Read it through controller state subscriptions; missing or `loading` is not a confirmed unregistered account. Map the `error` code to client copy and offer an explicit retry rather than polling. Persisted state can omit the key; `getDefaultPerpsControllerState()` supplies the empty map. Complete typed fixtures should spread those defaults or set `exchangeAccountStatuses: {}`.
 
 `HyperLiquidProvider.disconnect()` clears the fee cache, referral and builder-fee checks, `#cachedMetaByDex`, `#cachedSpotMeta` and DEX discovery. It keeps `#maxLeverageCache` (TTL) and `#cachedMarketDataWithPrices` (last known-good markets). `#symbolToAssetId` is rebuilt on init.
 
@@ -208,8 +215,9 @@ Code: `src/PerpsController-method-action-types.ts`; `src/PerpsController.ts` `ME
 
 ### Account and network change
 
-- Account change deletes nothing. The address guard makes the old entry unreadable and the user preload refreshes it under the same key. Registered rewards trading addresses are reset and the new address registers.
-- A network toggle does not clear caches; mainnet and testnet use different keys.
+- Account changes clear the live `accountState`, `perpsBalances` and `exchangeAccountStatuses`, not the keyed preload caches. The address guard makes the old cached user entry unreadable. Registered rewards trading addresses are reset and the new wallet registers.
+- Network and active provider changes clear the venue balances and registration statuses, then seed them after provider initialization. Network toggles retain caches keyed by network. An explicit deselection clears live state and starts no read.
+- The seed runs once per selected-wallet change or initialization, with at most one existing `Perps Get Account State` trace per registered venue (normally one or two per switch, zero on deselect). It does not retry or start a subscription. The optional user preload may separately read the active route to fill the positions, orders and account cache. Lighter registration comes from the same snapshot; a venue implementing registration without reporting it in its snapshot uses its provider lookup.
 
 Code: `src/PerpsController.ts` `cachedMarketDataByProvider`, `cachedUserDataByProvider`, `getCachedMarketDataForActiveProvider`, `getCachedUserDataForActiveProvider`, `#isUserCacheIdentityCurrent`, `#getOrCreateStandaloneProvider`, `startMarketDataPreload`, `#performMarketDataPreload`, `#performUserDataPreload`, `#hydrateCacheFromDiskSync`; `src/utils/perpsDiskPersistence.ts` `hydrateFromDiskSync`; `src/services/TradingReadinessCache.ts`; `src/providers/HyperLiquidProvider.ts` `disconnect`.
 
@@ -307,7 +315,7 @@ In aggregated mode with more than one venue, the top-level balance fields are de
 
 Clients read `withdrawableBalance` without branching on provider; no client-side spot to perps sweep happens. `hyperLiquidModeFoldsSpot` folds spot into collateral for `unifiedAccount` and `portfolioMargin` only. An unknown mode does not fold.
 
-Code: `src/types/index.ts` `AccountState`, `CrossMarginSummary`, `PerpsProviderAccountStateEntry`, `AccountAggregateMetadata`; `src/utils/accountAggregation.ts` `buildAggregatedAccountState`, `getAccountAggregateMetadata`, `aggregateAccountTotals`; `src/utils/hyperLiquidAdapter.ts` `adaptAccountStateFromSDK`; `src/utils/accountUtils.ts` `addSpotBalanceToAccountState`, `aggregateAccountStates`, `getCrossMarginSpotCollateral`; `src/types/hyperliquid-types.ts` `HyperLiquidAbstractionMode`, `hyperLiquidModeFoldsSpot`.
+Code: `src/types/account.ts` `AccountState`, `CrossMarginSummary`, `PerpsProviderAccountStateEntry`, `AccountAggregateMetadata`; `src/utils/accountAggregation.ts` `buildAggregatedAccountState`, `getAccountAggregateMetadata`, `aggregateAccountTotals`; `src/utils/hyperLiquidAdapter.ts` `adaptAccountStateFromSDK`; `src/utils/accountUtils.ts` `addSpotBalanceToAccountState`, `aggregateAccountStates`, `getCrossMarginSpotCollateral`; `src/types/hyperliquid-types.ts` `HyperLiquidAbstractionMode`, `hyperLiquidModeFoldsSpot`.
 
 ## Errors
 

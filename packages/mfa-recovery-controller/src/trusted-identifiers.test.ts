@@ -8,7 +8,7 @@ import type {
 import { AuthConnection } from '@metamask/seedless-onboarding-controller';
 import { bytesToHex, stringToBytes } from '@metamask/utils';
 import type { Json } from '@metamask/utils';
-import { sha256 } from '@noble/hashes/sha2';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { describe, expect, it } from 'vitest';
 
 import type { UserStorageTrustedIdentifierStoreMessenger } from './trusted-identifiers.js';

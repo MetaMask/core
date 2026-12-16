@@ -131,7 +131,7 @@ describe('encryption', function () {
         encryptedData: badNonceData,
         privateKey: bob.ethereumPrivateKey,
       }),
-    ).rejects.toThrow('Uint8Array expected of length 24, got length=0');
+    ).rejects.toThrow('"nonce" expected Uint8Array of length 24, got length=0');
   });
 
   it('decryption failed because ephemPublicKey is wrong or missing', async function () {
