@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** Remove the `useTerminalApi` option from `GetMarketsParams` and `GetMarketDataWithPricesParams`. Direct HyperLiquid reads now always use the Terminal API and fall back to the provider when a Terminal request fails; aggregated and Lighter reads are unchanged. ([#12214](https://github.com/MetaMask/core/pull/12214))
+  - Stop passing `useTerminalApi` to `getMarkets` and `getMarketDataWithPrices`.
+  - The `useTerminalApi` tag is no longer set on the `GetMarkets` and `GetMarketDataWithPrices` traces.
+
 ### Fixed
 
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
