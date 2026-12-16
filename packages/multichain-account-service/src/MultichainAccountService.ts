@@ -730,7 +730,14 @@ export class MultichainAccountService {
       // Regular providers (like EVM) are never disabled for basic functionality
     }
 
-    // Trigger alignment only when basic functionality is enabled
+    // Toggling providers can change group status before any accounts change.
+    for (const wallet of this.getMultichainAccountWallets()) {
+      for (const group of wallet.getMultichainAccountGroups()) {
+        group.syncStatus();
+      }
+    }
+
+    // Trigger alignment only when basic functionality is enabled.
     if (enabled) {
       await this.alignWallets();
     }

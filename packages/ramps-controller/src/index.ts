@@ -332,6 +332,10 @@ export {
   getMusdAutorampDepositRailReadiness,
   isAutorampDestinationAvailable,
   isTokenUnavailableInJurisdictionError,
+  readAutorampSourceCurrency,
+  readAutorampDestination,
+  autorampRouteMatches,
+  AutorampDestinationConflictError,
 } from './autorampAccount.js';
 export { buildOwnershipMessage } from './ownership-message.js';
 export type {
