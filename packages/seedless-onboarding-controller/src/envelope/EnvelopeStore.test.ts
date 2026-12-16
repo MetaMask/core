@@ -1,3 +1,4 @@
+import { bigIntToHex, stringToBytes } from '@metamask/byte-utils';
 import type {
   FetchedSecretDataItem,
   ToprfSecureBackup,
@@ -7,7 +8,6 @@ import {
   TOPRFError,
   TOPRFErrorCode,
 } from '@metamask/toprf-secure-backup';
-import { bigIntToHex, stringToBytes } from '@metamask/utils';
 import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 

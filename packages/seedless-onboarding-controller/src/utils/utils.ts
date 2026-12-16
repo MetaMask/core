@@ -1,4 +1,11 @@
 import { SomeError } from '@metamask/auth-network-utils';
+import {
+  base64ToBytes,
+  bigIntToHex,
+  bytesToBase64,
+  bytesToString,
+  hexToBigInt,
+} from '@metamask/byte-utils';
 import type {
   EnvelopeKeys,
   KeyPair,
@@ -9,13 +16,6 @@ import {
   TOPRFError,
   TOPRFErrorCode,
 } from '@metamask/toprf-secure-backup';
-import {
-  base64ToBytes,
-  bigIntToHex,
-  bytesToBase64,
-  bytesToString,
-  hexToBigInt,
-} from '@metamask/utils';
 
 import {
   SeedlessOnboardingControllerErrorMessage,
