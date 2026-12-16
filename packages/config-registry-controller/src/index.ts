@@ -17,8 +17,16 @@ export {
   DEFAULT_POLLING_INTERVAL,
 } from './ConfigRegistryController.js';
 export {
+  selectActiveNetworks,
+  selectBatchSellChainIds,
+  selectDefaultNetworks,
   selectFeaturedNetworks,
+  selectGasSponsoredChainIds,
   selectNetworks,
+  selectNetworksByPriority,
+  selectNetworkCapabilities,
+  selectNetworkLandingPageUrl,
+  selectSmartTransactionsChainIds,
   selectEvmAutoEnabledNetworksChainIds,
 } from './selectors.js';
 export type {
