@@ -483,14 +483,24 @@ async function phaseRegister(result: PhaseResult): Promise<void> {
  * Register a locally generated key into a free slot, then replace it with a
  * second local key through `getReplaceableKeyIndices`: the provider signs the
  * replacement with the slot nonce, records it in the nonce ledger and pending
- * record, and the new key then signs authenticated venue reads. Both keys are
- * random, as a browser session key is. Each run leaves the new key in one free
- * slot of the account, so a shared test account runs out after about 250 runs.
+ * record, and the new key then signs an authenticated venue read. Two more
+ * providers sharing that storage then race to replace the slot holding the
+ * second key: one must replace it with a single nonce, the other must take a
+ * free slot, and neither may fail. All keys are random, as a browser session
+ * key is. Each run leaves keys in two free slots of the account.
  *
  * @param result - Phase result accumulator.
  */
 async function phaseReplaceKey(result: PhaseResult): Promise<void> {
-  const storage = new Map<string, string>();
+  const pendingWrites: string[] = [];
+  const storage = new (class extends Map<string, string> {
+    override set(key: string, value: string): this {
+      if (key.startsWith('lighterKeyRegistration:')) {
+        pendingWrites.push(value);
+      }
+      return super.set(key, value);
+    }
+  })();
   const client = new LighterClientService(buildInfrastructure(), {
     isTestnet: true,
   });
@@ -519,6 +529,7 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
     bridge: LighterSignerBridge;
     publicKey: string;
     replaceCalls: number[][];
+    registeredSlots: number[];
   }> => {
     const base = await createNodeWasmBridge(WASM_DIR, {
       clientSeed: randomBytes(32).toString('hex'),
@@ -529,7 +540,7 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
       nonce: 0,
       apiKeyIndex: slot,
     });
-    const registeredSlots = new Set<number>();
+    const registeredSlots: number[] = [];
     const replaceCalls: number[][] = [];
     const bridge: LighterSignerBridge = {
       ...base,
@@ -537,20 +548,26 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
         call: LighterWasmCall<Operation>,
       ): Promise<LighterSignerResult<Operation>> => {
         if (call.function === '_signChangePubKey') {
-          registeredSlots.add(Number(call.params[3]));
+          registeredSlots.push(Number(call.params[3]));
         }
         return await base.execute(call);
       },
       getRecoverableKeyIndices: async ({ apiKeyIndices }) =>
-        apiKeyIndices.filter((index) => registeredSlots.has(index)),
+        apiKeyIndices.filter((index) => registeredSlots.includes(index)),
       getReplaceableKeyIndices: async ({ apiKeys }) => {
         const slots = replaceable(apiKeys);
         replaceCalls.push(slots);
         return slots;
       },
     };
-    return { bridge, publicKey: pk, replaceCalls };
+    return { bridge, publicKey: pk, replaceCalls, registeredSlots };
   };
+  const holding =
+    (publicKey: string) =>
+    (keys: RegisteredKey[]): number[] =>
+      keys
+        .filter((key) => key.publicKey === publicKey)
+        .map((key) => key.apiKeyIndex);
   const connect = async (
     bridge: LighterSignerBridge,
   ): Promise<{
@@ -566,8 +583,10 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
     });
     return { provider, ready: await provider.prepareTradingWallet() };
   };
-  const nonceAt = async (): Promise<number> =>
-    (await client.getNextNonce(ACCOUNT_INDEX, slot)).nonce;
+  const nonceAt = async (apiKeyIndex = slot): Promise<number> =>
+    (await client.getNextNonce(ACCOUNT_INDEX, apiKeyIndex)).nonce;
+  const keyIn = (keys: RegisteredKey[], apiKeyIndex: number): string | null =>
+    keys.find((key) => key.apiKeyIndex === apiKeyIndex)?.publicKey ?? null;
 
   const first = await localKeyBridge(() => []);
   const nonceBefore = await nonceAt();
@@ -583,17 +602,11 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
   check(
     result,
     'venue shows key A in the slot',
-    afterA.some(
-      (key) => key.apiKeyIndex === slot && key.publicKey === first.publicKey,
-    ),
+    keyIn(afterA, slot) === first.publicKey,
   );
   const nonceAfterA = await nonceAt();
 
-  const second = await localKeyBridge((keys) =>
-    keys
-      .filter((key) => key.publicKey === first.publicKey)
-      .map((key) => key.apiKeyIndex),
-  );
+  const second = await localKeyBridge(holding(first.publicKey));
   const b = await connect(second.bridge);
   check(
     result,
@@ -601,59 +614,132 @@ async function phaseReplaceKey(result: PhaseResult): Promise<void> {
     b.ready.ready,
     b.ready.error,
   );
+  const afterB = await registeredKeys();
+  const nonceAfterB = await nonceAt();
+  const pendingRecords = pendingWrites.map(
+    (value) => JSON.parse(value) as Record<string, unknown>,
+  );
+  const proof = {
+    hookListedOnlyTheSlot:
+      JSON.stringify(second.replaceCalls) === JSON.stringify([[slot]]),
+    replacedInPlace: keyIn(afterB, slot) === second.publicKey,
+    noExtraSlot: afterB.length === afterA.length,
+    slotNonceAdvanced: nonceAfterB > nonceAfterA,
+    nonceLedgerRecorded: storage.has(
+      `lighterNonceLedger:testnet:${ACCOUNT_INDEX}:${slot}`,
+    ),
+    pendingRecordWrittenWithReplacedKey: pendingRecords.some(
+      (pending) =>
+        pending.apiKeyIndex === slot &&
+        pending.publicKey === second.publicKey &&
+        pending.replacedPublicKey === first.publicKey,
+    ),
+    pendingRecordCleared: [...storage.keys()].every(
+      (key) => !key.startsWith('lighterKeyRegistration:'),
+    ),
+    replacementSignedAuthenticatedRead: false,
+    concurrent: {
+      bothReady: false,
+      oneReplacementOfTheSlot: false,
+      slotNonceAdvancedByOne: false,
+      noFailedSubmission: false,
+    },
+  };
   check(
     result,
     'bridge was asked once and listed only the slot holding key A',
-    JSON.stringify(second.replaceCalls) === JSON.stringify([[slot]]),
+    proof.hookListedOnlyTheSlot,
     JSON.stringify(second.replaceCalls),
   );
-  const afterB = await registeredKeys();
-  check(
-    result,
-    'venue shows key B in the same slot',
-    afterB.some(
-      (key) => key.apiKeyIndex === slot && key.publicKey === second.publicKey,
-    ),
-  );
+  check(result, 'venue shows key B in the same slot', proof.replacedInPlace);
   check(
     result,
     'replacement used no extra slot',
-    afterB.length === afterA.length,
+    proof.noExtraSlot,
     `${afterA.length} -> ${afterB.length}`,
   );
-  const nonceAfterB = await nonceAt();
   check(
     result,
     'slot nonce advanced past the replacement',
-    nonceAfterB > nonceAfterA,
+    proof.slotNonceAdvanced,
     `${nonceAfterA} -> ${nonceAfterB}`,
   );
+  check(result, 'nonce ledger recorded the slot', proof.nonceLedgerRecorded);
   check(
     result,
-    'nonce ledger recorded the slot',
-    storage.has(`lighterNonceLedger:testnet:${ACCOUNT_INDEX}:${slot}`),
+    'pending record named the replaced key',
+    proof.pendingRecordWrittenWithReplacedKey,
   );
-  check(
-    result,
-    'no pending registration left',
-    [...storage.keys()].every(
-      (key) => !key.startsWith('lighterKeyRegistration:'),
-    ),
-  );
+  check(result, 'no pending registration left', proof.pendingRecordCleared);
 
   // The venue verifies the auth token key B signs for this read.
   const orders = await b.provider.getOpenOrders();
+  proof.replacementSignedAuthenticatedRead = Array.isArray(orders);
   check(
     result,
     'key B signs an authenticated venue read',
-    Array.isArray(orders),
+    proof.replacementSignedAuthenticatedRead,
   );
   await b.provider.disconnect();
+
+  // Both new keys may replace only the slot holding key B.
+  const third = await localKeyBridge(holding(second.publicKey));
+  const fourth = await localKeyBridge(holding(second.publicKey));
+  const [raceC, raceD] = await Promise.all([
+    connect(third.bridge),
+    connect(fourth.bridge),
+  ]);
+  await Promise.all([raceC.provider.disconnect(), raceD.provider.disconnect()]);
+  const afterRace = await registeredKeys();
+  const nonceAfterRace = await nonceAt();
+  const racers = [third, fourth];
+  const winner = racers.find((racer) => racer.registeredSlots.includes(slot));
+  proof.concurrent = {
+    bothReady: raceC.ready.ready && raceD.ready.ready,
+    oneReplacementOfTheSlot:
+      racers.filter((racer) => racer.registeredSlots.includes(slot)).length ===
+        1 && keyIn(afterRace, slot) === winner?.publicKey,
+    slotNonceAdvancedByOne: nonceAfterRace === nonceAfterB + 1,
+    noFailedSubmission: racers.every(
+      (racer) => racer.registeredSlots.length === 1,
+    ),
+  };
+  check(
+    result,
+    'both concurrent setups end ready',
+    proof.concurrent.bothReady,
+    [raceC.ready.error, raceD.ready.error].filter(Boolean).join('; '),
+  );
+  check(
+    result,
+    'exactly one concurrent setup replaced the slot',
+    proof.concurrent.oneReplacementOfTheSlot,
+    JSON.stringify(racers.map((racer) => racer.registeredSlots)),
+  );
+  check(
+    result,
+    'the race moved the slot nonce by exactly one',
+    proof.concurrent.slotNonceAdvancedByOne,
+    `${nonceAfterB} -> ${nonceAfterRace}`,
+  );
+  check(
+    result,
+    'each concurrent setup signed exactly one registration',
+    proof.concurrent.noFailedSubmission,
+  );
   record(result, {
     slot,
-    nonce: { before: nonceBefore, afterA: nonceAfterA, afterB: nonceAfterB },
+    nonce: {
+      before: nonceBefore,
+      afterA: nonceAfterA,
+      afterB: nonceAfterB,
+      afterRace: nonceAfterRace,
+    },
+    slotsInUse: { before: before.length, afterRace: afterRace.length },
     keyA: first.publicKey,
     keyB: second.publicKey,
+    raceSlots: racers.map((racer) => racer.registeredSlots),
+    proof,
   });
 }
 
