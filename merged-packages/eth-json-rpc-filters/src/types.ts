@@ -12,6 +12,12 @@ import type { Json } from '@metamask/utils';
  * cannot use it as a basis.
  */
 export type FilterProvider = ConstructorParameters<typeof EthQuery>[0] & {
+  /**
+   * Send a JSON-RPC request, which is used to query blocks.
+   *
+   * @param args - The JSON-RPC request.
+   * @returns The result of the request.
+   */
   request(args: {
     id: number;
     jsonrpc: '2.0';

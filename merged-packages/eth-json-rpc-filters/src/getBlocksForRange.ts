@@ -27,6 +27,17 @@ export type Block = {
   transactions: Hex[];
 };
 
+/**
+ * Load the blocks in a range, with the hashes of their transactions. A block
+ * that cannot be loaded is left out.
+ *
+ * @param options - The options.
+ * @param options.provider - The provider used to query the blocks.
+ * @param options.fromBlock - The first block to load. This defaults to
+ * `toBlock`.
+ * @param options.toBlock - The last block to load.
+ * @returns The blocks.
+ */
 export async function getBlocksForRange({
   provider,
   fromBlock,

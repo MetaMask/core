@@ -10,6 +10,10 @@ import {
 } from './hexUtils.js';
 import type { FilterProvider } from './types.js';
 
+/**
+ * A log, as returned by `eth_getLogs`. Only the properties that this package
+ * uses are listed.
+ */
 export type Log = {
   address?: string;
   blockNumber: string;
@@ -17,6 +21,9 @@ export type Log = {
   [key: string]: unknown;
 };
 
+/**
+ * The parameters of `eth_newFilter`.
+ */
 export type LogFilterParams = {
   fromBlock?: string;
   toBlock?: string;
@@ -24,6 +31,10 @@ export type LogFilterParams = {
   topics?: (string | string[] | null)[];
 };
 
+/**
+ * The parameters of a log filter, with the defaults applied and the addresses
+ * as an array of lowercase addresses.
+ */
 export type NormalizedLogFilterParams = {
   fromBlock: string;
   toBlock: string;
@@ -31,6 +42,9 @@ export type NormalizedLogFilterParams = {
   topics: (string | string[] | null)[];
 };
 
+/**
+ * A filter that collects the logs that match the given parameters.
+ */
 export class LogFilter extends BaseFilterWithHistory<Log> {
   readonly type = 'log';
 
@@ -38,6 +52,13 @@ export class LogFilter extends BaseFilterWithHistory<Log> {
 
   readonly params: NormalizedLogFilterParams;
 
+  /**
+   * Construct a log filter.
+   *
+   * @param options - The options.
+   * @param options.provider - The provider used to query logs.
+   * @param options.params - The parameters of `eth_newFilter`.
+   */
   constructor({
     provider,
     params,
@@ -68,6 +89,13 @@ export class LogFilter extends BaseFilterWithHistory<Log> {
     }
   }
 
+  /**
+   * Resolve the block range of the filter, and add the logs of the blocks up to
+   * the current block as the initial results.
+   *
+   * @param args - The arguments.
+   * @param args.currentBlock - The latest block when the filter is installed.
+   */
   override async initialize({
     currentBlock,
   }: {
@@ -90,6 +118,14 @@ export class LogFilter extends BaseFilterWithHistory<Log> {
     this.addInitialResults(newLogs);
   }
 
+  /**
+   * Collect the matching logs of the blocks that were added since the last
+   * sync.
+   *
+   * @param update - The blocks that the block tracker reports.
+   * @param update.oldBlock - The latest block before the sync.
+   * @param update.newBlock - The latest block after the sync.
+   */
   override async update({ oldBlock, newBlock }: FilterUpdate): Promise<void> {
     // configure params for this update
     const toBlock = newBlock;
@@ -109,6 +145,12 @@ export class LogFilter extends BaseFilterWithHistory<Log> {
     this.addResults(matchingLogs);
   }
 
+  /**
+   * Fetch the logs for the given parameters.
+   *
+   * @param params - The parameters of the logs to fetch.
+   * @returns The logs.
+   */
   async _fetchLogs(params: NormalizedLogFilterParams): Promise<Log[]> {
     return await new Promise((resolve, reject) => {
       this.ethQuery.getLogs(params, (error: unknown, logs: Log[]) =>
@@ -120,6 +162,13 @@ export class LogFilter extends BaseFilterWithHistory<Log> {
     });
   }
 
+  /**
+   * Check whether a log matches the block range, address and topics of the
+   * filter.
+   *
+   * @param log - The log to check.
+   * @returns Whether the log matches.
+   */
   matchLog(log: Log): boolean {
     // check if block number in bounds:
     if (hexToInt(this.params.fromBlock) >= hexToInt(log.blockNumber)) {

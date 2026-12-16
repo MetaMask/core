@@ -23,15 +23,42 @@ export type InstalledFilter<Filter extends BaseFilter = BaseFilter> = Filter & {
   idHex: string;
 };
 
+/**
+ * The middleware that implements the filter methods. The methods are also
+ * available directly, to create and read filters without a request.
+ */
 export type EthFilterMiddleware = JsonRpcMiddleware<JsonRpcParams, Json> & {
+  /**
+   * Install a log filter, like `eth_newFilter`.
+   */
   newLogFilter: (
     params?: LogFilterParams,
   ) => Promise<InstalledFilter<LogFilter>>;
+  /**
+   * Install a block filter, like `eth_newBlockFilter`.
+   */
   newBlockFilter: () => Promise<InstalledFilter<BlockFilter>>;
+  /**
+   * Install a transaction filter, like `eth_newPendingTransactionFilter`.
+   */
   newPendingTransactionFilter: () => Promise<InstalledFilter<TxFilter>>;
+  /**
+   * Uninstall a filter, like `eth_uninstallFilter`. Resolves with whether the
+   * filter existed.
+   */
   uninstallFilter: (filterIndexHex: string) => Promise<boolean>;
+  /**
+   * Get the results that were collected since the changes were last retrieved,
+   * like `eth_getFilterChanges`.
+   */
   getFilterChanges: (filterIndexHex: string) => Promise<unknown[]>;
+  /**
+   * Get all the logs of a log filter, like `eth_getFilterLogs`.
+   */
   getFilterLogs: (filterIndexHex: string) => Promise<unknown[]>;
+  /**
+   * Uninstall all the filters, which stops listening to the block tracker.
+   */
   destroy: () => void;
 };
 

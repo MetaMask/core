@@ -27,7 +27,13 @@ type Subscription = {
   update?: (update: FilterUpdate) => Promise<void>;
 };
 
+/**
+ * The middleware that implements `eth_subscribe` and `eth_unsubscribe`.
+ */
 export type SubscriptionMiddleware = JsonRpcMiddleware<JsonRpcParams, Json> & {
+  /**
+   * Remove all the subscriptions, and stop emitting notifications.
+   */
   destroy: () => void;
 };
 
