@@ -2749,8 +2749,8 @@ export class KeyringController<
     const hdKeyringBuilder = this.#getKeyringBuilderForType(KeyringTypes.hd)!;
 
     const hdKeyring = this.#buildKeyring(hdKeyringBuilder);
-    // @ts-expect-error @metamask/eth-hd-keyring correctly handles
-    // Uint8Array seed phrases in the `deserialize` method.
+    // @metamask/eth-hd-keyring correctly handles Uint8Array seed phrases in the
+    // `deserialize` method.
     await hdKeyring.deserialize({
       mnemonic: seedWords,
       numberOfAccounts: accounts.length,
@@ -3132,7 +3132,7 @@ export class KeyringController<
     }
 
     if (data) {
-      // @ts-expect-error Enforce data type after updating clients
+      // TODO: Enforce data type after updating clients
       await keyring.deserialize(data);
     }
 
