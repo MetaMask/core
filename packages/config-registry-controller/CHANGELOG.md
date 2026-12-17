@@ -11,9 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add optional `capabilities` and `landingPageUrl` fields to `RegistryNetworkConfigSchema`, plus the `RegistryCapabilities` type ([#12211](https://github.com/MetaMask/core/pull/12211))
 - Add `ChainsSnapshotSchema`, `ChainsSnapshot`, and `chainsSnapshotToFallbackConfig` to validate published registry snapshot artifacts and adapt them into `ConfigRegistryController`'s `fallbackConfig` option ([#12211](https://github.com/MetaMask/core/pull/12211))
+- Add registry selectors for priority ordering and default-bundle membership: `selectNetworksByPriority`, `selectActiveNetworks`, and `selectDefaultNetworks` ([#12212](https://github.com/MetaMask/core/pull/12212))
+- Add capability and landing-page selectors: `selectBatchSellChainIds`, `selectGasSponsoredChainIds`, `selectSmartTransactionsChainIds`, `selectNetworkCapabilities`, and `selectNetworkLandingPageUrl` ([#12212](https://github.com/MetaMask/core/pull/12212))
 
 ### Changed
 
+- `selectFeaturedNetworks` now emits networks in ascending registry priority order with a natural chain-ID tie-break ([#12212](https://github.com/MetaMask/core/pull/12212))
 - Bump `@metamask/keyring-controller` from `^28.2.0` to `^28.3.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537), [#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
