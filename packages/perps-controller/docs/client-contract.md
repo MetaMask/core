@@ -129,6 +129,20 @@ Also add these history codes to exhaustive `PerpsErrorCode` maps and their tests
 | `HISTORY_FAILED`          | `perps.errors.historyFailed`         |
 | `HISTORY_UNSUPPORTED`     | `perps.errors.historyUnsupported`    |
 
+A HyperLiquid write whose wallet fails to sign now reports why instead of `UNKNOWN_ERROR`. Add these codes to exhaustive `PerpsErrorCode` maps and their tests (including Mobile and Extension). None of them reached the venue, so they are not exchange rejections:
+
+| Code                             | Locale key                                 | What the user can do                          |
+| -------------------------------- | ------------------------------------------ | --------------------------------------------- |
+| `SIGNING_HARDWARE_NOT_CONNECTED` | `perps.errors.signingHardwareNotConnected` | Connect and unlock the hardware wallet, retry |
+| `SIGNING_REJECTED`               | `perps.errors.signingRejected`             | Nothing; the user rejected the signature      |
+| `SIGNING_BLIND_SIGNING_DISABLED` | `perps.errors.signingBlindSigningDisabled` | Turn on blind signing on the device, retry    |
+| `SIGNING_ACCOUNT_UNSUPPORTED`    | `perps.errors.signingAccountUnsupported`   | Switch to an account that can sign            |
+| `SIGNING_FAILED`                 | `perps.errors.signingFailed`               | Retry                                         |
+
+A keyring that locks while signing reports the existing `KEYRING_LOCKED`, as does an agent key the venue no longer accepts (the agent is dropped and the next attempt registers a new one). The logged error of a signing failure carries the `keyringType` of the account that was asked to sign, read together with the signing address; it is omitted when unknown.
+
+The codes apply to every HyperLiquid write signed by the wallet, including TP/SL updates and withdrawals. A scale cancel returns a signing code only when neither of its cancel batches was sent; otherwise it returns `ORDER_STRATEGY_CANCEL_INCOMPLETE`. A client that recognised a declined withdrawal by the SDK's "Failed to sign the typed data using the wallet" message should map `SIGNING_REJECTED` to a user rejection instead.
+
 ## Error copy
 
 `PERPS_ERROR_COPY` maps every `PERPS_ERROR_CODES` value to `{ key, defaultMessage }`. It reuses Mobile locale keys where the messages agree, including `perps.errors.postOnlyWouldCross` and `perps.errors.postOnlyWindow`. Use the reused post-only placement copy for rejected placements. When an edit returns `ORDER_POST_ONLY_WOULD_CROSS`, the original resting order may have been canceled. Keep the client's edit-specific warning and check the order status. The English defaults are provided by Core and may differ from Mobile's text. `getPerpsErrorCopy(code)` returns the `UNKNOWN_ERROR` copy for an unknown code.

@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [35.2.0]
+
 ### Changed
 
 - Report origin gas covered by the provider on gasless quotes as the source network fee, rather than as part of the provider fee ([#11998](https://github.com/MetaMask/core/pull/11998))
   - Relay strategy uses `fees.relayerGas` on execute quotes.
   - Server strategy uses the optional `fees.network` from the quote response.
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12235](https://github.com/MetaMask/core/pull/12235))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/assets-controller` from `^22.0.2` to `^22.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-controller` from `^74.10.0` to `^75.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [35.1.4]
 
@@ -2187,7 +2193,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.2.0...HEAD
+[35.2.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...@metamask/transaction-pay-controller@35.2.0
 [35.1.4]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.3...@metamask/transaction-pay-controller@35.1.4
 [35.1.3]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.2...@metamask/transaction-pay-controller@35.1.3
 [35.1.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.1...@metamask/transaction-pay-controller@35.1.2

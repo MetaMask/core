@@ -323,9 +323,10 @@ Code: `src/types/account.ts` `AccountState`, `CrossMarginSummary`, `PerpsProvide
 - `PERPS_ERROR_CODES` holds stable codes returned to clients for translation. `isPerpsErrorCode` checks a value. Adding a code is a minor change, so clients need a catch-all.
 - `PerpsControllerError` carries `errorCode` and optional `errorDetails`. The package entry exports `OrderDiscoveryError` for strict open-order reads, `HistoryDiscoveryError` for strict aggregated activity reads, and the detail types. Both discovery errors preserve results from reachable venues and report per-venue failures.
 - `ORDER_NO_LONGER_OPEN` means a cancellation found no resting order or TWAP (never placed, already canceled, or filled). It does not identify which outcome occurred or claim the cancellation succeeded. Ordinary `cancelOrder` still returns `success: false`; clients can reconcile the already-gone state without displaying a generic failure. It is not `POSITION_NOT_FOUND` and must not trigger closing a position. Strategy cancels use the same classification when deciding whether a child is gone.
+- A HyperLiquid wallet signing failure is classified from the SDK error's `cause` chain into `KEYRING_LOCKED` or a `SIGNING_*` code before venue messages are matched. Its normalized error carries the keyring type as log data (`attachErrorLogData`) for whichever layer logs it.
 - The controller and services log through the injected `logger`.
 
-Code: `src/perpsErrorCodes.ts` `PERPS_ERROR_CODES`, `PerpsErrorCode`, `isPerpsErrorCode`; `src/errors.ts` `PerpsControllerError`, `PerpsErrorDetails`, `HyperLiquidErrorDetails`; `src/utils/errorUtils.ts` `normalizeHyperLiquidError`; `src/utils/hyperLiquidValidation.ts` `createErrorResult`; `src/utils/errorContext.ts` `attachProviderErrorCause`, `getProviderErrorCause`.
+Code: `src/perpsErrorCodes.ts` `PERPS_ERROR_CODES`, `PerpsErrorCode`, `isPerpsErrorCode`; `src/errors.ts` `PerpsControllerError`, `PerpsErrorDetails`, `HyperLiquidErrorDetails`; `src/utils/errorUtils.ts` `normalizeHyperLiquidError`; `src/utils/hyperLiquidValidation.ts` `createErrorResult`; `src/services/signingErrors.ts` `getSigningFailureCode`; `src/utils/errorContext.ts` `attachProviderErrorCause`, `getProviderErrorCause`, `attachErrorLogData`, `getErrorLogData`.
 
 ## Package tests
 
