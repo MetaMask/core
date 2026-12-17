@@ -220,8 +220,8 @@ export function calculateMarginRequired(params: MarginRequiredParams): string {
  *   slippage cap (`calculateOrderPriceAndSize`), so its margin is budgeted at
  *   that price;
  * - `feeRate`, when passed, is charged on the submitted notional;
- * - `marginTiers`, when passed, cap `leverage` for the tier the notional falls
- *   in.
+ * - `marginTiers`, when passed, cap `leverage` for the tier the submitted
+ *   notional falls in.
  *
  * The result is floored to whole dollars and reduced by
  * `MAX_ORDER_MARGIN_BUFFER`.
@@ -266,29 +266,40 @@ export function getMaxAllowedAmount(params: MaxAllowedAmountParams): number {
     )
     .sort((left, right) => left.lowerBound - right.lowerBound);
 
-  // Balance used per dollar of market-price notional at a given leverage.
-  const costPerNotional = (effectiveLeverage: number): number =>
-    executionPriceRatio * (1 / effectiveLeverage + fee);
-  // The tier the notional falls in caps the leverage.
+  // Tiers apply to the submitted notional, the notional margin is charged on.
+  const tierLeverage = (notional: number): number => {
+    const tier = tiers
+      .filter((item) => notional * executionPriceRatio >= item.lowerBound)
+      .pop();
+    return tier ? Math.min(leverage, tier.maxLeverage) : leverage;
+  };
+  // Balance an order of `notional` market-price dollars needs.
   const requiredBalance = (notional: number): number => {
-    const tier = tiers.filter((item) => notional >= item.lowerBound).pop();
+    const effectiveLeverage = tierLeverage(notional);
     return (
-      notional *
-      costPerNotional(tier ? Math.min(leverage, tier.maxLeverage) : leverage)
+      (notional * executionPriceRatio * (1 + fee * effectiveLeverage)) /
+      effectiveLeverage
     );
   };
+  // Largest market-price notional the balance supports at a leverage. With no
+  // fee and no price adjustment this is `spendableBalance * leverage`.
+  const notionalAt = (effectiveLeverage: number): number =>
+    (spendableBalance * effectiveLeverage) /
+    (executionPriceRatio * (1 + fee * effectiveLeverage));
 
   // The largest notional any tier allows; a higher tier has a lower leverage
   // cap, so the answer can sit at the top of a lower tier.
-  let theoreticalMax = spendableBalance / costPerNotional(leverage);
+  let theoreticalMax = notionalAt(leverage);
   if (tiers.length > 0) {
     theoreticalMax = tiers.reduce((best, tier, index) => {
+      const nextBound = tiers[index + 1]?.lowerBound;
       const tierMax = Math.min(
-        spendableBalance /
-          costPerNotional(Math.min(leverage, tier.maxLeverage)),
-        tiers[index + 1]?.lowerBound ?? Infinity,
+        notionalAt(Math.min(leverage, tier.maxLeverage)),
+        nextBound === undefined ? Infinity : nextBound / executionPriceRatio,
       );
-      return tierMax >= tier.lowerBound ? Math.max(best, tierMax) : best;
+      return tierMax * executionPriceRatio >= tier.lowerBound
+        ? Math.max(best, tierMax)
+        : best;
     }, 0);
   }
 

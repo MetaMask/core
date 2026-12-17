@@ -137,6 +137,7 @@ describe('@metamask/perps-controller account contract', () => {
         },
       },
       symbol: 'BTC',
+      positions: [],
     });
     expect(spendableBalance).toBe(100);
 

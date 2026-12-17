@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `getSpendableBalanceForMarket({ accountState, symbol })`, returning `{ spendableBalance }`: the balance one order in that market can draw on. For a Standard HyperLiquid account it is the market's own DEX balance, plus the largest single other DEX balance for a HIP-3 market (what auto-transfer can bring in). Unified and portfolio-margin accounts keep `AccountState.spendableBalance`. `spendableBalance` is `undefined` when that DEX balance is unknown. Pass it to `getMaxAllowedAmount` instead of `AccountState.spendableBalance`. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
-- Add optional `isBuy`, `maxSlippageBps`, `feeRate` and `marginTiers` to `getMaxAllowedAmount`, so an order placed at the offered Max is not rejected for insufficient margin. Callers that omit them get the previous result. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Add `getSpendableBalanceForMarket({ accountState, symbol, positions })`, returning `{ spendableBalance }`: the balance one order in that market can draw on. For a Standard HyperLiquid account it is the market's own DEX balance (read from either the `getAccountState` or the account stream breakdown), plus the largest single other DEX balance for a HIP-3 market (what auto-transfer can bring in). Unified and portfolio-margin accounts keep `AccountState.spendableBalance`. `spendableBalance` is `undefined` when that DEX balance is unknown, or when a Standard account already holds a position in the HIP-3 market; keep the Max unavailable then. Use it when the side's `availableToTrade` is unavailable. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Add optional `isBuy`, `maxSlippageBps`, `feeRate` and `marginTiers` to `getMaxAllowedAmount`, so the offered Max covers margin at the submitted price plus the fee. Callers that omit them get the previous result. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
   - `isBuy: true` budgets a market buy's margin at the price it is submitted at: the market price plus `maxSlippageBps` (default `ORDER_SLIPPAGE_CONFIG.DefaultMarketSlippageBps`, 3%).
   - `feeRate` (from `calculateFees`) budgets the fee on the submitted notional. Do not also take fees off the balance you pass.
-  - `marginTiers` (from `MarketInfo`) caps leverage by the margin tier the order's notional falls in.
+  - `marginTiers` (from `MarketInfo`) caps leverage by the margin tier the order's submitted notional falls in.
 
 ### Changed
 

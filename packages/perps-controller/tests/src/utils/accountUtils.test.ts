@@ -1521,6 +1521,7 @@ describe('getSpendableBalanceForMarket', () => {
       getSpendableBalanceForMarket({
         accountState: standardAccount,
         symbol: 'BTC',
+        positions: [],
       }),
     ).toStrictEqual({ spendableBalance: 30 });
   });
@@ -1532,6 +1533,55 @@ describe('getSpendableBalanceForMarket', () => {
       getSpendableBalanceForMarket({
         accountState: standardAccount,
         symbol: 'xyz:TSLA',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 80 });
+  });
+
+  it('reads the main DEX under the account stream key', () => {
+    const { '': main, ...hip3Dexs } = standardAccount.subAccountBreakdown;
+    const streamedAccount = {
+      ...standardAccount,
+      subAccountBreakdown: { main, ...hip3Dexs },
+    };
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: streamedAccount,
+        symbol: 'SOL',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 30 });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: streamedAccount,
+        symbol: 'xyz:TSLA',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 80 });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: { ...streamedAccount, unavailableSubAccounts: [''] },
+        symbol: 'SOL',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+  });
+
+  it('returns an undefined balance for a HIP-3 market with an open position on a Standard account', () => {
+    // Adding to the position makes the provider budget margin for the whole
+    // position before the transfer, which a balance cannot size.
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standardAccount,
+        symbol: 'xyz:TSLA',
+        positions: [{ symbol: 'xyz:TSLA' }],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standardAccount,
+        symbol: 'xyz:TSLA',
+        positions: [{ symbol: 'xyz:NVDA' }, { symbol: 'BTC' }],
       }),
     ).toStrictEqual({ spendableBalance: 80 });
   });
@@ -1551,6 +1601,7 @@ describe('getSpendableBalanceForMarket', () => {
           },
         },
         symbol: 'xyz:TSLA',
+        positions: [],
       }),
     ).toStrictEqual({ spendableBalance: 70 });
   });
@@ -1560,6 +1611,7 @@ describe('getSpendableBalanceForMarket', () => {
       getSpendableBalanceForMarket({
         accountState: { ...standardAccount, accountMode: 'default' },
         symbol: 'BTC',
+        positions: [],
       }),
     ).toStrictEqual({ spendableBalance: 30 });
   });
@@ -1571,6 +1623,7 @@ describe('getSpendableBalanceForMarket', () => {
         getSpendableBalanceForMarket({
           accountState: { ...standardAccount, accountMode },
           symbol: 'xyz:TSLA',
+          positions: [],
         }),
       ).toStrictEqual({ spendableBalance: 100 });
     },
@@ -1581,6 +1634,7 @@ describe('getSpendableBalanceForMarket', () => {
       getSpendableBalanceForMarket({
         accountState: { accountMode: 'disabled', spendableBalance: '100' },
         symbol: 'BTC',
+        positions: [],
       }),
     ).toStrictEqual({ spendableBalance: 100 });
   });
@@ -1590,12 +1644,14 @@ describe('getSpendableBalanceForMarket', () => {
       getSpendableBalanceForMarket({
         accountState: { ...standardAccount, unavailableSubAccounts: ['xyz'] },
         symbol: 'xyz:TSLA',
+        positions: [],
       }),
     ).toStrictEqual({ spendableBalance: undefined });
     expect(
       getSpendableBalanceForMarket({
         accountState: standardAccount,
         symbol: 'unknown:ABC',
+        positions: [],
       }),
     ).toStrictEqual({ spendableBalance: undefined });
   });
@@ -1605,6 +1661,7 @@ describe('getSpendableBalanceForMarket', () => {
       getSpendableBalanceForMarket({
         accountState: { spendableBalance: '' },
         symbol: 'BTC',
+        positions: [],
       }),
     ).toStrictEqual({ spendableBalance: undefined });
   });

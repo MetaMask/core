@@ -232,6 +232,19 @@ describe('getMaxAllowedAmount with fees, slippage and margin tiers', () => {
     expect(getMaxAllowedAmount(base)).toBe(1990);
   });
 
+  it('keeps the previous whole-dollar result for a fractional balance', () => {
+    // 105.6 × 10 = 1056, less the 0.5% buffer. Dividing by the reciprocal
+    // leverage gives 1055.99…, which would floor to 1049.
+    expect(
+      getMaxAllowedAmount({
+        spendableBalance: 105.6,
+        assetPrice: 1000,
+        assetSzDecimals: 3,
+        leverage: 10,
+      }),
+    ).toBe(1050);
+  });
+
   // Regression: TAT-4010 — the previous Max needed margin at the market price
   // only, so taking it at 20x left no room for the ~2.9%-of-margin fee or the
   // 3% slippage cap a market buy is submitted with.
@@ -364,6 +377,40 @@ describe('getMaxAllowedAmount with fees, slippage and margin tiers', () => {
       expect(
         marketBuyCost({ usdAmount: maxAmount, slippageBps: 300, leverage: 25 }),
       ).toBeLessThanOrEqual(1000);
+    });
+
+    it('picks the tier from the submitted notional, not the market-price notional', () => {
+      // A sell resting at 110000 with the market at 100000. Sized on market
+      // dollars, the 9949 Max is 10944 at the limit price, inside the 25x tier,
+      // and needs more than the balance there.
+      const limitOrder = {
+        ...base,
+        spendableBalance: 300,
+        leverage: 40,
+        orderType: 'limit',
+        limitPrice: 110000,
+        feeRate,
+        marginTiers,
+      } as const;
+      const limitCost = (usdAmount: number, leverage: number): number => {
+        const margin = exchangeRequiredMargin({
+          usdAmount,
+          assetPrice: base.assetPrice,
+          assetSzDecimals: base.assetSzDecimals,
+          leverage,
+          orderPrice: limitOrder.limitPrice,
+        });
+        return margin + margin * leverage * feeRate;
+      };
+      expect(limitCost(9949, 25)).toBeGreaterThan(300);
+
+      const maxAmount = getMaxAllowedAmount(limitOrder);
+
+      expect(maxAmount).toBe(9044);
+      expect(
+        (maxAmount * limitOrder.limitPrice) / base.assetPrice,
+      ).toBeLessThan(10000);
+      expect(limitCost(maxAmount, 40)).toBeLessThanOrEqual(300);
     });
 
     it('keeps the requested leverage when it is below every tier cap', () => {
