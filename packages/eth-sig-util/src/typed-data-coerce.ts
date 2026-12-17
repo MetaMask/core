@@ -1,8 +1,8 @@
 /**
  * Coercion of EIP-712 atomic and dynamic values to the values that are encoded
- * for them. Both the encoder and `TypedDataUtils.normalizeTypedData` in
- * `sign-typed-data.ts` use {@link coerceAtomicValue}, so that the values that
- * are displayed and validated are the values that are signed.
+ * for them. Both the encoder in `sign-typed-data.ts` and the normalization in
+ * `typed-data-normalize.ts` use {@link coerceAtomicValue}, so that the values
+ * that are displayed and validated are the values that are signed.
  */
 import { padStart } from '@metamask/abi-utils/dist/utils/index.js';
 import {
@@ -324,8 +324,8 @@ function coerceBytes(value: unknown): unknown {
 /**
  * Coerce a value of an atomic or dynamic type to the value that is encoded for
  * it. This is the single source of truth for the values that are encoded by
- * `encodeField` and returned by `TypedDataUtils.normalizeTypedData`, both in
- * `sign-typed-data.ts`.
+ * `encodeField` in `sign-typed-data.ts` and returned by
+ * `TypedDataUtils.normalizeTypedData`, through `typed-data-normalize.ts`.
  *
  * Values that are already in a canonical format, and values that cannot be
  * encoded for the type, are returned unchanged.

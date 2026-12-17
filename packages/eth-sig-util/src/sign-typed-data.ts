@@ -12,9 +12,7 @@ import {
   bigIntToBytes,
   bytesToHex,
   concatBytes,
-  hasProperty,
   hexToBytes,
-  isPlainObject,
   isStrictHexString,
   numberToBytes,
   signedBigIntToBytes,
@@ -28,6 +26,7 @@ import {
   isInSignedIntegerRange,
   reallyStrangeAddressToBigInt,
 } from './typed-data-coerce.js';
+import { normalizeTypedMessageValues } from './typed-data-normalize.js';
 import {
   concatSig,
   ecsign,
@@ -583,102 +582,6 @@ function eip712Hash<T extends MessageTypes>(
 }
 
 /**
- * Normalize a field value, as described in {@link normalizeTypedData}.
- *
- * @param types - Type definitions for all types included in the message.
- * @param type - The type of the field.
- * @param value - The value of the field.
- * @param version - The EIP-712 version the encoding should comply with.
- * @returns The normalized value, or the same value if nothing changed.
- */
-function normalizeField(
-  types: Record<string, MessageTypeProperty[]>,
-  type: string,
-  value: unknown,
-  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
-): unknown {
-  if (types[type] !== undefined) {
-    return normalizeStruct(types, type, value, version);
-  }
-
-  if (type.endsWith(']')) {
-    if (version === SignTypedDataVersion.V3 || !Array.isArray(value)) {
-      return value;
-    }
-
-    const itemType = type.slice(0, type.lastIndexOf('['));
-    const items = value.map((item: unknown) =>
-      normalizeField(types, itemType, item, version),
-    );
-
-    return items.some((item, index) => item !== value[index]) ? items : value;
-  }
-
-  return coerceAtomicValue(type, value);
-}
-
-/**
- * Normalize the fields of a struct, as described in {@link normalizeTypedData}.
- *
- * @param types - Type definitions for all types included in the message.
- * @param type - The struct type.
- * @param data - The struct value.
- * @param version - The EIP-712 version the encoding should comply with.
- * @returns The normalized struct, or the same value if nothing changed.
- */
-function normalizeStruct(
-  types: Record<string, MessageTypeProperty[]>,
-  type: string,
-  data: unknown,
-  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
-): unknown {
-  const fields = types[type];
-
-  if (!isPlainObject(data) || !Array.isArray(fields)) {
-    return data;
-  }
-
-  // The names are counted as property keys, because names such as `1` and
-  // `'1'` read and write the same property.
-  const declarationCounts = new Map<string, number>();
-  for (const field of fields) {
-    const name = String(isPlainObject(field) ? field.name : undefined);
-    declarationCounts.set(name, (declarationCounts.get(name) ?? 0) + 1);
-  }
-
-  let normalizedData: Record<PropertyKey, unknown> | undefined;
-
-  for (const field of fields) {
-    if (!isPlainObject(field) || typeof field.type !== 'string') {
-      continue;
-    }
-
-    const { name, type: fieldType } = field;
-
-    // A field whose name is declared more than once is encoded once for each
-    // declaration, possibly with different types, so its value is not changed.
-    if (declarationCounts.get(String(name)) !== 1) {
-      continue;
-    }
-
-    const value = hasProperty(data, name) ? data[name] : undefined;
-
-    if (value === undefined) {
-      continue;
-    }
-
-    const normalizedValue = normalizeField(types, fieldType, value, version);
-
-    if (normalizedValue !== value) {
-      normalizedData ??= { ...data };
-      normalizedData[name] = normalizedValue;
-    }
-  }
-
-  return normalizedData ?? data;
-}
-
-/**
  * Normalize the values of a typed message to the values that are encoded for
  * them by {@link eip712Hash}, {@link signTypedData} and
  * {@link recoverTypedSignature}.
@@ -724,33 +627,7 @@ function normalizeTypedData<Types extends MessageTypes>(
 ): TypedMessage<Types> {
   validateVersion(version, [SignTypedDataVersion.V3, SignTypedDataVersion.V4]);
 
-  const { types, primaryType, domain, message } = typedData;
-
-  if (!isPlainObject(types)) {
-    return typedData;
-  }
-
-  const normalizedDomain = normalizeStruct(
-    { EIP712Domain: types.EIP712Domain },
-    'EIP712Domain',
-    domain,
-    version,
-  );
-
-  const normalizedMessage =
-    typeof primaryType === 'string' && primaryType !== 'EIP712Domain'
-      ? normalizeStruct(types, primaryType, message, version)
-      : message;
-
-  if (normalizedDomain === domain && normalizedMessage === message) {
-    return typedData;
-  }
-
-  return {
-    ...typedData,
-    domain: normalizedDomain as TypedMessage<Types>['domain'],
-    message: normalizedMessage as TypedMessage<Types>['message'],
-  };
+  return normalizeTypedMessageValues(typedData, version);
 }
 
 /**
