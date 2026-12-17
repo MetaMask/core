@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `getWithdrawalQuotePreview` estimates a withdrawal from mUSD on Monad to USD or BRL (`GET /neobank/autoramps/quotes-preview`)
   - Both list methods follow every page and resolve `[]` when the caller has no customer yet
 - Export the `NeoBankFiatAddress`, `NeoBankPixAddress`, `NeoBankPixKeyType`, `NeoBankPixKeyInfo`, `NeoBankWithdrawalLimit`, `NeoBankPayoutCurrency`, `NeoBankAmount`, `NeoBankWithdrawalQuotePreview`, `LookUpPixKeyParams` and `GetWithdrawalQuotePreviewParams` types and the action types of the new methods ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Add withdrawal autoramp helpers, kept apart from the deposit ones ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - `WithdrawalRecipient` and `WithdrawalAutoramp` types
+  - `readUsBankWithdrawalRecipient` and `readPixWithdrawalRecipient` read the recipient of a saved bank account or Pix key
+  - `buildWithdrawalAutorampRequest` builds the market create body: mUSD on Monad to USD (ACH) or BRL (Pix)
+  - `getWithdrawalPayoutReadiness` reads the `fiat_payout` abilities (`ach`, `pix`, plus their third-party rail for someone else's account) and whether mUSD on Monad allows `Offramp`, returning `active`, `pending`, `blocked` or `unavailable` (type `WithdrawalPayoutReadiness`)
 
 ### Fixed
 
