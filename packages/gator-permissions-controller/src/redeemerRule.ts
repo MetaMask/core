@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 /**
  * Execution permission rule restricting which addresses may redeem the delegation

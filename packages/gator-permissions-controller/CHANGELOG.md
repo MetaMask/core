@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/delegation-core` from `^2.2.1` to `^3.0.0` ([#12004](https://github.com/MetaMask/core/pull/12004))
 - Bump `@metamask/delegation-deployments` from `^1.4.0` to `^2.1.0` ([#12073](https://github.com/MetaMask/core/pull/12073))
 - Bump `@metamask/7715-permission-types` from `^1.0.0` to `^2.0.0` ([#12156](https://github.com/MetaMask/core/pull/12156))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12233](https://github.com/MetaMask/core/pull/12233))
 
 ## [6.1.2]
 

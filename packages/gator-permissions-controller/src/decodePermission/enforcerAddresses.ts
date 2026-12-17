@@ -1,7 +1,7 @@
 import type { EnforcerAddressesByName } from '@metamask/7715-permission-types';
+import type { Hex } from '@metamask/byte-utils';
 import { DELEGATOR_CONTRACTS } from '@metamask/delegation-deployments';
 import { getChecksumAddress } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import { DELEGATION_FRAMEWORK_VERSION } from '../constants.js';
 import type { DelegationDeploymentsEnforcerAddressesByName } from '../types.js';
