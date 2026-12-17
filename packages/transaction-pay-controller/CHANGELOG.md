@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Report a provider `INSUFFICIENT_FUNDS` error in `ServerStrategy` as an `insufficient-source-balance` quote error, with the provider message as detail, rather than returning no quotes, such as for SOL that would drop below the rent-exempt minimum ([#10273](https://github.com/MetaMask/core/pull/10273))
 - **BREAKING:** `TransactionPayControllerMessenger` requires the `MultichainTransactionsController:getState`, `SnapController:handleRequest` and `SnapController:getState` actions and the `MultichainTransactionsController:stateChange` event ([#10273](https://github.com/MetaMask/core/pull/10273))
+- Report a provider `INSUFFICIENT_FUNDS` error in `ServerStrategy` as an `insufficient-source-balance` quote error, with the provider message as detail, rather than returning no quotes, such as for SOL that would drop below the rent-exempt minimum ([#10273](https://github.com/MetaMask/core/pull/10273))
 - Add dependencies `@metamask/multichain-transactions-controller`, `@metamask/snaps-controllers`, `@metamask/snaps-sdk`, `@metamask/snaps-utils` and `uuid` ([#10273](https://github.com/MetaMask/core/pull/10273))
 - Report origin gas covered by the provider on gasless quotes as the source network fee, rather than as part of the provider fee ([#11998](https://github.com/MetaMask/core/pull/11998))
   - Relay strategy uses `fees.relayerGas` on execute quotes.
