@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 
 import { CHAIN_ID_HYPERCORE } from '../../constants.js';
 import type { QuoteRequest } from '../../types.js';

@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { SentinelChainNotSupportedError } from '@metamask/sentinel-api-service';
 import type { SentinelSimulationResponse } from '@metamask/sentinel-api-service';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';

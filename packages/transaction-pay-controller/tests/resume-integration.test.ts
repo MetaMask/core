@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import { RampsOrderStatus } from '@metamask/ramps-controller';
 import {
@@ -6,7 +7,6 @@ import {
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {

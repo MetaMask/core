@@ -1,9 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import { generateEIP7702BatchTransaction } from '@metamask/transaction-controller';
 import type {
   TransactionMeta,
   TransactionParams,
 } from '@metamask/transaction-controller';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';

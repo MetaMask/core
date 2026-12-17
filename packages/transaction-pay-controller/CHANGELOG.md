@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add the optional `secondLeg` flag to `GetPaymentOverrideDataRequest`, set only when building calls for the settled amount in the non-atomic second leg ([#12218](https://github.com/MetaMask/core/pull/12218))
 
+### Changed
+
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12235](https://github.com/MetaMask/core/pull/12235))
+
 ## [35.1.4]
 
 ### Changed

@@ -10,6 +10,7 @@ import type {
 } from '@metamask/assets-controller';
 import type { ControllerStateChangeEvent } from '@metamask/base-controller';
 import type { ControllerGetStateAction } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { GetGasFeeState } from '@metamask/gas-fee-controller';
 import type {
   KeyringControllerGetStateAction,
@@ -51,12 +52,11 @@ import type {
   TransactionControllerUpdateTransactionAction,
   TransactionMeta,
 } from '@metamask/transaction-controller';
+import type { Json } from '@metamask/type-utils';
 import type {
   CaipAccountId,
   CaipAssetType,
   CaipChainId,
-  Hex,
-  Json,
 } from '@metamask/utils';
 import type { Draft } from 'immer';
 
