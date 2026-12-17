@@ -576,6 +576,62 @@ describe('Lighter MetaMask tier move', () => {
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
       expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
     });
+
+    it('postpones instead of moving on a cached tier when the fresh read fails', async () => {
+      // This endpoint also moves accounts down, so the pre-dispatch tier
+      // read is forced fresh: an unavailable refresh must not reuse a
+      // cached Standard result and dispatch over a tier the account may
+      // have left.
+      const { built, infrastructure } = buildTierMoveProvider();
+      // First session: the venue is down, so the move postpones without a
+      // tier snapshot.
+      built.clientInstance.getAccountLimits.mockRejectedValue(
+        new Error('venue down'),
+      );
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'postponed',
+      );
+      // A quiet moment warms the tier cache through a normal account read;
+      // the read sees no approval yet, so confirming one later cannot
+      // pre-empt this scenario.
+      built.clientInstance.getAccountLimits.mockResolvedValue({
+        code: 200,
+        userTier: 'std',
+        userTierName: 'standard',
+        currentMakerFeeTick: 0,
+        currentTakerFeeTick: 0,
+      });
+      built.clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [{ ...ACCOUNT }],
+      });
+      await built.provider.getAccountState();
+      // The venue goes down again and the postponed attempt matures.
+      built.clientInstance.getAccountLimits.mockRejectedValue(
+        new Error('venue down'),
+      );
+      await infrastructure.diskCache.setItem(
+        TIER_MOVE_KEY,
+        JSON.stringify({
+          version: 1,
+          status: 'postponed',
+          notBefore: Date.now() - 1,
+          attempts: 1,
+        }),
+      );
+      built.fireReset();
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      const record = await readRecord(infrastructure);
+      expect(record?.status).toBe('postponed');
+      expect(record?.attempts).toBe(2);
+      // A failed fresh read is not a failure of the move: nothing to
+      // report.
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
   });
 
   describe('integrator approval prerequisite', () => {
@@ -597,61 +653,103 @@ describe('Lighter MetaMask tier move', () => {
       expect(approvalCalls).toHaveLength(0);
     });
 
-    it('defers the move until the account approves the integrator, then completes in the session', async () => {
+    it('re-kicks the deferred move when an account read confirms the approval', async () => {
       const { built, infrastructure } = buildTierMoveProvider({
         approved: false,
       });
       await runSetup(built);
-      // The approval is requested and the user signs, but the venue still
-      // reports the account without the approval.
-      await waitFor(
-        () => built.signPersonalMessageMock.mock.calls.length === 1,
-      );
-      await waitFor(
-        () => built.clientInstance.getAccountByIndex.mock.calls.length >= 2,
-      );
       await tick();
       await tick();
-      // The tier change waits: the venue refuses it without the approval.
+      // The tier change waits for the confirmed approval; the move starts
+      // no signature of its own.
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-      // Nothing is persisted for an approval the venue has not confirmed;
-      // the next kick re-derives the whole decision from live state.
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
       expect(await readRecord(infrastructure)).toBeNull();
       expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
 
-      // The approval lands and the pre-trade session's approval kick
-      // re-kicks the deferred move within the same session.
+      // The approval becomes visible to a normal account read — no
+      // pre-trade preparation in between: the confirmed state re-kicks the
+      // deferred move in the same session.
       built.clientInstance.getAccountByIndex.mockResolvedValue({
         code: 200,
         accounts: [{ ...ACCOUNT, approvedIntegrators: [TIER_MOVE_APPROVAL] }],
       });
-      await built.provider.prepareTradingWallet();
+      await built.provider.getAccountState();
       await waitFor(
         () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
       );
       await waitFor(
         async () => (await readRecord(infrastructure))?.status === 'moved',
       );
+      // The whole flow signed nothing: the read started no signature.
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
     });
 
-    it('defers the move when the approval signature is declined, without reporting a failure', async () => {
+    it('keeps the move deferred when the guided approval is declined', async () => {
       const { built, infrastructure } = buildTierMoveProvider({
         approved: false,
       });
+      await runSetup(built);
+      await tick();
+      await tick();
+      // The move deferred on the unconfirmed approval without starting a
+      // signature.
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+      expect(await readRecord(infrastructure)).toBeNull();
+
+      // The guided pre-trade session asks for the approval; the user
+      // declines it.
       built.signPersonalMessageMock.mockRejectedValueOnce(
         new Error('user rejected the request'),
       );
-      await runSetup(built);
+      await built.provider.prepareTradingWallet();
       await waitFor(
         () => built.signPersonalMessageMock.mock.calls.length === 1,
       );
       await tick();
       await tick();
+      // A declined signature is the user's call: nothing reported, the
+      // move stays deferred, nothing persisted.
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-      // A declined signature is the user's call: nothing persisted, and
-      // nothing reported — the approval stays retryable.
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
       expect(await readRecord(infrastructure)).toBeNull();
       expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+
+    it('reports the guided approval failure and keeps the move deferred', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      // The guided pre-trade session asks for the approval; its signature
+      // request fails.
+      built.signPersonalMessageMock.mockRejectedValueOnce(
+        new Error('venue unreachable'),
+      );
+      await built.provider.prepareTradingWallet();
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length === 1,
+      );
+      await tick();
+      await tick();
+      // The failure reports under the approval's action tag; the move
+      // stays deferred with nothing persisted.
+      const errorLogs = getLoggerErrorMock(infrastructure).mock.calls;
+      expect(errorLogs).toHaveLength(1);
+      const [, options] = errorLogs[0] as unknown as [
+        Error,
+        {
+          tags?: Record<string, string | number>;
+          context?: { data: Record<string, unknown> };
+        },
+      ];
+      expect(options.tags?.action).toBe('integrator_approval');
+      expect(options.context?.data).toMatchObject({ accountIndex: 28 });
+      expect(await readRecord(infrastructure)).toBeNull();
     });
 
     it('defers the move while no integrator is configured for the client', async () => {
@@ -668,34 +766,6 @@ describe('Lighter MetaMask tier move', () => {
       expect(await readRecord(infrastructure)).toBeNull();
       expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
       expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
-    });
-
-    it('defers the move and reports when the approval flow fails', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({
-        approved: false,
-      });
-      // A signature failure that is not a decline — the approval flow
-      // reports it, and the move waits instead of spending the tier
-      // change's budget on a request the venue would refuse.
-      built.signPersonalMessageMock.mockRejectedValueOnce(
-        new Error('venue unreachable'),
-      );
-      await runSetup(built);
-      await tick();
-      await tick();
-      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-      expect(await readRecord(infrastructure)).toBeNull();
-      const errorLogs = getLoggerErrorMock(infrastructure).mock.calls;
-      expect(errorLogs).toHaveLength(1);
-      const [, options] = errorLogs[0] as unknown as [
-        Error,
-        {
-          tags?: Record<string, string | number>;
-          context?: { data: Record<string, unknown> };
-        },
-      ];
-      expect(options.tags?.action).toBe('integrator_approval');
-      expect(options.context?.data).toMatchObject({ accountIndex: 28 });
     });
   });
 
@@ -906,9 +976,9 @@ describe('Lighter MetaMask tier move', () => {
         return gate.promise as never;
       });
       // Each run settles its tier work before the next cycle re-arms the
-      // flow. The first run reads the tier twice (pre-check plus the
-      // forced refresh); later runs reuse the fresh snapshot for the
-      // pre-check and only refresh after the acceptance.
+      // flow. Every run's pre-dispatch tier read is forced fresh, so each
+      // cycle reads the tier twice (pre-check plus the forced refresh
+      // after the acceptance).
       for (let dispatched = 1; dispatched <= 8; dispatched += 1) {
         built.fireReset();
         await runSetup(built);
@@ -921,7 +991,7 @@ describe('Lighter MetaMask tier move', () => {
         await waitFor(
           () =>
             built.clientInstance.getAccountLimits.mock.calls.length ===
-            dispatched + 1,
+            dispatched * 2,
         );
         await infrastructure.diskCache.removeItem(TIER_MOVE_KEY);
       }
@@ -935,7 +1005,7 @@ describe('Lighter MetaMask tier move', () => {
       );
       expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(8);
       // The budget postpone precedes the tier read: no ninth read either.
-      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(9);
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(16);
       const raw = await infrastructure.diskCache.getItem(TIER_MOVE_KEY);
       expect(raw).not.toBeNull();
       const record = JSON.parse(raw as string) as TierMoveRecordLike;

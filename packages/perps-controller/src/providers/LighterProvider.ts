@@ -7041,9 +7041,10 @@ export class LighterProvider implements PerpsProvider {
    * once and never revisited, every other failure postpones with backoff
    * (a venue 4xx refusal holds for a day), and a venue acceptance is
    * followed by a forced tier refresh so display pricing picks the new
-   * tier up at once. A Standard account must first have approved this
-   * client's integrator (Partner Attribution) — the move ensures that
-   * approval and defers until it is in place.
+   * tier up at once. The venue grants the private tier only to accounts
+   * that have approved this client's integrator (Partner Attribution) —
+   * the move waits for that approval and never starts one; the guided
+   * pre-trade session asks for it.
    *
    * Concurrent kicks share the in-flight run; a kick that arrived while it
    * was finishing is re-kicked from its finally.
@@ -7129,10 +7130,10 @@ export class LighterProvider implements PerpsProvider {
   };
 
   /**
-   * Read the bound account's tier, ensure the account has approved this
-   * client's integrator (the venue's prerequisite for the private tier),
-   * move it to the MetaMask Base tier when it is Standard, and refresh
-   * the tier snapshot after an acceptance.
+   * Read the bound account's tier fresh, wait for the account's confirmed
+   * approval of this client's integrator (the venue's prerequisite for the
+   * private tier), move it to the MetaMask Base tier when it is Standard,
+   * and refresh the tier snapshot after an acceptance.
    *
    * @param accountIndex - Captured venue account.
    * @param generation - Session that initiated the move.
@@ -7144,14 +7145,20 @@ export class LighterProvider implements PerpsProvider {
     record: LighterTierMoveRecord | null,
   ): Promise<void> => {
     try {
-      const { snapshot } = await this.#resolveAccountTier(
+      // The pre-dispatch tier read is always FRESH: this endpoint also
+      // moves accounts down, so a cached Standard result must never
+      // dispatch over a tier the account has since left — an unavailable
+      // refresh postpones instead of reusing the cache.
+      const { snapshot, fresh } = await this.#resolveAccountTier(
         accountIndex,
         generation,
+        true,
       );
       this.#assertSession(generation);
-      if (snapshot === null || snapshot.tier === 'unknown') {
-        // An undetermined tier — a venue outage or an unmapped name — must
-        // never become a guess about which tier the account trades under.
+      if (!fresh || snapshot === null || snapshot.tier === 'unknown') {
+        // An undetermined tier — a venue outage, an unmapped name, or a
+        // fresh read that failed — must never become a guess about which
+        // tier the account trades under.
         await this.#postponeTierMove(
           accountIndex,
           false,
@@ -7165,12 +7172,7 @@ export class LighterProvider implements PerpsProvider {
         await this.#persistTierMoveRecord(accountIndex, { status: 'skipped' });
         return;
       }
-      if (
-        !(await this.#ensureTierMoveIntegratorApproval(
-          accountIndex,
-          generation,
-        ))
-      ) {
+      if (!(await this.#isTierMoveApprovalReady(accountIndex, generation))) {
         return;
       }
       const token = await this.#getAuthToken();
@@ -7207,26 +7209,24 @@ export class LighterProvider implements PerpsProvider {
   };
 
   /**
-   * Ensure the account has approved this client's integrator before the
-   * tier change: the venue grants the private MetaMask tier only to
-   * accounts that have approved the MetaMask integrator account (Partner
-   * Attribution), which ties the tier to MetaMask's collectors so only
-   * MetaMask clients can request it. An account whose approval already
-   * covers this collector ends the flow without a signature.
+   * Whether the account's approval of this client's integrator is ready
+   * for the tier change: the venue grants the private MetaMask tier only
+   * to accounts that have approved the MetaMask integrator account
+   * (Partner Attribution), which ties the tier to MetaMask's collectors so
+   * only MetaMask clients can request it.
    *
-   * Every outcome that leaves the approval unresolved defers the tier
-   * move — the venue would refuse the tier change outright — and the
-   * defer is non-fatal by the move's contract: nothing is persisted (a
-   * declined signature is the user's call, not a venue condition), the
-   * next signer setup re-attempts, and an approval that lands later in
-   * the session re-kicks the move.
+   * The move starts no signature: a confirmed approval in memory ends the
+   * check, and otherwise one account read records the account's current
+   * approvals — the request itself belongs to the guided pre-trade
+   * session (`prepareTradingWallet`), and a read that confirms the
+   * approval re-kicks this deferred move.
    *
    * @param accountIndex - Captured venue account.
    * @param generation - Session that initiated the move.
-   * @returns True when the account's approval covers this client's
-   * integrator, so the tier change may proceed.
+   * @returns True when the account's confirmed approval covers this
+   * client's integrator, so the tier change may proceed.
    */
-  readonly #ensureTierMoveIntegratorApproval = async (
+  readonly #isTierMoveApprovalReady = async (
     accountIndex: number,
     generation: number,
   ): Promise<boolean> => {
@@ -7241,38 +7241,28 @@ export class LighterProvider implements PerpsProvider {
       );
       return false;
     }
-    try {
-      // An in-flight approval (e.g. the pre-trade session's kick) is
-      // awaited, not duplicated.
-      await this.#ensureIntegratorApproval();
-      this.#assertSession(generation);
-    } catch (error) {
-      if (error instanceof LighterSessionCancelledError) {
-        throw error;
-      }
-      if (isDeclinedRegistration(error)) {
-        // A declined signature is the user's call, not a failure: the
-        // approval stays retryable and the move waits for it.
-        this.#deps.debugLogger.log(
-          '[LighterProvider] MetaMask tier move deferred: integrator approval declined',
-          { accountIndex },
-        );
-        return false;
-      }
-      // The approval's own failure reports under the approval's action
-      // tag; the tier move just waits for it to resolve.
-      this.#reportIntegratorApprovalFailure(error, accountIndex);
-      return false;
+    const known = this.#integratorApprovalState;
+    if (known?.accountIndex === accountIndex && known.status === 'approved') {
+      return true;
     }
+    // The state is absent or not confirmed for this account: read the
+    // account's current approvals — a read never signs — and record them.
+    const response = await this.#clientService.getAccountByIndex(accountIndex);
+    this.#assertSession(generation);
+    const account = response.accounts[0];
+    if (!account) {
+      throw new Error(`Lighter account ${accountIndex} not returned`);
+    }
+    this.#recordIntegratorApproval(account);
     const approval = this.#integratorApprovalState;
     if (
       approval === null ||
       approval.accountIndex !== accountIndex ||
       approval.status !== 'approved'
     ) {
-      // The approval flow resolved without a live approval — a refusal
-      // the venue will repeat, or caps it could not verify: the tier
-      // change would be refused, so the move waits.
+      // The approval is not confirmed — absent, pending, refused or
+      // expired. The guided pre-trade session asks for it; a read that
+      // confirms it re-kicks this move.
       this.#deps.debugLogger.log(
         '[LighterProvider] MetaMask tier move deferred: integrator approval not confirmed',
         { accountIndex, status: approval?.status ?? 'absent' },
@@ -7929,6 +7919,16 @@ export class LighterProvider implements PerpsProvider {
     if (previous && previous.status !== state.status) {
       this.#integratorApprovalRefusals.delete(accountIndex);
     }
+    // The account's approval of this client's collector just became
+    // confirmed by a read: a tier move that deferred on it can proceed,
+    // and a read starts no signature. The venue only grants the private
+    // MetaMask tier to accounts that have approved the integrator.
+    const previouslyApprovedForAccount =
+      previous?.accountIndex === accountIndex &&
+      previous?.status === 'approved';
+    if (state.status === 'approved' && !previouslyApprovedForAccount) {
+      this.#kickMetaMaskTierMove();
+    }
   }
 
   /**
@@ -7936,9 +7936,10 @@ export class LighterProvider implements PerpsProvider {
    * approval needs the user's L1 `personal_sign`, so it never runs from a
    * read path: `prepareTradingWallet` asks for it inside the guided
    * pre-trade session, where the venue-key registration signature it rides
-   * with already expects user interaction. A settled approval re-kicks the
-   * MetaMask tier move, which the venue only grants to accounts that have
-   * approved the integrator.
+   * with already expects user interaction. A settled approval — or an
+   * account read that confirms one — re-kicks the MetaMask tier move,
+   * which the venue only grants to accounts that have approved the
+   * integrator.
    */
   readonly #kickIntegratorApproval = (): void => {
     if (!this.#isLighterEnabled() || this.#integratorAccountIndex === null) {

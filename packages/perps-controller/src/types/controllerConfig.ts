@@ -212,12 +212,11 @@ export type LighterCredentials = {
    * never defaulted, so a collector account charging itself is impossible
    * unless a client explicitly passes its own.
    *
-   * TODO(core): Lighter has confirmed only the MAINNET collector indexes
-   * (Terminal 768703, Mobile 768706, Extension 768705). The testnet
-   * indexes are not known yet: leave `integratorAccountIndexTestnet`
-   * unset until Lighter confirms them. An unset index leaves the
-   * integrator fee off for the network and defers the MetaMask tier
-   * move, because the venue grants the private MetaMask tier only to
+   * Leave `integratorAccountIndexTestnet` unset until Lighter confirms
+   * the testnet collector indexes (only the MAINNET indexes are known:
+   * Terminal 768703, Mobile 768706, Extension 768705). An unset index
+   * leaves the integrator fee off for the network and defers the MetaMask
+   * tier move, because the venue grants the private MetaMask tier only to
    * accounts that have approved the integrator (Partner Attribution).
    */
   integratorAccountIndexTestnet?: number;
