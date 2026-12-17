@@ -334,6 +334,8 @@ function encodeField(
     if (typeof value === 'number') {
       value = numberToBytes(value);
     } else {
+      // `null` was coerced to `''` by `coerceAtomicValue` above, and
+      // `undefined` throws above.
       value = stringToBytes(value);
     }
     return ['bytes32', keccak256(value)];
