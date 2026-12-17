@@ -20,7 +20,8 @@ import type {
   MultichainAccountGroupStatus,
   MultichainAccountWallet,
 } from '@metamask/multichain-account-service';
-import { assert, isCaipChainId, isHexChecksumAddress } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
+import { isCaipChainId, isHexChecksumAddress } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 
 import type { BackupAndSyncEmitAnalyticsEventParams } from './backup-and-sync/analytics/index.js';

@@ -5,7 +5,7 @@ import type {
   DetailedEncryptionResult,
   EncryptionResult,
 } from '@metamask/browser-passworder';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { isEqual } from 'lodash-es';
 
 import type { Encryptor } from '../../src/KeyringController.js';
