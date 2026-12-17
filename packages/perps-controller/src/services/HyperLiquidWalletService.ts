@@ -111,19 +111,29 @@ export class HyperLiquidWalletService {
       return declared;
     }
 
+    const keyringType = this.getSelectedKeyringType();
+
+    return Boolean(keyringType && HARDWARE_KEYRING_TYPES.has(keyringType));
+  }
+
+  /**
+   * The keyring type of the selected EVM account, such as `HD Key Tree` or
+   * `Ledger Hardware`.
+   *
+   * @returns The keyring type, or undefined when the account has none.
+   */
+  public getSelectedKeyringType(): string | undefined {
     const selectedEvmAccount = getSelectedEvmAccountDetailsFromMessenger(
       this.#messenger,
     );
     if (!selectedEvmAccount || !hasProperty(selectedEvmAccount, 'metadata')) {
-      return false;
+      return undefined;
     }
 
     const metadata = selectedEvmAccount.metadata as
       | { keyring?: { type?: string } }
       | undefined;
-    const keyringType = metadata?.keyring?.type;
-
-    return Boolean(keyringType && HARDWARE_KEYRING_TYPES.has(keyringType));
+    return metadata?.keyring?.type;
   }
 
   /**

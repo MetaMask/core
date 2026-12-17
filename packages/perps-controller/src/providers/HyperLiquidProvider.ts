@@ -76,6 +76,7 @@ import type { HyperLiquidWalletParams } from '../services/HyperLiquidClientServi
 import { HyperLiquidSubscriptionService } from '../services/HyperLiquidSubscriptionService.js';
 import type { RestingOrderAckContext } from '../services/HyperLiquidSubscriptionService.js';
 import { HyperLiquidWalletService } from '../services/HyperLiquidWalletService.js';
+import { isSigningFailureCode } from '../services/signingErrors.js';
 import {
   TradingReadinessCache,
   PerpsSigningCache,
@@ -222,7 +223,9 @@ import {
   PERPS_ERROR_COMPONENT,
   PERPS_ERROR_OPERATION,
   attachProviderErrorCause,
+  attachErrorLogData,
   createPerpsErrorContext,
+  getErrorLogData,
 } from '../utils/errorContext.js';
 import type {
   PerpsErrorTags,
@@ -4928,7 +4931,15 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @returns The result of the operation.
    */
   #mapError(error: unknown): Error {
-    return normalizeHyperLiquidError(error);
+    const mappedError = normalizeHyperLiquidError(error);
+    if (isSigningFailureCode(mappedError.errorCode)) {
+      // Whichever layer logs a signing failure reports the keyring that failed.
+      const keyringType = this.#walletService.getSelectedKeyringType();
+      if (keyringType) {
+        attachErrorLogData(mappedError, { keyringType });
+      }
+    }
+    return mappedError;
   }
 
   /**
@@ -5024,7 +5035,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     context?: { name: string; data: Record<string, unknown> };
     extras?: Record<string, unknown>;
   }> {
-    const contextExtra = { ...extra };
+    const contextExtra = { ...extra, ...getErrorLogData(error) };
     if (this.#isMappedAccountModeExchangeError(error)) {
       try {
         const userAddress =

@@ -346,6 +346,16 @@ describe('HyperLiquidWalletService', () => {
       expect(address).toBe(mockEvmAccount.address);
     });
 
+    it('reads the selected account keyring type', () => {
+      expect(service.getSelectedKeyringType()).toBe('HD Key Tree');
+    });
+
+    it('reads no keyring type when no account is selected', () => {
+      (mockMessenger.call as Mock).mockReturnValue(undefined);
+
+      expect(service.getSelectedKeyringType()).toBeUndefined();
+    });
+
     it('requires no signature confirmation for an HD keyring account', () => {
       expect(service.requiresSignatureConfirmation()).toBe(false);
     });

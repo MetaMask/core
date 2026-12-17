@@ -1,0 +1,295 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
+
+import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
+import type { PerpsErrorCode } from '../../../src/perpsErrorCodes.js';
+import type { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
+import {
+  getErrorLogData,
+  getProviderErrorCause,
+} from '../../../src/utils/errorContext.js';
+import { L1_PAYLOAD } from '../../helpers/agentFixtures.js';
+import {
+  BTC_MARKET_ORDER,
+  createAccountSignerProvider,
+  setUpAccountSignerSuite,
+} from '../../helpers/hyperLiquidAccountSignerFixture.js';
+import type { AccountSignerFixture } from '../../helpers/hyperLiquidAccountSignerFixture.js';
+
+// The SDK ships ES modules only; the provider reaches it through the mocked
+// client service, so the module itself is never loaded.
+vi.mock('@nktkas/hyperliquid', () => ({
+  HyperliquidError: class MockHyperliquidError extends Error {},
+}));
+
+// The client and subscription services are mocked: they own the SDK's
+// exchange/info clients and the WebSocket subscriptions. The wallet service,
+// the signing caches and the error normalization run for real.
+vi.mock('../../../src/services/HyperLiquidClientService');
+vi.mock('../../../src/services/HyperLiquidSubscriptionService');
+
+/**
+ * The error the HyperLiquid SDK throws for any wallet signing failure.
+ *
+ * @param cause - The wallet's error.
+ * @returns The SDK error, with the wallet's error as its cause.
+ */
+function abstractWalletError(cause: unknown): Error {
+  const error = new Error('Failed to sign the typed data using the wallet', {
+    cause,
+  });
+  error.name = 'AbstractWalletError';
+  return error;
+}
+
+// Wallet failures seen in production, and the code each must be reported as.
+const SIGNING_CAUSES: {
+  cause: string;
+  build: () => Error;
+  code: PerpsErrorCode;
+}[] = [
+  {
+    cause: 'a Ledger that is not connected',
+    build: () => new Error('Instance transportMiddleware is not initialized'),
+    code: PERPS_ERROR_CODES.SIGNING_HARDWARE_NOT_CONNECTED,
+  },
+  {
+    cause: 'a wallet or snap rejection',
+    build: () => Object.assign(new Error('Request rejected'), { code: 4001 }),
+    code: PERPS_ERROR_CODES.SIGNING_REJECTED,
+  },
+  {
+    cause: 'a rejection on the device',
+    build: () =>
+      new Error(
+        'Ledger device: Condition of use not satisfied (denied by the user?) (0x6985)',
+      ),
+    code: PERPS_ERROR_CODES.SIGNING_REJECTED,
+  },
+  {
+    cause: 'blind signing turned off',
+    build: () =>
+      new Error(
+        'Ledger device: Please enable Blind signing or Contract data in the Ethereum app Settings',
+      ),
+    code: PERPS_ERROR_CODES.SIGNING_BLIND_SIGNING_DISABLED,
+  },
+  {
+    cause: 'a keyring that locked while signing',
+    build: () =>
+      new Error(
+        'KeyringController - The operation cannot be completed while the controller is locked.',
+      ),
+    code: PERPS_ERROR_CODES.KEYRING_LOCKED,
+  },
+  {
+    cause: 'an account that cannot sign typed data',
+    build: () =>
+      new Error(
+        'KeyringController - The keyring for the current address does not support the method signTypedMessage.',
+      ),
+    code: PERPS_ERROR_CODES.SIGNING_ACCOUNT_UNSUPPORTED,
+  },
+];
+
+const UNCLASSIFIED_CAUSE = (): Error =>
+  new Error('Unexpected signer response 0x00');
+
+type WritePath = {
+  name: string;
+  endpoint: 'order' | 'cancel' | 'updateIsolatedMargin';
+  run: (provider: HyperLiquidProvider) => Promise<object>;
+};
+
+// Every order surface the ticket names: trade, position close, risk
+// management (margin) and cancel.
+const WRITE_PATHS: WritePath[] = [
+  {
+    name: 'placeOrder',
+    endpoint: 'order',
+    run: async (provider) => await provider.placeOrder(BTC_MARKET_ORDER),
+  },
+  {
+    name: 'closePosition',
+    endpoint: 'order',
+    run: async (provider) =>
+      await provider.closePosition({ symbol: 'BTC', currentPrice: 50000 }),
+  },
+  {
+    name: 'cancelOrder',
+    endpoint: 'cancel',
+    run: async (provider) =>
+      await provider.cancelOrder({ orderId: '123', symbol: 'BTC' }),
+  },
+  {
+    name: 'updateMargin',
+    endpoint: 'updateIsolatedMargin',
+    run: async (provider) =>
+      await provider.updateMargin({ symbol: 'BTC', amount: '10' }),
+  },
+];
+
+/**
+ * Build a provider whose `endpoint` signs through the SDK wallet and then
+ * fails with whatever the signer throws.
+ *
+ * @param endpoint - The exchange endpoint the write uses.
+ * @param shape - `wrapped`: the wallet fails and the SDK wraps its error, as
+ * in production. `unwrapped`: the wallet's error reaches the provider as is.
+ * @param buildCause - Builds the wallet's error.
+ * @returns The fixture.
+ */
+async function createFailingSigner(
+  endpoint: WritePath['endpoint'],
+  shape: 'wrapped' | 'unwrapped',
+  buildCause: () => Error,
+): Promise<AccountSignerFixture> {
+  const fixture = createAccountSignerProvider({
+    abstraction: 'unifiedAccount',
+  });
+  await fixture.accountSignerProvider.getMarketDataWithPrices();
+  fixture.accountSigner.signTypedData.mockImplementation(async () => {
+    throw buildCause();
+  });
+  fixture.exchangeClient[endpoint].mockImplementation(async () => {
+    if (shape === 'unwrapped') {
+      throw buildCause();
+    }
+    try {
+      await fixture.sdkWallet().signTypedData(L1_PAYLOAD);
+    } catch (error) {
+      throw abstractWalletError(error);
+    }
+    return { status: 'ok' };
+  });
+  return fixture;
+}
+
+describe('HyperLiquidProvider: wallet signing failures', () => {
+  let loggerError: MockInstance;
+
+  beforeEach(() => {
+    ({ loggerError } = setUpAccountSignerSuite());
+  });
+
+  describe.each(WRITE_PATHS)('$name', ({ endpoint, run }) => {
+    describe.each(['wrapped', 'unwrapped'] as const)(
+      'with the cause %s',
+      (shape) => {
+        it.each(SIGNING_CAUSES)(
+          'reports $cause as $code',
+          async ({ build, code }) => {
+            const { accountSignerProvider, exchangeClient } =
+              await createFailingSigner(endpoint, shape, build);
+
+            const result = await run(accountSignerProvider);
+
+            expect(exchangeClient[endpoint]).toHaveBeenCalled();
+            expect(result).toMatchObject({
+              success: false,
+              error: code,
+              errorCode: code,
+              errorDetails: { code, provider: 'hyperliquid' },
+            });
+          },
+        );
+      },
+    );
+
+    it('reports an unrecognised cause the SDK wrapped as SIGNING_FAILED', async () => {
+      const { accountSignerProvider } = await createFailingSigner(
+        endpoint,
+        'wrapped',
+        UNCLASSIFIED_CAUSE,
+      );
+
+      const result = await run(accountSignerProvider);
+
+      expect(result).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.SIGNING_FAILED,
+        errorCode: PERPS_ERROR_CODES.SIGNING_FAILED,
+      });
+    });
+
+    it('keeps an unrecognised error that is not a signing failure as UNKNOWN_ERROR', async () => {
+      const { accountSignerProvider } = await createFailingSigner(
+        endpoint,
+        'unwrapped',
+        UNCLASSIFIED_CAUSE,
+      );
+
+      const result = await run(accountSignerProvider);
+
+      expect(result).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+        errorCode: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+      });
+    });
+
+    it('keeps the wallet error as cause and the keyring type for the log', async () => {
+      const cause = new Error(
+        'Instance transportMiddleware is not initialized',
+      );
+      const { accountSignerProvider } = await createFailingSigner(
+        endpoint,
+        'wrapped',
+        () => cause,
+      );
+
+      const result = await run(accountSignerProvider);
+
+      const providerError = getProviderErrorCause(result);
+      expect(providerError?.message).toBe(
+        PERPS_ERROR_CODES.SIGNING_HARDWARE_NOT_CONNECTED,
+      );
+      const sdkError = providerError?.cause as Error | undefined;
+      expect(sdkError?.cause).toBe(cause);
+      expect(getErrorLogData(providerError)).toStrictEqual({
+        keyringType: 'HD Key Tree',
+      });
+    });
+  });
+
+  it('logs a cancel signing failure with the keyring type', async () => {
+    const { accountSignerProvider } = await createFailingSigner(
+      'cancel',
+      'wrapped',
+      () => new Error('Instance transportMiddleware is not initialized'),
+    );
+
+    await accountSignerProvider.cancelOrder({ orderId: '123', symbol: 'BTC' });
+
+    const [loggedError, options] = loggerError.mock.calls.at(-1) as [
+      Error,
+      { context: { data: Record<string, unknown> } },
+    ];
+    expect(loggedError.message).toBe(
+      PERPS_ERROR_CODES.SIGNING_HARDWARE_NOT_CONNECTED,
+    );
+    expect(options.context.data).toMatchObject({
+      method: 'cancelOrder',
+      keyringType: 'HD Key Tree',
+    });
+  });
+
+  it('does not log a keyring type for an exchange rejection', async () => {
+    const { accountSignerProvider, exchangeClient } =
+      createAccountSignerProvider({ abstraction: 'unifiedAccount' });
+    await accountSignerProvider.getMarketDataWithPrices();
+    exchangeClient.cancel.mockRejectedValue(new Error('Order rejected'));
+
+    const result = await accountSignerProvider.cancelOrder({
+      orderId: '123',
+      symbol: 'BTC',
+    });
+
+    expect(result.errorCode).toBe(PERPS_ERROR_CODES.ORDER_REJECTED);
+    const [, options] = loggerError.mock.calls.at(-1) as [
+      Error,
+      { context: { data: Record<string, unknown> } },
+    ];
+    expect(options.context.data).not.toHaveProperty('keyringType');
+  });
+});
