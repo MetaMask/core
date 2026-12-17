@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the error codes `SIGNING_HARDWARE_NOT_CONNECTED`, `SIGNING_REJECTED`, `SIGNING_BLIND_SIGNING_DISABLED`, `SIGNING_ACCOUNT_UNSUPPORTED` and `SIGNING_FAILED` for a wallet that fails to sign a HyperLiquid action ([#12250](https://github.com/MetaMask/core/pull/12250))
+  - `PERPS_ERROR_COPY` has an entry for each, telling the user what to do next. Clients that translate error codes should handle them, or keep a catch-all for unknown codes.
+- Add `attachErrorLogData` and `getErrorLogData` to `utils/errorContext`, which carry context such as the keyring type on a provider error to the layer that logs it ([#12250](https://github.com/MetaMask/core/pull/12250))
+
 ### Changed
 
 - **BREAKING:** Aggregated (multi-provider) mode now follows the version-gated `perpsLighterProviderEnabled` remote feature flag, and `perpsMultiProviderModeEnabled` is no longer read ([#12262](https://github.com/MetaMask/core/pull/12262))
@@ -16,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. The live rows that replace an expired snapshot now keep its `marketKey`, `priceScale` and display fields, and `getMarkets` keeps its identity, so BTC and other shared markets no longer show up once per venue. Prices, funding, volume and open interest stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
+- Report why the wallet failed to sign a HyperLiquid order, close, cancel, margin, TP/SL update or withdrawal instead of `UNKNOWN_ERROR` ([#12250](https://github.com/MetaMask/core/pull/12250))
+  - The HyperLiquid SDK wraps every wallet failure in "Failed to sign the typed data using the wallet" and keeps the reason in `cause`. The whole `cause` chain is now read, and the result's `error` and `errorCode` name the reason: a disconnected hardware wallet, a rejected or cancelled signature (including a cancelled QR scan), blind signing turned off, an account that cannot sign typed data, or a locked keyring (`KEYRING_LOCKED`). Any other wallet failure is `SIGNING_FAILED`.
+  - A TP/SL update or clear whose cancel of the old protection could not be signed keeps the old protection and returns that signing code instead of `TPSL_UPDATE_FAILED` or `TPSL_PROTECTION_LOST`.
+  - A declined HyperLiquid withdrawal returns `SIGNING_REJECTED`.
+  - A scale cancel whose order-ID and client-order-ID batches both failed to be signed returns the signing code. When one batch was signed and sent and the other was not, it still returns `ORDER_STRATEGY_CANCEL_INCOMPLETE`.
+  - The error logged for a signing failure now includes the `keyringType` of the account that was asked to sign, read together with the signing address before any agent lookup. It is omitted when that account is not known or the wallet's error cannot take it.
 
 ## [31.0.0]
 

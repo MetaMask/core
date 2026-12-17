@@ -28,6 +28,7 @@ import type {
   PerpsProviderType,
 } from '../../../src/types/index.js';
 import {
+  attachErrorLogData,
   attachProviderErrorCause,
   getProviderErrorCause,
 } from '../../../src/utils/errorContext.js';
@@ -3619,6 +3620,44 @@ describe('TradingService', () => {
         PERPS_ERROR_CODES.UNKNOWN_ERROR,
       );
       expect(JSON.stringify(loggedOptions)).not.toContain('0xdeadbeef');
+    });
+
+    it('logs the keyring type a signing failure carries', async () => {
+      const providerResult: OrderResult = createErrorResult(
+        attachErrorLogData(
+          new PerpsControllerError(
+            PERPS_ERROR_CODES.SIGNING_REJECTED,
+            PERPS_ERROR_CODES.SIGNING_REJECTED,
+            {
+              code: PERPS_ERROR_CODES.SIGNING_REJECTED,
+              provider: 'hyperliquid',
+            },
+          ),
+          { keyringType: 'Ledger Hardware' },
+        ),
+        { success: false },
+      );
+      mockGetPositions.mockResolvedValue([mockPosition]);
+      mockProvider.closePosition.mockResolvedValue(providerResult);
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.closePosition({
+        provider: mockProvider,
+        params: { symbol: 'BTC' },
+        context: { ...mockContext, getPositions: mockGetPositions },
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      const [loggedError, loggedOptions] = (mockDeps.logger.error as Mock).mock
+        .calls[0];
+      expect(loggedError.message).toBe(PERPS_ERROR_CODES.SIGNING_REJECTED);
+      expect(loggedOptions.context.data).toMatchObject({
+        method: 'closePosition',
+        providerError: PERPS_ERROR_CODES.SIGNING_REJECTED,
+        keyringType: 'Ledger Hardware',
+      });
     });
 
     it('does not log a close the signer could not sign', async () => {

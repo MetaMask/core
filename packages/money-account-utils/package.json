@@ -1,6 +1,6 @@
 {
   "name": "@metamask/money-account-utils",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Shared money account utilities: mUSD constants and vault transaction builders",
   "keywords": [
     "Ethereum",
@@ -57,7 +57,7 @@
     "@ethersproject/contracts": "^5.8.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/chomp-api-service": "^8.0.0",
-    "@metamask/transaction-controller": "^74.10.0",
+    "@metamask/transaction-controller": "^75.0.0",
     "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0"
   },

@@ -1,6 +1,6 @@
 {
   "name": "@metamask/network-enablement-controller",
-  "version": "7.1.5",
+  "version": "7.2.0",
   "description": "Provides an interface to the currently enabled network using a MetaMask-compatible provider object",
   "keywords": [
     "Ethereum",
@@ -58,10 +58,10 @@
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/keyring-api": "^24.4.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/multichain-network-controller": "^4.1.1",
+    "@metamask/multichain-network-controller": "^4.2.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/slip44": "^4.6.0",
-    "@metamask/transaction-controller": "^74.10.0",
+    "@metamask/transaction-controller": "^75.0.0",
     "@metamask/utils": "^12.1.0",
     "reselect": "^5.3.0"
   },
