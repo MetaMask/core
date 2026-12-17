@@ -1,14 +1,5 @@
 import { MARGIN_ADJUSTMENT_CONFIG } from '../constants/perpsConfig.js';
 import { calculateHip3RebalanceAmount } from '../internal/hyperLiquidHip3Rebalance.js';
-import type {
-  MarketInfo,
-  PerpsProviderType,
-  Position,
-  PositionModifyPreviewKind,
-  PositionModifyPreviewParams,
-  PositionModifyPreviewResult,
-  PositionPreviewValue,
-} from '../types/index.js';
 import {
   available,
   classifyPositionModify,
@@ -19,7 +10,16 @@ import {
   resultingLeverage,
   SIZE_EPSILON,
   unavailable,
-} from './positionModifyPreview.js';
+} from '../internal/positionModifyPreview.js';
+import type {
+  MarketInfo,
+  PerpsProviderType,
+  Position,
+  PositionModifyPreviewKind,
+  PositionModifyPreviewParams,
+  PositionModifyPreviewResult,
+  PositionPreviewValue,
+} from '../types/index.js';
 
 /**
  * HyperLiquid documents margin-table IDs below 50 as a single tier whose max

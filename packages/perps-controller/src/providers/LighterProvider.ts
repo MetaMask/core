@@ -135,6 +135,7 @@ import {
   PerpsControllerError,
 } from '../errors.js';
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
+import { classifyPositionModify } from '../internal/positionModifyPreview.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
 import { isPerpsErrorCode, PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
@@ -398,11 +399,6 @@ import {
   prepareLighterNativeEdit,
 } from '../utils/lighterNativeEdit.js';
 import type { LighterNativeEditJournal } from '../utils/lighterNativeEdit.js';
-import { previewLighterPositionModify } from '../utils/lighterPositionPreview.js';
-import type {
-  LighterPreviewCrossAccount,
-  LighterPreviewMarketInputs,
-} from '../utils/lighterPositionPreview.js';
 import {
   buildLighterScaleLadder,
   captureExpectedScaleLadder,
@@ -429,7 +425,6 @@ import {
   SCALE_ORDER_COUNT,
   TRIGGER_ORDER_TYPES,
 } from '../utils/orderTypes.js';
-import { classifyPositionModify } from '../utils/positionModifyPreview.js';
 import { assertExpectedPosition } from '../utils/positionProtection.js';
 import { quantizeBuilderFeeTenthsBps } from '../utils/subscriptionFeeWaiver.js';
 import {
@@ -439,6 +434,16 @@ import {
   isLighterDepositAccountCreation,
   updateLighterDepositAmount,
 } from './lighter/depositBuilders.js';
+import {
+  LIGHTER_MARGIN_FRACTION_SCALE,
+  toLighterInitialMarginFraction,
+} from './lighter/margin.js';
+import { previewLighterPositionModify } from './lighter/positionPreview.js';
+import type {
+  LighterPositionAccount,
+  LighterPreviewCrossAccount,
+  LighterPreviewMarketInputs,
+} from './lighter/positionPreview.js';
 
 type BatchOutcome = { success: boolean; error?: string };
 type LighterBatchIntent = {
@@ -831,12 +836,6 @@ type LighterAttachedOrderSnapshot = {
   rows: LighterApiOrder[];
   complete: boolean;
 };
-
-type LighterPositionAccount = LighterSubAccount & {
-  positions: LighterApiPosition[];
-};
-
-const LIGHTER_MARGIN_FRACTION_SCALE = 10_000;
 
 const deriveLighterMaxLeverage = (
   minInitialMarginFraction: number | undefined,
@@ -1850,11 +1849,11 @@ const lighterLeverageError = (leverage: number | undefined): string | null => {
   // the venue's fraction range: huge finite leverage rounds it to zero,
   // tiny finite leverage (Number.MIN_VALUE) overflows the division to
   // Infinity, and sub-1x leverage exceeds a 100% margin fraction.
-  const imfHundredths = Math.round(10_000 / leverage);
+  const imfHundredths = toLighterInitialMarginFraction(leverage);
   if (
     !Number.isSafeInteger(imfHundredths) ||
     imfHundredths < 1 ||
-    imfHundredths > 10_000
+    imfHundredths > LIGHTER_MARGIN_FRACTION_SCALE
   ) {
     return `Invalid leverage ${leverage}: outside Lighter's representable leverage range`;
   }
@@ -13239,7 +13238,7 @@ export class LighterProvider implements PerpsProvider {
     // the market has a position or resting order the venue rejects it with
     // a clear error, failing the placement instead of silently trading at
     // a leverage the caller did not ask for.
-    return Math.round(10_000 / requested);
+    return toLighterInitialMarginFraction(requested);
   };
 
   /**
@@ -14377,7 +14376,7 @@ export class LighterProvider implements PerpsProvider {
       const leverageImfHundredths =
         explicitMarginMode === null
           ? await this.#resolveLeverageIntent(params)
-          : Math.round(10_000 / (params.leverage as number));
+          : toLighterInitialMarginFraction(params.leverage as number);
       // Margin mode is sent only with an explicit leverage update. An
       // omitted leverage leaves both leverage and margin mode unchanged;
       // an explicit update preserves an existing position's venue mode and

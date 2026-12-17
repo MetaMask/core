@@ -3365,7 +3365,7 @@ describe('LighterProvider', () => {
         size: '0.001',
         orderType: 'limit',
         price: '90000',
-        leverage: 10,
+        leverage: 3,
       });
       expect(result.success).toBe(true);
       const leverageCall = (
@@ -3378,6 +3378,7 @@ describe('LighterProvider', () => {
         ([call]: LighterWasmCall[]) => call.function === '_signUpdateLeverage',
       )?.[0] as LighterWasmCall;
       expect(leverageCall).toBeDefined();
+      expect(leverageCall.params[2]).toBe(3333);
       // marginMode param: 1 = isolated on a flat market.
       expect(leverageCall.params[3]).toBe(1);
     });

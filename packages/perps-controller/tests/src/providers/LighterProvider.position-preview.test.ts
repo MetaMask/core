@@ -410,6 +410,29 @@ describe('LighterProvider.previewPositionModify', () => {
       });
     });
 
+    it('uses the rounded venue fraction for added collateral and liquidation at 3×', async () => {
+      const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
+      const result = await provider.previewPositionModify({
+        ...crossAdd,
+        position: isolatedPosition,
+        size: '0.05',
+        leverage: 3,
+      });
+
+      // The added $5,000 uses 3333/10000, so collateral is $500 + $1,666.50.
+      expect(result).toMatchObject({
+        status: 'open',
+        kind: 'increase',
+        resulting: {
+          margin: { available: true, value: 2166.5 },
+          liquidationPrice: {
+            available: true,
+            value: expect.closeTo((9900 - 2166.5) / (0.1 * (1 - 0.012)), 6),
+          },
+        },
+      });
+    });
+
     it('withholds the resulting margin of a reduce: the venue’s release rules are unverified', async () => {
       const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
 
@@ -578,6 +601,24 @@ describe('LighterProvider.previewPositionModify', () => {
             available: true,
             value: expect.closeTo(73299.5951417, 6),
           },
+        },
+      });
+    });
+
+    it('uses the rounded venue fraction for $30,000 of resulting notional at 3×', async () => {
+      const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
+      const result = await provider.previewPositionModify({
+        ...crossAdd,
+        size: '0.2',
+        leverage: 3,
+      });
+
+      // The venue encodes 3× as 3333/10000, not exactly one third.
+      expect(result).toMatchObject({
+        status: 'open',
+        kind: 'increase',
+        resulting: {
+          margin: { available: true, value: expect.closeTo(9999, 6) },
         },
       });
     });
