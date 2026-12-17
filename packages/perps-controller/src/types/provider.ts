@@ -202,7 +202,8 @@ export type PerpsProvider = {
   ): Promise<PerpsAccountSupport>;
 
   /**
-   * Check the selected wallet’s venue registration once, without signing.
+   * Check a wallet’s venue registration once, without signing.
+   * Defaults to the active session account when `params.address` is omitted.
    * Omit this hook for venues with no registration step.
    */
   getExchangeAccountStatus?(

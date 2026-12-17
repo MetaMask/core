@@ -11,7 +11,7 @@ import type { PerpsProviderType } from './provider.js';
  * clears it on account switch, network change, and provider reset.
  */
 
-/** The selected wallet's venue registration and, when applicable, master index. */
+/** A wallet's venue registration and, when applicable, master index. */
 export type ExchangeAccountStatus =
   | { registered: true; accountIndex?: number }
   | { registered: false };

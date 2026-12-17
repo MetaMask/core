@@ -241,5 +241,9 @@ export type GetAccountSupportParams = {
   providerId?: PerpsProviderType;
 };
 
-/** Selects the venue whose registration should be checked. */
-export type GetExchangeAccountStatusParams = { providerId: PerpsProviderType };
+/** Selects the venue and optional account address whose registration should be checked. */
+export type GetExchangeAccountStatusParams = {
+  /** Account address to check; defaults to the active session account. */
+  address?: string;
+  providerId: PerpsProviderType;
+};

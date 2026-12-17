@@ -507,4 +507,258 @@ describe('Lighter exchange account status', () => {
       await provider.disconnect();
     },
   );
+
+  it('reads the explicit address’s master index without disturbing the session or stream when the wallet switches or is deselected', async () => {
+    const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
+    const switchedAddress = '0x9999999999999999999999999999999999999999';
+    const explicitMaster = {
+      ...ACCOUNT,
+      index: 77,
+      l1Address: explicitAddress.toLowerCase(),
+    };
+    const accountCallback = vi.fn();
+    const { provider, clientInstance, getUserAddressMock } = streamProvider();
+    clientInstance.getAccountsByL1Address
+      .mockResolvedValueOnce({ subAccounts: [ACCOUNT] })
+      .mockResolvedValueOnce({
+        subAccounts: [{ ...explicitMaster, index: 99 }, explicitMaster],
+      })
+      .mockResolvedValueOnce({ subAccounts: [{ ...ACCOUNT, index: 88 }] });
+
+    provider.subscribeToAccount({ callback: accountCallback });
+    await tick();
+    const [socket] = StreamFakeWebSocket.instances;
+    const closeSpy = vi.spyOn(socket, 'close');
+    socket.open();
+    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+      accountIndex: ACCOUNT.index,
+      registered: true,
+    });
+    accountCallback.mockClear();
+
+    getUserAddressMock.mockReturnValue(switchedAddress);
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: explicitAddress,
+      }),
+    ).toStrictEqual({
+      accountIndex: 77,
+      registered: true,
+    });
+    expect(accountCallback).not.toHaveBeenCalled();
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(StreamFakeWebSocket.instances).toHaveLength(1);
+    expect(socket.readyState).toBe(1);
+
+    getUserAddressMock.mockImplementation(() => {
+      throw new Error('no wallet');
+    });
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: ACCOUNT.l1Address,
+      }),
+    ).toStrictEqual({
+      accountIndex: 88,
+      registered: true,
+    });
+    expect(accountCallback).not.toHaveBeenCalled();
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(StreamFakeWebSocket.instances).toHaveLength(1);
+    expect(socket.readyState).toBe(1);
+
+    getUserAddressMock.mockReturnValue(ACCOUNT.l1Address);
+    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+      accountIndex: ACCOUNT.index,
+      registered: true,
+    });
+    expect(clientInstance.getAccountsByL1Address.mock.calls).toStrictEqual([
+      [ACCOUNT.l1Address],
+      [explicitAddress],
+      [ACCOUNT.l1Address],
+    ]);
+    await provider.disconnect();
+  });
+
+  it('uses the session cache when an explicit address matches the bound account case-insensitively', async () => {
+    const { provider, clientInstance } = streamProvider();
+    clientInstance.getAccountsByL1Address.mockResolvedValueOnce({
+      subAccounts: [ACCOUNT],
+    });
+
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: ACCOUNT.l1Address.toLowerCase(),
+      }),
+    ).toStrictEqual({
+      accountIndex: ACCOUNT.index,
+      registered: true,
+    });
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: `0x${ACCOUNT.l1Address.slice(2).toUpperCase()}`,
+      }),
+    ).toStrictEqual({
+      accountIndex: ACCOUNT.index,
+      registered: true,
+    });
+    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+      accountIndex: ACCOUNT.index,
+      registered: true,
+    });
+    expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledTimes(1);
+  });
+
+  it('honors configuredAccountIndex and caches when an explicit address matches the bound account case-insensitively', async () => {
+    const { provider, clientInstance } = buildProvider();
+
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: ACCOUNT.l1Address.toLowerCase(),
+      }),
+    ).toStrictEqual({
+      accountIndex: ACCOUNT.index,
+      registered: true,
+    });
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: ACCOUNT.l1Address,
+      }),
+    ).toStrictEqual({
+      accountIndex: ACCOUNT.index,
+      registered: true,
+    });
+    expect(clientInstance.getAccountByIndex).toHaveBeenCalledExactlyOnceWith(
+      ACCOUNT.index,
+    );
+    expect(clientInstance.getAccountsByL1Address).not.toHaveBeenCalled();
+  });
+
+  it('ignores configuredAccountIndex and active account switches for an explicit address', async () => {
+    const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
+    const pending = createDeferred<
+      typeof absent | { subAccounts: (typeof ACCOUNT)[] }
+    >();
+    const { provider, clientInstance, getUserAddressMock } = buildProvider();
+    clientInstance.getAccountsByL1Address.mockReturnValueOnce(pending.promise);
+
+    const statusPromise = provider.getExchangeAccountStatus({
+      ...route,
+      address: explicitAddress,
+    });
+    await tick();
+
+    // Switching the active wallet mid-flight must neither cancel nor redirect
+    // the explicit-address lookup.
+    getUserAddressMock.mockReturnValue(
+      '0x9999999999999999999999999999999999999999',
+    );
+    pending.resolve({
+      subAccounts: [{ ...ACCOUNT, index: 55, l1Address: explicitAddress }],
+    });
+
+    expect(await statusPromise).toStrictEqual({
+      accountIndex: 55,
+      registered: true,
+    });
+    expect(clientInstance.getAccountByIndex).not.toHaveBeenCalled();
+    expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledWith(
+      explicitAddress,
+    );
+  });
+
+  it.each([
+    [
+      '21100',
+      async (): Promise<never> => {
+        throw new LighterApiError('not found', 21100);
+      },
+    ],
+    ['empty list', async (): Promise<typeof absent> => absent],
+  ] as const)(
+    'reports unregistered for an explicit address on %s without affecting active session',
+    async (_label, missing) => {
+      const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
+      const { provider, clientInstance } = streamProvider();
+      clientInstance.getAccountsByL1Address
+        .mockResolvedValueOnce({ subAccounts: [ACCOUNT] })
+        .mockImplementationOnce(missing);
+
+      expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+        accountIndex: ACCOUNT.index,
+        registered: true,
+      });
+      expect(
+        await provider.getExchangeAccountStatus({
+          ...route,
+          address: explicitAddress,
+        }),
+      ).toStrictEqual({ registered: false });
+      expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+        accountIndex: ACCOUNT.index,
+        registered: true,
+      });
+    },
+  );
+
+  it.each([
+    [{ ...ACCOUNT, accountType: 1 }, 'not a regular trading account'],
+    [{ ...ACCOUNT, l1Address: '0x1234' }, 'not owned'],
+    [{ ...ACCOUNT, index: -1 }, 'index is invalid'],
+  ] as const)(
+    'rejects unusable accounts for an explicit address: %j',
+    async (account, message) => {
+      const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
+      const { provider, clientInstance } = streamProvider();
+      clientInstance.getAccountsByL1Address.mockResolvedValueOnce({
+        subAccounts: [account],
+      });
+
+      await expect(
+        provider.getExchangeAccountStatus({
+          ...route,
+          address: explicitAddress,
+        }),
+      ).rejects.toThrow(message);
+    },
+  );
+
+  it('rejects empty explicit address, propagates errors, and rejects on disconnect', async () => {
+    const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
+    const { provider, clientInstance } = streamProvider();
+
+    await expect(
+      provider.getExchangeAccountStatus({ ...route, address: '  ' }),
+    ).rejects.toThrow('non-empty address');
+
+    const venueError = new LighterApiError('venue unavailable', 500);
+    clientInstance.getAccountsByL1Address.mockRejectedValueOnce(venueError);
+    await expect(
+      provider.getExchangeAccountStatus({
+        ...route,
+        address: explicitAddress,
+      }),
+    ).rejects.toBe(venueError);
+
+    const pending = createDeferred<typeof absent>();
+    clientInstance.getAccountsByL1Address.mockReturnValueOnce(pending.promise);
+    const statusPromise = provider.getExchangeAccountStatus({
+      ...route,
+      address: explicitAddress,
+    });
+    await provider.disconnect();
+    pending.resolve(absent);
+    await expect(statusPromise).rejects.toThrow('disconnected');
+    await expect(
+      provider.getExchangeAccountStatus({
+        ...route,
+        address: explicitAddress,
+      }),
+    ).rejects.toThrow('disconnected');
+  });
 });
