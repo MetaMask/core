@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The HyperLiquid SDK wraps every wallet failure in "Failed to sign the typed data using the wallet" and keeps the reason in `cause`. The whole `cause` chain is now read, and the result's `error` and `errorCode` name the reason: a disconnected hardware wallet, a rejected or cancelled signature (including a cancelled QR scan), blind signing turned off, an account that cannot sign typed data, or a locked keyring (`KEYRING_LOCKED`). Any other wallet failure is `SIGNING_FAILED`.
   - A TP/SL update or clear whose cancel of the old protection could not be signed keeps the old protection and returns that signing code instead of `TPSL_UPDATE_FAILED` or `TPSL_PROTECTION_LOST`.
   - A declined HyperLiquid withdrawal returns `SIGNING_REJECTED`.
-  - The error logged for a signing failure now includes the `keyringType` of the account that was asked to sign, recorded when the signature was requested. It is omitted when that account is not known.
+  - A scale cancel whose order-ID and client-order-ID batches both failed to be signed returns the signing code. When one batch was signed and sent and the other was not, it still returns `ORDER_STRATEGY_CANCEL_INCOMPLETE`.
+  - The error logged for a signing failure now includes the `keyringType` of the account that was asked to sign, read together with the signing address before any agent lookup. It is omitted when that account is not known or the wallet's error cannot take it.
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]

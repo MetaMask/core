@@ -179,11 +179,14 @@ export class HyperLiquidWalletService {
    * signer when one is set, else through the keyring.
    *
    * @param mainAddress - The selected main account.
+   * @param keyringType - That account's keyring type, read together with the
+   * address, to record on a failure.
    * @param params - The typed data the SDK asked the wallet to sign.
    * @returns The signature.
    */
   async #signWithMainAccount(
     mainAddress: Hex,
+    keyringType: string | undefined,
     params: PerpsTypedDataPayload,
   ): Promise<Hex> {
     this.#deps.debugLogger.log('HyperLiquidWalletService: Signing typed data', {
@@ -192,13 +195,12 @@ export class HyperLiquidWalletService {
       domain: params.domain,
     });
 
-    // Read now: the selected account can change while the signature is
-    // pending, and a failure must name the keyring that was asked to sign.
-    const keyringType = this.getSelectedKeyringType();
     try {
       return await this.#requestMainAccountSignature(mainAddress, params);
     } catch (error) {
-      if (keyringType && error instanceof Error) {
+      // Optional log data: a host error that cannot take it (frozen, sealed)
+      // is rethrown unchanged rather than replaced by the attempt.
+      if (keyringType && error instanceof Error && Object.isExtensible(error)) {
         attachErrorLogData(error, { ...getErrorLogData(error), keyringType });
       }
       throw error;
@@ -283,12 +285,20 @@ export class HyperLiquidWalletService {
       address: this.#getSelectedMainAddress(),
       signTypedData: async (params: PerpsTypedDataPayload): Promise<Hex> => {
         const mainAddress = this.#getSelectedMainAddress();
+        // Read with the address: the selection can change while the agent
+        // resolves or the signature is pending, and a failure must name the
+        // keyring that was asked to sign.
+        const keyringType = this.getSelectedKeyringType();
         const agentSigner =
           resolveAgent && isL1Action(params)
             ? await resolveAgent(mainAddress)
             : null;
         if (!agentSigner) {
-          return await this.#signWithMainAccount(mainAddress, params);
+          return await this.#signWithMainAccount(
+            mainAddress,
+            keyringType,
+            params,
+          );
         }
         this.#deps.debugLogger.log(
           'HyperLiquidWalletService: Signing L1 action with agent',

@@ -10768,10 +10768,15 @@ export class HyperLiquidProvider implements PerpsProvider {
       orderIds: remaining,
       clientOrderIds: remainingClientOrderIds,
     });
-    // The signer could not sign a cancel: retryable, not a defect.
+    // The signer could not sign a cancel: retryable, not a defect. When the
+    // other batch was signed and sent, it may have cancelled rungs, so the
+    // group is reported incomplete rather than as a signer failure.
     const signerFailure =
       orderCancellation.signerFailure ?? cloidCancellation.signerFailure;
-    if (signerFailure) {
+    const siblingBatchSent =
+      (cancelRequests.length > 0 && !orderCancellation.signerFailure) ||
+      (cancelByCloidRequests.length > 0 && !cloidCancellation.signerFailure);
+    if (signerFailure && !siblingBatchSent) {
       this.#logRetryableSignerFailure('cancelOrder', {
         orderId: params.orderId,
         orderType: params.orderType,

@@ -31,6 +31,8 @@ vi.mock('@metamask/utils', () => ({
 // Mock config
 vi.mock('../../../src/constants/hyperLiquidConfig', () => ({
   getChainId: vi.fn((isTestnet: boolean) => (isTestnet ? '421614' : '42161')),
+  HYPERLIQUID_L1_ACTION_PRIMARY_TYPE: 'Agent',
+  HYPERLIQUID_L1_ACTION_DOMAIN_NAME: 'Exchange',
 }));
 
 // Mock DevLogger
@@ -50,6 +52,7 @@ import * as hyperLiquidConfigModule from '../../../src/constants/hyperLiquidConf
 import { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
 import { getErrorLogData } from '../../../src/utils/errorContext.js';
 import {
+  createDeferred,
   createMockInfrastructure,
   createMockEvmAccount,
   createMockMessenger,
@@ -532,6 +535,96 @@ describe('HyperLiquidWalletService', () => {
       await expect(walletAdapter.signTypedData(mockTypedData)).rejects.toThrow(
         'Keyring not initialized',
       );
+    });
+
+    // An L1 action (orders, cancels, ...), which an agent may sign.
+    const L1_PAYLOAD = {
+      domain: {
+        name: 'Exchange',
+        version: '1',
+        chainId: 1337,
+        verifyingContract:
+          '0x0000000000000000000000000000000000000000' as `0x${string}`,
+      },
+      types: {
+        Agent: [
+          { name: 'source', type: 'string' },
+          { name: 'connectionId', type: 'bytes32' },
+        ],
+      },
+      primaryType: 'Agent',
+      message: { source: 'a', connectionId: `0x${'22'.repeat(32)}` },
+    };
+
+    /**
+     * Answer the messenger with `account()` as the selected account and a
+     * keyring that rejects typed data with `rejection`.
+     *
+     * @param account - Returns the currently selected account.
+     * @param rejection - The keyring's error.
+     */
+    const answerWithSelection = (
+      account: () => ReturnType<typeof createMockEvmAccount>,
+      rejection: Error,
+    ): void => {
+      (mockMessenger.call as Mock).mockImplementation((action: string) => {
+        if (
+          action === 'AccountTreeController:getAccountsFromSelectedAccountGroup'
+        ) {
+          return [account()];
+        }
+        if (action === 'KeyringController:getState') {
+          return { isUnlocked: true };
+        }
+        if (action === 'KeyringController:signTypedMessage') {
+          return Promise.reject(rejection);
+        }
+        return undefined;
+      });
+    };
+
+    it('names the keyring of the address it signs for when the selection changes during the agent lookup', async () => {
+      const ledgerAccount = {
+        ...mockEvmAccount,
+        metadata: {
+          ...mockEvmAccount.metadata,
+          keyring: { type: 'Ledger Hardware' },
+        },
+      };
+      const softwareAccount = {
+        ...mockEvmAccount,
+        address: '0x9999999999999999999999999999999999999999' as `0x${string}`,
+      };
+      let selected = ledgerAccount;
+      const walletError = new Error('Request rejected');
+      answerWithSelection(() => selected, walletError);
+      const lookup = createDeferred<null>();
+      const resolveAgent = vi.fn(async () => await lookup.promise);
+      const walletAdapter = service.createWalletAdapter(resolveAgent);
+
+      const signing = walletAdapter.signTypedData(L1_PAYLOAD);
+      await Promise.resolve();
+      selected = softwareAccount;
+      lookup.resolve(null);
+
+      await expect(signing).rejects.toBe(walletError);
+      expect(resolveAgent).toHaveBeenCalledWith(ledgerAccount.address);
+      expect(getErrorLogData(walletError)).toStrictEqual({
+        keyringType: 'Ledger Hardware',
+      });
+    });
+
+    it('rethrows a frozen wallet error unchanged, without the keyring type', async () => {
+      const walletError = Object.freeze(
+        Object.assign(new Error('Request rejected'), { code: 4001 }),
+      );
+      answerWithSelection(() => mockEvmAccount, walletError);
+      const walletAdapter = service.createWalletAdapter();
+
+      await expect(walletAdapter.signTypedData(L1_PAYLOAD)).rejects.toBe(
+        walletError,
+      );
+      expect(getErrorLogData(walletError)).toStrictEqual({});
     });
 
     it('records on a failed signature the keyring that was asked to sign', async () => {
