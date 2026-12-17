@@ -5,8 +5,8 @@ import {
   bytesToHex,
   concatBytes,
   Hex,
-  isValidHexAddress,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import { isValidHexAddress } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import { concatSig, ecsign, isNullish, recoverPublicKey } from './utils.js';

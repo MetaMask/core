@@ -1,6 +1,6 @@
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
   JsonRpcResponse,
