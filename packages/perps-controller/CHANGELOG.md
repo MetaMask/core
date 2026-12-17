@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional `LighterSignerBridge.getReplaceableKeyIndices` so a bridge that generates Lighter keys locally can have its new key registered into an occupied slot it owns (an old key, an expired session key). The provider registers it through its nonce ledger and pending registration record, and only while the slot still holds the listed public key. With the hook present and nothing recoverable, the provider registers into a free slot instead of refusing. `getRecoverableKeyIndices` docs now say such a bridge reports only slots its current key was registered in. ([#12205](https://github.com/MetaMask/core/pull/12205))
+
 ### Changed
 
 - **BREAKING:** Remove the `useTerminalApi` option from `GetMarketsParams` and `GetMarketDataWithPricesParams`. Direct HyperLiquid reads now always use the Terminal API and fall back to the provider when a Terminal request fails; aggregated and Lighter reads are unchanged. ([#12214](https://github.com/MetaMask/core/pull/12214))
