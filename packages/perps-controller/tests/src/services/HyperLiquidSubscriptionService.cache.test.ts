@@ -5,7 +5,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAccountId } from '@metamask/utils';
 import type { SpotClearinghouseStateResponse } from '@nktkas/hyperliquid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';

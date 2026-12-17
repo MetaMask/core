@@ -5,6 +5,7 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceRequest } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type {
@@ -20,7 +21,6 @@ import type {
   CaipAssetId,
   CaipAssetType,
   CaipChainId,
-  Hex,
 } from '@metamask/utils';
 
 import type { BridgeControllerMethodActions } from './bridge-controller-method-action-types.js';

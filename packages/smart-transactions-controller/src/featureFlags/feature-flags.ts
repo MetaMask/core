@@ -1,9 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
+import { numberToHex } from '@metamask/byte-utils';
 import type { RemoteFeatureFlagControllerState } from '@metamask/remote-feature-flag-controller';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 import {
   isCaipChainId,
   KnownCaipNamespace,
-  numberToHex,
   parseCaipChainId,
 } from '@metamask/utils';
 

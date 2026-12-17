@@ -1,3 +1,4 @@
+import { base64ToBytes, bytesToBase64 } from '@metamask/byte-utils';
 import {
   assert,
   object,
@@ -8,7 +9,6 @@ import {
   optional,
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
-import { base64ToBytes, bytesToBase64 } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import {

@@ -24,6 +24,12 @@
     },
     {
       "path": "../key-tree"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

@@ -28,6 +28,9 @@
     },
     {
       "path": "../utils/tsconfig.build.json"
+    },
+    {
+      "path": "../byte-utils/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

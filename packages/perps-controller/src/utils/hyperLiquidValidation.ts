@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { isValidHexAddress } from '@metamask/utils';
-import type { CaipAssetId, Hex } from '@metamask/utils';
+import type { CaipAssetId } from '@metamask/utils';
 
 import {
   HYPERLIQUID_ASSET_CONFIGS,

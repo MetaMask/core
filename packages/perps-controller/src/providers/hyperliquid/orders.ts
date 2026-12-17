@@ -1,5 +1,5 @@
-import { hasProperty } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
 import { HyperliquidError } from '@nktkas/hyperliquid';
 
 import { PERPS_ERROR_CODES } from '../../perpsErrorCodes.js';

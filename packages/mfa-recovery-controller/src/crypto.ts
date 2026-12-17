@@ -1,3 +1,11 @@
+import {
+  base64ToBytes,
+  bytesToHex,
+  concatBytes,
+  hexToBytes,
+  stringToBytes,
+} from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { KeyPair } from '@metamask/cryptography';
 import { getRandomBytes } from '@metamask/cryptography';
 import { decrypt, encrypt, IV_LENGTH } from '@metamask/cryptography/aes-gcm';
@@ -12,14 +20,6 @@ import {
   generateKeyPair as generateX25519KeyPair,
   getSharedSecret,
 } from '@metamask/cryptography/x25519';
-import {
-  base64ToBytes,
-  bytesToHex,
-  concatBytes,
-  hexToBytes,
-  stringToBytes,
-} from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import stableStringify from 'json-stable-stringify';
 
 const WRAP_INFO = new TextEncoder().encode('escrow-wrap-v1');

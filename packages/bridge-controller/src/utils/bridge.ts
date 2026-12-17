@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { AddressZero } from '@ethersproject/constants';
 import { Contract } from '@ethersproject/contracts';
+import { isStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   BtcScope,
   SolScope,
@@ -9,8 +11,8 @@ import {
   XrpScope,
 } from '@metamask/keyring-api';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
-import { isCaipChainId, isStrictHexString } from '@metamask/utils';
-import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+import { isCaipChainId } from '@metamask/utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 
 import {
   DEFAULT_BRIDGE_CONTROLLER_STATE,
