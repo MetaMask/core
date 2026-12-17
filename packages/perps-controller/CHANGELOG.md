@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [31.0.0]
+
 ### Uncategorized
 
 - Release 1520.0.0 ([#12208](https://github.com/MetaMask/core/pull/12208))
@@ -2175,7 +2177,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@31.0.0...HEAD
+[31.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...@metamask/perps-controller@31.0.0
 [30.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.1...@metamask/perps-controller@30.0.0
 [29.1.1]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.0...@metamask/perps-controller@29.1.1
 [29.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.0.0...@metamask/perps-controller@29.1.0
