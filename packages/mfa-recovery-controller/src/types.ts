@@ -3,7 +3,7 @@
  */
 
 import type { SeedlessAuthData } from '@metamask/seedless-onboarding-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 export type { SeedlessAuthData };
 

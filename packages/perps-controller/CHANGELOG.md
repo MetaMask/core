@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional `LighterSignerBridge.getReplaceableKeyIndices` so a bridge that generates Lighter keys locally can have its new key registered into an occupied slot it owns (an old key, an expired session key). The provider registers it through its nonce ledger and pending registration record, and only while the slot still holds the listed public key. With the hook present and nothing recoverable, the provider registers into a free slot instead of refusing. `getRecoverableKeyIndices` docs now say such a bridge reports only slots its current key was registered in. ([#12205](https://github.com/MetaMask/core/pull/12205))
+
 ### Changed
 
 - **BREAKING:** Remove the `useTerminalApi` option from `GetMarketsParams` and `GetMarketDataWithPricesParams`. Direct HyperLiquid reads now always use the Terminal API and fall back to the provider when a Terminal request fails; aggregated and Lighter reads are unchanged. ([#12214](https://github.com/MetaMask/core/pull/12214))
@@ -18,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Report the HyperLiquid connection as `connecting` while the SDK reconnects a dropped WebSocket (lost network or unanswered keepalive ping), as `connected` once the socket reopens, and as `disconnected` once the SDK stops retrying. Before this, `getConnectionState()` and `subscribeToConnectionState` listeners stayed at `connected` through the outage and after the SDK gave up. After the SDK gives up, `disconnect()` still tears down its dead transport, so the next `initialize()` opens a new socket. ([#12252](https://github.com/MetaMask/core/pull/12252))
 - Discard a HyperLiquid reconnect that finishes after a newer `disconnect()` or reconnect: it no longer sets the connection state, publishes WebSocket clients, closes the newer connection's transport, or schedules a retry that reconnects after an intentional disconnect. A `reconnect()` whose new socket closes while subscriptions are restored now retries instead of reporting `connected`, and the provider no longer resets stream channels when a disconnect starts during that restore. ([#12252](https://github.com/MetaMask/core/pull/12252))
+- Send Lighter's current positions to a `subscribeToPositions` listener that joins after another account stream (such as fills or account) already received the positions snapshot, including an empty list for an account with no open positions. Before, such a listener on a flat account received nothing and stayed loading. After a wallet switch, the previous wallet's positions are no longer replayed: `subscribeToPositions` checks the selected wallet before replaying, and the switch retires the replay before it notifies existing listeners. ([#12247](https://github.com/MetaMask/core/pull/12247))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]

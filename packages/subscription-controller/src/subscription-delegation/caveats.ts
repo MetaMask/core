@@ -1,12 +1,12 @@
 import { defaultAbiCoder, Interface } from '@ethersproject/abi';
 import type { SignedDelegation } from '@metamask/authenticated-user-storage';
+import { bytesToHex, remove0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   ROOT_AUTHORITY,
   createAllowedCalldataTerms,
   createERC20TokenPeriodTransferTerms,
 } from '@metamask/delegation-core';
-import { bytesToHex, remove0x } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import { SubscriptionDelegationServiceErrorMessage } from '../constants.js';
 import type { SubscriptionDelegationEnforcers } from './types.js';
