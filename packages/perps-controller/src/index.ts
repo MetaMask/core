@@ -716,6 +716,7 @@ export {
   getCrossMarginSpotCollateral,
   calculateAccountSummary,
   getCrossMarginRatioTone,
+  getSpendableBalanceForMarket,
 } from './utils/index.js';
 export type {
   CrossMarginRatioTone,

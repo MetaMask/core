@@ -1,6 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { StructError } from '@metamask/superstruct';
 import { validate } from '@metamask/superstruct';
-import type { Hex, PendingJsonRpcResponse } from '@metamask/utils';
+import type { PendingJsonRpcResponse } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { walletPayErrors } from '../errors.js';

@@ -1,6 +1,6 @@
+import { stringToBytes } from '@metamask/byte-utils';
 import { getRandomBytes } from '@metamask/cryptography';
 import { getSharedSecret } from '@metamask/cryptography/x25519';
-import { stringToBytes } from '@metamask/utils';
 import { hsalsa, xsalsa20poly1305 } from '@noble/ciphers/salsa.js';
 import { u8, u32 } from '@noble/ciphers/utils.js';
 

@@ -1,9 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 import {
   decodeAllowedCalldataTerms,
   decodeERC20TokenPeriodTransferTerms,
   ROOT_AUTHORITY,
 } from '@metamask/delegation-core';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import { SubscriptionDelegationServiceErrorMessage } from '../constants.js';

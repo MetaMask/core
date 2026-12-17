@@ -1,5 +1,5 @@
 import type { StateMetadata } from '@metamask/base-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import { VISIBLE_CANDLE_COUNT_CONFIG } from '../constants/chartConfig.js';
 import {

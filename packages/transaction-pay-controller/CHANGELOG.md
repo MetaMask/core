@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12235](https://github.com/MetaMask/core/pull/12235))
+
+## [35.1.4]
+
+### Changed
+
+- Bump `@metamask/perps-controller` from `^30.0.0` to `^31.0.0` ([#12253](https://github.com/MetaMask/core/pull/12253))
+
+## [35.1.3]
+
+### Changed
+
+- Bump `@metamask/ramps-controller` from `^32.0.0` to `^33.0.0` ([#12229](https://github.com/MetaMask/core/pull/12229))
+
 ## [35.1.2]
 
 ### Changed
@@ -2168,7 +2184,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...HEAD
+[35.1.4]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.3...@metamask/transaction-pay-controller@35.1.4
+[35.1.3]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.2...@metamask/transaction-pay-controller@35.1.3
 [35.1.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.1...@metamask/transaction-pay-controller@35.1.2
 [35.1.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.0...@metamask/transaction-pay-controller@35.1.1
 [35.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.2...@metamask/transaction-pay-controller@35.1.0

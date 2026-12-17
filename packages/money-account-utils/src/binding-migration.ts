@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { DerivedIdentityMigration } from '@metamask/chomp-api-service';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /**
  * The point in `startMigration` at which a binding migrator runs.

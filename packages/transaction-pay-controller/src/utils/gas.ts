@@ -1,10 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type { GasFeeEstimates } from '@metamask/gas-fee-controller';
 import type {
   GasFeeToken,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { TransactionPayControllerMessenger } from '../index.js';

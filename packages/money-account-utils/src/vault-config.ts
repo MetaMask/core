@@ -1,9 +1,7 @@
-import {
-  isObject,
-  isStrictHexString,
-  isValidHexAddress,
-} from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { isStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { isObject } from '@metamask/type-utils';
+import { isValidHexAddress } from '@metamask/utils';
 
 /**
  * The LaunchDarkly flag carrying the Money Account vault contracts. The same

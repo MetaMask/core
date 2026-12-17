@@ -1,4 +1,4 @@
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 
 /**
  * Type guard to check if a status is an object (not a string literal like "waitingForFill")

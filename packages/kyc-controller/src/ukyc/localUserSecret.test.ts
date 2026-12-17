@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64 } from '@metamask/utils';
+import { base64ToBytes, bytesToBase64 } from '@metamask/byte-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

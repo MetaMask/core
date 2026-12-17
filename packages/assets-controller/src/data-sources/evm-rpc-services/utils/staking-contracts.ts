@@ -1,8 +1,8 @@
+import { isStrictHexString } from '@metamask/byte-utils';
 import { convertHexToDecimal } from '@metamask/controller-utils';
 import {
   isCaipAssetType,
   isCaipChainId,
-  isStrictHexString,
   KnownCaipNamespace,
   parseCaipAssetType,
   toCaipChainId,
