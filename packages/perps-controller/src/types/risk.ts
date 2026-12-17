@@ -93,8 +93,9 @@ export type PositionModifyPreviewParams = {
    * Leverage the provider will set before placing. On Hyperliquid isolated,
    * the order margins its own size; a leverage change the existing margin
    * cannot cover withholds margin and liquidation. Lighter uses the exact
-   * live fraction if placement keeps it; new fractions are rounded and
-   * floored at the market minimum. Lighter Cross margins the result at the mark.
+   * live fraction if placement keeps it (including an explicit matching
+   * mode at the same leverage); new fractions are rounded and floored at the
+   * market minimum. Lighter Cross margins the result at the mark.
    */
   leverage: number;
   reduceOnly?: boolean;

@@ -92,6 +92,7 @@ import {
   LIGHTER_TX_TYPE_UPDATE_MARGIN,
   LIGHTER_TX_TYPE_TRANSFER,
   LIGHTER_TX_TYPE_WITHDRAW,
+  LIGHTER_ACCOUNT_TRADING_MODE_SIMPLE,
   LIGHTER_MARGIN_MODE_CROSS,
   LIGHTER_MARGIN_MODE_ISOLATED,
   LIGHTER_USDC_DECIMALS,
@@ -13212,11 +13213,14 @@ export class LighterProvider implements PerpsProvider {
    * Decide whether the caller's requested leverage needs a venue update.
    *
    * @param params - The order params carrying `leverage`.
+   * @param explicitMarginMode - Validated wire mode from an explicit
+   * `marginMode`, or null when the request omits it.
    * @returns The UpdateLeverage margin fraction (hundredths of a percent)
    * to sign, or null when no change is needed.
    */
   readonly #resolveLeverageIntent = async (
     params: OrderParams,
+    explicitMarginMode: number | null = null,
   ): Promise<number | null> => {
     const requested = params.leverage;
     if (requested === undefined) {
@@ -13228,6 +13232,22 @@ export class LighterProvider implements PerpsProvider {
     const held = positions.find(
       (position) => position.symbol === params.symbol,
     );
+    if (explicitMarginMode !== null) {
+      let heldMarginMode: number | null = null;
+      if (held !== undefined) {
+        heldMarginMode =
+          held.leverage.type === 'isolated'
+            ? LIGHTER_MARGIN_MODE_ISOLATED
+            : LIGHTER_MARGIN_MODE_CROSS;
+      }
+      // An explicit mode still needs the update when it opens from flat or
+      // changes the held mode. When it matches the held position, the
+      // leverage intent resolves like an omitted mode so placement keeps the
+      // same exact live fraction the preview uses.
+      if (heldMarginMode !== explicitMarginMode) {
+        return toLighterInitialMarginFraction(requested);
+      }
+    }
     return resolveLighterLeverageUpdate(requested, held?.leverage.value);
   };
 
@@ -14363,10 +14383,10 @@ export class LighterProvider implements PerpsProvider {
         market,
         generationAtIntent,
       );
-      const leverageImfHundredths =
-        explicitMarginMode === null
-          ? await this.#resolveLeverageIntent(params)
-          : toLighterInitialMarginFraction(params.leverage as number);
+      const leverageImfHundredths = await this.#resolveLeverageIntent(
+        params,
+        explicitMarginMode,
+      );
       // Margin mode is sent only with an explicit leverage update. An
       // omitted leverage leaves both leverage and margin mode unchanged;
       // an explicit update preserves an existing position's venue mode and
@@ -21878,8 +21898,22 @@ export class LighterProvider implements PerpsProvider {
   #previewCrossAccount(
     account: LighterPositionAccount,
   ): LighterPreviewCrossAccount | undefined {
-    // Total collateral neither proves what backs Cross in a mixed account
-    // nor accounts for other eligible collateral in a unified account.
+    // Total collateral neither proves what backs Cross in a mixed account,
+    // nor does reported Cross equity prove the simple Cross formula covers a
+    // Unified Trading Account's non-USDC multi-asset collateral. Withhold
+    // Cross liquidation for unified accounts and enabled non-USDC margin
+    // assets until venue evidence covers that collateral mode.
+    if (
+      (account.accountTradingMode !== undefined &&
+        account.accountTradingMode !== LIGHTER_ACCOUNT_TRADING_MODE_SIMPLE) ||
+      account.assets?.some(
+        (asset) =>
+          asset.marginMode === 'enabled' &&
+          asset.assetId !== LIGHTER_USDC_ASSET_INDEX,
+      )
+    ) {
+      return undefined;
+    }
     if (account.crossAssetValue === undefined) {
       return undefined;
     }

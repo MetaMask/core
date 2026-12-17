@@ -17,6 +17,7 @@ import type {
 } from '../../../src/types/lighter-types.js';
 import { LIGHTER_ACCOUNT_KIND } from '../../../src/utils/lighterAccountTier.js';
 import {
+  CAPTURED_FEE_PAYING_ACCOUNT_WIRE,
   CAPTURED_PREMIUM_CLASS_ACCOUNT_WIRE,
   CAPTURED_SOL_ORDER_BOOK_DETAIL_WIRE,
 } from '../../fixtures/lighterMainnetSamples.js';
@@ -731,39 +732,86 @@ describe('LighterProvider.previewPositionModify', () => {
       });
     });
 
-    it('retains the exact live fraction if placement skips the leverage update', async () => {
-      const { provider, calls } = buildPreviewProvider({
+    it.each([
+      ['omitted', {}],
+      ['explicit', { marginMode: 'cross' as const }],
+    ] as const)(
+      'retains the exact live fraction with %s matching mode at the same held leverage',
+      async (_mode, marginModeParams) => {
+        const { provider, calls } = buildPreviewProvider({
+          ...CROSS_ACCOUNT,
+          positions: [
+            { ...CROSS_ACCOUNT.positions[0], initialMarginFraction: '30.00' },
+            CROSS_ACCOUNT.positions[1],
+          ],
+        });
+        const result = await provider.previewPositionModify({
+          ...crossAdd,
+          size: '0.2',
+          leverage: 3,
+        });
+
+        // The account displays 3×, but the setting is 30.00%, not 33.33%.
+        expect(result).toMatchObject({
+          resulting: {
+            margin: { available: true, value: expect.closeTo(9000, 6) },
+          },
+        });
+        expect(
+          await provider.placeOrder({
+            symbol: 'BTC',
+            isBuy: true,
+            size: '0.2',
+            price: '100000',
+            orderType: 'limit',
+            leverage: 3,
+            ...marginModeParams,
+          }),
+        ).toMatchObject({ success: true });
+        expect(calls.map((call) => call.function)).not.toContain(
+          '_signUpdateLeverage',
+        );
+      },
+    );
+
+    it('withholds Cross liquidation for a captured Unified Trading Account', async () => {
+      const unified = convertKeysToCamelCase(
+        CAPTURED_FEE_PAYING_ACCOUNT_WIRE,
+      ) as LighterSubAccount;
+      const { provider } = buildPreviewProvider({
         ...CROSS_ACCOUNT,
-        positions: [
-          { ...CROSS_ACCOUNT.positions[0], initialMarginFraction: '30.00' },
-          CROSS_ACCOUNT.positions[1],
-        ],
-      });
-      const result = await provider.previewPositionModify({
-        ...crossAdd,
-        size: '0.2',
-        leverage: 3,
+        ...unified,
+        index: ACCOUNT.index,
+        l1Address: ACCOUNT.l1Address,
+        crossAssetValue: '5600',
+        positions: CROSS_ACCOUNT.positions,
       });
 
-      // The account displays 3×, but the setting is 30.00%, not 33.33%.
-      expect(result).toMatchObject({
+      // Unified accounts can back Cross with non-USDC multi-asset collateral,
+      // so reported Cross equity does not prove the simple formula applies.
+      expect(await provider.previewPositionModify(crossAdd)).toMatchObject({
         resulting: {
-          margin: { available: true, value: expect.closeTo(9000, 6) },
+          margin: { available: true, value: 2000 },
+          liquidationPrice: { available: false, reason: 'missing_inputs' },
         },
       });
-      expect(
-        await provider.placeOrder({
-          symbol: 'BTC',
-          isBuy: true,
-          size: '0.2',
-          price: '100000',
-          orderType: 'limit',
-          leverage: 3,
-        }),
-      ).toMatchObject({ success: true });
-      expect(calls.map((call) => call.function)).not.toContain(
-        '_signUpdateLeverage',
-      );
+    });
+
+    it('withholds Cross liquidation when a non-USDC margin asset is enabled', async () => {
+      const { provider } = buildPreviewProvider({
+        ...CROSS_ACCOUNT,
+        assets: [
+          { symbol: 'ETH', assetId: 1, marginMode: 'enabled' },
+          { symbol: 'USDC', assetId: 3, marginMode: 'enabled' },
+        ],
+      });
+
+      expect(await provider.previewPositionModify(crossAdd)).toMatchObject({
+        resulting: {
+          margin: { available: true, value: 2000 },
+          liquidationPrice: { available: false, reason: 'missing_inputs' },
+        },
+      });
     });
 
     it('realizes the closed part at the fill price but margins the remainder at the mark', async () => {

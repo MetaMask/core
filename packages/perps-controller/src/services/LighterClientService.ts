@@ -182,6 +182,11 @@ const ApprovedIntegratorStruct = type({
   maxSpotMakerFee: optional(NonNegativeIntegerStruct),
   approvalExpiry: optional(NonNegativeIntegerStruct),
 });
+const AccountAssetStruct = type({
+  symbol: string(),
+  assetId: NonNegativeIntegerStruct,
+  marginMode: string(),
+});
 const AccountStruct = type({
   code: SafeIntegerStruct,
   accountType: SafeIntegerStruct,
@@ -191,10 +196,12 @@ const AccountStruct = type({
   totalOrderCount: NonNegativeIntegerStruct,
   pendingOrderCount: NonNegativeIntegerStruct,
   status: SafeIntegerStruct,
+  accountTradingMode: optional(SafeIntegerStruct),
   crossAssetValue: optional(SignedDecimalStringStruct),
   collateral: NonNegativeDecimalStringStruct,
   availableBalance: NonNegativeDecimalStringStruct,
   positions: optional(array(PositionStruct)),
+  assets: optional(array(AccountAssetStruct)),
   // Integrators the account approved. The venue omits the field until one
   // is approved; fee attribution consumers treat absence as none.
   approvedIntegrators: optional(array(ApprovedIntegratorStruct)),
