@@ -569,7 +569,7 @@ export class SnapAccountService {
           ({ keyringV2 }) =>
             keyringV2 &&
             isSnapKeyring(keyringV2) &&
-            keyringV2.snapId === snapId,
+            (keyringV2.snapId as string) === snapId,
         );
 
         if (!hasKeyring) {
@@ -606,7 +606,7 @@ export class SnapAccountService {
       action,
       {
         filter: (keyring): keyring is SnapKeyring =>
-          isSnapKeyring(keyring) && keyring.snapId === snapId,
+          isSnapKeyring(keyring) && (keyring.snapId as string) === snapId,
       },
       async ({ keyring }) => operation(keyring as SnapKeyring),
     ) as Result;

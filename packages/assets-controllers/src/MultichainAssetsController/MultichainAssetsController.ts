@@ -33,8 +33,9 @@ import type {
   SnapControllerGetRunnableSnapsAction,
   SnapControllerHandleRequestAction,
 } from '@metamask/snaps-controllers';
-import type { FungibleAssetMetadata, Snap, SnapId } from '@metamask/snaps-sdk';
+import type { FungibleAssetMetadata } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
+import type { TruncatedSnap as Snap } from '@metamask/snaps-utils';
 import type { Json } from '@metamask/type-utils';
 import { isCaipAssetType, parseCaipAssetType } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
@@ -795,7 +796,7 @@ export class MultichainAssetsController extends StaticIntervalPollingController<
   ): Promise<AssetMetadataResponse | undefined> {
     try {
       return (await this.messenger.call('SnapController:handleRequest', {
-        snapId: snapId as SnapId,
+        snapId: snapId as Snap['id'],
         origin: 'metamask',
         handler: HandlerType.OnAssetsLookup,
         request: {
@@ -982,7 +983,7 @@ export class MultichainAssetsController extends StaticIntervalPollingController<
     return new KeyringClient({
       send: async (request: JsonRpcRequest) =>
         (await this.messenger.call('SnapController:handleRequest', {
-          snapId: snapId as SnapId,
+          snapId: snapId as Snap['id'],
           origin: 'metamask',
           handler: HandlerType.OnKeyringRequest,
           request,

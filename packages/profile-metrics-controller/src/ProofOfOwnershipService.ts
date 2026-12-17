@@ -2,8 +2,8 @@ import type { KeyringControllerSignPersonalMessageAction } from '@metamask/keyri
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Messenger } from '@metamask/messenger';
 import type { SnapControllerHandleRequestAction } from '@metamask/snaps-controllers';
-import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
+import type { TruncatedSnap } from '@metamask/snaps-utils';
 import { string, type as structType } from '@metamask/superstruct';
 import { KnownCaipNamespace, parseCaipChainId } from '@metamask/utils';
 import { v4 as uuid } from 'uuid';
@@ -265,7 +265,7 @@ export class ProofOfOwnershipService {
     const response: unknown = await this.#messenger.call(
       'SnapController:handleRequest',
       {
-        snapId: snapId as SnapId,
+        snapId: snapId as TruncatedSnap['id'],
         origin: 'metamask',
         handler: HandlerType.OnClientRequest,
         request: {

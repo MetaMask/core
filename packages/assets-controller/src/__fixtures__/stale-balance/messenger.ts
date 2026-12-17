@@ -5,7 +5,7 @@ import {
   NetworkStatus,
   RpcEndpointType,
 } from '@metamask/network-controller';
-import type { Snap } from '@metamask/snaps-sdk';
+import type { SnapControllerGetRunnableSnapsAction } from '@metamask/snaps-controllers';
 
 import {
   registerAccountMocks,
@@ -236,7 +236,10 @@ export function registerSolanaSnap(
 ): void {
   rootMessenger.registerActionHandler(
     'SnapController:getRunnableSnaps',
-    () => [{ id: SOLANA_SNAP_ID }] as never as Snap[],
+    () =>
+      [{ id: SOLANA_SNAP_ID }] as never as ReturnType<
+        SnapControllerGetRunnableSnapsAction['handler']
+      >,
   );
 
   rootMessenger.registerActionHandler(

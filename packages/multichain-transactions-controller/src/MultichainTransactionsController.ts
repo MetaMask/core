@@ -23,8 +23,8 @@ import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { KeyringClient } from '@metamask/keyring-snap-client';
 import type { Messenger } from '@metamask/messenger';
 import type { SnapControllerHandleRequestAction } from '@metamask/snaps-controllers';
-import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
+import type { TruncatedSnap } from '@metamask/snaps-utils';
 import type { Json } from '@metamask/type-utils';
 import { isCaipChainId } from '@metamask/utils';
 import type { CaipChainId, JsonRpcRequest } from '@metamask/utils';
@@ -576,7 +576,7 @@ export class MultichainTransactionsController extends BaseController<
     return new KeyringClient({
       send: async (request: JsonRpcRequest) =>
         (await this.messenger.call('SnapController:handleRequest', {
-          snapId: snapId as SnapId,
+          snapId: snapId as TruncatedSnap['id'],
           origin: 'metamask',
           handler: HandlerType.OnKeyringRequest,
           request,

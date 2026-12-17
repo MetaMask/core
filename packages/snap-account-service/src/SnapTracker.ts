@@ -32,13 +32,13 @@ export class SnapTracker {
       this.#handleSnapAdded(snap, 'installed'),
     );
     this.#messenger.subscribe('SnapController:snapUninstalled', (snap) =>
-      this.#handleSnapRemoved(snap.id, 'uninstalled'),
+      this.#handleSnapRemoved(snap.id as string as SnapId, 'uninstalled'),
     );
     this.#messenger.subscribe('SnapController:snapEnabled', (snap) =>
       this.#handleSnapAdded(snap, 'enabled'),
     );
     this.#messenger.subscribe('SnapController:snapDisabled', (snap) =>
-      this.#handleSnapRemoved(snap.id, 'disabled'),
+      this.#handleSnapRemoved(snap.id as string as SnapId, 'disabled'),
     );
     this.#messenger.subscribe('SnapController:snapBlocked', (snapId) =>
       this.#handleSnapRemoved(snapId as SnapId, 'blocked'),
@@ -59,7 +59,7 @@ export class SnapTracker {
     for (const snap of runnable) {
       if (isAccountManagementSnap(snap)) {
         log(`Found account management Snap: ${snap.id} (initialization)`);
-        this.#snaps.add(snap.id);
+        this.#snaps.add(snap.id as string as SnapId);
       }
     }
   }
@@ -95,10 +95,13 @@ export class SnapTracker {
       return;
     }
 
-    if (isAccountManagementSnap(snap) && !this.#snaps.has(snap.id)) {
+    if (
+      isAccountManagementSnap(snap) &&
+      !this.#snaps.has(snap.id as string as SnapId)
+    ) {
       log(`Added account management Snap: ${snap.id} (${reason})`);
 
-      this.#snaps.add(snap.id);
+      this.#snaps.add(snap.id as string as SnapId);
     }
   }
 

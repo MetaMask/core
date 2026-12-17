@@ -1,5 +1,6 @@
 import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
+import type { TruncatedSnap } from '@metamask/snaps-utils';
 import type { Json } from '@metamask/type-utils';
 
 import { GatorPermissionsProviderError } from './errors.js';
@@ -31,7 +32,7 @@ export async function executeSnapRpc<TReturn = unknown>({
 }): Promise<TReturn> {
   try {
     const response = await messenger.call('SnapController:handleRequest', {
-      snapId,
+      snapId: snapId as string as TruncatedSnap['id'],
       origin: 'metamask',
       handler: HandlerType.OnRpcRequest,
       request: {

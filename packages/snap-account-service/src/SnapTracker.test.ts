@@ -78,7 +78,7 @@ function getMessenger(
  */
 function buildSnap(id: string, isKeyring: boolean): TruncatedSnap {
   return {
-    id: id as SnapId,
+    id: id as TruncatedSnap['id'],
     initialPermissions: isKeyring ? { 'endowment:keyring': {} } : {},
     enabled: true,
     blocked: false,

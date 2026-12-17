@@ -23,6 +23,7 @@ import type { KeyringMetadata } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Json, JsonRpcRequest, SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
+import type { TruncatedSnap } from '@metamask/snaps-utils';
 import type { CaipChainId } from '@metamask/utils';
 import { Semaphore } from 'async-mutex';
 
@@ -185,7 +186,7 @@ export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
         const response = await this.messenger.call(
           'SnapController:handleRequest',
           {
-            snapId: snapId as SnapId,
+            snapId: snapId as TruncatedSnap['id'],
             origin: 'metamask',
             handler: HandlerType.OnKeyringRequest,
             request,
@@ -329,7 +330,7 @@ export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
     return this.withKeyringV2<SnapKeyringV2, CallbackResult>(
       {
         filter: (keyring) =>
-          isSnapKeyring(keyring) && keyring.snapId === this.snapId,
+          isSnapKeyring(keyring) && (keyring.snapId as string) === this.snapId,
       },
       (args) => operation(args),
     );

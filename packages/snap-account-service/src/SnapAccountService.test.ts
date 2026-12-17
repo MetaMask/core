@@ -216,7 +216,7 @@ function publishUnlock(rootMessenger: RootMessenger): void {
  */
 function buildSnap(id: string, hasKeyring = true): TruncatedSnap {
   return {
-    id: id as SnapId,
+    id: id as TruncatedSnap['id'],
     initialPermissions: hasKeyring ? { 'endowment:keyring': {} } : {},
     enabled: true,
     blocked: false,

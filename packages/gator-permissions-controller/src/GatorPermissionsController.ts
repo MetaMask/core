@@ -17,6 +17,7 @@ import type {
 } from '@metamask/snaps-controllers';
 import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
+import type { TruncatedSnap } from '@metamask/snaps-utils';
 import { TransactionStatus } from '@metamask/transaction-controller';
 import type {
   TransactionControllerTransactionApprovedEvent,
@@ -649,7 +650,8 @@ export class GatorPermissionsController extends BaseController<
     });
 
     const snapRequest = {
-      snapId: this.#gatorPermissionsProviderSnapId,
+      snapId:
+        this.#gatorPermissionsProviderSnapId as string as TruncatedSnap['id'],
       origin: 'metamask',
       handler: HandlerType.OnRpcRequest,
       request: {
