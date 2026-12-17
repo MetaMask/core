@@ -238,6 +238,13 @@ const MESSENGER_EXPOSED_METHODS = [
 /** Default polling interval hint for data sources (30 seconds) */
 const DEFAULT_POLLING_INTERVAL_MS = 30_000;
 
+/**
+ * Config Registry service profile for AssetsController. It holds the static
+ * query params of the spot-prices, `/v3/assets` metadata and `/v2/assets`
+ * launchpad calls. Pass it as the `serviceProfile` option to opt in.
+ */
+export const ASSETS_CONTROLLER_SERVICE_PROFILE = 'assets--assets-controller';
+
 // ============================================================================
 // TRACE NAMES — used in Sentry spans (search these strings in Discover)
 // ============================================================================
@@ -450,6 +457,13 @@ export type AssetsControllerOptions = {
    * Defaults to () => true.
    */
   isOnboarded?: () => boolean;
+  /**
+   * Config Registry service profile ID to send as the `x-mm-service-profile`
+   * header on the spot-prices, token metadata (`/v3/assets`) and launchpad
+   * (`/v2/assets`) requests. Usually {@link ASSETS_CONTROLLER_SERVICE_PROFILE}.
+   * When omitted, no header is sent.
+   */
+  serviceProfile?: string;
 
   /**
    * TEMPORARY — will be removed in a future release.
@@ -882,6 +896,7 @@ export class AssetsController extends BaseController<
     priceDataSourceConfig,
     stakedBalanceDataSourceConfig,
     isOnboarded,
+    serviceProfile,
     tempMigrateAssetsInfoMetadataAssets3346,
   }: AssetsControllerOptions) {
     super({
@@ -982,9 +997,11 @@ export class AssetsController extends BaseController<
       getAssetType: (assetId: Caip19AssetId): 'native' | 'erc20' | 'spl' =>
         this.#getAssetType(assetId),
       getAssetsState: (): AssetsControllerState => this.state,
+      serviceProfile,
     });
     this.#priceDataSource = new PriceDataSource({
       queryApiClient,
+      serviceProfile,
       messenger: this.messenger,
       getSelectedCurrency: (): SupportedCurrency => this.state.selectedCurrency,
       getAssetsState: (): AssetsControllerState => this.state,

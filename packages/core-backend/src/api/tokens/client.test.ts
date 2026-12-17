@@ -109,6 +109,59 @@ describe('TokensApiClient', () => {
       );
     });
 
+    it('sends the x-mm-service-profile header when serviceProfile is given', async () => {
+      mockFetch.mockResolvedValueOnce(createMockResponse([]));
+
+      await client.tokens.fetchV3Assets(
+        ['eip155:1/erc20:0xtoken'],
+        { includeMetadata: true },
+        { serviceProfile: 'assets--assets-controller' },
+      );
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/v3/assets'),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'x-mm-service-profile': 'assets--assets-controller',
+          }),
+        }),
+      );
+    });
+
+    it('does not send the x-mm-service-profile header by default', async () => {
+      mockFetch.mockResolvedValueOnce(createMockResponse([]));
+
+      await client.tokens.fetchV3Assets(['eip155:1/erc20:0xtoken']);
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.not.objectContaining({
+            'x-mm-service-profile': expect.anything(),
+          }),
+        }),
+      );
+    });
+
+    it('keys v3 assets by serviceProfile only when one is given', () => {
+      const withProfile = client.tokens.getV3AssetsQueryOptions(
+        ['eip155:1/erc20:0xtoken'],
+        undefined,
+        { serviceProfile: 'assets--assets-controller' },
+      );
+      const withoutProfile = client.tokens.getV3AssetsQueryOptions([
+        'eip155:1/erc20:0xtoken',
+      ]);
+
+      expect(withProfile.queryKey[2]).toStrictEqual(
+        expect.objectContaining({
+          serviceProfile: 'assets--assets-controller',
+        }),
+      );
+      expect(withoutProfile.queryKey[2]).not.toHaveProperty('serviceProfile');
+      expect(withProfile).not.toHaveProperty('serviceProfile');
+    });
+
     it('returns empty array for empty assetIds', async () => {
       const result = await client.tokens.fetchV3Assets([]);
 

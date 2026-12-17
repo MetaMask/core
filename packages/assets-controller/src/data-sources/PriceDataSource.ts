@@ -1,4 +1,5 @@
 import type {
+  FetchOptions,
   PriceV2SupportedNetworksResponse,
   SupportedCurrency,
   V3SpotPricesResponse,
@@ -114,6 +115,11 @@ export type { MarketStatsPriceStreamMessenger } from './MarketStatsPriceStream.j
 export type PriceDataSourceOptions = PriceDataSourceConfig & {
   /** ApiPlatformClient for API calls with caching */
   queryApiClient: ApiPlatformClient;
+  /**
+   * Config Registry service profile ID sent as `x-mm-service-profile` on
+   * spot-price requests. When omitted, no header is sent.
+   */
+  serviceProfile?: string;
   /** Function returning the currently-active ISO 4217 currency code */
   getSelectedCurrency: () => SupportedCurrency;
   /** Current AssetsController state. Used for balance-based pricing and freshness checks. */
@@ -189,6 +195,12 @@ export class PriceDataSource {
   /** ApiPlatformClient for cached API calls */
   readonly #apiClient: ApiPlatformClient;
 
+  /**
+   * Fetch options for spot-price requests. Carries the service profile when
+   * one is configured, and is undefined otherwise.
+   */
+  readonly #profiledFetchOptions: FetchOptions | undefined;
+
   readonly #fetchTimeoutMs: number;
 
   /**
@@ -217,6 +229,9 @@ export class PriceDataSource {
     this.#getSelectedCurrency = options.getSelectedCurrency;
     this.#pollInterval = options.pollInterval ?? DEFAULT_POLL_INTERVAL;
     this.#apiClient = options.queryApiClient;
+    this.#profiledFetchOptions = options.serviceProfile
+      ? { serviceProfile: options.serviceProfile }
+      : undefined;
     this.#fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.#getAssetsState = options.getAssetsState;
     this.#marketStats = new MarketStatsPriceStream({
@@ -321,11 +336,15 @@ export class PriceDataSource {
     if (selectedCurrency === 'usd') {
       const selectedCurrencyPrices = await fetchWithTimeout(
         () =>
-          this.#apiClient.prices.fetchV3SpotPrices(assetIds, {
-            currency: selectedCurrency,
-            includeMarketData: true,
-            includeWssSupportField: true,
-          }),
+          this.#apiClient.prices.fetchV3SpotPrices(
+            assetIds,
+            {
+              currency: selectedCurrency,
+              includeMarketData: true,
+              includeWssSupportField: true,
+            },
+            this.#profiledFetchOptions,
+          ),
         this.#fetchTimeoutMs,
       );
       return { selectedCurrencyPrices, usdPrices: selectedCurrencyPrices };
@@ -334,20 +353,28 @@ export class PriceDataSource {
     const [selectedCurrencyPrices, usdPrices] = await Promise.all([
       fetchWithTimeout(
         () =>
-          this.#apiClient.prices.fetchV3SpotPrices(assetIds, {
-            currency: selectedCurrency,
-            includeMarketData: true,
-            includeWssSupportField: true,
-          }),
+          this.#apiClient.prices.fetchV3SpotPrices(
+            assetIds,
+            {
+              currency: selectedCurrency,
+              includeMarketData: true,
+              includeWssSupportField: true,
+            },
+            this.#profiledFetchOptions,
+          ),
         this.#fetchTimeoutMs,
       ),
       fetchWithTimeout(
         () =>
-          this.#apiClient.prices.fetchV3SpotPrices(assetIds, {
-            currency: 'usd',
-            includeMarketData: true,
-            includeWssSupportField: true,
-          }),
+          this.#apiClient.prices.fetchV3SpotPrices(
+            assetIds,
+            {
+              currency: 'usd',
+              includeMarketData: true,
+              includeWssSupportField: true,
+            },
+            this.#profiledFetchOptions,
+          ),
         this.#fetchTimeoutMs,
       ),
     ]);

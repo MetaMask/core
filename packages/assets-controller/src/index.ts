@@ -1,6 +1,7 @@
 // Main controller export
 export {
   AssetsController,
+  ASSETS_CONTROLLER_SERVICE_PROFILE,
   getDefaultAssetsControllerState,
 } from './AssetsController.js';
 export { AssetsDataSourceError } from './errors.js';

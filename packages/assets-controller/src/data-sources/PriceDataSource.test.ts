@@ -177,6 +177,7 @@ function setupController(
     getAssetsState?: () => AssetsControllerState;
     messenger?: MarketStatsPriceStreamMessenger;
     priceFreshnessTtlMs?: number;
+    serviceProfile?: string;
   } = {},
 ): SetupResult {
   const {
@@ -189,6 +190,7 @@ function setupController(
     getAssetsState: getAssetsStateOverride,
     messenger = createUnavailableMarketStatsMessenger(),
     priceFreshnessTtlMs,
+    serviceProfile,
   } = options;
 
   const apiClient = createMockApiClient(
@@ -211,6 +213,7 @@ function setupController(
     getSelectedCurrency,
     getAssetsState,
     messenger,
+    serviceProfile,
   };
 
   if (priceFreshnessTtlMs !== undefined) {
@@ -265,6 +268,59 @@ describe('PriceDataSource', () => {
     controller.destroy();
   });
 
+  it('sends the service profile on every spot-price request when one is configured', async () => {
+    const serviceProfile = 'assets--assets-controller';
+    const { controller, apiClient } = setupController({
+      balanceState: {
+        'mock-account-id': {
+          [MOCK_NATIVE_ASSET]: { amount: '1.5' },
+        },
+      },
+      priceResponse: {
+        [MOCK_NATIVE_ASSET]: createMockPriceData(2500),
+      },
+      getSelectedCurrency: (): SupportedCurrency => 'eur',
+      serviceProfile,
+    });
+
+    await controller.fetch(createDataRequest());
+
+    expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledTimes(2);
+    expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
+      [MOCK_NATIVE_ASSET],
+      expect.objectContaining({ currency: 'eur' }),
+      { serviceProfile },
+    );
+    expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
+      [MOCK_NATIVE_ASSET],
+      expect.objectContaining({ currency: 'usd' }),
+      { serviceProfile },
+    );
+
+    controller.destroy();
+  });
+
+  it('does not send a service profile when none is configured', async () => {
+    const { controller, apiClient } = setupController({
+      balanceState: {
+        'mock-account-id': {
+          [MOCK_NATIVE_ASSET]: { amount: '1.5' },
+        },
+      },
+      priceResponse: {
+        [MOCK_NATIVE_ASSET]: createMockPriceData(2500),
+      },
+    });
+
+    await controller.fetch(createDataRequest());
+
+    expect(
+      apiClient.prices.fetchV3SpotPrices.mock.calls[0]?.[2],
+    ).toBeUndefined();
+
+    controller.destroy();
+  });
+
   it('fetch returns empty response when no assets in balance state', async () => {
     const { controller } = setupController({
       balanceState: {},
@@ -298,6 +354,7 @@ describe('PriceDataSource', () => {
         includeMarketData: true,
         includeWssSupportField: true,
       },
+      undefined,
     );
     expect(response.assetsPrice?.[MOCK_NATIVE_ASSET]).toStrictEqual({
       assetPriceType: 'fungible',
@@ -403,6 +460,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       [MOCK_NATIVE_ASSET],
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -482,6 +540,7 @@ describe('PriceDataSource', () => {
         includeMarketData: true,
         includeWssSupportField: true,
       },
+      undefined,
     );
     expect(response.assetsPrice?.[MOCK_NATIVE_ASSET]).toStrictEqual({
       assetPriceType: 'fungible',
@@ -554,6 +613,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ currency: 'eur' }),
+      undefined,
     );
 
     controller.destroy();
@@ -579,6 +639,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       [MOCK_NATIVE_ASSET],
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -605,6 +666,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       [polygonAsset],
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -635,6 +697,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       expect.arrayContaining([MOCK_NATIVE_ASSET, polygonAsset]),
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -669,6 +732,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       [MOCK_NATIVE_ASSET],
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -697,6 +761,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       [polygonAsset],
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -728,6 +793,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       [MOCK_NATIVE_ASSET],
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -1100,6 +1166,7 @@ describe('PriceDataSource', () => {
         includeMarketData: true,
         includeWssSupportField: true,
       },
+      undefined,
     );
     expect(prices[MOCK_TOKEN_ASSET]).toMatchObject({
       assetPriceType: 'fungible',
@@ -1136,6 +1203,7 @@ describe('PriceDataSource', () => {
         includeMarketData: true,
         includeWssSupportField: true,
       },
+      undefined,
     );
     expect(context.response.assetsPrice?.[MOCK_TOKEN_ASSET]).toStrictEqual({
       assetPriceType: 'fungible',
@@ -1197,6 +1265,7 @@ describe('PriceDataSource', () => {
         includeMarketData: true,
         includeWssSupportField: true,
       },
+      undefined,
     );
 
     controller.destroy();
@@ -1234,6 +1303,7 @@ describe('PriceDataSource', () => {
         includeMarketData: true,
         includeWssSupportField: true,
       },
+      undefined,
     );
 
     controller.destroy();
@@ -1535,6 +1605,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
       [MOCK_NATIVE_ASSET],
       expect.anything(),
+      undefined,
     );
 
     // The response adds MOCK_TOKEN_ASSET while state still contains the fresh native.
@@ -1555,6 +1626,7 @@ describe('PriceDataSource', () => {
     expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenLastCalledWith(
       [normalizeAssetId(MOCK_TOKEN_ASSET)],
       expect.anything(),
+      undefined,
     );
 
     controller.destroy();
@@ -1739,6 +1811,7 @@ describe('PriceDataSource', () => {
           expect(apiClient.prices.fetchV3SpotPrices).toHaveBeenCalledWith(
             [SUPPORTED_SOLANA_ASSET],
             expect.anything(),
+            undefined,
           );
         },
       },

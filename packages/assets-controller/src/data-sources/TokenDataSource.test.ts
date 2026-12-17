@@ -150,6 +150,7 @@ function setupController(options: {
   nativeAssetIds?: string[];
   suggestedOccurrenceFloors?: Record<string, number>;
   getAssetsState?: () => Partial<AssetsControllerState>;
+  serviceProfile?: string;
 }): SetupResult {
   const {
     messenger,
@@ -160,6 +161,7 @@ function setupController(options: {
     getAssetsState = (): Partial<AssetsControllerState> => ({
       assetsInfo: {},
     }),
+    serviceProfile,
   } = options;
 
   const apiClient = createMockApiClient(
@@ -186,6 +188,7 @@ function setupController(options: {
       return 'erc20';
     },
     getAssetsState: getAssetsState as () => AssetsControllerState,
+    serviceProfile,
   });
 
   return {
@@ -259,6 +262,7 @@ describe('TokenDataSource', () => {
         includeAggregators: true,
         includeOccurrences: true,
       },
+      undefined,
     );
     expect(context.response.assetsInfo?.[MOCK_TOKEN_ASSET]).toStrictEqual({
       type: 'erc20',
@@ -303,6 +307,7 @@ describe('TokenDataSource', () => {
     expect(apiClient.tokens.fetchV3Assets).toHaveBeenCalledWith(
       [MOCK_TOKEN_ASSET],
       expect.objectContaining({ includeIconUrl: true }),
+      undefined,
     );
     expect(context.response.assetsInfo?.[MOCK_TOKEN_ASSET]).toBeDefined();
     expect(next).toHaveBeenCalledWith(context);
@@ -624,6 +629,7 @@ describe('TokenDataSource', () => {
         includeAggregators: true,
         includeOccurrences: true,
       },
+      undefined,
     );
   });
 
@@ -662,6 +668,7 @@ describe('TokenDataSource', () => {
         includeAggregators: true,
         includeOccurrences: true,
       },
+      undefined,
     );
   });
 
@@ -935,6 +942,7 @@ describe('TokenDataSource', () => {
         includeAggregators: true,
         includeOccurrences: true,
       },
+      undefined,
     );
     expect(context.response.assetsInfo?.[MOCK_TOKEN_ASSET]).toBeDefined();
     expect(context.response.assetsInfo?.[secondAsset]).toBeDefined();
@@ -974,6 +982,7 @@ describe('TokenDataSource', () => {
         includeAggregators: true,
         includeOccurrences: true,
       },
+      undefined,
     );
   });
 
@@ -1048,6 +1057,7 @@ describe('TokenDataSource', () => {
         includeAggregators: true,
         includeOccurrences: true,
       },
+      undefined,
     );
   });
 
@@ -1083,6 +1093,7 @@ describe('TokenDataSource', () => {
         includeAggregators: true,
         includeOccurrences: true,
       },
+      undefined,
     );
   });
 
@@ -1226,6 +1237,102 @@ describe('TokenDataSource', () => {
     expect(accountBalances[spamAsset]).toBeUndefined();
     expect(context.response.assetsInfo?.[spamAsset]).toBeUndefined();
     expect(next).toHaveBeenCalled();
+  });
+
+  describe('service profile', () => {
+    const serviceProfile = 'assets--assets-controller';
+
+    it('sends the service profile on the metadata request', async () => {
+      const { controller, apiClient } = setupController({
+        messenger: createTestMessenger(),
+        supportedNetworks: ['eip155:1'],
+        assetsResponse: [createMockAssetResponse(MOCK_TOKEN_ASSET)],
+        serviceProfile,
+      });
+
+      await controller.assetsMiddleware(
+        createMiddlewareContext({
+          response: {
+            assetsBalance: {
+              'mock-account-id': { [MOCK_TOKEN_ASSET]: { amount: '1' } },
+            },
+          },
+        }),
+        vi.fn().mockResolvedValue(undefined),
+      );
+
+      expect(apiClient.tokens.fetchV3Assets).toHaveBeenCalledWith(
+        [MOCK_TOKEN_ASSET],
+        expect.objectContaining({ includeMetadata: true }),
+        { serviceProfile },
+      );
+    });
+
+    it('sends the service profile on the launchpad request', async () => {
+      const launchpadAsset =
+        'eip155:1/erc20:0x5555555555555555555555555555555555555555' as Caip19AssetId;
+      const { controller, apiClient } = setupController({
+        messenger: createTestMessenger(),
+        supportedNetworks: ['eip155:1'],
+        assetsResponse: [
+          createMockAssetResponse(launchpadAsset, { occurrences: 0 }),
+        ],
+        suggestedOccurrenceFloors: { '1': 3 },
+        serviceProfile,
+      });
+      apiClient.token.fetchV2Assets.mockResolvedValue([]);
+
+      await controller.assetsMiddleware(
+        createMiddlewareContext({
+          response: {
+            assetsBalance: {
+              'mock-account-id': { [launchpadAsset]: { amount: '50' } },
+            },
+          },
+        }),
+        vi.fn().mockResolvedValue(undefined),
+      );
+
+      expect(apiClient.token.fetchV2Assets).toHaveBeenCalledWith(
+        [launchpadAsset],
+        { includeLaunchpadData: true, includeTokenSecurityData: true },
+        { serviceProfile },
+      );
+    });
+
+    it('does not send the service profile on the occurrence-only request', async () => {
+      const { controller, apiClient } = setupController({
+        messenger: createTestMessenger(),
+        supportedNetworks: ['eip155:1'],
+        assetsResponse: [
+          createMockAssetResponse(MOCK_TOKEN_ASSET, { occurrences: 5 }),
+        ],
+        suggestedOccurrenceFloors: { '1': 3 },
+        getAssetsState: (): Partial<AssetsControllerState> => ({
+          assetsBalance: {},
+          assetsInfo: {},
+        }),
+        serviceProfile,
+      });
+
+      await controller.occurrenceFilterMiddleware(
+        createMiddlewareContext({
+          request: createDataRequest({ dataTypes: ['balance'] }),
+          response: {
+            assetsBalance: {
+              'mock-account-id': { [MOCK_TOKEN_ASSET]: { amount: '100' } },
+            },
+          },
+        }),
+        vi.fn().mockResolvedValue(undefined),
+      );
+
+      expect(apiClient.tokens.fetchV3Assets).toHaveBeenCalledTimes(1);
+      expect(apiClient.tokens.fetchV3Assets.mock.calls[0]).toStrictEqual([
+        [MOCK_TOKEN_ASSET],
+        { includeOccurrences: true },
+      ]);
+    });
   });
 
   it('occurrenceFilterMiddleware keeps new low-occurrence launchpad tokens', async () => {
@@ -1748,6 +1855,7 @@ describe('TokenDataSource', () => {
     expect(apiClient.tokens.fetchV3Assets).toHaveBeenCalledWith(
       [MOCK_TOKEN_ASSET],
       expect.objectContaining({ includeIconUrl: true }),
+      undefined,
     );
   });
 
@@ -1792,6 +1900,7 @@ describe('TokenDataSource', () => {
     expect(apiClient.tokens.fetchV3Assets).toHaveBeenCalledWith(
       [MOCK_TOKEN_ASSET],
       expect.objectContaining({ includeIconUrl: true }),
+      undefined,
     );
   });
 
@@ -1824,6 +1933,7 @@ describe('TokenDataSource', () => {
     expect(apiClient.tokens.fetchV3Assets).toHaveBeenCalledWith(
       [MOCK_NATIVE_ASSET],
       expect.objectContaining({ includeIconUrl: true }),
+      undefined,
     );
     expect(context.response.assetsInfo?.[MOCK_NATIVE_ASSET]).toBeDefined();
   });

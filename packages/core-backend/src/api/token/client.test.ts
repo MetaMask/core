@@ -408,6 +408,59 @@ describe('TokenApiClient', () => {
       expect(url).toContain('includeTokenSecurityData=true');
     });
 
+    it('sends the x-mm-service-profile header when serviceProfile is given', async () => {
+      mockFetch.mockResolvedValueOnce(createMockResponse([]));
+
+      await client.token.fetchV2Assets(
+        ['eip155:56/erc20:0xabc'],
+        { includeLaunchpadData: true },
+        { serviceProfile: 'assets--assets-controller' },
+      );
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/v2/assets'),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'x-mm-service-profile': 'assets--assets-controller',
+          }),
+        }),
+      );
+    });
+
+    it('does not send the x-mm-service-profile header by default', async () => {
+      mockFetch.mockResolvedValueOnce(createMockResponse([]));
+
+      await client.token.fetchV2Assets(['eip155:56/erc20:0xabc']);
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.not.objectContaining({
+            'x-mm-service-profile': expect.anything(),
+          }),
+        }),
+      );
+    });
+
+    it('keys v2 assets by serviceProfile only when one is given', () => {
+      const withProfile = client.token.getV2AssetsQueryOptions(
+        ['eip155:56/erc20:0xabc'],
+        undefined,
+        { serviceProfile: 'assets--assets-controller' },
+      );
+      const withoutProfile = client.token.getV2AssetsQueryOptions([
+        'eip155:56/erc20:0xabc',
+      ]);
+
+      expect(withProfile.queryKey[2]).toStrictEqual(
+        expect.objectContaining({
+          serviceProfile: 'assets--assets-controller',
+        }),
+      );
+      expect(withoutProfile.queryKey[2]).not.toHaveProperty('serviceProfile');
+      expect(withProfile).not.toHaveProperty('serviceProfile');
+    });
+
     it('returns an empty array without fetching when no asset IDs are given', async () => {
       expect(await client.token.fetchV2Assets([])).toStrictEqual([]);
       expect(mockFetch).not.toHaveBeenCalled();

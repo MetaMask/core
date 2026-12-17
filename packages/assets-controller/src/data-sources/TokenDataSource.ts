@@ -1,4 +1,4 @@
-import type { V3AssetResponse } from '@metamask/core-backend';
+import type { FetchOptions, V3AssetResponse } from '@metamask/core-backend';
 import { ApiPlatformClient } from '@metamask/core-backend';
 import type {
   BulkTokenScanResponse,
@@ -85,6 +85,13 @@ export type TokenDataSourceOptions = {
   fetchTimeoutMs?: number;
   /** Current AssetsController state. Used to skip already-known metadata and custom assets. */
   getAssetsState: () => AssetsControllerState;
+  /**
+   * Config Registry service profile ID sent as `x-mm-service-profile` on the
+   * token metadata (`/v3/assets`) and launchpad (`/v2/assets`) requests. The
+   * occurrence-only `/v3/assets` lookups never send it. When omitted, no
+   * header is sent.
+   */
+  serviceProfile?: string;
 };
 
 /**
@@ -233,6 +240,12 @@ export class TokenDataSource {
 
   readonly #getAssetsState: () => AssetsControllerState;
 
+  /**
+   * Fetch options for the profiled requests. Carries the service profile when
+   * one is configured, and is undefined otherwise.
+   */
+  readonly #profiledFetchOptions: FetchOptions | undefined;
+
   constructor(
     messenger: AssetsControllerMessenger,
     options: TokenDataSourceOptions,
@@ -243,6 +256,9 @@ export class TokenDataSource {
     this.#getAssetType = options.getAssetType;
     this.#fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.#getAssetsState = options.getAssetsState;
+    this.#profiledFetchOptions = options.serviceProfile
+      ? { serviceProfile: options.serviceProfile }
+      : undefined;
   }
 
   /**
@@ -304,6 +320,7 @@ export class TokenDataSource {
         assetIds,
         apiClient: this.#apiClient,
         timeoutMs: this.#fetchTimeoutMs,
+        fetchOptions: this.#profiledFetchOptions,
       });
     } catch (error) {
       log('Failed to fetch launchpad data', { error });
@@ -632,7 +649,12 @@ export class TokenDataSource {
           batchSize: TOKENS_API_BATCH_SIZE,
           eachBatch: async (workingResult, batch) => {
             const batchResponse = await fetchWithTimeout(
-              () => this.#apiClient.tokens.fetchV3Assets(batch, fetchOptions),
+              () =>
+                this.#apiClient.tokens.fetchV3Assets(
+                  batch,
+                  fetchOptions,
+                  this.#profiledFetchOptions,
+                ),
               this.#fetchTimeoutMs,
             );
             return [...(workingResult as V3AssetResponse[]), ...batchResponse];

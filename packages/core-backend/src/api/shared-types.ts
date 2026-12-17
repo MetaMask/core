@@ -176,6 +176,17 @@ export type FetchOptions = {
    * required, e.g. right after a transaction confirms.
    */
   bypassServerCache?: boolean;
+  /**
+   * Config Registry service profile ID to send as the `x-mm-service-profile`
+   * header (e.g. `assets--assets-controller`). The API merges the profile's
+   * static query params for its service into the request. Requests with a
+   * profile are cached separately from requests without one.
+   *
+   * Only honoured by `prices.fetchV3SpotPrices`, `tokens.fetchV3Assets` and
+   * `token.fetchV2Assets` (and their `get*QueryOptions` counterparts); other
+   * methods ignore it.
+   */
+  serviceProfile?: string;
 } & Partial<
   Omit<
     FetchQueryOptions<unknown, Error, unknown>,
@@ -205,6 +216,7 @@ export function getQueryOptionsOverrides(
     queryKey: _qk,
     queryFn: _qf,
     bypassServerCache: _bc,
+    serviceProfile: _sp,
     ...rest
   } = options as FetchOptions & {
     queryKey?: unknown;

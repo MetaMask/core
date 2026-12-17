@@ -28,6 +28,7 @@ import {
 import type { MockRootMessenger } from './__fixtures__/MockAssetControllerMessenger.js';
 import { waitFor, waitUntilStable } from './__fixtures__/test-utils.js';
 import {
+  ASSETS_CONTROLLER_SERVICE_PROFILE,
   AssetsController,
   getDefaultAssetsControllerState,
 } from './AssetsController.js';
@@ -355,6 +356,7 @@ type WithControllerOptions = {
     isEnabled: () => boolean;
     captureException: (error: Error) => void;
     tempMigrateAssetsInfoMetadataAssets3346: () => Assets3346MigrationState;
+    serviceProfile: string;
   }>;
 };
 
@@ -3003,6 +3005,64 @@ describe('AssetsController', () => {
 
         expect(prices).toStrictEqual({});
       });
+    });
+  });
+
+  describe('serviceProfile', () => {
+    const setupPriceQueryApiClient = (): {
+      queryApiClient: ApiPlatformClient;
+      fetchV3SpotPrices: ReturnType<typeof vi.fn>;
+    } => {
+      const fetchV3SpotPrices = vi.fn().mockResolvedValue({
+        [MOCK_NATIVE_ASSET_ID]: { price: 2000 },
+      });
+      const queryApiClient = {
+        ...createMockQueryApiClient(),
+        prices: {
+          fetchPriceV2SupportedNetworks: vi.fn().mockResolvedValue({
+            fullSupport: ['eip155:1'],
+            partialSupport: [],
+          }),
+          fetchV3SpotPrices,
+        },
+      } as unknown as ApiPlatformClient;
+      return { queryApiClient, fetchV3SpotPrices };
+    };
+
+    it('passes the service profile to the price requests', async () => {
+      const { queryApiClient, fetchV3SpotPrices } = setupPriceQueryApiClient();
+
+      await withController(
+        {
+          queryApiClient,
+          controllerOptions: {
+            serviceProfile: ASSETS_CONTROLLER_SERVICE_PROFILE,
+          },
+        },
+        async ({ controller }) => {
+          await controller.syncAssetsPrices([MOCK_NATIVE_ASSET_ID]);
+        },
+      );
+
+      expect(fetchV3SpotPrices).toHaveBeenCalledWith(
+        [MOCK_NATIVE_ASSET_ID],
+        expect.any(Object),
+        { serviceProfile: 'assets--assets-controller' },
+      );
+    });
+
+    it('sends no service profile by default', async () => {
+      const { queryApiClient, fetchV3SpotPrices } = setupPriceQueryApiClient();
+
+      await withController({ queryApiClient }, async ({ controller }) => {
+        await controller.syncAssetsPrices([MOCK_NATIVE_ASSET_ID]);
+      });
+
+      expect(fetchV3SpotPrices).toHaveBeenCalledWith(
+        [MOCK_NATIVE_ASSET_ID],
+        expect.any(Object),
+        undefined,
+      );
     });
   });
 
