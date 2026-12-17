@@ -407,7 +407,8 @@ export class HyperLiquidClientService {
     this.#lastLatencyMs = undefined;
     this.#measureKeepalive(owningTransport);
 
-    // Listen for WebSocket termination (fired when SDK exhausts all reconnection attempts)
+    // Legacy: rews 4.1.0 dispatches no `terminate` event (the close handler
+    // above detects its termination). Kept for SDK versions that dispatch it.
     this.#wsTransport.socket.addEventListener('terminate', (event: Event) => {
       const customEvent = event as CustomEvent;
       reportTermination(
@@ -1417,8 +1418,12 @@ export class HyperLiquidClientService {
       return;
     }
 
-    // If already disconnected, return immediately
-    if (this.#connectionState === WebSocketConnectionState.Disconnected) {
+    // Return only once torn down: after the SDK stops retrying the state is
+    // already Disconnected while its dead transport and clients remain.
+    if (
+      this.#connectionState === WebSocketConnectionState.Disconnected &&
+      !this.#wsTransport
+    ) {
       return;
     }
 

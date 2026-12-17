@@ -2280,6 +2280,36 @@ describe('HyperLiquidClientService', () => {
         expect(terminateCallback).toHaveBeenCalledExactlyOnceWith(reason);
       });
 
+      it('tears down and opens a new socket on disconnect and initialize after the SDK stops retrying', async () => {
+        const { WebSocketTransport } = hyperliquidModule as unknown as Record<
+          string,
+          Mock
+        >;
+        await service.initialize(mockWallet);
+        socketHandler('close')({} as Event);
+        mockSocket.terminationSignal.aborted = true;
+        socketHandler('close')({} as Event);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Disconnected,
+        );
+        const transportsBefore = WebSocketTransport.mock.calls.length;
+        mockWsTransport.close.mockClear();
+
+        await service.disconnect();
+        expect(mockWsTransport.close).toHaveBeenCalledOnce();
+        expect(service.getSubscriptionClient()).toBeUndefined();
+        expect(service.isInitialized()).toBe(false);
+
+        mockSocket.terminationSignal.aborted = false;
+        await service.initialize(mockWallet);
+        expect(WebSocketTransport.mock.calls).toHaveLength(
+          transportsBefore + 1,
+        );
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connected,
+        );
+      });
+
       it('leaves the final close of a manual reconnect to the reconnect', async () => {
         await service.initialize(mockWallet);
         const ready = createDeferred<void>();
