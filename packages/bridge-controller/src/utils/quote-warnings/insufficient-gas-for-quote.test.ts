@@ -142,19 +142,44 @@ describe('hasSufficientGasForQuote', () => {
         'eip155:1/slip44:60': '2.1',
       },
       quote,
-      minimumBalance: {
-        asset: {
-          assetId: 'eip155:1/slip44:60' as const,
-          symbol: 'ETH',
-          name: 'Ethereum',
-          decimals: 18,
+      additionalFeeData: [
+        {
+          asset: {
+            assetId: 'eip155:1/slip44:60' as const,
+            symbol: 'ETH',
+            name: 'Ethereum',
+            decimals: 18,
+          },
+          amount: '100000000000000000',
+          normalizedAmount: '0.1',
         },
-        amount: '100000000000000000',
-        normalizedAmount: '0.1',
-      },
+      ],
     });
 
     expect(result).toBe(true);
+  });
+
+  it('returns false if the balance is less than the network fee + src amount + minimum balance', () => {
+    const result = hasSufficientGasForQuote({
+      balances: {
+        'eip155:1/slip44:60': '2.1',
+      },
+      quote,
+      additionalFeeData: [
+        {
+          asset: {
+            assetId: 'eip155:1/slip44:60' as const,
+            symbol: 'ETH',
+            name: 'Ethereum',
+            decimals: 18,
+          },
+          amount: '3100000000000000000',
+          normalizedAmount: '3.1',
+        },
+      ],
+    });
+
+    expect(result).toBe(false);
   });
 
   it('returns false if the balance is less than the network fee + src amount', () => {
