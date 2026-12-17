@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `eth-chainlist` from `^0.0.892` to `^0.0.898` ([#12267](https://github.com/MetaMask/core/pull/12267))
+
 ## [3.6.1]
 
 ### Changed
