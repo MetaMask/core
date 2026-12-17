@@ -9,6 +9,7 @@ import {
   number,
   optional,
 } from '@metamask/superstruct';
+import { assert } from '@metamask/type-utils';
 import type { MockedFunction } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,7 +25,6 @@ import {
   JSON_VALIDATION_FIXTURES,
 } from './__fixtures__/index.js';
 import {
-  assert,
   assertIsJsonRpcError,
   assertIsJsonRpcFailure,
   assertIsJsonRpcNotification,

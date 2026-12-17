@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Transaction methods are `signTransaction`, `signAndSendTransaction`, `signPsbt`, `sendTransfer` and `broadcastPsbt`. The event reports `anonymous`, `failure_phase`, `error_code`, `origin`, `chain_id_caip` and `method`.
   - The event reports `originMetadata.selfReportedOrigin` as `origin` when the request carries it, falling back to the request origin otherwise.
 
+### Changed
+
+- Bump `@metamask/eip-5792-middleware` from `^5.0.2` to `^5.0.3` ([#12266](https://github.com/MetaMask/core/pull/12266))
+
 ## [6.0.0]
 
 ### Changed

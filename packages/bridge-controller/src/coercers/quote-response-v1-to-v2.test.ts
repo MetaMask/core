@@ -5,7 +5,7 @@ import { mockBridgeQuotesErc20Erc20V2Migration } from '../../tests/mock-quotes-e
 import { mockBridgeQuotesErc20Erc20V1 } from '../../tests/mock-quotes-erc20-erc20.js';
 import { mergeQuoteMetadata } from '../utils/quote-metadata/merge.js';
 import { toQuoteMetadataV1 } from '../utils/quote-metadata/to-quote-metadata-v1.js';
-import { QuoteMetadata } from '../utils/quote-metadata/types.js';
+import type { QuoteMetadata } from '../utils/quote-metadata/types.js';
 import { toQuoteResponseV2 } from './quote-response-v1-to-v2.js';
 
 const TEST_METADATA: QuoteMetadata = {
@@ -79,6 +79,7 @@ describe('quote-response-v2 migration', () => {
         ...TEST_METADATA,
         namespace: KnownCaipNamespace.Eip155,
         chainId: 'eip155:10',
+        isCoercedToV2: true,
       });
 
       const extractedMetadata = toQuoteMetadataV1(quoteResponseV2);
@@ -146,6 +147,7 @@ describe('quote-response-v2 migration', () => {
         ...TEST_METADATA,
         namespace: KnownCaipNamespace.Eip155,
         chainId: 'eip155:10',
+        isCoercedToV2: true,
       });
       expect(extractedMetadata).toStrictEqual(TEST_METADATA);
     });
@@ -160,6 +162,7 @@ describe('quote-response-v2 migration', () => {
         ...quoteResponse,
         namespace: KnownCaipNamespace.Eip155,
         chainId: 'eip155:10',
+        isCoercedToV2: false,
       });
       expect(toQuoteMetadataV1(quoteResponseV2)).toStrictEqual(TEST_METADATA);
     });

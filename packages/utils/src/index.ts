@@ -36,66 +36,31 @@ export {
   unitMap,
 } from './unitsConversion.js';
 
-// Re-exports for backwards compatibility.
-export type { Bytes, Hex } from '@metamask/byte-utils';
-export {
-  HEX_REGEX,
-  STRICT_HEX_REGEX,
-  add0x,
-  assertIsHexString,
-  assertIsStrictHexString,
-  areUint8ArraysEqual,
-  assertIsBytes,
-  base64ToBytes,
-  bigIntToBytes,
-  bigIntToHex,
-  bytesToBase64,
-  bytesToBigInt,
-  bytesToHex,
-  bytesToNumber,
-  bytesToSignedBigInt,
-  bytesToString,
-  concatBytes,
-  createDataView,
-  hexToBigInt,
-  hexToNumber,
-  hexToBytes,
-  isBytes,
-  isHexString,
-  isStrictHexString,
-  numberToBytes,
-  numberToHex,
-  remove0x,
-  signedBigIntToBytes,
-  stringToBytes,
-  valueToBytes,
-} from '@metamask/byte-utils';
-export {
-  ensureError,
-  getErrorMessage,
-  isErrorWithCode,
-  isErrorWithMessage,
-  isErrorWithStack,
-  wrapError,
-} from '@metamask/error-utils';
+// Deprecated type-only re-exports. The values for these helpers live in
+// `@metamask/byte-utils` and `@metamask/type-utils`, and new code should
+// import the types from there too. They are kept so that the type declarations
+// of packages that still import them from `@metamask/utils` keep resolving.
 export type {
+  /** @deprecated Please use the equivalent symbol from `@metamask/byte-utils`. */
+  Bytes,
+  /** @deprecated Please use the equivalent symbol from `@metamask/byte-utils`. */
+  Hex,
+} from '@metamask/byte-utils';
+export type {
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   AssertionErrorConstructor,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   Json,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   Mutable,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   NonEmptyArray,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   PartialOrAbsent,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   PublicInterface,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   RuntimeObject,
+  /** @deprecated Please use `RuntimeObject` from `@metamask/type-utils`. */
   RuntimeObject as PlainObject,
-} from '@metamask/type-utils';
-export {
-  AssertionError,
-  assert,
-  assertExhaustive,
-  isNonEmptyArray,
-  getKnownPropertyNames,
-  hasProperty,
-  isNullOrUndefined,
-  isObject,
-  isPlainObject,
 } from '@metamask/type-utils';
