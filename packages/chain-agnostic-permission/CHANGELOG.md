@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The messenger type is exported as `GetSessionScopesActions`.
 - Add `@metamask/account-tree-controller` and `@metamask/messenger` as dependencies ([#11888](https://github.com/MetaMask/core/pull/11888))
 - Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12239](https://github.com/MetaMask/core/pull/12239))
 
 ## [3.1.0]
 

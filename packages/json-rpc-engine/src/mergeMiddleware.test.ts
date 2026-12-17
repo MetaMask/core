@@ -1,5 +1,6 @@
+import { hasProperty } from '@metamask/type-utils';
 import type { JsonRpcRequest } from '@metamask/utils';
-import { assertIsJsonRpcSuccess, hasProperty } from '@metamask/utils';
+import { assertIsJsonRpcSuccess } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import { JsonRpcEngine, mergeMiddleware } from './index.js';

@@ -5,7 +5,7 @@ import type {
   MessengerEvents,
   MockAnyNamespace,
 } from '@metamask/messenger';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

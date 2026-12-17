@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/eth-json-rpc-filters` from `^9.0.0` to `^10.0.0` ([#12246](https://github.com/MetaMask/core/pull/12246))
 - Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/chain-agnostic-permission` from `^3.1.0` to `^4.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12239](https://github.com/MetaMask/core/pull/12239))
 
 ### Fixed
 

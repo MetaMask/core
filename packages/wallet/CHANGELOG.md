@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/shield-controller` from `^8.0.0` to `^8.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/signature-controller` from `^40.1.3` to `^40.1.4` ([#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/subscription-controller` from `^19.0.0` to `^19.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
 
 ## [25.0.0]
 

@@ -1,6 +1,6 @@
 import { defaultAbiCoder } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 
 import { createModuleLogger, projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';

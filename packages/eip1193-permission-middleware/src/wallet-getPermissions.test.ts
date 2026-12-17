@@ -1,9 +1,6 @@
 import * as chainAgnosticPermissionModule from '@metamask/chain-agnostic-permission';
-import type {
-  Json,
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CaveatTypes, EndowmentTypes, RestrictedMethods } from './types.js';

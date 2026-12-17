@@ -17,7 +17,7 @@ import {
   hexToBytes,
   remove0x,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
 import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 

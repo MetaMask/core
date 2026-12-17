@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionStageDependencies } from '../lifecycle/types.js';

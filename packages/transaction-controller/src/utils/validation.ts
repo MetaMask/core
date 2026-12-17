@@ -1,9 +1,9 @@
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
+import { isStrictHexString, remove0x } from '@metamask/byte-utils';
 import { isValidHexAddress } from '@metamask/controller-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import { JsonRpcError, providerErrors, rpcErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
-import { isStrictHexString, remove0x } from '@metamask/utils';
 
 import { TransactionEnvelopeType, TransactionType } from '../types.js';
 import type {

@@ -54,6 +54,7 @@
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/permission-controller": "^16.0.0",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "lodash-es": "^4.18.1"
   },
