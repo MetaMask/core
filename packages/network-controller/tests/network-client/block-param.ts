@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import { errorCodes, rpcErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CUSTOM_RPC_ERRORS } from '../../src/rpc-service/rpc-service.js';
