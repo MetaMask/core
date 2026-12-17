@@ -20674,6 +20674,9 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_DATA_INTEGRITY_PREFIX} funding page budget exhausted before reaching the end bound`,
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
@@ -20734,6 +20737,9 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || update.time <= endTime),
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
