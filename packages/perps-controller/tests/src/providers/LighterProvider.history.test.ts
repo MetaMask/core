@@ -124,9 +124,9 @@ describe('LighterProvider history', () => {
         subAccounts: [],
       });
 
-      await expect(
-        provider[method]({ throwOnUnavailable: true }),
-      ).resolves.toStrictEqual([]);
+      expect(
+        await provider[method]({ throwOnUnavailable: true }),
+      ).toStrictEqual([]);
       expect(clientInstance[endpoint]).not.toHaveBeenCalled();
     });
 
