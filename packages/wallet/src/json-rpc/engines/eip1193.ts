@@ -13,7 +13,7 @@ import type { LegacyApiActions } from '../handlers/index.js';
 import {
   createFilterMiddleware,
   createSubscriptionManager,
-} from '../middleware/filters.js';
+} from '@metamask/eth-json-rpc-filters';
 import { createLegacyApiMiddleware } from '../middleware/legacy-api.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
