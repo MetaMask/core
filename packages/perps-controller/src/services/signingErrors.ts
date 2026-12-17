@@ -1,5 +1,6 @@
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
+import { getErrorLogData } from '../utils/errorContext.js';
 import { hasErrorInCauseChain } from './causeChain.js';
 
 /**
@@ -7,6 +8,13 @@ import { hasErrorInCauseChain } from './causeChain.js';
  * keeps the wallet's own error as `cause`.
  */
 const SDK_SIGNING_ERROR_NAME = 'AbstractWalletError';
+
+/**
+ * Mobile's QR signing flow rejects the pending scan with these bare messages
+ * when the user cancels the scanner or leaves the signing screen. They are a
+ * user rejection only inside an SDK signing error, never on their own.
+ */
+const QR_CANCELLATION_PATTERN = /^(?:request|scan) cancell?ed$/iu;
 
 /** EIP-1193 `userRejectedRequest`. */
 const USER_REJECTED_RPC_CODE = 4001;
@@ -97,12 +105,41 @@ export function getSigningFailureCode(
   if (code) {
     return code;
   }
-  return hasErrorInCauseChain(
-    error,
-    (current) => current.name === SDK_SIGNING_ERROR_NAME,
+  if (
+    !hasErrorInCauseChain(
+      error,
+      (current) => current.name === SDK_SIGNING_ERROR_NAME,
+    )
+  ) {
+    return undefined;
+  }
+  return hasErrorInCauseChain(error, (current) =>
+    QR_CANCELLATION_PATTERN.test(current.message),
   )
-    ? PERPS_ERROR_CODES.SIGNING_FAILED
-    : undefined;
+    ? PERPS_ERROR_CODES.SIGNING_REJECTED
+    : PERPS_ERROR_CODES.SIGNING_FAILED;
+}
+
+/**
+ * The keyring type of the account a failed signature was requested from, as
+ * the wallet service recorded it on the wallet's error when the request
+ * started. The selected account may have changed since, so it is never read
+ * afresh.
+ *
+ * @param error - The caught failure.
+ * @returns The keyring type, or undefined when no error in the chain has it.
+ */
+export function getSigningKeyringType(error: unknown): string | undefined {
+  let keyringType: string | undefined;
+  hasErrorInCauseChain(error, (current) => {
+    const { keyringType: recorded } = getErrorLogData(current);
+    if (typeof recorded === 'string') {
+      keyringType = recorded;
+      return true;
+    }
+    return false;
+  });
+  return keyringType;
 }
 
 /**

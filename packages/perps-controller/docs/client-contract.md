@@ -138,7 +138,9 @@ A HyperLiquid write whose wallet fails to sign now reports why instead of `UNKNO
 | `SIGNING_ACCOUNT_UNSUPPORTED`    | `perps.errors.signingAccountUnsupported`   | Switch to an account that can sign            |
 | `SIGNING_FAILED`                 | `perps.errors.signingFailed`               | Retry                                         |
 
-A keyring that locks while signing reports the existing `KEYRING_LOCKED`. The logged error of a signing failure carries the selected account's `keyringType`.
+A keyring that locks while signing reports the existing `KEYRING_LOCKED`, as does an agent key the venue no longer accepts (the agent is dropped and the next attempt registers a new one). The logged error of a signing failure carries the `keyringType` of the account that was asked to sign, recorded when the signature was requested.
+
+The codes apply to every HyperLiquid write signed by the wallet, including TP/SL updates and withdrawals. A client that recognised a declined withdrawal by the SDK's "Failed to sign the typed data using the wallet" message should map `SIGNING_REJECTED` to a user rejection instead.
 
 ## Error copy
 

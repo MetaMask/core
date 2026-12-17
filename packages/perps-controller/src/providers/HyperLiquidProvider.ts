@@ -76,7 +76,11 @@ import type { HyperLiquidWalletParams } from '../services/HyperLiquidClientServi
 import { HyperLiquidSubscriptionService } from '../services/HyperLiquidSubscriptionService.js';
 import type { RestingOrderAckContext } from '../services/HyperLiquidSubscriptionService.js';
 import { HyperLiquidWalletService } from '../services/HyperLiquidWalletService.js';
-import { isSigningFailureCode } from '../services/signingErrors.js';
+import {
+  getSigningFailureCode,
+  getSigningKeyringType,
+  isSigningFailureCode,
+} from '../services/signingErrors.js';
 import {
   TradingReadinessCache,
   PerpsSigningCache,
@@ -2197,6 +2201,24 @@ export class HyperLiquidProvider implements PerpsProvider {
       isAgentSignerUnavailableError(error)
       ? new Error(PERPS_ERROR_CODES.KEYRING_LOCKED)
       : undefined;
+  }
+
+  /**
+   * Classify a cancel batch that failed before it was sent because its signer
+   * could not sign it: a locked or rejected-agent signer as
+   * `#classifySignerFailure` does, else the wallet's signing failure.
+   *
+   * @param error - The caught error.
+   * @returns The failure to report, or undefined when the signer signed.
+   */
+  async #classifyCancelSignerFailure(
+    error: unknown,
+  ): Promise<Error | undefined> {
+    const signerFailure = await this.#classifySignerFailure(error);
+    if (signerFailure) {
+      return signerFailure;
+    }
+    return getSigningFailureCode(error) ? this.#mapError(error) : undefined;
   }
 
   /**
@@ -4933,8 +4955,9 @@ export class HyperLiquidProvider implements PerpsProvider {
   #mapError(error: unknown): Error {
     const mappedError = normalizeHyperLiquidError(error);
     if (isSigningFailureCode(mappedError.errorCode)) {
-      // Whichever layer logs a signing failure reports the keyring that failed.
-      const keyringType = this.#walletService.getSelectedKeyringType();
+      // Whichever layer logs a signing failure reports the keyring that was
+      // asked to sign; it is omitted when that keyring is unknown.
+      const keyringType = getSigningKeyringType(error);
       if (keyringType) {
         attachErrorLogData(mappedError, { keyringType });
       }
@@ -11032,7 +11055,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         return await classifyStatuses(statuses, getVenueAnswer(error));
       }
       // The signer could not sign, so nothing was cancelled.
-      const signerFailure = await this.#classifySignerFailure(error);
+      const signerFailure = await this.#classifyCancelSignerFailure(error);
       if (signerFailure) {
         return {
           remainingClientOrderIds: requests.map((request) => request.cloid),
@@ -11127,7 +11150,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         return await classifyStatuses(statuses, getVenueAnswer(error));
       }
       // The signer could not sign, so nothing was cancelled.
-      const signerFailure = await this.#classifySignerFailure(error);
+      const signerFailure = await this.#classifyCancelSignerFailure(error);
       if (signerFailure) {
         return {
           remainingOrderIds: requests.map((request) => request.o),

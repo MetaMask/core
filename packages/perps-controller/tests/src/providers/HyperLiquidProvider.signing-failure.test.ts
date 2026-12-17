@@ -8,13 +8,19 @@ import {
   getErrorLogData,
   getProviderErrorCause,
 } from '../../../src/utils/errorContext.js';
-import { L1_PAYLOAD } from '../../helpers/agentFixtures.js';
+import {
+  L1_PAYLOAD,
+  MAIN_ADDRESS,
+  OTHER_MAIN_ADDRESS,
+} from '../../helpers/agentFixtures.js';
 import {
   BTC_MARKET_ORDER,
   createAccountSignerProvider,
   setUpAccountSignerSuite,
 } from '../../helpers/hyperLiquidAccountSignerFixture.js';
 import type { AccountSignerFixture } from '../../helpers/hyperLiquidAccountSignerFixture.js';
+import { createFrontendOpenOrder } from '../../helpers/providerMocks.js';
+import { createDeferred } from '../../helpers/serviceMocks.js';
 
 // The SDK ships ES modules only; the provider reaches it through the mocked
 // client service, so the module itself is never loaded.
@@ -91,6 +97,24 @@ const SIGNING_CAUSES: {
     code: PERPS_ERROR_CODES.SIGNING_ACCOUNT_UNSUPPORTED,
   },
 ];
+
+// What Mobile rejects a pending QR signature with when the user cancels the
+// scanner or leaves the QR signing screen.
+const QR_CANCELLATIONS = ['Request cancelled', 'Scan canceled'];
+
+// The position's take profit, resting on the venue.
+const TAKE_PROFIT_ORDER = createFrontendOpenOrder({
+  side: 'A',
+  limitPx: '58000',
+  oid: 456,
+  orderType: 'Take Profit Market',
+  tif: null,
+  isTrigger: true,
+  triggerPx: '58000',
+  triggerCondition: 'Price above 58000',
+  reduceOnly: true,
+  isPositionTpsl: true,
+});
 
 const UNCLASSIFIED_CAUSE = (): Error =>
   new Error('Unexpected signer response 0x00');
@@ -196,6 +220,25 @@ describe('HyperLiquidProvider: wallet signing failures', () => {
       },
     );
 
+    it.each(QR_CANCELLATIONS)(
+      'reports a QR signature cancelled with "%s" as SIGNING_REJECTED',
+      async (message) => {
+        const { accountSignerProvider } = await createFailingSigner(
+          endpoint,
+          'wrapped',
+          () => new Error(message),
+        );
+
+        const result = await run(accountSignerProvider);
+
+        expect(result).toMatchObject({
+          success: false,
+          error: PERPS_ERROR_CODES.SIGNING_REJECTED,
+          errorCode: PERPS_ERROR_CODES.SIGNING_REJECTED,
+        });
+      },
+    );
+
     it('reports an unrecognised cause the SDK wrapped as SIGNING_FAILED', async () => {
       const { accountSignerProvider } = await createFailingSigner(
         endpoint,
@@ -250,6 +293,154 @@ describe('HyperLiquidProvider: wallet signing failures', () => {
         keyringType: 'HD Key Tree',
       });
     });
+  });
+
+  describe('updatePositionTPSL', () => {
+    it.each(SIGNING_CAUSES)(
+      'keeps the protection and reports $cause as $code when clearing it',
+      async ({ build, code }) => {
+        const { accountSignerProvider, exchangeClient, infoClient } =
+          await createFailingSigner('cancel', 'wrapped', build);
+        infoClient.frontendOpenOrders.mockResolvedValue([TAKE_PROFIT_ORDER]);
+
+        const result = await accountSignerProvider.updatePositionTPSL({
+          symbol: 'BTC',
+        });
+
+        expect(result).toStrictEqual({
+          success: false,
+          error: code,
+          errorCode: code,
+          errorDetails: { code, provider: 'hyperliquid' },
+        });
+        expect(exchangeClient.cancel).toHaveBeenCalledTimes(1);
+        expect(exchangeClient.order).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(SIGNING_CAUSES)(
+      'keeps the old protection and reports $cause as $code when replacing it',
+      async ({ build, code }) => {
+        const { accountSignerProvider, exchangeClient, infoClient } =
+          await createFailingSigner('cancel', 'wrapped', build);
+        infoClient.frontendOpenOrders.mockResolvedValue([TAKE_PROFIT_ORDER]);
+
+        const result = await accountSignerProvider.updatePositionTPSL({
+          symbol: 'BTC',
+          takeProfitPrice: '60000',
+        });
+
+        expect(result).toStrictEqual({
+          success: false,
+          error: code,
+          errorCode: code,
+          errorDetails: { code, provider: 'hyperliquid' },
+        });
+        expect(exchangeClient.order).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still reports lost protection when the cancel answer is incomplete', async () => {
+      const { accountSignerProvider, exchangeClient, infoClient } =
+        createAccountSignerProvider({ abstraction: 'unifiedAccount' });
+      await accountSignerProvider.getMarketDataWithPrices();
+      infoClient.frontendOpenOrders.mockResolvedValue([TAKE_PROFIT_ORDER]);
+      exchangeClient.cancel.mockRejectedValue(new Error('socket hang up'));
+
+      const result = await accountSignerProvider.updatePositionTPSL({
+        symbol: 'BTC',
+        takeProfitPrice: '60000',
+      });
+
+      expect(result).toMatchObject({
+        success: false,
+        errorCode: PERPS_ERROR_CODES.TPSL_PROTECTION_LOST,
+      });
+      expect(exchangeClient.order).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * Fail a cancel on a Ledger signature that the device rejects only after
+   * `whilePending` ran.
+   *
+   * @param whilePending - Runs while the signature is pending.
+   * @returns The cancel result.
+   */
+  async function rejectLedgerSignatureAfter(
+    whilePending: (fixture: AccountSignerFixture) => void,
+  ): Promise<Awaited<ReturnType<HyperLiquidProvider['cancelOrder']>>> {
+    const fixture = createAccountSignerProvider({
+      abstraction: 'unifiedAccount',
+    });
+    const { accountSignerProvider, accountSigner, exchangeClient } = fixture;
+    fixture.selectAccount(MAIN_ADDRESS, 'Ledger Hardware');
+    await accountSignerProvider.getMarketDataWithPrices();
+    const signing = createDeferred<void>();
+    const deviceAnswer = createDeferred<void>();
+    exchangeClient.cancel.mockImplementation(async () => {
+      // Only the cancel's own signature waits for the device.
+      accountSigner.signTypedData.mockImplementationOnce(async () => {
+        signing.resolve();
+        await deviceAnswer.promise;
+        throw new Error(
+          'Ledger device: Condition of use not satisfied (denied by the user?) (0x6985)',
+        );
+      });
+      try {
+        await fixture.sdkWallet().signTypedData(L1_PAYLOAD);
+      } catch (error) {
+        throw abstractWalletError(error);
+      }
+      return { status: 'ok' };
+    });
+
+    const cancelling = accountSignerProvider.cancelOrder({
+      orderId: '123',
+      symbol: 'BTC',
+    });
+    await signing.promise;
+    whilePending(fixture);
+    deviceAnswer.resolve();
+    return await cancelling;
+  }
+
+  it.each([
+    { switchTo: 'another software account', address: OTHER_MAIN_ADDRESS },
+    {
+      switchTo: 'a software keyring on the same address',
+      address: MAIN_ADDRESS,
+    },
+  ])(
+    'names the Ledger that was asked to sign after a switch to $switchTo',
+    async ({ address }) => {
+      const result = await rejectLedgerSignatureAfter(({ selectAccount }) =>
+        selectAccount(address, 'HD Key Tree'),
+      );
+
+      expect(result.errorCode).toBe(PERPS_ERROR_CODES.SIGNING_REJECTED);
+      expect(getErrorLogData(getProviderErrorCause(result))).toStrictEqual({
+        keyringType: 'Ledger Hardware',
+      });
+    },
+  );
+
+  it('omits the keyring type when the failing signature has none recorded', async () => {
+    const { accountSignerProvider } = await createFailingSigner(
+      'cancel',
+      'unwrapped',
+      () => new Error('Instance transportMiddleware is not initialized'),
+    );
+
+    const result = await accountSignerProvider.cancelOrder({
+      orderId: '123',
+      symbol: 'BTC',
+    });
+
+    expect(result.errorCode).toBe(
+      PERPS_ERROR_CODES.SIGNING_HARDWARE_NOT_CONNECTED,
+    );
+    expect(getErrorLogData(getProviderErrorCause(result))).toStrictEqual({});
   });
 
   it('logs a cancel signing failure with the keyring type', async () => {

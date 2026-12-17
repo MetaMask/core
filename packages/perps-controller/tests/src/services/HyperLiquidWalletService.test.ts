@@ -48,6 +48,7 @@ import type { Mock } from 'vitest';
 
 import * as hyperLiquidConfigModule from '../../../src/constants/hyperLiquidConfig.js';
 import { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
+import { getErrorLogData } from '../../../src/utils/errorContext.js';
 import {
   createMockInfrastructure,
   createMockEvmAccount,
@@ -531,6 +532,43 @@ describe('HyperLiquidWalletService', () => {
       await expect(walletAdapter.signTypedData(mockTypedData)).rejects.toThrow(
         'Keyring not initialized',
       );
+    });
+
+    it('records on a failed signature the keyring that was asked to sign', async () => {
+      const walletAdapter = service.createWalletAdapter();
+      const walletError = new Error('Request cancelled');
+      (mockMessenger.call as Mock).mockImplementation((action: string) => {
+        if (
+          action === 'AccountTreeController:getAccountsFromSelectedAccountGroup'
+        ) {
+          return [mockEvmAccount];
+        }
+        if (action === 'KeyringController:getState') {
+          return { isUnlocked: true };
+        }
+        if (action === 'KeyringController:signTypedMessage') {
+          return Promise.reject(walletError);
+        }
+        return undefined;
+      });
+
+      await expect(
+        walletAdapter.signTypedData({
+          domain: {
+            name: 'Test',
+            version: '1',
+            chainId: 42161,
+            verifyingContract:
+              '0x0000000000000000000000000000000000000000' as `0x${string}`,
+          },
+          types: { Test: [{ name: 'value', type: 'string' }] },
+          primaryType: 'Test',
+          message: { value: 'test' },
+        }),
+      ).rejects.toBe(walletError);
+      expect(getErrorLogData(walletError)).toStrictEqual({
+        keyringType: 'HD Key Tree',
+      });
     });
   });
 

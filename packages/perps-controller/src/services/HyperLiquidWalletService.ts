@@ -22,6 +22,7 @@ import {
   getSelectedEvmAccountDetailsFromMessenger,
   getSelectedEvmAccountFromMessenger,
 } from '../utils/accountUtils.js';
+import { attachErrorLogData, getErrorLogData } from '../utils/errorContext.js';
 import {
   isAccountSignerReady,
   isMainAccountSignerReady,
@@ -191,6 +192,31 @@ export class HyperLiquidWalletService {
       domain: params.domain,
     });
 
+    // Read now: the selected account can change while the signature is
+    // pending, and a failure must name the keyring that was asked to sign.
+    const keyringType = this.getSelectedKeyringType();
+    try {
+      return await this.#requestMainAccountSignature(mainAddress, params);
+    } catch (error) {
+      if (keyringType && error instanceof Error) {
+        attachErrorLogData(error, { ...getErrorLogData(error), keyringType });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Request a main-account signature: through the injected account signer
+   * when one is set, else through the keyring.
+   *
+   * @param mainAddress - The selected main account.
+   * @param params - The typed data the SDK asked the wallet to sign.
+   * @returns The signature.
+   */
+  async #requestMainAccountSignature(
+    mainAddress: Hex,
+    params: PerpsTypedDataPayload,
+  ): Promise<Hex> {
     const { accountSigner } = this.#deps;
     if (accountSigner) {
       return await this.#callAccountSigner(

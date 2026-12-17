@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import {
   getSigningFailureCode,
+  getSigningKeyringType,
   isSigningFailureCode,
 } from '../../../src/services/signingErrors.js';
+import { attachErrorLogData } from '../../../src/utils/errorContext.js';
 import { normalizeHyperLiquidError } from '../../../src/utils/errorUtils.js';
 
 /**
@@ -101,9 +103,54 @@ describe('getSigningFailureCode', () => {
     expect(getSigningFailureCode(new Error(message))).toBeUndefined();
   });
 
+  it.each(['Request cancelled', 'Scan canceled', 'Scan cancelled'])(
+    'classifies a QR signature cancelled with "%s" inside an SDK signing error as SIGNING_REJECTED',
+    (message) => {
+      expect(
+        getSigningFailureCode(abstractWalletError(new Error(message))),
+      ).toBe(PERPS_ERROR_CODES.SIGNING_REJECTED);
+    },
+  );
+
+  it.each(['Request cancelled', 'Scan canceled'])(
+    'does not classify "%s" outside an SDK signing error',
+    (message) => {
+      expect(getSigningFailureCode(new Error(message))).toBeUndefined();
+    },
+  );
+
+  it('does not read a venue cancellation inside an SDK signing error as a user rejection', () => {
+    expect(
+      getSigningFailureCode(
+        abstractWalletError(
+          new Error('Order was never placed, already canceled, or filled.'),
+        ),
+      ),
+    ).toBe(PERPS_ERROR_CODES.SIGNING_FAILED);
+  });
+
   it('does not classify a value that is not an error', () => {
     expect(getSigningFailureCode('User rejected the request.')).toBeUndefined();
     expect(getSigningFailureCode(undefined)).toBeUndefined();
+  });
+});
+
+describe('getSigningKeyringType', () => {
+  it('reads the keyring recorded on the wallet error below the SDK error', () => {
+    const walletError = attachErrorLogData(new Error('Scan canceled'), {
+      keyringType: 'QR Hardware Wallet Device',
+    });
+
+    expect(getSigningKeyringType(abstractWalletError(walletError))).toBe(
+      'QR Hardware Wallet Device',
+    );
+  });
+
+  it('reads nothing when no error in the chain recorded a keyring', () => {
+    expect(
+      getSigningKeyringType(abstractWalletError(new Error('Scan canceled'))),
+    ).toBeUndefined();
+    expect(getSigningKeyringType('not an error')).toBeUndefined();
   });
 });
 
