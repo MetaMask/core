@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A declined HyperLiquid withdrawal returns `SIGNING_REJECTED`.
   - A scale cancel whose order-ID and client-order-ID batches both failed to be signed returns the signing code. When one batch was signed and sent and the other was not, it still returns `ORDER_STRATEGY_CANCEL_INCOMPLETE`.
   - The error logged for a signing failure now includes the `keyringType` of the account that was asked to sign, read together with the signing address before any agent lookup. It is omitted when that account is not known or the wallet's error cannot take it.
+- Report the HyperLiquid connection as `connecting` while the SDK reconnects a dropped WebSocket (lost network or unanswered keepalive ping), as `connected` once the socket reopens, and as `disconnected` once the SDK stops retrying. Before this, `getConnectionState()` and `subscribeToConnectionState` listeners stayed at `connected` through the outage and after the SDK gave up. After the SDK gives up, `disconnect()` still tears down its dead transport, so the next `initialize()` opens a new socket. ([#12252](https://github.com/MetaMask/core/pull/12252))
+- Discard a HyperLiquid reconnect that finishes after a newer `disconnect()` or reconnect: it no longer sets the connection state, publishes WebSocket clients, closes the newer connection's transport, or schedules a retry that reconnects after an intentional disconnect. A `reconnect()` whose new socket closes while subscriptions are restored now retries instead of reporting `connected`, and the provider no longer resets stream channels when a disconnect starts during that restore. ([#12252](https://github.com/MetaMask/core/pull/12252))
 
 ## [31.0.0]
 
