@@ -1,6 +1,6 @@
 {
   "name": "@metamask/eip-5792-middleware",
-  "version": "5.0.2",
+  "version": "5.0.3",
   "description": "Implements the JSON-RPC methods for sending multiple calls from the user's wallet, and checking their status, as referenced in EIP-5792",
   "keywords": [
     "Ethereum",
@@ -50,7 +50,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/bridge-controller": "^85.0.1",
+    "@metamask/bridge-controller": "^86.0.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/preferences-controller": "^24.0.0",
