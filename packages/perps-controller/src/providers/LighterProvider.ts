@@ -3156,6 +3156,9 @@ export class LighterProvider implements PerpsProvider {
    * the empty state only when the venue confirmed this wallet has no account.
    */
   readonly #emitAccountBindingReset = (account: AccountState | null): void => {
+    // Retire the positions replay before listeners run: one may subscribe
+    // from its callback, before the stream teardown clears the old positions.
+    this.#hasWsPositionsSnapshot = false;
     this.#lastStreamAccount = account;
     for (const subscriber of this.#accountSubscribers) {
       try {

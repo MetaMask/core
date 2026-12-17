@@ -1372,6 +1372,61 @@ describe('LighterProvider stream lifecycle', () => {
       ]);
       await provider.disconnect();
     });
+
+    it("does not replay the old wallet's positions to a listener opened from a wallet reset callback", async () => {
+      const { provider, clientInstance, getUserAddressMock } =
+        buildStreamProvider({ configuredAccountIndex: null });
+      const accountB = { ...ACCOUNT, index: 900, l1Address: '0xbbbb' };
+      const accountsByAddress = new Map([
+        [
+          ACCOUNT.l1Address.toLowerCase(),
+          { code: 200, l1Address: ACCOUNT.l1Address, subAccounts: [ACCOUNT] },
+        ],
+        ['0xbbbb', { code: 200, l1Address: '0xbbbb', subAccounts: [accountB] }],
+      ]);
+      clientInstance.getAccountsByL1Address.mockImplementation(
+        async (address: string) => accountsByAddress.get(address.toLowerCase()),
+      );
+      const nested = vi.fn();
+      // The first account callback is the wallet reset (null); it opens a
+      // positions feed from inside that callback.
+      const onAccount = vi.fn().mockImplementationOnce(() => {
+        provider.subscribeToPositions({ callback: nested });
+      });
+      provider.subscribeToAccount({ callback: onAccount });
+      await settle();
+      latestSocket().open();
+      await settle();
+      receive(latestSocket(), {
+        type: 'subscribed/account_all_positions',
+        channel: 'account_all_positions:28',
+        positions: {
+          '1': {
+            market_id: 1,
+            symbol: 'BTC',
+            initial_margin_fraction: '5.00',
+            open_order_count: 0,
+            sign: 1,
+            position: '0.5',
+            avg_entry_price: '60000',
+            position_value: '30000',
+            unrealized_pnl: '0',
+            realized_pnl: '0',
+            liquidation_price: '1',
+          },
+        },
+      });
+      expect(onAccount).not.toHaveBeenCalled();
+
+      getUserAddressMock.mockReturnValue('0xbbbb');
+      provider.subscribeToPositions({ callback: vi.fn() });
+
+      expect(onAccount).toHaveBeenNthCalledWith(1, null);
+      expect(nested).not.toHaveBeenCalledWith([
+        expect.objectContaining({ symbol: 'BTC' }),
+      ]);
+      await provider.disconnect();
+    });
   });
 
   describe('idle close', () => {
