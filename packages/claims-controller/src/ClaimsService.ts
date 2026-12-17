@@ -4,12 +4,12 @@ import type {
   DataServiceGranularCacheUpdatedEvent,
   DataServiceInvalidateQueriesAction,
 } from '@metamask/base-data-service';
+import type { Hex } from '@metamask/byte-utils';
 import type { CreateServicePolicyOptions } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
 import { array, validate } from '@metamask/superstruct';
 import type { Struct } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import type { ClaimsServiceMethodActions } from './ClaimsService-method-action-types.js';

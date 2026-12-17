@@ -1,6 +1,6 @@
 import type { StateMetadata } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
-import { areUint8ArraysEqual, stringToBytes } from '@metamask/utils';
+import { areUint8ArraysEqual, stringToBytes } from '@metamask/byte-utils';
 import { Mutex } from 'async-mutex';
 
 import { WEBAUTHN_TIMEOUT_MS, CeremonyManager } from './ceremony-manager.js';

@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the error codes `SIGNING_HARDWARE_NOT_CONNECTED`, `SIGNING_REJECTED`, `SIGNING_BLIND_SIGNING_DISABLED`, `SIGNING_ACCOUNT_UNSUPPORTED` and `SIGNING_FAILED` for a wallet that fails to sign a HyperLiquid action ([#12250](https://github.com/MetaMask/core/pull/12250))
   - `PERPS_ERROR_COPY` has an entry for each, telling the user what to do next. Clients that translate error codes should handle them, or keep a catch-all for unknown codes.
 - Add `attachErrorLogData` and `getErrorLogData` to `utils/errorContext`, which carry context such as the keyring type on a provider error to the layer that logs it ([#12250](https://github.com/MetaMask/core/pull/12250))
+- Add optional `LighterSignerBridge.getReplaceableKeyIndices` so a bridge that generates Lighter keys locally can have its new key registered into an occupied slot it owns (an old key, an expired session key). The provider registers it through its nonce ledger and pending registration record, and only while the slot still holds the listed public key. With the hook present and nothing recoverable, the provider registers into a free slot instead of refusing. `getRecoverableKeyIndices` docs now say such a bridge reports only slots its current key was registered in. ([#12205](https://github.com/MetaMask/core/pull/12205))
 
 ### Changed
 
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A declined HyperLiquid withdrawal returns `SIGNING_REJECTED`.
   - A scale cancel whose order-ID and client-order-ID batches both failed to be signed returns the signing code. When one batch was signed and sent and the other was not, it still returns `ORDER_STRATEGY_CANCEL_INCOMPLETE`.
   - The error logged for a signing failure now includes the `keyringType` of the account that was asked to sign, read together with the signing address before any agent lookup. It is omitted when that account is not known or the wallet's error cannot take it.
+- Send Lighter's current positions to a `subscribeToPositions` listener that joins after another account stream (such as fills or account) already received the positions snapshot, including an empty list for an account with no open positions. Before, such a listener on a flat account received nothing and stayed loading. After a wallet switch, the previous wallet's positions are no longer replayed: `subscribeToPositions` checks the selected wallet before replaying, and the switch retires the replay before it notifies existing listeners. ([#12247](https://github.com/MetaMask/core/pull/12247))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]

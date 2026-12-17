@@ -1,5 +1,5 @@
+import { stringToBytes } from '@metamask/byte-utils';
 import type { KeyPair } from '@metamask/toprf-secure-backup';
-import { stringToBytes } from '@metamask/utils';
 import { gcm } from '@noble/ciphers/aes.js';
 import { bytesToNumberBE, managedNonce } from '@noble/ciphers/utils.js';
 import { secp256k1 } from '@noble/curves/secp256k1';
