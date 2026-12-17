@@ -34,7 +34,7 @@ describe('BackupAndSyncUtils - Controller', () => {
         accountGroupsMetadata: {},
         accountWalletsMetadata: {},
       },
-      init: vi.fn(),
+      ensureReady: vi.fn(),
     } as unknown as AccountTreeController;
 
     mockContext = {
@@ -322,8 +322,8 @@ describe('BackupAndSyncUtils - Controller', () => {
       } as unknown as StateSnapshot;
     });
 
-    it('restores all snapshot properties to state', () => {
-      restoreStateFromSnapshot(mockContext, mockSnapshot);
+    it('restores all snapshot properties to state', async () => {
+      await restoreStateFromSnapshot(mockContext, mockSnapshot);
 
       expect(mockController.state.accountGroupsMetadata).toStrictEqual(
         mockSnapshot.accountGroupsMetadata,
@@ -339,8 +339,8 @@ describe('BackupAndSyncUtils - Controller', () => {
       );
     });
 
-    it('calls controllerStateUpdateFn with update function', () => {
-      restoreStateFromSnapshot(mockContext, mockSnapshot);
+    it('calls controllerStateUpdateFn with update function', async () => {
+      await restoreStateFromSnapshot(mockContext, mockSnapshot);
 
       expect(mockControllerStateUpdateFn).toHaveBeenCalledTimes(1);
       expect(mockControllerStateUpdateFn).toHaveBeenCalledWith(
@@ -348,13 +348,13 @@ describe('BackupAndSyncUtils - Controller', () => {
       );
     });
 
-    it('calls controller.init() after state restoration', () => {
-      restoreStateFromSnapshot(mockContext, mockSnapshot);
+    it('calls controller.ensureReady() after state restoration', async () => {
+      await restoreStateFromSnapshot(mockContext, mockSnapshot);
 
-      expect(mockController.init).toHaveBeenCalledTimes(1);
+      expect(mockController.ensureReady).toHaveBeenCalledTimes(1);
     });
 
-    it('calls init after state update', () => {
+    it('calls ensureReady after state update', async () => {
       const callOrder: string[] = [];
 
       mockControllerStateUpdateFn.mockImplementation((updateFn) => {
@@ -362,13 +362,13 @@ describe('BackupAndSyncUtils - Controller', () => {
         updateFn(mockController.state);
       });
 
-      (mockController.init as Mock).mockImplementation(() => {
-        callOrder.push('init');
+      (mockController.ensureReady as Mock).mockImplementation(() => {
+        callOrder.push('ensureReady');
       });
 
-      restoreStateFromSnapshot(mockContext, mockSnapshot);
+      await restoreStateFromSnapshot(mockContext, mockSnapshot);
 
-      expect(callOrder).toStrictEqual(['updateFn', 'init']);
+      expect(callOrder).toStrictEqual(['updateFn', 'ensureReady']);
     });
   });
 });
