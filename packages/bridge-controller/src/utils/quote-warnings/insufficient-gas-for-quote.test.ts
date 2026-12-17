@@ -92,6 +92,68 @@ describe('hasSufficientGasForQuote', () => {
     },
   );
 
+  it.each([
+    { gasIncluded: true },
+    { gasIncluded7702: true },
+    { gasSponsored: true },
+  ])(
+    'returns false if the quote is gasless and additionalFeeData exceeds balance %s',
+    (gaslessProperties) => {
+      const result = hasSufficientGasForQuote({
+        balances,
+        quote: {
+          ...quote,
+          ...gaslessProperties,
+        },
+        additionalFeeData: [
+          {
+            asset: {
+              assetId: 'eip155:1/slip44:60' as const,
+              symbol: 'ETH',
+              name: 'Ethereum',
+              decimals: 18,
+            },
+            amount: '3100000000000000000',
+            normalizedAmount: '3.1',
+          },
+        ],
+      });
+
+      expect(result).toBe(false);
+    },
+  );
+
+  it.each([
+    { gasIncluded: true },
+    { gasIncluded7702: true },
+    { gasSponsored: true },
+  ])(
+    'returns true if the quote is gasless and additionalFeeData is covered by balance %s',
+    (gaslessProperties) => {
+      const result = hasSufficientGasForQuote({
+        balances,
+        quote: {
+          ...quote,
+          ...gaslessProperties,
+        },
+        additionalFeeData: [
+          {
+            asset: {
+              assetId: 'eip155:1/slip44:60' as const,
+              symbol: 'ETH',
+              name: 'Ethereum',
+              decimals: 18,
+            },
+            amount: '100000000000000000',
+            normalizedAmount: '0.1',
+          },
+        ],
+      });
+
+      expect(result).toBe(true);
+    },
+  );
+
   it('returns true if the balance is equal to the network fee', () => {
     const result = hasSufficientGasForQuote({
       balances,

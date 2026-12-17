@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Update `hasSufficientGasForQuote` quote validator ([#12244](https://github.com/MetaMask/core/pull/12244))
   - Replace `minimumBalance?: AmountsAndAsset` with `additionalFeeData?: AmountsAndAsset[]` for extra amounts not included in the quote (delegation fees, client-calculated reserve amount)
   - When src token is not native, the check now includes `quote.feeData.reserve`. If clients pass the reserve again in `additionalFeeData` it is double-counted
+  - Gasless quotes (`gasIncluded`, `gasSponsored`, `gasIncluded7702`) still validate `additionalFeeData`
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
 
 ## [85.0.1]

@@ -15,7 +15,7 @@ import { balanceGte } from './utils.js';
  * @param options.quote - The quote to validate
  * @param options.additionalFeeData - Additional fee data to include in the balance check. For example, delegation fees, client-calculated reserve amounts, etc
  * @param options.ignoreGasLessFlags - If true, perform balance check regardless of the gasless flags (i.e for metrics)
- * @returns true if the balance is greater than or equal to the total fees OR if the quote has no network fee, false otherwise
+ * @returns true if the balance is greater than or equal to the total fees, false otherwise. Gasless quotes skip network/relayer/src/reserve but still include `additionalFeeData`
  */
 export const hasSufficientGasForQuote = ({
   balances,
@@ -33,19 +33,9 @@ export const hasSufficientGasForQuote = ({
 }): boolean => {
   const { feeData, src, gasIncluded, gasIncluded7702, gasSponsored } = quote;
 
-  // If quote is gasless, only check additional fees
   // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const isGasless = Boolean(gasIncluded || gasSponsored || gasIncluded7702);
-  if (isGasless && !ignoreGasLessFlags) {
-    // Return early if quote is gasless and has no additional fees
-    if (!additionalFeeData?.length) {
-      return true;
-    }
-    const totalFees = sumAmountsByAssetId(additionalFeeData);
-
-    // Compare total fees to the balance of the wallet
-    return balanceGte(balances, totalFees);
-  }
+  const skipQuoteFees = isGasless && !ignoreGasLessFlags;
 
   // If a minimum post-swap balance is required, include it in the validation
   const reserve = isNativeAddress(src?.asset?.assetId)
@@ -55,10 +45,10 @@ export const hasSufficientGasForQuote = ({
   const srcAmount = isNativeAddress(src?.asset?.assetId) ? [src] : undefined;
 
   const totalFees = sumAmountsByAssetId(
-    feeData?.network,
-    feeData?.relayer,
-    srcAmount,
-    reserve,
+    skipQuoteFees ? undefined : feeData?.network,
+    skipQuoteFees ? undefined : feeData?.relayer,
+    skipQuoteFees ? undefined : srcAmount,
+    skipQuoteFees ? undefined : reserve,
     additionalFeeData,
   );
 
