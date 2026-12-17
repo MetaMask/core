@@ -86,7 +86,7 @@ export function isDappTransactionMethod(method: string): boolean {
  * A `4001` rejection is always reported as a confirmation-phase user
  * rejection, so cancelled attempts stay countable and can be filtered out by
  * `error_code`. A Snap that reaches a failure can tag the request with
- * `data.failure_phase` and `data.error_code`; those tags win over inference.
+ * `data.failurePhase` and `data.errorCode`; those tags win over inference.
  * Routing failures thrown before a Snap is reached are reported as
  * `validation`. Anything else is attributed to the Snap RPC call.
  *
@@ -99,7 +99,7 @@ export function classifyDappTransactionError(
 ): DappTransactionErrorClassification {
   const { code, data } = (error ?? {}) as {
     code?: unknown;
-    data?: { failure_phase?: unknown; error_code?: unknown };
+    data?: { failurePhase?: unknown; errorCode?: unknown };
   };
 
   if (code === errorCodes.provider.userRejectedRequest) {
@@ -109,7 +109,7 @@ export function classifyDappTransactionError(
     };
   }
 
-  const taggedPhase = data?.failure_phase;
+  const taggedPhase = data?.failurePhase;
   let failurePhase: DappTransactionFailurePhase;
   if (isFailurePhase(taggedPhase)) {
     failurePhase = taggedPhase;
@@ -119,7 +119,7 @@ export function classifyDappTransactionError(
     failurePhase = DappTransactionFailurePhase.SnapRpc;
   }
 
-  const taggedErrorCode = data?.error_code;
+  const taggedErrorCode = data?.errorCode;
   let errorCode: string;
   if (typeof taggedErrorCode === 'string') {
     errorCode = taggedErrorCode;

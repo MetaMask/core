@@ -630,7 +630,7 @@ describe('wallet_invokeMethod', () => {
           createMockedHandler();
         handleNonEvmRequestForOrigin.mockRejectedValue({
           code: -32000,
-          data: { failure_phase: 'broadcast', error_code: 'sequence_conflict' },
+          data: { failurePhase: 'broadcast', errorCode: 'sequence_conflict' },
         });
 
         await handler(createTransactionMethodRequest());
@@ -705,8 +705,8 @@ describe('wallet_invokeMethod', () => {
           error: {
             code: -32000,
             data: {
-              failure_phase: 'broadcast',
-              error_code: 'sequence_conflict',
+              failurePhase: 'broadcast',
+              errorCode: 'sequence_conflict',
             },
           },
         };
