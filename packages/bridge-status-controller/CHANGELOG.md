@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
-- Bump `@metamask/transaction-pay-controller` from `^35.1.1` to `^35.1.5` ([#12215](https://github.com/MetaMask/core/pull/12215), [#12229](https://github.com/MetaMask/core/pull/12229), [#12253](https://github.com/MetaMask/core/pull/12253), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-pay-controller` from `^35.1.1` to `^35.2.0` ([#12215](https://github.com/MetaMask/core/pull/12215), [#12229](https://github.com/MetaMask/core/pull/12229), [#12253](https://github.com/MetaMask/core/pull/12253), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12224](https://github.com/MetaMask/core/pull/12224))
 - Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/assets-controller` from `^22.0.2` to `^22.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))

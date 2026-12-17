@@ -72,7 +72,7 @@
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/transaction-controller": "^75.0.0",
-    "@metamask/transaction-pay-controller": "^35.1.5",
+    "@metamask/transaction-pay-controller": "^35.2.0",
     "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",

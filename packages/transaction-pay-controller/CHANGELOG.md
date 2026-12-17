@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [35.1.5]
+## [35.2.0]
 
 ### Changed
 
@@ -2193,8 +2193,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.5...HEAD
-[35.1.5]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...@metamask/transaction-pay-controller@35.1.5
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.2.0...HEAD
+[35.2.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...@metamask/transaction-pay-controller@35.2.0
 [35.1.4]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.3...@metamask/transaction-pay-controller@35.1.4
 [35.1.3]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.2...@metamask/transaction-pay-controller@35.1.3
 [35.1.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.1...@metamask/transaction-pay-controller@35.1.2
