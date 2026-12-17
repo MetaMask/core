@@ -2502,6 +2502,9 @@ export class LighterProvider implements PerpsProvider {
   /** Merged live position state from account_all_positions (keyed marketId). */
   readonly #wsPositions: Map<number, Position> = new Map();
 
+  /** Set once this account session received a positions frame, even an empty one. */
+  #hasWsPositionsSnapshot = false;
+
   /** Null until this session has received a valid initial orders snapshot. */
   #wsOrders: Map<string, Order> | null = null;
 
@@ -3153,6 +3156,9 @@ export class LighterProvider implements PerpsProvider {
    * the empty state only when the venue confirmed this wallet has no account.
    */
   readonly #emitAccountBindingReset = (account: AccountState | null): void => {
+    // Retire the positions replay before listeners run: one may subscribe
+    // from its callback, before the stream teardown clears the old positions.
+    this.#hasWsPositionsSnapshot = false;
     this.#lastStreamAccount = account;
     for (const subscriber of this.#accountSubscribers) {
       try {
@@ -21742,12 +21748,17 @@ export class LighterProvider implements PerpsProvider {
     if (this.#isDisconnected) {
       return NOOP_UNSUBSCRIBE;
     }
+    // Observe a wallet switch first: the cached positions may be the
+    // previous wallet's, and replaying them would read as this wallet's.
+    this.#ensureSessionBinding();
     this.#positionSubscribers.add(params);
     if (this.#lastStreamAccount === EMPTY_ACCOUNT_STATE) {
       // A venue-confirmed empty account settled earlier listeners; a
       // listener that joins during the discovery window gets the same base.
       params.callback([]);
-    } else if (this.#wsPositions.size > 0) {
+    } else if (this.#hasWsPositionsSnapshot) {
+      // The venue sends one snapshot per channel; a listener that joins after
+      // it (another stream opened the channel) gets the merged state, even [].
       params.callback(this.#streamPositions());
     }
     this.#ensureAccountChannels({ existingKeysOnly: true });
@@ -22346,6 +22357,7 @@ export class LighterProvider implements PerpsProvider {
     this.#accountChannelSetup = null;
     this.#accountChannelsAwaiting = null;
     this.#wsPositions.clear();
+    this.#hasWsPositionsSnapshot = false;
     this.#wsOrders = null;
     this.#ordersSnapshotRepair = null;
     this.#wsFills = null;
@@ -22734,6 +22746,7 @@ export class LighterProvider implements PerpsProvider {
       for (const [marketId, position] of nextPositions) {
         this.#wsPositions.set(marketId, position);
       }
+      this.#hasWsPositionsSnapshot = true;
       this.#emitPositions();
       return;
     }
