@@ -19944,12 +19944,10 @@ export class LighterProvider implements PerpsProvider {
       row.allocatedMargin === undefined
         ? null
         : parseStrictDecimal(row.allocatedMargin);
-    if (
-      amount > 0 &&
-      (available === null ||
-        available < 0 ||
-        new BigNumber(amount).gt(account.availableBalance))
-    ) {
+    if (amount > 0 && (available === null || available < 0)) {
+      throw new Error('Lighter margin addition exceeds available collateral');
+    }
+    if (amount > 0 && new BigNumber(amount).gt(account.availableBalance)) {
       throw new Error(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE);
     }
     if (
