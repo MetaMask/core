@@ -50,7 +50,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/bridge-controller": "^85.0.1",
+    "@metamask/bridge-controller": "^86.0.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/preferences-controller": "^24.0.0",

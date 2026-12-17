@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore(deps)!: bump @ethereumjs/common and @ethereumjs/tx to 10.1.3 (breaking) ([#11958](https://github.com/MetaMask/core/pull/11958))
-
 ### Changed
 
 - Import the moved helpers from `@metamask/type-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
