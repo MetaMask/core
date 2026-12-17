@@ -3113,6 +3113,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@endo/immutable-arraybuffer@npm:^2.0.1":
+  version: 2.0.1
+  resolution: "@endo/immutable-arraybuffer@npm:2.0.1"
+  checksum: 10/2cc67b3d7acf1546d852b974f664fcb0ebcad22b67e68cc3e78bd36c91090dcbab5cc9761705e435eabb8226c36f9633e8f68ef7cd82093519737fcf497d01af
+  languageName: node
+  linkType: hard
+
 "@esbuild/aix-ppc64@npm:0.28.2":
   version: 0.28.2
   resolution: "@esbuild/aix-ppc64@npm:0.28.2"
@@ -5019,7 +5026,7 @@ __metadata:
     "@metamask/multichain-account-service": "npm:^15.0.0"
     "@metamask/profile-sync-controller": "npm:^36.3.1"
     "@metamask/providers": "npm:^22.1.1"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -5144,6 +5151,19 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@metamask/analytics-controller@npm:^1.2.1":
+  version: 1.2.1
+  resolution: "@metamask/analytics-controller@npm:1.2.1"
+  dependencies:
+    "@metamask/base-controller": "npm:^9.1.0"
+    "@metamask/messenger": "npm:^1.2.0"
+    "@metamask/utils": "npm:^11.11.0"
+    lodash: "npm:^4.17.21"
+    uuid: "npm:^8.3.2"
+  checksum: 10/378bdfe9663c532587fc397f0e80368d02a51b443b0af89ef7c0b78dd158ad59531415a2ad26673bfde1d302954655561e00fa16d41e3099f67fd3a5bdec3d04
+  languageName: node
+  linkType: hard
+
 "@metamask/analytics-controller@npm:^4.4.0, @metamask/analytics-controller@workspace:packages/analytics-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/analytics-controller@workspace:packages/analytics-controller"
@@ -5230,7 +5250,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/approval-controller@npm:^10.1.0, @metamask/approval-controller@workspace:packages/approval-controller":
+"@metamask/approval-controller@npm:^10.0.0, @metamask/approval-controller@npm:^10.1.0, @metamask/approval-controller@workspace:packages/approval-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/approval-controller@workspace:packages/approval-controller"
   dependencies:
@@ -5298,7 +5318,7 @@ __metadata:
     "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/preferences-controller": "npm:^24.0.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -5356,7 +5376,7 @@ __metadata:
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/transaction-controller": "npm:^75.0.0"
@@ -5555,7 +5575,7 @@ __metadata:
     "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/profile-sync-controller": "npm:^36.3.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -5598,7 +5618,7 @@ __metadata:
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/profile-sync-controller": "npm:^36.3.1"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/transaction-pay-controller": "npm:^35.2.0"
@@ -6653,7 +6673,7 @@ __metadata:
     "@metamask/delegation-deployments": "npm:^2.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/transaction-controller": "npm:^75.0.0"
@@ -6722,7 +6742,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/json-rpc-engine@npm:^11.1.0, @metamask/json-rpc-engine@workspace:packages/json-rpc-engine":
+"@metamask/json-rpc-engine@npm:^11.0.0, @metamask/json-rpc-engine@npm:^11.1.0, @metamask/json-rpc-engine@workspace:packages/json-rpc-engine":
   version: 0.0.0-use.local
   resolution: "@metamask/json-rpc-engine@workspace:packages/json-rpc-engine"
   dependencies:
@@ -6758,7 +6778,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/json-rpc-middleware-stream@workspace:packages/json-rpc-middleware-stream":
+"@metamask/json-rpc-middleware-stream@npm:^9.0.0, @metamask/json-rpc-middleware-stream@workspace:packages/json-rpc-middleware-stream":
   version: 0.0.0-use.local
   resolution: "@metamask/json-rpc-middleware-stream@workspace:packages/json-rpc-middleware-stream"
   dependencies:
@@ -7442,7 +7462,7 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/snap-account-service": "npm:^4.1.0"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -7486,7 +7506,7 @@ __metadata:
     "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/safe-event-emitter": "npm:^3.1.3"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@open-rpc/meta-schema": "npm:^1.14.9"
@@ -7547,7 +7567,7 @@ __metadata:
     "@metamask/keyring-snap-client": "npm:^10.0.1"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -8141,7 +8161,7 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/profile-sync-controller": "npm:^36.3.1"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -8539,7 +8559,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/slip44@npm:^4.4.0, @metamask/slip44@npm:^4.6.0":
+"@metamask/slip44@npm:^4.4.0, @metamask/slip44@npm:^4.5.0, @metamask/slip44@npm:^4.6.0":
   version: 4.6.0
   resolution: "@metamask/slip44@npm:4.6.0"
   checksum: 10/f75f282b4f8eac66ddb4809a54e65df877a38e5b8a7964a0465e502710a4556a46547a633b0c69b863bd07197d9ef72a4ed71b2e07d39e577e52275ca0bdc710
@@ -8597,7 +8617,7 @@ __metadata:
     "@metamask/keyring-snap-sdk": "npm:^10.0.1"
     "@metamask/keyring-utils": "npm:^6.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/snaps-controllers": "npm:^19.0.1"
+    "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -8655,6 +8675,49 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@metamask/snaps-controllers@npm:^24.0.2":
+  version: 24.0.2
+  resolution: "@metamask/snaps-controllers@npm:24.0.2"
+  dependencies:
+    "@metamask/analytics-controller": "npm:^1.2.1"
+    "@metamask/approval-controller": "npm:^10.0.0"
+    "@metamask/base-controller": "npm:^10.1.0"
+    "@metamask/json-rpc-engine": "npm:^11.0.0"
+    "@metamask/json-rpc-middleware-stream": "npm:^9.0.0"
+    "@metamask/messenger": "npm:^3.0.0"
+    "@metamask/object-multiplex": "npm:^2.1.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
+    "@metamask/post-message-stream": "npm:^10.0.0"
+    "@metamask/rpc-errors": "npm:^7.0.3"
+    "@metamask/snaps-registry": "npm:^4.0.0"
+    "@metamask/snaps-rpc-methods": "npm:^20.0.0"
+    "@metamask/snaps-sdk": "npm:^13.1.0"
+    "@metamask/snaps-utils": "npm:^12.6.6"
+    "@metamask/storage-service": "npm:^2.0.0"
+    "@metamask/superstruct": "npm:^3.4.1"
+    "@metamask/utils": "npm:^12.1.0"
+    "@xstate/fsm": "npm:^2.0.0"
+    async-mutex: "npm:^0.5.0"
+    concat-stream: "npm:^2.0.0"
+    cron-parser: "npm:^4.5.0"
+    fast-deep-equal: "npm:^3.1.3"
+    get-npm-tarball-url: "npm:^2.0.3"
+    immer: "npm:^9.0.21"
+    luxon: "npm:^3.5.0"
+    nanoid: "npm:^3.3.18"
+    readable-stream: "npm:^3.6.2"
+    readable-web-to-node-stream: "npm:^3.0.2"
+    semver: "npm:^7.5.4"
+    tar-stream: "npm:^3.1.7"
+  peerDependencies:
+    "@metamask/snaps-execution-environments": ^11.3.4
+  peerDependenciesMeta:
+    "@metamask/snaps-execution-environments":
+      optional: true
+  checksum: 10/b405351b0c012191d7e82ee4bcfcafd798fedcab9691d3165ad5d26f7cab3e86955fc0c74ec6a30f1b07588cddf2a4a412ac0c782db828f06354eb40dd8928eb
+  languageName: node
+  linkType: hard
+
 "@metamask/snaps-registry@npm:^4.0.0":
   version: 4.0.0
   resolution: "@metamask/snaps-registry@npm:4.0.0"
@@ -8684,6 +8747,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@metamask/snaps-rpc-methods@npm:^20.0.0":
+  version: 20.0.1
+  resolution: "@metamask/snaps-rpc-methods@npm:20.0.1"
+  dependencies:
+    "@metamask/key-tree": "npm:^11.0.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
+    "@metamask/rpc-errors": "npm:^7.0.3"
+    "@metamask/snaps-sdk": "npm:^13.1.0"
+    "@metamask/snaps-utils": "npm:^12.6.6"
+    "@metamask/superstruct": "npm:^3.4.1"
+    "@metamask/utils": "npm:^12.1.0"
+    "@noble/hashes": "npm:^1.7.1"
+    async-mutex: "npm:^0.5.0"
+  checksum: 10/7dc406cc2b9e5d700ea7929948a82202e5ef2fa95d59135828b853eb1f1d1f77f15ba3f79a3e3d40142d823bb2f1f2dd64eda25b0a3bd37ba70d70dc43030ac4
+  languageName: node
+  linkType: hard
+
 "@metamask/snaps-sdk@npm:^11.0.0, @metamask/snaps-sdk@npm:^11.1.0, @metamask/snaps-sdk@npm:^11.1.1, @metamask/snaps-sdk@npm:^11.2.0":
   version: 11.2.0
   resolution: "@metamask/snaps-sdk@npm:11.2.0"
@@ -8696,6 +8776,21 @@ __metadata:
     "@metamask/utils": "npm:^11.11.0"
     luxon: "npm:^3.5.0"
   checksum: 10/ce5bb2c6427283b14121996e4d32c4aa95a6a9372419bb0d77998f697f61c76c45aa165d5f949d40797a9dbfe65d8d5c9bb9deaad2a2d5c7ad33d5e6329f7473
+  languageName: node
+  linkType: hard
+
+"@metamask/snaps-sdk@npm:^13.1.0":
+  version: 13.1.0
+  resolution: "@metamask/snaps-sdk@npm:13.1.0"
+  dependencies:
+    "@metamask/key-tree": "npm:^11.0.0"
+    "@metamask/messenger": "npm:^3.0.0"
+    "@metamask/providers": "npm:^22.1.1"
+    "@metamask/rpc-errors": "npm:^7.0.3"
+    "@metamask/superstruct": "npm:^3.4.1"
+    "@metamask/utils": "npm:^12.0.2"
+    luxon: "npm:^3.5.0"
+  checksum: 10/0e3a66b4d226592b0aa94d8431503871ff07ce65e1b24e790d512de88cb33beed79225b23035104e4a662b35705cd2410d901229f2ace6a997cf936d590d8d1e
   languageName: node
   linkType: hard
 
@@ -8727,6 +8822,39 @@ __metadata:
     ses: "npm:^1.15.0"
     validate-npm-package-name: "npm:^5.0.0"
   checksum: 10/fda8caefa414d9755a2305b345b5bbbf30ee614215a49070449f314d5d906c645457cf0d7f4881a82f69d398aff5ad2fe9c648bbb2a5003c29c2d01e2f42f199
+  languageName: node
+  linkType: hard
+
+"@metamask/snaps-utils@npm:^12.6.6":
+  version: 12.6.6
+  resolution: "@metamask/snaps-utils@npm:12.6.6"
+  dependencies:
+    "@babel/core": "npm:^7.23.2"
+    "@babel/types": "npm:^7.23.0"
+    "@metamask/cryptography": "npm:^1.1.2"
+    "@metamask/key-tree": "npm:^11.0.0"
+    "@metamask/messenger": "npm:^3.0.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
+    "@metamask/rpc-errors": "npm:^7.0.3"
+    "@metamask/slip44": "npm:^4.5.0"
+    "@metamask/snaps-registry": "npm:^4.0.0"
+    "@metamask/snaps-sdk": "npm:^13.1.0"
+    "@metamask/superstruct": "npm:^3.4.1"
+    "@metamask/utils": "npm:^12.1.0"
+    "@scure/base": "npm:^1.1.1"
+    chalk: "npm:^4.1.2"
+    cron-parser: "npm:^4.5.0"
+    entities: "npm:^4.5.0"
+    fast-deep-equal: "npm:^3.1.3"
+    fast-json-stable-stringify: "npm:^2.1.0"
+    fast-xml-parser: "npm:^5.12.1"
+    luxon: "npm:^3.5.0"
+    marked: "npm:^12.0.1"
+    rfdc: "npm:^1.3.0"
+    semver: "npm:^7.5.4"
+    ses: "npm:^2.3.0"
+    validate-npm-package-name: "npm:^5.0.0"
+  checksum: 10/3ceaa9b882842d59f31dfe38cacfc28c76047ca5f34e089b45aaab283dca32fe38df1b37d647844559e2c0165b401daffe4bc8a10bba52c4965fe4af125fe3e8
   languageName: node
   linkType: hard
 
@@ -8803,7 +8931,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/storage-service@npm:^2.1.0, @metamask/storage-service@workspace:packages/storage-service":
+"@metamask/storage-service@npm:^2.0.0, @metamask/storage-service@npm:^2.1.0, @metamask/storage-service@workspace:packages/storage-service":
   version: 0.0.0-use.local
   resolution: "@metamask/storage-service@workspace:packages/storage-service"
   dependencies:
@@ -9057,7 +9185,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/utils@npm:^12.1.0, @metamask/utils@workspace:packages/utils":
+"@metamask/utils@npm:^12.0.2, @metamask/utils@npm:^12.1.0, @metamask/utils@workspace:packages/utils":
   version: 0.0.0-use.local
   resolution: "@metamask/utils@workspace:packages/utils"
   dependencies:
@@ -17294,7 +17422,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fast-xml-parser@npm:^5.5.6":
+"fast-xml-parser@npm:^5.12.1, fast-xml-parser@npm:^5.5.6":
   version: 5.12.1
   resolution: "fast-xml-parser@npm:5.12.1"
   dependencies:
@@ -21414,7 +21542,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"nanoid@npm:^3.3.10, nanoid@npm:^3.3.20, nanoid@npm:^3.3.8":
+"nanoid@npm:^3.3.10, nanoid@npm:^3.3.18, nanoid@npm:^3.3.20, nanoid@npm:^3.3.8":
   version: 3.3.20
   resolution: "nanoid@npm:3.3.20"
   bin:
@@ -25053,6 +25181,17 @@ __metadata:
     "@endo/env-options": "npm:^1.1.11"
     "@endo/immutable-arraybuffer": "npm:^1.1.2"
   checksum: 10/494894d35de847103ca0e4357632d80436c0e3dbc0e0bf98448a962d2257cb9045db9c6e7737b4003846a690318fcf5c06ef5a9a51c8b47cd4ffeaf2fa330155
+  languageName: node
+  linkType: hard
+
+"ses@npm:^2.3.0":
+  version: 2.4.1
+  resolution: "ses@npm:2.4.1"
+  dependencies:
+    "@endo/cache-map": "npm:^1.1.0"
+    "@endo/env-options": "npm:^1.1.11"
+    "@endo/immutable-arraybuffer": "npm:^2.0.1"
+  checksum: 10/c91fa21c42178cb60d4df58ef3441cbf20e8cce711def87cd9631cad70f0f9314ce28214fb8b78a403e62ef22827b0ca2b8c3ebb7dff736f18e6699400909eda
   languageName: node
   linkType: hard
 
