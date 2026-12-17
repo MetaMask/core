@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [41.0.0]
+
 ### Changed
 
 - **BREAKING:** Replace `AccountsController.updateAccounts()` and its messenger action with `ensureReady()` and `refresh()` and their corresponding actions ([#12173](https://github.com/MetaMask/core/pull/12173))
@@ -986,7 +988,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1637](https://github.com/MetaMask/core/pull/1637))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.0...HEAD
+[41.0.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.2...@metamask/accounts-controller@41.0.0
 [40.2.2]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.1...@metamask/accounts-controller@40.2.2
 [40.2.1]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.0...@metamask/accounts-controller@40.2.1
 [40.2.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.1.0...@metamask/accounts-controller@40.2.0

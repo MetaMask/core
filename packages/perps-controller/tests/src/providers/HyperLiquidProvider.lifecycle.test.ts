@@ -539,6 +539,53 @@ describe('HyperLiquidProvider', () => {
       expect(mockClientService.initialize).toHaveBeenCalled();
     });
 
+    describe('subscription restore after a reconnect', () => {
+      const initializeAndGetRestore = async (): Promise<
+        () => Promise<void>
+      > => {
+        await provider.initialize();
+        const restore = mockClientService.setOnReconnectCallback.mock
+          .lastCall?.[0] as (() => Promise<void>) | undefined;
+        expect(restore).toBeTypeOf('function');
+        return restore as () => Promise<void>;
+      };
+
+      it('resets the stream channels once subscriptions are restored', async () => {
+        const restore = await initializeAndGetRestore();
+        Object.assign(mockSubscriptionService, {
+          restoreSubscriptions: vi.fn().mockResolvedValue(undefined),
+        });
+
+        await restore();
+
+        expect(
+          mockPlatformDependencies.streamManager.clearAllChannels,
+        ).toHaveBeenCalledOnce();
+      });
+
+      it('leaves the stream channels alone when a disconnect starts during the restore', async () => {
+        const restore = await initializeAndGetRestore();
+        let finishRestore: () => void = () => undefined;
+        Object.assign(mockSubscriptionService, {
+          restoreSubscriptions: vi.fn(
+            () =>
+              new Promise<void>((resolve) => {
+                finishRestore = resolve;
+              }),
+          ),
+        });
+
+        const restoring = restore();
+        await provider.disconnect();
+        finishRestore();
+        await restoring;
+
+        expect(
+          mockPlatformDependencies.streamManager.clearAllChannels,
+        ).not.toHaveBeenCalled();
+      });
+    });
+
     it('handles initialization errors', async () => {
       mockClientService.initialize.mockImplementationOnce(() => {
         throw new Error('Init failed');

@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.2]
+
 ### Changed
 
-- Bump `@metamask/chain-agnostic-permission` from `^3.0.1` to `^3.1.0` ([#12050](https://github.com/MetaMask/core/pull/12050))
+- Bump `@metamask/chain-agnostic-permission` from `^3.0.1` to `^4.0.0` ([#12050](https://github.com/MetaMask/core/pull/12050), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Import the moved helpers from `@metamask/type-utils` instead of `@metamask/utils` ([#12239](https://github.com/MetaMask/core/pull/12239))
@@ -113,7 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.1.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.1.2...HEAD
+[3.1.2]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.1.1...@metamask/eip1193-permission-middleware@3.1.2
 [3.1.1]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.1.0...@metamask/eip1193-permission-middleware@3.1.1
 [3.1.0]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.0.0...@metamask/eip1193-permission-middleware@3.1.0
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@2.0.1...@metamask/eip1193-permission-middleware@3.0.0

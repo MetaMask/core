@@ -412,6 +412,91 @@ describe('HyperLiquidProvider with accountSigner: strategy cancels', () => {
         },
       );
 
+      describe('when a ladder kept rungs by order ID and by client order ID', () => {
+        /**
+         * The SDK error for a wallet the user declined to sign with.
+         *
+         * @returns The error.
+         */
+        const declinedSignature = (): Error =>
+          Object.assign(
+            new Error('Failed to sign the typed data using the wallet', {
+              cause: Object.assign(new Error('Request rejected'), {
+                code: 4001,
+              }),
+            }),
+            { name: 'AbstractWalletError' },
+          );
+
+        /**
+         * Place a ladder with one resting rung and one waiting for fill, whose
+         * cleanup cancels neither, so it stays registered by both IDs.
+         *
+         * @returns The provider endpoints and the ladder handle.
+         */
+        async function placeMixedLadder(): Promise<{
+          provider: HyperLiquidProvider;
+          cancel: Mock;
+          cancelByCloid: Mock;
+          orderId: string;
+        }> {
+          const { provider, order, cancel, cancelByCloid } =
+            createStrategyProvider('locked');
+          order.mockResolvedValueOnce(
+            withStatuses({ resting: { oid: 11 } }, 'waitingForFill'),
+          );
+          cancel.mockResolvedValue(withStatuses({ error: 'Busy' }));
+          cancelByCloid.mockResolvedValue(withStatuses({ error: 'Busy' }));
+          const placed = await provider.placeOrder(SCALE_ORDER);
+          cancel.mockReset();
+          cancelByCloid.mockReset();
+          return {
+            provider,
+            cancel,
+            cancelByCloid,
+            orderId: orderIdOf(placed),
+          };
+        }
+
+        it('reports the group incomplete when one batch is cancelled and the other declined', async () => {
+          const { provider, cancel, cancelByCloid, orderId } =
+            await placeMixedLadder();
+          cancel.mockResolvedValueOnce(withStatuses('success'));
+          cancelByCloid.mockRejectedValueOnce(declinedSignature());
+
+          const result = await provider.cancelOrder({
+            orderId,
+            symbol: 'ETH',
+            orderType: 'scale',
+          });
+
+          expect(cancel).toHaveBeenCalledTimes(1);
+          expect(cancelByCloid).toHaveBeenCalledTimes(1);
+          expect(result).toMatchObject({
+            success: false,
+            errorCode: PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_INCOMPLETE,
+          });
+        });
+
+        it('reports the declined signature when neither batch was signed', async () => {
+          const { provider, cancel, cancelByCloid, orderId } =
+            await placeMixedLadder();
+          cancel.mockRejectedValueOnce(declinedSignature());
+          cancelByCloid.mockRejectedValueOnce(declinedSignature());
+
+          const result = await provider.cancelOrder({
+            orderId,
+            symbol: 'ETH',
+            orderType: 'scale',
+          });
+
+          expect(result).toMatchObject({
+            success: false,
+            errorCode: PERPS_ERROR_CODES.SIGNING_REJECTED,
+          });
+        });
+      });
+
       it.each(SIGNER_FAILURES)(
         'fails a scale cancel by client order ID with KEYRING_LOCKED, for $name',
         async ({ failure, rejectedAgents }) => {

@@ -62,6 +62,7 @@ import {
   PERPS_ERROR_ACTION,
   PERPS_ERROR_OPERATION,
   createPerpsErrorContext,
+  getErrorLogData,
   getProviderErrorCause,
   wasProviderErrorReported,
 } from '../utils/errorContext.js';
@@ -3288,8 +3289,9 @@ export class TradingService {
         traceData = { success: false, error: result.error ?? 'Unknown error' };
 
         if (!isSignerUnavailable(result.error)) {
+          const providerError = getProviderErrorCause(result);
           this.#deps.logger.error(
-            getProviderErrorCause(result) ??
+            providerError ??
               ensureError(result.error, 'TradingService.closePosition'),
             this.#getErrorContext(
               context,
@@ -3301,6 +3303,7 @@ export class TradingService {
               {
                 symbol: params.symbol,
                 providerError: result.error ?? 'Unknown error',
+                ...getErrorLogData(providerError),
               },
             ),
           );
