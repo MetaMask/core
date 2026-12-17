@@ -82,8 +82,8 @@ import { environmentTypeProperty } from './environmentTypeProperty.js';
 import {
   resolveBatchFailureErrorMessage,
   resolveFailureErrorMessage,
-  resolveSettledBatchFailureErrorMessage,
 } from './failureErrorMessage.js';
+import type { SettledBatchItems } from './failureErrorMessage.js';
 import type { RewardsIntegrationService } from './RewardsIntegrationService.js';
 import type { ServiceContext } from './ServiceContext.js';
 
@@ -2730,9 +2730,9 @@ export class TradingService {
     let operationError: Error | null = null;
     // The raw thrown value, kept so the failed event can classify it.
     let operationThrown: { thrown: unknown } | undefined;
-    // Analytics-only message of an item-by-item batch, read from the raw
-    // per-item outcomes; the returned item errors keep their own copy.
-    let fallbackFailureMessage: string | undefined;
+    // Raw per-item outcomes of an item-by-item batch, read by the failed
+    // event; the returned item errors keep their own copy.
+    let fallbackItems: SettledBatchItems | undefined;
     // Margin types by venue and market, started alongside the batch. Settled
     // in the finally block, so the batch is never held behind the lookup.
     let batchMarginTypesPromise: Promise<Map<string, MarginMode>> | undefined;
@@ -3007,10 +3007,7 @@ export class TradingService {
           ),
         );
 
-        fallbackFailureMessage = resolveSettledBatchFailureErrorMessage(
-          'cancel_orders_batch',
-          results,
-        );
+        fallbackItems = results;
 
         // Aggregate results
         const successCount = results.filter(
@@ -3143,11 +3140,11 @@ export class TradingService {
       };
       if (batchCancelFailed) {
         batchCancelProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
-          (operationThrown ? undefined : fallbackFailureMessage) ??
           resolveBatchFailureErrorMessage(
             'cancel_orders_batch',
             'no_orders',
             operationThrown ?? { result: operationResult },
+            fallbackItems,
           );
       }
       this.#deps.metrics.trackPerpsEvent(
@@ -3409,9 +3406,9 @@ export class TradingService {
     let operationError: Error | null = null;
     // The raw thrown value, kept so the failed event can classify it.
     let operationThrown: { thrown: unknown } | undefined;
-    // Analytics-only message of an item-by-item batch, read from the raw
-    // per-item outcomes; the returned item errors keep their own copy.
-    let fallbackFailureMessage: string | undefined;
+    // Raw per-item outcomes of an item-by-item batch, read by the failed
+    // event; the returned item errors keep their own copy.
+    let fallbackItems: SettledBatchItems | undefined;
     // Margin type by market symbol, recorded before the batch runs.
     const batchMarginTypes = new Map<string, MarginMode>();
 
@@ -3600,10 +3597,7 @@ export class TradingService {
         );
 
         // Aggregate results
-        fallbackFailureMessage = resolveSettledBatchFailureErrorMessage(
-          'close_positions_batch',
-          results,
-        );
+        fallbackItems = results;
         const successCount = results.filter(
           (res) => res.status === 'fulfilled' && res.value.success,
         ).length;
@@ -3733,11 +3727,11 @@ export class TradingService {
       };
       if (batchCloseFailed) {
         batchCloseProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
-          (operationThrown ? undefined : fallbackFailureMessage) ??
           resolveBatchFailureErrorMessage(
             'close_positions_batch',
             'no_positions',
             operationThrown ?? { result: operationResult },
+            fallbackItems,
           );
       }
       this.#deps.metrics.trackPerpsEvent(

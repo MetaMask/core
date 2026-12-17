@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
 import { PERPS_EVENT_PROPERTY } from '../../../src/constants/eventNames.js';
-import { PerpsControllerError } from '../../../src/errors.js';
+import {
+  OrderDiscoveryError,
+  PerpsControllerError,
+} from '../../../src/errors.js';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import type { ServiceContext } from '../../../src/services/ServiceContext.js';
 import { TradingService } from '../../../src/services/TradingService.js';
@@ -83,6 +86,29 @@ function setup({
 }
 
 /**
+ * The properties of every failed event of one type.
+ *
+ * @param deps - The mocked platform dependencies.
+ * @param event - The analytics event.
+ * @returns The event properties, in emission order.
+ */
+function failedEvents(
+  deps: Mocked<PerpsPlatformDependencies>,
+  event: PerpsAnalyticsEvent,
+): Record<string, unknown>[] {
+  return (
+    deps.metrics.trackPerpsEvent as Mock<
+      (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
+    >
+  ).mock.calls
+    .filter(
+      ([name, props]) =>
+        name === event && props[PERPS_EVENT_PROPERTY.STATUS] === 'failed',
+    )
+    .map(([, props]) => props);
+}
+
+/**
  * The `error_message` of every failed event of one type.
  *
  * @param deps - The mocked platform dependencies.
@@ -93,39 +119,9 @@ function failedErrorMessages(
   deps: Mocked<PerpsPlatformDependencies>,
   event: PerpsAnalyticsEvent,
 ): unknown[] {
-  return (
-    deps.metrics.trackPerpsEvent as Mock<
-      (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
-    >
-  ).mock.calls
-    .filter(
-      ([name, props]) =>
-        name === event && props[PERPS_EVENT_PROPERTY.STATUS] === 'failed',
-    )
-    .map(([, props]) => props[PERPS_EVENT_PROPERTY.ERROR_MESSAGE]);
-}
-
-/**
- * The properties of the last failed event of one type.
- *
- * @param deps - The mocked platform dependencies.
- * @param event - The analytics event.
- * @returns The event properties.
- */
-function lastFailedProperties(
-  deps: Mocked<PerpsPlatformDependencies>,
-  event: PerpsAnalyticsEvent,
-): Record<string, unknown> | undefined {
-  return (
-    deps.metrics.trackPerpsEvent as Mock<
-      (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
-    >
-  ).mock.calls
-    .filter(
-      ([name, props]) =>
-        name === event && props[PERPS_EVENT_PROPERTY.STATUS] === 'failed',
-    )
-    .at(-1)?.[1];
+  return failedEvents(deps, event).map(
+    (props) => props[PERPS_EVENT_PROPERTY.ERROR_MESSAGE],
+  );
 }
 
 const withStreamPause = async <TResult>(
@@ -232,6 +228,35 @@ describe('TradingService failed event error_message', () => {
       expect(
         failedErrorMessages(deps, PerpsAnalyticsEvent.OrderCancelTransaction),
       ).toStrictEqual(['cancel_orders_batch:all_results_failed']);
+    });
+
+    it('keeps BATCH_INCOMPLETE over a generated item code on an item-by-item batch', async () => {
+      const { service, provider, context, deps } = setup();
+      const withoutBatch = { ...provider, cancelOrders: undefined };
+      vi.spyOn(context, 'getOpenOrders').mockRejectedValue(
+        new OrderDiscoveryError({
+          orders: [
+            { symbol: 'BTC', orderId: '1', detailedOrderType: 'Limit' },
+          ] as never,
+          failures: [{ providerId: 'lighter', error: 'Orders read timed out' }],
+        }),
+      );
+      provider.cancelOrder.mockResolvedValue({ success: false });
+
+      const result = await service.cancelOrders({
+        provider: withoutBatch,
+        params: { cancelAll: true },
+        context,
+        withStreamPause,
+      });
+
+      expect(result.error).toBe(PERPS_ERROR_CODES.BATCH_INCOMPLETE);
+      expect(
+        failedErrorMessages(deps, PerpsAnalyticsEvent.OrderCancelTransaction),
+      ).toStrictEqual([
+        'cancel_order:empty_result_error',
+        PERPS_ERROR_CODES.BATCH_INCOMPLETE,
+      ]);
     });
 
     it('classifies an item-by-item batch from the raw rejections and keeps the returned item error', async () => {
@@ -409,10 +434,7 @@ describe('TradingService failed event error_message', () => {
       ).rejects.toBe(error);
 
       expect(
-        lastFailedProperties(
-          deps,
-          PerpsAnalyticsEvent.PositionCloseTransaction,
-        ),
+        failedEvents(deps, PerpsAnalyticsEvent.PositionCloseTransaction).at(-1),
       ).toStrictEqual(
         expect.objectContaining({
           [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: 'Price moved too much',

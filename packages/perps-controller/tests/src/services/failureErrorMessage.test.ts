@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   resolveBatchFailureErrorMessage,
   resolveFailureErrorMessage,
-  resolveSettledBatchFailureErrorMessage,
 } from '../../../src/services/failureErrorMessage.js';
 
 describe('resolveFailureErrorMessage', () => {
@@ -123,35 +122,63 @@ describe('resolveBatchFailureErrorMessage', () => {
   });
 });
 
-describe('resolveSettledBatchFailureErrorMessage', () => {
-  it('returns undefined when no item failed', () => {
-    expect(
-      resolveSettledBatchFailureErrorMessage('cancel_orders_batch', [
-        { status: 'fulfilled', value: { success: true } },
-      ]),
-    ).toBeUndefined();
+describe('resolveBatchFailureErrorMessage with item-by-item outcomes', () => {
+  const failedBatch = (
+    error?: string,
+  ): {
+    result: {
+      error?: string;
+      results: { success: boolean; error?: string }[];
+    };
+  } => ({
+    result: {
+      ...(error !== undefined && { error }),
+      // Returned items carry Core's generic copy, which must not win.
+      results: [{ success: false, error: 'Unknown error' }],
+    },
   });
 
-  it('prefers the first failure with its own message', () => {
+  it('prefers the first item failure with its own message', () => {
     expect(
-      resolveSettledBatchFailureErrorMessage('cancel_orders_batch', [
-        { status: 'rejected', reason: undefined },
-        { status: 'fulfilled', value: { success: false, error: '' } },
-        { status: 'rejected', reason: new Error('Order not found') },
-        { status: 'fulfilled', value: { success: false, error: 'Later' } },
-      ]),
+      resolveBatchFailureErrorMessage(
+        'cancel_orders_batch',
+        'no_orders',
+        failedBatch('BATCH_INCOMPLETE'),
+        [
+          { status: 'rejected', reason: undefined },
+          { status: 'fulfilled', value: { success: false, error: '' } },
+          { status: 'rejected', reason: new Error('Order not found') },
+          { status: 'fulfilled', value: { success: false, error: 'Later' } },
+        ],
+      ),
     ).toBe('Order not found');
   });
 
-  it('keeps a returned item error', () => {
+  it('keeps a returned item error from the provider', () => {
     expect(
-      resolveSettledBatchFailureErrorMessage('close_positions_batch', [
-        {
-          status: 'fulfilled',
-          value: { success: false, error: 'Reduce only' },
-        },
-      ]),
+      resolveBatchFailureErrorMessage(
+        'close_positions_batch',
+        'no_positions',
+        failedBatch(),
+        [
+          {
+            status: 'fulfilled',
+            value: { success: false, error: 'Reduce only' },
+          },
+        ],
+      ),
     ).toBe('Reduce only');
+  });
+
+  it('prefers the batch error over a generated item code', () => {
+    expect(
+      resolveBatchFailureErrorMessage(
+        'cancel_orders_batch',
+        'no_orders',
+        failedBatch('BATCH_INCOMPLETE'),
+        [{ status: 'fulfilled', value: { success: false } }],
+      ),
+    ).toBe('BATCH_INCOMPLETE');
   });
 
   it.each([
@@ -171,13 +198,15 @@ describe('resolveSettledBatchFailureErrorMessage', () => {
       'close_positions_batch:empty_result_error',
     ],
   ])(
-    'codes the first failure when none has a message: %s',
+    'codes the first item failure when nothing has a message: %s',
     (_label, outcome, expected) => {
       expect(
-        resolveSettledBatchFailureErrorMessage('close_positions_batch', [
-          { status: 'fulfilled', value: { success: true } },
-          outcome,
-        ]),
+        resolveBatchFailureErrorMessage(
+          'close_positions_batch',
+          'no_positions',
+          failedBatch(),
+          [{ status: 'fulfilled', value: { success: true } }, outcome],
+        ),
       ).toBe(expected);
     },
   );

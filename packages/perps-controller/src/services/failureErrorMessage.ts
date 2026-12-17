@@ -74,19 +74,32 @@ export function resolveFailureErrorMessage(
 }
 
 /**
+ * Raw outcomes of a batch run item by item (a provider without a batch
+ * method), before Core turns rejections into returned copy.
+ */
+export type SettledBatchItems = PromiseSettledResult<{
+  success?: boolean;
+  error?: string | null;
+}>[];
+
+/**
  * Resolve the `error_message` of a failed batch event. Prefers the first
- * per-item error, then the batch error, otherwise an instrumented
+ * per-item message, then the batch error, otherwise an instrumented
  * `<site>:<class>` code.
  *
  * @param site - The batch operation that failed.
  * @param emptyBatchClass - The failure class of a batch with nothing to act on.
  * @param failure - The thrown value, or the batch result.
+ * @param settledItems - The raw per-item outcomes of an item-by-item batch.
+ * When given, they replace the returned item errors, which Core may have
+ * filled with generic copy.
  * @returns A non-empty error message.
  */
 export function resolveBatchFailureErrorMessage(
   site: FailureSite,
   emptyBatchClass: 'no_orders' | 'no_positions',
   failure: BatchFailureSource,
+  settledItems?: SettledBatchItems,
 ): string {
   if ('thrown' in failure) {
     return resolveFailureErrorMessage(site, failure);
@@ -95,14 +108,25 @@ export function resolveBatchFailureErrorMessage(
   if (!result) {
     return `${site}:no_result`;
   }
-  const itemError = result.results.find(
-    (item) => !item.success && nonEmpty(item.error),
-  )?.error;
-  if (nonEmpty(itemError)) {
-    return itemError;
+  const itemFailures: FailureSource[] = settledItems
+    ? settledItems.flatMap((outcome): FailureSource[] => {
+        if (outcome.status === 'rejected') {
+          return [{ thrown: outcome.reason }];
+        }
+        return outcome.value.success ? [] : [{ result: outcome.value }];
+      })
+    : result.results
+        .filter((item) => !item.success)
+        .map((item) => ({ result: item }));
+  const withOwnMessage = itemFailures.find(hasOwnMessage);
+  if (withOwnMessage) {
+    return resolveFailureErrorMessage(site, withOwnMessage);
   }
   if (nonEmpty(result.error)) {
     return result.error;
+  }
+  if (settledItems && itemFailures.length > 0) {
+    return resolveFailureErrorMessage(site, itemFailures[0]);
   }
   if (result.results.length === 0) {
     return `${site}:${emptyBatchClass}`;
@@ -113,36 +137,17 @@ export function resolveBatchFailureErrorMessage(
 }
 
 /**
- * Resolve the `error_message` of a batch run item by item (a provider without
- * a batch method). Reads the raw settled outcomes, so a rejection Core turns
- * into returned copy is still classified. Prefers the first failure with its
- * own message, otherwise the code of the first failure.
+ * Whether a failure carries its own message rather than needing a code.
  *
- * @param site - The batch operation that failed.
- * @param settled - The settled per-item operations.
- * @returns A non-empty error message, or undefined when no item failed.
+ * @param failure - The thrown value, or the result.
+ * @returns True when the failure has a usable message.
  */
-export function resolveSettledBatchFailureErrorMessage(
-  site: FailureSite,
-  settled: PromiseSettledResult<{
-    success?: boolean;
-    error?: string | null;
-  }>[],
-): string | undefined {
-  const failures = settled.flatMap((outcome): FailureSource[] => {
-    if (outcome.status === 'rejected') {
-      return [{ thrown: outcome.reason }];
-    }
-    return outcome.value.success ? [] : [{ result: outcome.value }];
-  });
-  if (failures.length === 0) {
-    return undefined;
+function hasOwnMessage(failure: FailureSource): boolean {
+  if ('thrown' in failure) {
+    return (
+      nonEmpty(failure.thrown) ||
+      (failure.thrown instanceof Error && nonEmpty(failure.thrown.message))
+    );
   }
-  const withOwnMessage = failures.find((failure) =>
-    'thrown' in failure
-      ? nonEmpty(failure.thrown) ||
-        (failure.thrown instanceof Error && nonEmpty(failure.thrown.message))
-      : nonEmpty(failure.result?.error),
-  );
-  return resolveFailureErrorMessage(site, withOwnMessage ?? failures[0]);
+  return nonEmpty(failure.result?.error);
 }
