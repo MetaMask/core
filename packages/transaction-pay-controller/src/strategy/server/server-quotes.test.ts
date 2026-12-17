@@ -281,6 +281,7 @@ describe('server-quotes', () => {
         getQuotes(request, fullRequest.transaction),
     );
     vi.mocked(isAtomicMaxSupported).mockReturnValue(false);
+    vi.mocked(requoteServerSnapMax).mockImplementation(async (quote) => quote);
     vi.mocked(applyHyperliquidActivationFee).mockImplementation(
       async (request) => request,
     );
@@ -3704,7 +3705,7 @@ describe('server-quotes', () => {
       });
 
       expect(result).toStrictEqual([maxQuote]);
-      expect(getMaxQuotes).not.toHaveBeenCalled();
+      expect(getMaxQuotes).toHaveBeenCalledTimes(1);
       expect(fetchServerQuoteMock.mock.calls[0][1].calls).toBeUndefined();
 
       const [, requote] = vi.mocked(requoteServerSnapMax).mock.calls[0];

@@ -76,14 +76,16 @@ export async function getServerSnapNetworkCost({
 }
 
 /**
- * Re-quote a native max quote with the network fee and native reserve
- * withheld from the balance, so the provider never receives a fee-free max.
- * Re-quotes once more if the re-quoted transaction costs a higher fee.
+ * Re-quote a max quote paid in the native asset of a Snap account with the
+ * network fee and native reserve withheld from the balance, so the provider
+ * never receives a fee-free max. Re-quotes once more if the re-quoted
+ * transaction costs a higher fee.
  *
  * @param quote - Max quote for the whole balance.
  * @param requote - Fetch a quote from the same provider for a source amount.
- * @returns The max quote, or the original quote when the balance cannot cover
- * the fee and reserve, so balance validation reports the shortfall.
+ * @returns The max quote, or the original quote when it is not paid in the
+ * native asset of a Snap account, or when the balance cannot cover the fee and
+ * reserve, so balance validation reports the shortfall.
  */
 export async function requoteServerSnapMax(
   quote: TransactionPayQuote<ServerQuote>,
@@ -210,7 +212,7 @@ export function getServerSnapSender(
 }
 
 function isNativeSource(quote: TransactionPayQuote<ServerQuote>): boolean {
-  return quote.request.sourceAssetId === getSnapQuote(quote).nativeAssetId;
+  return quote.request.sourceAssetId === quote.original.snap?.nativeAssetId;
 }
 
 function getMaxAmountRaw(

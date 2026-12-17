@@ -187,12 +187,8 @@ async function getQuotesForRequest(
   fullRequest: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   try {
-    if (isSnapQuoteRequest(quoteRequest)) {
-      return await getSnapQuotes(quoteRequest, fullRequest);
-    }
-
     if (quoteRequest.isMaxAmount) {
-      return await getMaxQuotes({
+      const quotes = await getMaxQuotes({
         fullRequest,
         getQuoteDetails: getServerMaxQuoteDetails,
         getQuotes: (request, transaction) =>
@@ -205,6 +201,20 @@ async function getQuotesForRequest(
             quote.original,
           ),
       });
+
+      // A max quote paid in the native asset of a Snap account must also
+      // leave the network fee and reserve in the account.
+      return await Promise.all(
+        quotes.map((quote) =>
+          requoteServerSnapMax(quote, (sourceTokenAmount) =>
+            requoteProvider(
+              { ...quoteRequest, sourceTokenAmount },
+              fullRequest,
+              quote.original,
+            ),
+          ),
+        ),
+      );
     }
 
     const quotes = await fetchQuotes(quoteRequest, fullRequest);
@@ -233,38 +243,6 @@ async function getQuotesForRequest(
 
     return [];
   }
-}
-
-/**
- * Fetch quotes for a non-EVM source. A native max quote is re-quoted with the
- * network fee and reserve withheld, as the network fee is paid in the native
- * asset.
- *
- * @param quoteRequest - Non-EVM quote request.
- * @param fullRequest - Full quotes request.
- * @returns Normalized server quotes.
- */
-async function getSnapQuotes(
-  quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<ServerQuote>[]> {
-  const quotes = await fetchQuotes(quoteRequest, fullRequest);
-
-  if (!quoteRequest.isMaxAmount) {
-    return quotes;
-  }
-
-  return await Promise.all(
-    quotes.map((quote) =>
-      requoteServerSnapMax(quote, (sourceTokenAmount) =>
-        requoteProvider(
-          { ...quoteRequest, sourceTokenAmount },
-          fullRequest,
-          quote.original,
-        ),
-      ),
-    ),
-  );
 }
 
 async function requoteProvider(

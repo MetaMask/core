@@ -224,6 +224,15 @@ describe('server-snap', () => {
       expect(requote).toHaveBeenCalledWith('999104120');
     });
 
+    it('does not re-quote a quote without Snap fee data', async () => {
+      const quote = getQuote();
+      delete quote.original.snap;
+      const requote = vi.fn();
+
+      expect(await requoteServerSnapMax(quote, requote)).toBe(quote);
+      expect(requote).not.toHaveBeenCalled();
+    });
+
     it('does not re-quote a token max', async () => {
       const quote = getQuote({ request: { sourceAssetId: USDC_ASSET } });
       const requote = vi.fn();
