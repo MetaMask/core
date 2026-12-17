@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/eth-money-keyring` from `^5.0.0` to `^5.0.2` ([#12092](https://github.com/MetaMask/core/pull/12092), [#12221](https://github.com/MetaMask/core/pull/12221))
 - Import the moved helpers from `@metamask/byte-utils` instead of `@metamask/utils` ([#12234](https://github.com/MetaMask/core/pull/12234))
+- Bump `@metamask/eth-money-mpc-keyring` from `^0.3.1` to `^1.0.0` ([#12257](https://github.com/MetaMask/core/pull/12257))
 
 ## [3.0.1]
 
