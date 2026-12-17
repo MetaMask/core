@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `onDegradedWithContext` to the service policy returned by `createServicePolicy` ([#11204](https://github.com/MetaMask/core/pull/11204))
+  - It works like `onDegraded`, but the event data also includes the `context` that the policy passed to the function whose execution was degraded, so listeners can tell concurrent executions apart.
+
 ### Changed
 
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
@@ -18,8 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
-- Add `onDegradedWithContext` to the service policy returned by `createServicePolicy` ([#11204](https://github.com/MetaMask/core/pull/11204))
-  - It works like `onDegraded`, but the event data also includes the `context` that the policy passed to the function whose execution was degraded, so listeners can tell concurrent executions apart.
 
 ### Changed
 
