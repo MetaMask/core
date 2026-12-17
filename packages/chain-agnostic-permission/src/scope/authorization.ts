@@ -1,4 +1,6 @@
-import type { CaipChainId, CaipNamespace, Hex, Json } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { Json } from '@metamask/type-utils';
+import type { CaipChainId, CaipNamespace } from '@metamask/utils';
 
 import { bucketScopesBySupport } from './filter.js';
 import { normalizeAndMergeScopes } from './transform.js';

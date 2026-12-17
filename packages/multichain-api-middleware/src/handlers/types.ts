@@ -1,9 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import {
   Caip25CaveatType,
   Caip25CaveatValue,
 } from '@metamask/chain-agnostic-permission';
 import type { Caveat } from '@metamask/permission-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /**
  * Multichain API notifications currently supported by/known to the wallet.

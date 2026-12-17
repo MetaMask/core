@@ -1,3 +1,4 @@
+import type { Json } from '@metamask/type-utils';
 import {
   isCaipNamespace,
   isCaipChainId,
@@ -9,7 +10,6 @@ import type {
   CaipReference,
   CaipAccountId,
   CaipNamespace,
-  Json,
 } from '@metamask/utils';
 
 /**

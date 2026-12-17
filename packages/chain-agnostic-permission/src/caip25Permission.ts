@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   PermissionSpecificationBuilder,
   ValidPermissionSpecification,
@@ -9,19 +10,10 @@ import {
   CaveatMutatorOperation,
   PermissionType,
 } from '@metamask/permission-controller';
-import {
-  hasProperty,
-  KnownCaipNamespace,
-  parseCaipAccountId,
-  isObject,
-} from '@metamask/utils';
-import type {
-  CaipAccountId,
-  CaipChainId,
-  Json,
-  Hex,
-  NonEmptyArray,
-} from '@metamask/utils';
+import { hasProperty, isObject } from '@metamask/type-utils';
+import type { Json, NonEmptyArray } from '@metamask/type-utils';
+import { KnownCaipNamespace, parseCaipAccountId } from '@metamask/utils';
+import type { CaipAccountId, CaipChainId } from '@metamask/utils';
 import { cloneDeep, isEqual, pick } from 'lodash-es';
 
 import { CaveatTypes, PermissionKeys } from './constants.js';
