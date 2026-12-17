@@ -1,4 +1,8 @@
 import {
+  createEthFilterMiddleware,
+  createSubscriptionMiddleware,
+} from '@metamask/eth-json-rpc-filters';
+import {
   createOriginMiddleware,
   JsonRpcEngine,
 } from '@metamask/json-rpc-engine';
@@ -10,10 +14,6 @@ import { createSelectedNetworkMiddleware } from '@metamask/selected-network-cont
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import type { LegacyApiActions } from '../handlers/index.js';
-import {
-  createFilterMiddleware,
-  createSubscriptionManager,
-} from '@metamask/eth-json-rpc-filters';
 import { createLegacyApiMiddleware } from '../middleware/legacy-api.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
@@ -82,12 +82,12 @@ export function createEip1193Engine({
     origin,
   );
 
-  engine.push(createFilterMiddleware(proxyClient));
-  const subscriptionManager = createSubscriptionManager(proxyClient);
-  engine.push(subscriptionManager.middleware);
+  engine.push(createEthFilterMiddleware(proxyClient));
+  const subscription = createSubscriptionMiddleware(proxyClient);
+  engine.push(subscription.middleware);
 
   // TODO: Determine how to port this to v2.
-  subscriptionManager.events.on('notification', (message) =>
+  subscription.events.on('notification', (message) =>
     engine.emit('notification', message),
   );
 
