@@ -171,7 +171,7 @@ async function handleWalletInvokeMethod(
 
     if (isDappTransaction && isNonEvmTransactionErrorEnvelope(result)) {
       trackNonEvmDappTransactionFailed(messenger, {
-        origin: request.originMetadata?.selfReportedOrigin || request.origin,
+        origin: request.originMetadata?.selfReportedOrigin ?? request.origin,
         scope,
         method: wrappedRequest.method,
         error: result.error,
@@ -180,7 +180,7 @@ async function handleWalletInvokeMethod(
   } catch (error) {
     if (isDappTransaction) {
       trackNonEvmDappTransactionFailed(messenger, {
-        origin: request.originMetadata?.selfReportedOrigin || request.origin,
+        origin: request.originMetadata?.selfReportedOrigin ?? request.origin,
         scope,
         method: wrappedRequest.method,
         error,

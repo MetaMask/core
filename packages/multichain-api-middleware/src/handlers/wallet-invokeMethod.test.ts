@@ -853,7 +853,7 @@ describe('wallet_invokeMethod', () => {
         );
       });
 
-      it('reports the request origin when selfReportedOrigin is empty', async () => {
+      it('reports an empty selfReportedOrigin as is', async () => {
         const error = { code: 4001, message: 'User rejected the request.' };
         const { handler, handleNonEvmRequestForOrigin, trackEvent } =
           createMockedHandler();
@@ -870,7 +870,7 @@ describe('wallet_invokeMethod', () => {
         expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
             properties: expect.objectContaining({
-              origin: 'http://test.com',
+              origin: '',
             }),
           }),
         );
