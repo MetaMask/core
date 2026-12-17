@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Send Lighter's current positions to a `subscribeToPositions` listener that joins after another account stream (such as fills or account) already received the positions snapshot, including an empty list for an account with no open positions. Before, such a listener on a flat account received nothing and stayed loading. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]
