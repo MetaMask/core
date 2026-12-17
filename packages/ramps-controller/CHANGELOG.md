@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `buildWithdrawalAutorampRequest` builds the market create body: mUSD on Monad to USD (ACH) or BRL (Pix)
   - `getWithdrawalPayoutReadiness` reads the `fiat_payout` abilities (`ach`, `pix`, plus their third-party rail for someone else's account) and whether mUSD on Monad allows `Offramp`, returning `active`, `pending`, `blocked` or `unavailable` (type `WithdrawalPayoutReadiness`)
 
+### Changed
+
+- Bump `bignumber.js` from `^9.1.2` to `^11.1.5` ([#11587](https://github.com/MetaMask/core/pull/11587))
+
 ### Fixed
 
 - `NeoBankService.getAutoramps` now leaves out withdrawal autoramps (a fiat destination or a crypto source), so they never enter `RampsController` deposit state ([#12254](https://github.com/MetaMask/core/pull/12254))
