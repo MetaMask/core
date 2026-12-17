@@ -1,5 +1,6 @@
 import { rpcErrors } from '@metamask/rpc-errors';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

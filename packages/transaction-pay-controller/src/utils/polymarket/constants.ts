@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 export const POLYMARKET_COLLATERAL_OFFRAMP_POLYGON =
   '0x2957922Eb93258b93368531d39fAcCA3B4dC5854' as Hex;

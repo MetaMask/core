@@ -418,7 +418,7 @@ export class BackupAndSyncService {
                   `State snapshot is missing for wallet ${wallet.id}`,
                 );
               }
-              restoreStateFromSnapshot(this.#context, stateSnapshot);
+              await restoreStateFromSnapshot(this.#context, stateSnapshot);
               // Revert the local-write flag too, so a rolled-back wallet does
               // not keep the run marked as having changed local state.
               this.#context.mutationTracker?.setLocalWrite(

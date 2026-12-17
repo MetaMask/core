@@ -1,5 +1,6 @@
-import type { Json } from '@metamask/utils';
-import { sha256, bytesToHex } from '@metamask/utils';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Json } from '@metamask/type-utils';
+import { sha256 } from '@metamask/utils';
 import { validate as uuidValidate, version as uuidVersion } from 'uuid';
 
 import type { FeatureFlagScopeValue } from '../remote-feature-flag-controller-types.js';

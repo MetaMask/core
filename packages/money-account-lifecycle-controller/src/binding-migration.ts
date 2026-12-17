@@ -1,3 +1,5 @@
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { DerivedIdentityMigration } from '@metamask/chomp-api-service';
 import type {
   BindingMigrationCheckResult,
@@ -6,13 +8,9 @@ import type {
   BindingMigrationResult,
   BindingMigratorStatus,
 } from '@metamask/money-account-utils';
-import {
-  bytesToHex,
-  getSafeJson,
-  isObject,
-  stringToBytes,
-} from '@metamask/utils';
-import type { Hex, Json } from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import { getSafeJson } from '@metamask/utils';
 import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 
 import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';

@@ -24,6 +24,9 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

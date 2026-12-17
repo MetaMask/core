@@ -1,4 +1,5 @@
 import type { JSONRPCResponse } from '@json-rpc-specification/meta-schema';
+import type { Hex } from '@metamask/byte-utils';
 import type { InfuraNetworkType } from '@metamask/controller-utils';
 import { BUILT_IN_NETWORKS } from '@metamask/controller-utils';
 import type {
@@ -6,7 +7,8 @@ import type {
   PollingBlockTrackerOptions,
 } from '@metamask/eth-block-tracker';
 import EthQuery from '@metamask/eth-query';
-import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 import nock from 'nock';
 import { setTimeout as realSetTimeout } from 'node:timers';
 import { vi } from 'vitest';

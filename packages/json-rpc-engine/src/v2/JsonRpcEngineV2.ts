@@ -1,10 +1,6 @@
-import { hasProperty } from '@metamask/utils';
-import type {
-  Json,
-  JsonRpcRequest,
-  JsonRpcNotification,
-  NonEmptyArray,
-} from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json, NonEmptyArray } from '@metamask/type-utils';
+import type { JsonRpcRequest, JsonRpcNotification } from '@metamask/utils';
 import deepFreeze from 'deep-freeze-strict';
 
 import { deepClone } from './compatibility-utils.js';

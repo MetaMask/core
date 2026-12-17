@@ -58,6 +58,7 @@
     "@metamask/approval-controller": "^10.1.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/browser-passworder": "^6.0.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/chain-agnostic-permission": "^3.1.0",
     "@metamask/claims-controller": "^2.0.0",
     "@metamask/client-controller": "^2.0.0",
@@ -85,6 +86,7 @@
     "@metamask/storage-service": "^2.1.0",
     "@metamask/subscription-controller": "^19.0.0",
     "@metamask/transaction-controller": "^74.10.0",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "readable-stream": "^4.8.0"
   },

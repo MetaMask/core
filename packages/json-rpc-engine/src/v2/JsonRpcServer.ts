@@ -1,12 +1,12 @@
 import { rpcErrors, serializeError } from '@metamask/rpc-errors';
+import type { NonEmptyArray } from '@metamask/type-utils';
+import { hasProperty, isObject } from '@metamask/type-utils';
 import type {
   JsonRpcNotification,
   JsonRpcParams,
   JsonRpcRequest,
   JsonRpcResponse,
-  NonEmptyArray,
 } from '@metamask/utils';
-import { hasProperty, isObject } from '@metamask/utils';
 
 import { getUniqueId } from '../getUniqueId.js';
 import type {

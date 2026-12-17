@@ -1,11 +1,11 @@
+import { remove0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type {
   SentinelSimulationResponse,
   SentinelSimulationResponseTransaction,
 } from '@metamask/sentinel-api-service';
-import { remove0x } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import type { Mocked } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

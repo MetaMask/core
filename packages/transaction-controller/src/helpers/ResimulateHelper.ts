@@ -1,5 +1,5 @@
-import type { Hex } from '@metamask/utils';
-import { remove0x } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import { remove0x } from '@metamask/byte-utils';
 import { BN } from 'bn.js';
 import { isEqual } from 'lodash-es';
 

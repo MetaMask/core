@@ -5,7 +5,7 @@ import type {
 } from '@metamask/json-rpc-engine';
 import type { JsonRpcMiddleware as JsonRpcMiddlewareV2 } from '@metamask/json-rpc-engine/v2';
 import type { Messenger } from '@metamask/messenger';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import { unauthorized } from './errors.js';
 import type { RestrictedMethodParameters } from './Permission.js';

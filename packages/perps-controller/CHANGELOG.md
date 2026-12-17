@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** Aggregated (multi-provider) mode now follows the version-gated `perpsLighterProviderEnabled` remote feature flag, and `perpsMultiProviderModeEnabled` is no longer read ([#12262](https://github.com/MetaMask/core/pull/12262))
+  - A direct provider migrates to aggregated mode when `perpsLighterProviderEnabled` is on, and `enabled: false` (or a failed version gate) restores direct mode, also on a connected session. A missing flag or flags that are not loaded yet do not trigger a rollback
+  - Clients must set `minimumVersion` on `perpsLighterProviderEnabled` to the first release that no longer calls `switchProvider` automatically (see the README's multi-provider rollout prerequisites)
+
+### Fixed
+
+- Report the HyperLiquid connection as `connecting` while the SDK reconnects a dropped WebSocket (lost network or unanswered keepalive ping), as `connected` once the socket reopens, and as `disconnected` once the SDK stops retrying. Before this, `getConnectionState()` and `subscribeToConnectionState` listeners stayed at `connected` through the outage and after the SDK gave up. After the SDK gives up, `disconnect()` still tears down its dead transport, so the next `initialize()` opens a new socket. ([#12252](https://github.com/MetaMask/core/pull/12252))
+- Discard a HyperLiquid reconnect that finishes after a newer `disconnect()` or reconnect: it no longer sets the connection state, publishes WebSocket clients, closes the newer connection's transport, or schedules a retry that reconnects after an intentional disconnect. A `reconnect()` whose new socket closes while subscriptions are restored now retries instead of reporting `connected`, and the provider no longer resets stream channels when a disconnect starts during that restore. ([#12252](https://github.com/MetaMask/core/pull/12252))
+
+## [31.0.0]
+
 ### Added
 
 - Add `getSpendableBalanceForMarket({ accountState, symbol, positions })`, returning `{ spendableBalance }`: the balance one order in that market can draw on. For a Standard HyperLiquid account it is the market's own DEX balance (read from either the `getAccountState` or the account stream breakdown), plus the largest single other DEX balance for a HIP-3 market (what auto-transfer can bring in). Unified and portfolio-margin accounts keep `AccountState.spendableBalance`. `spendableBalance` is `undefined` when that DEX balance is unknown (including a Standard account state without a per-DEX breakdown, such as the standalone `getAccountState` read), or when a Standard account already holds a position in the HIP-3 market; keep the Max unavailable then. Use it when the side's `availableToTrade` is unavailable. ([#12248](https://github.com/MetaMask/core/pull/12248))
@@ -29,8 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Batch cancel and batch close failures now report the first per-item error, then the batch error. Before, they set `error_message` only when the batch threw. When the provider has no batch method, the summary classifies the raw per-item failures, so a rejection with no message reports a code rather than the `Unknown error` returned in the item.
   - A failure with no usable message now reports a `<site>:<class>` code instead of dropping the property or sending `Unknown error`. Examples: `cancel_order:nullish_thrown`, `close_position:empty_error_message`, `cancel_orders_batch:all_results_failed`, `update_tpsl:empty_result_error`.
   - Returned results, thrown errors and event names are unchanged.
-- Report the HyperLiquid connection as `connecting` while the SDK reconnects a dropped WebSocket (lost network or unanswered keepalive ping), as `connected` once the socket reopens, and as `disconnected` once the SDK stops retrying. Before this, `getConnectionState()` and `subscribeToConnectionState` listeners stayed at `connected` through the outage and after the SDK gave up. After the SDK gives up, `disconnect()` still tears down its dead transport, so the next `initialize()` opens a new socket. ([#12252](https://github.com/MetaMask/core/pull/12252))
-- Discard a HyperLiquid reconnect that finishes after a newer `disconnect()` or reconnect: it no longer sets the connection state, publishes WebSocket clients, closes the newer connection's transport, or schedules a retry that reconnects after an intentional disconnect. A `reconnect()` whose new socket closes while subscriptions are restored now retries instead of reporting `connected`, and the provider no longer resets stream channels when a disconnect starts during that restore. ([#12252](https://github.com/MetaMask/core/pull/12252))
 - Send Lighter's current positions to a `subscribeToPositions` listener that joins after another account stream (such as fills or account) already received the positions snapshot, including an empty list for an account with no open positions. Before, such a listener on a flat account received nothing and stayed loading. After a wallet switch, the previous wallet's positions are no longer replayed: `subscribeToPositions` checks the selected wallet before replaying, and the switch retires the replay before it notifies existing listeners. ([#12247](https://github.com/MetaMask/core/pull/12247))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
@@ -2173,7 +2184,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@31.0.0...HEAD
+[31.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...@metamask/perps-controller@31.0.0
 [30.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.1...@metamask/perps-controller@30.0.0
 [29.1.1]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.0...@metamask/perps-controller@29.1.1
 [29.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.0.0...@metamask/perps-controller@29.1.0

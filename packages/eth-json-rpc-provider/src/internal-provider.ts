@@ -6,8 +6,8 @@ import type {
   ContextConstraint,
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcId,
   JsonRpcParams,
   JsonRpcSuccess,

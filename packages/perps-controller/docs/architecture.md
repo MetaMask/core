@@ -69,7 +69,7 @@ Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/controller/state.
 | `hyperliquid`    | `HyperLiquidProvider`                                                                                                                    |
 | any other value  | That provider when registered; else `HyperLiquidProvider`, and `activeProvider` is rewritten to `hyperliquid`                            |
 
-`activeProvider` defaults to `hyperliquid`. When the `perpsMultiProviderModeEnabled` remote flag is on, the migration moves a direct venue to `aggregated`, unless the user picked a provider explicitly. On the first migration that venue becomes `defaultProvider` when the user has not saved one. A flag set to disabled restores direct mode. `effectiveProvider` records the venue writes go to and is never restored from a persisted snapshot.
+`activeProvider` defaults to `hyperliquid`. When the `perpsLighterProviderEnabled` remote flag is on, the migration moves a direct venue to `aggregated`, unless the user picked a provider explicitly. On the first migration that venue becomes `defaultProvider` when the user has not saved one. A flag set to disabled restores direct mode. `effectiveProvider` records the venue writes go to and is never restored from a persisted snapshot.
 
 ### Activity history
 

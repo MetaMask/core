@@ -53,11 +53,13 @@
   },
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/swappable-obj-proxy": "^2.3.0",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0"
   },
   "devDependencies": {

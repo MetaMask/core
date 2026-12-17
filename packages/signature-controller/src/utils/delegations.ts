@@ -1,8 +1,9 @@
+import { isStrictHexString } from '@metamask/byte-utils';
 import type {
   DecodedPermission,
   DelegationDetails,
 } from '@metamask/gator-permissions-controller';
-import { isHexAddress, isStrictHexString } from '@metamask/utils';
+import { isHexAddress } from '@metamask/utils';
 
 import type { SignatureControllerMessenger } from '../SignatureController.js';
 import type {

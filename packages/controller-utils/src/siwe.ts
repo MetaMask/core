@@ -1,4 +1,4 @@
-import { remove0x } from '@metamask/utils';
+import { remove0x } from '@metamask/byte-utils';
 import { ParsedMessage } from '@signinwithethereum/siwe-parser';
 
 import { projectLogger, createModuleLogger } from './logger.js';

@@ -11,6 +11,8 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { add0x } from '@metamask/byte-utils';
 import type { TraceCallback, TraceContext } from '@metamask/controller-utils';
 import type {
   AccountActivityServiceStatusChangedEvent,
@@ -49,8 +51,6 @@ import type {
 import { NonceTracker } from '@metamask/nonce-tracker';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { SentinelApiServiceSimulateTransactionsAction } from '@metamask/sentinel-api-service';
-import type { Hex } from '@metamask/utils';
-import { add0x } from '@metamask/utils';
 // This package purposefully relies on Node's EventEmitter module.
 // eslint-disable-next-line import-x/no-nodejs-modules
 import { EventEmitter } from 'events';

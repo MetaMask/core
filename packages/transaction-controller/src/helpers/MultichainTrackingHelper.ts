@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   NetworkClientId,
   NetworkController,
@@ -7,7 +8,6 @@ import type {
   NetworkControllerStateChangeEvent,
 } from '@metamask/network-controller';
 import type { NonceLock, NonceTracker } from '@metamask/nonce-tracker';
-import type { Hex } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 
 import { createModuleLogger, projectLogger } from '../logger.js';

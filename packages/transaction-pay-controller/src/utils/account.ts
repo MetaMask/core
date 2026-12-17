@@ -1,11 +1,12 @@
 import type { AccountsControllerState } from '@metamask/accounts-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   KnownCaipNamespace,
   parseCaipAssetType,
   parseCaipChainId,
   toCaipAccountId,
 } from '@metamask/utils';
-import type { CaipAccountId, CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAccountId, CaipAssetType } from '@metamask/utils';
 
 import {
   KEYRING_TYPES_REQUIRING_MFA,

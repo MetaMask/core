@@ -1,12 +1,13 @@
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
 import {
-  hasProperty,
   isCaipAccountId,
   isCaipChainId,
   isCaipNamespace,
   isCaipReference,
   KnownCaipNamespace,
 } from '@metamask/utils';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import { Caip25Errors } from './errors.js';
 import {

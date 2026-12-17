@@ -1,5 +1,5 @@
 import { errorCodes } from '@metamask/rpc-errors';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 

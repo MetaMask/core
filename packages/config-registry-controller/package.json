@@ -61,6 +61,7 @@
     "@metamask/polling-controller": "^17.1.0",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/superstruct": "^3.4.1",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "@tanstack/query-core": "^5.108.4",
     "reselect": "^5.3.0"

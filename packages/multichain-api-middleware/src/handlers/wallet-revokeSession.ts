@@ -21,12 +21,9 @@ import type {
   PermissionControllerUpdateCaveatAction,
 } from '@metamask/permission-controller';
 import { rpcErrors } from '@metamask/rpc-errors';
-import { isObject } from '@metamask/utils';
-import type {
-  Json,
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-} from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 
 import type { Caip25Caveat } from './types.js';
 
