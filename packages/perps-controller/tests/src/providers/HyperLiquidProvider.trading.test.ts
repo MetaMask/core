@@ -5497,6 +5497,75 @@ describe('HyperLiquidProvider', () => {
         expect(result).toStrictEqual({ success: true });
         expect(updateIsolatedMargin).toHaveBeenCalled();
       });
+
+      it('leaves an add to the venue when the limits read rejects', async () => {
+        useStandardVenue();
+        const info = mockClientService.getInfoClient();
+        info.clearinghouseState = vi
+          .fn()
+          .mockRejectedValue(new Error('request timed out'));
+        mockClientService.getInfoClient = vi.fn().mockReturnValue(info);
+        primeFrozenAggregate([], [createCachedPosition()]);
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '1',
+        });
+
+        expect(result).toStrictEqual({ success: true });
+        expect(updateIsolatedMargin).toHaveBeenCalledWith({
+          asset: 0,
+          isBuy: true,
+          ntli: 1_000_000,
+        });
+      });
+
+      it('dispatches the checked micro-USDC amount without float loss', async () => {
+        useStandardVenue();
+        primeFrozenAggregate([], [createCachedPosition()]);
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '1.001',
+        });
+
+        expect(result).toStrictEqual({ success: true });
+        expect(updateIsolatedMargin).toHaveBeenCalledWith({
+          asset: 0,
+          isBuy: true,
+          ntli: 1_001_000,
+        });
+      });
+
+      it('truncates a removal toward zero, as the preflight checks it', async () => {
+        useStandardVenue();
+        primeFrozenAggregate([], [createCachedPosition()]);
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '-0.5000009',
+        });
+
+        expect(result).toStrictEqual({ success: true });
+        expect(updateIsolatedMargin).toHaveBeenCalledWith({
+          asset: 0,
+          isBuy: true,
+          ntli: -500_000,
+        });
+      });
+
+      it('refuses a removal smaller than one micro-USDC instead of sending -1', async () => {
+        useStandardVenue({ marginMode: 'strictIsolated' });
+        primeFrozenAggregate([], [createCachedPosition()]);
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '-0.0000001',
+        });
+
+        expect(result).toMatchObject({ success: false });
+        expect(updateIsolatedMargin).not.toHaveBeenCalled();
+      });
     });
 
     it('uses the current HIP-3 slice without a REST lookup', async () => {

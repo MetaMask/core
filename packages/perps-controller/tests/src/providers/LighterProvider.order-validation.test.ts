@@ -1319,6 +1319,103 @@ describe('LighterProvider', () => {
         expect(calls).toHaveLength(0);
       });
 
+      describe('getMarginAdjustmentLimits', () => {
+        const withPosition = (
+          clientInstance: ReturnType<typeof buildProvider>['clientInstance'],
+          position: Record<string, unknown>,
+          availableBalance = '9000.1234569',
+        ): void => {
+          clientInstance.getAccountByIndex.mockResolvedValue({
+            code: 200,
+            accounts: [
+              {
+                ...ACCOUNT,
+                availableBalance,
+                positions: [{ ...ACCOUNT.positions[0], ...position }],
+              },
+            ],
+          });
+        };
+
+        it('offers the available collateral as maxAdd for an isolated position', async () => {
+          const { provider, clientInstance, calls } = buildProvider();
+          withPosition(clientInstance, {
+            marginMode: 1,
+            allocatedMargin: '2500',
+          });
+
+          const limits = await provider.getMarginAdjustmentLimits({
+            symbol: 'BTC',
+          });
+
+          // IMF 20% of 10000 notional is 2000 initial margin, so at most
+          // 500 of the 2500 allocated can be released.
+          expect(limits).toStrictEqual({
+            status: 'available',
+            maxAdd: '9000.123456',
+            maxRemove: expect.stringMatching(/^(?:[1-4]\d{2}|500)(?:\.\d+)?$/u),
+          });
+          expect(calls).toHaveLength(0);
+        });
+
+        it('reports a cross position as not_isolated', async () => {
+          const { provider } = buildProvider();
+
+          expect(
+            await provider.getMarginAdjustmentLimits({ symbol: 'BTC' }),
+          ).toStrictEqual({ status: 'unavailable', reason: 'not_isolated' });
+        });
+
+        it('reports a flat market as no_isolated_position', async () => {
+          const { provider, clientInstance } = buildProvider();
+          withPosition(clientInstance, { position: '0' });
+
+          expect(
+            await provider.getMarginAdjustmentLimits({ symbol: 'BTC' }),
+          ).toStrictEqual({
+            status: 'unavailable',
+            reason: 'no_isolated_position',
+          });
+        });
+
+        it('reports account_unknown when the account read fails', async () => {
+          const { provider, clientInstance } = buildProvider();
+          clientInstance.getAccountByIndex.mockRejectedValue(
+            new Error('request timed out'),
+          );
+
+          expect(
+            await provider.getMarginAdjustmentLimits({ symbol: 'BTC' }),
+          ).toStrictEqual({ status: 'unavailable', reason: 'account_unknown' });
+        });
+
+        it('does not refuse an add of exactly the offered maxAdd', async () => {
+          const { provider, clientInstance } = buildProvider();
+          withPosition(
+            clientInstance,
+            { marginMode: 1, allocatedMargin: '2500' },
+            '7.5',
+          );
+          const limits = await provider.getMarginAdjustmentLimits({
+            symbol: 'BTC',
+          });
+          expect(limits).toMatchObject({ maxAdd: '7.5' });
+
+          const result = await provider.updateMargin({
+            symbol: 'BTC',
+            amount: '7.5',
+          });
+
+          expect(result.errorCode).not.toBe(
+            PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE,
+          );
+          expect(
+            (await provider.updateMargin({ symbol: 'BTC', amount: '7.500001' }))
+              .errorCode,
+          ).toBe(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE);
+        });
+      });
+
       it('rejects cross-position margin adjustment before signing', async () => {
         const { provider, calls } = buildProvider();
         expect(

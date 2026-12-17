@@ -1499,34 +1499,42 @@ export class HyperLiquidProvider implements PerpsProvider {
    * Refuse a margin edit the venue would reject, with the rules
    * `getMarginAdjustmentLimits` reports: an add above `maxAdd`, or a removal
    * on a market that forbids it. An amount the preflight offers is never
-   * refused here. Limits that cannot be read leave the decision to the venue.
+   * refused here. A read that fails or returns no limits leaves the decision
+   * to the venue.
    *
    * @param symbol - Market of the isolated position.
-   * @param amount - Signed amount (positive adds, negative removes).
+   * @param ntli - Signed micro-USDC amount that will be dispatched.
    * @throws With a `PERPS_ERROR_CODES` message for a refused edit.
    */
-  async #assertMarginEditAllowed(
-    symbol: string,
-    amount: string,
-  ): Promise<void> {
-    // The venue moves micro-USDC, so compare at that precision.
-    const requested = new BigNumber(amount).decimalPlaces(
-      USDC_DECIMALS,
-      BigNumber.ROUND_DOWN,
-    );
-    if (requested.lt(0)) {
-      const market = (
-        await this.#fetchMarketsForDex({ dex: parseAssetName(symbol).dex })
-      ).find((item) => item.name === symbol);
+  async #assertMarginEditAllowed(symbol: string, ntli: number): Promise<void> {
+    if (ntli < 0) {
+      let market: MarketInfo | undefined;
+      try {
+        market = (
+          await this.#fetchMarketsForDex({ dex: parseAssetName(symbol).dex })
+        ).find((item) => item.name === symbol);
+      } catch (error) {
+        this.#deps.debugLogger.log('Margin removal preflight unavailable', {
+          symbol,
+          error: ensureError(error, 'HyperLiquidProvider.updateMargin').message,
+        });
+        return;
+      }
       if (isMarginRemovalAllowed(market) === false) {
         throw new Error(PERPS_ERROR_CODES.MARGIN_REMOVE_REQUIRES_REDUCE);
       }
       return;
     }
-    if (!requested.gt(0)) {
+    let limits: MarginAdjustmentLimits;
+    try {
+      limits = await this.#readMarginAdjustmentLimits(symbol);
+    } catch (error) {
+      this.#deps.debugLogger.log('Margin add preflight unavailable', {
+        symbol,
+        error: ensureError(error, 'HyperLiquidProvider.updateMargin').message,
+      });
       return;
     }
-    const limits = await this.#readMarginAdjustmentLimits(symbol);
     if (limits.status === 'unavailable') {
       if (limits.reason === 'not_isolated') {
         throw new Error(PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED);
@@ -1536,7 +1544,11 @@ export class HyperLiquidProvider implements PerpsProvider {
       }
       return;
     }
-    if (requested.gt(limits.maxAdd)) {
+    if (
+      new BigNumber(ntli).gt(
+        new BigNumber(limits.maxAdd).shiftedBy(USDC_DECIMALS),
+      )
+    ) {
       throw new Error(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE);
     }
   }
@@ -14173,9 +14185,18 @@ export class HyperLiquidProvider implements PerpsProvider {
         dexName: parseAssetName(symbol).dex,
       });
 
-      // Convert amount to micro-units (HyperLiquid SDK requirement)
+      // One signed micro-USDC integer (truncated toward zero) for both the
+      // preflight and the dispatch, so the checked amount is the sent one.
       const amountFloat = parseFloat(amount);
-      const ntli = Math.floor(amountFloat * 1e6);
+      const ntli = new BigNumber(amount)
+        .shiftedBy(USDC_DECIMALS)
+        .integerValue(BigNumber.ROUND_DOWN)
+        .toNumber();
+      if (!Number.isSafeInteger(ntli) || ntli === 0) {
+        throw new Error(
+          'Margin amount must be a non-zero multiple of 0.000001 USDC',
+        );
+      }
 
       this.#deps.debugLogger.log('Margin adjustment details', {
         symbol,
@@ -14185,7 +14206,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         ntli,
       });
 
-      await this.#assertMarginEditAllowed(symbol, amount);
+      await this.#assertMarginEditAllowed(symbol, ntli);
 
       // Call SDK to update isolated margin
       await this.#assertNoKnownUnsupportedAccount(

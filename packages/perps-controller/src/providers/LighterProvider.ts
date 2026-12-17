@@ -94,6 +94,7 @@ import {
   LIGHTER_TX_TYPE_WITHDRAW,
   LIGHTER_MARGIN_MODE_CROSS,
   LIGHTER_MARGIN_MODE_ISOLATED,
+  LIGHTER_USDC_DECIMALS,
   LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX,
   LIGHTER_USDC_ASSET_INDEX,
   LIGHTER_DATA_INTEGRITY_PREFIX,
@@ -285,6 +286,8 @@ import type {
   UserHistoryItem,
   WithdrawParams,
   WithdrawResult,
+  GetMarginAdjustmentLimitsParams,
+  MarginAdjustmentLimits,
 } from '../types/index.js';
 import type { PerpsFeeResolution } from '../types/index.js';
 import { isVersionGatedFeatureFlag } from '../types/index.js';
@@ -413,6 +416,7 @@ import type {
 } from '../utils/lighterScaleOrders.js';
 import { prepareLighterTwapOrder } from '../utils/lighterTwap.js';
 import { identifyLighterTwapParent } from '../utils/lighterTwapReconciliation.js';
+import { calculateMaxRemovableMargin } from '../utils/marginAdjustment.js';
 import { calculateOrderBookSpread } from '../utils/orderBookGrouping.js';
 import {
   isLimitExecutionOrderType,
@@ -19865,23 +19869,25 @@ export class LighterProvider implements PerpsProvider {
     }
   };
 
-  /** Validate isolated collateral against a fresh, uniquely identified position.
+  /**
+   * Read the account and its row for a market from the venue, refusing an
+   * account snapshot that is not authoritative for the bound wallet.
+   *
    * @param symbol - Requested market symbol.
    * @param market - Native market identity.
-   * @param amount - Signed collateral adjustment.
    * @param generation - Original session generation.
-   * @param expected - Original position identity, when rechecking a queued intent.
-   * @returns The captured position identity.
+   * @returns The account, its open row for the market (if any), and whether
+   * that row is isolated.
    */
-  readonly #validateIsolatedMargin = async (
+  readonly #readMarginPosition = async (
     symbol: string,
     market: LighterOrderBookMeta,
-    amount: number,
     generation: number,
-    expected?: Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>,
-  ): Promise<
-    Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>
-  > => {
+  ): Promise<{
+    account: LighterSubAccount;
+    row: LighterApiPosition | undefined;
+    mode: 'none' | 'cross' | 'isolated';
+  }> => {
     if (market.status !== 'active' || market.marketType !== 'perp') {
       throw new Error(
         'Lighter margin adjustment requires an active perpetual market',
@@ -19905,24 +19911,54 @@ export class LighterProvider implements PerpsProvider {
       throw new Error('Lighter margin account state is not authoritative');
     }
     const rows = account.positions.filter(
-      (row) => row.marketId === market.marketId || row.symbol === symbol,
+      (item) => item.marketId === market.marketId || item.symbol === symbol,
     );
     const row = rows.length === 1 ? rows[0] : undefined;
-    // An open cross position: margin editing does not apply to it.
-    if (
+    const open =
       row?.marketId === market.marketId &&
       row.symbol === symbol &&
-      parseFinitePositive(row.position) !== null &&
-      row.marginMode !== LIGHTER_MARGIN_MODE_ISOLATED
-    ) {
+      parseFinitePositive(row.position) !== null;
+    if (!open) {
+      return { account, row, mode: 'none' };
+    }
+    return {
+      account,
+      row,
+      mode:
+        row.marginMode === LIGHTER_MARGIN_MODE_ISOLATED ? 'isolated' : 'cross',
+    };
+  };
+
+  /** Validate isolated collateral against a fresh, uniquely identified position.
+   * @param symbol - Requested market symbol.
+   * @param market - Native market identity.
+   * @param amount - Signed collateral adjustment.
+   * @param generation - Original session generation.
+   * @param expected - Original position identity, when rechecking a queued intent.
+   * @returns The captured position identity.
+   */
+  readonly #validateIsolatedMargin = async (
+    symbol: string,
+    market: LighterOrderBookMeta,
+    amount: number,
+    generation: number,
+    expected?: Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>,
+  ): Promise<
+    Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>
+  > => {
+    const { account, row, mode } = await this.#readMarginPosition(
+      symbol,
+      market,
+      generation,
+    );
+    // An open cross position: margin editing does not apply to it.
+    if (mode === 'cross') {
       throw new Error(PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED);
     }
     if (
+      mode !== 'isolated' ||
       !row ||
-      row.marketId !== market.marketId ||
-      row.symbol !== symbol ||
       (row.sign !== 1 && row.sign !== -1) ||
-      parseFinitePositive(row.position) === null ||
       parseFinitePositive(row.avgEntryPrice) === null
     ) {
       throw new Error(
@@ -19966,6 +20002,82 @@ export class LighterProvider implements PerpsProvider {
       avgEntryPrice: row.avgEntryPrice,
     };
   };
+
+  /**
+   * Report how much margin an isolated Lighter position can take in and
+   * release, from the same account read `updateMargin` validates against.
+   * `maxAdd` is the account's available collateral; `maxRemove` keeps the
+   * position's initial margin (`calculateMaxRemovableMargin` at the row's
+   * initial margin fraction) and never exceeds its allocated margin. A cross
+   * position is `not_isolated`; an unreadable account or row is
+   * `account_unknown`.
+   *
+   * @param params - Market and optional provider route.
+   * @returns The limits, or a typed unavailable result.
+   */
+  async getMarginAdjustmentLimits(
+    params: GetMarginAdjustmentLimitsParams,
+  ): Promise<MarginAdjustmentLimits> {
+    try {
+      this.#ensureSessionBinding();
+      const generation = this.#sessionGeneration;
+      const market = (await this.#ensureMarkets(true)).get(params.symbol);
+      if (!market) {
+        return { status: 'unavailable', reason: 'account_unknown' };
+      }
+      const { account, row, mode } = await this.#readMarginPosition(
+        params.symbol,
+        market,
+        generation,
+      );
+      if (mode === 'none' || !row) {
+        return { status: 'unavailable', reason: 'no_isolated_position' };
+      }
+      if (mode === 'cross') {
+        return { status: 'unavailable', reason: 'not_isolated' };
+      }
+      const available = parseStrictDecimal(account.availableBalance);
+      const allocated = parseStrictDecimal(row.allocatedMargin ?? '');
+      const marginFraction = parseStrictDecimal(
+        row.initialMarginFraction ?? '',
+      );
+      const positionValue = parseStrictDecimal(row.positionValue);
+      if (
+        available === null ||
+        allocated === null ||
+        allocated < 0 ||
+        marginFraction === null ||
+        marginFraction <= 0 ||
+        positionValue === null
+      ) {
+        return { status: 'unavailable', reason: 'account_unknown' };
+      }
+      const maxRemove = calculateMaxRemovableMargin({
+        currentMargin: allocated,
+        // The initial margin fraction is a percentage ("20" is 5x).
+        positionLeverage: 100 / marginFraction,
+        notionalValue: Math.abs(positionValue),
+      });
+      return {
+        status: 'available',
+        maxAdd:
+          available > 0
+            ? new BigNumber(account.availableBalance)
+                .decimalPlaces(LIGHTER_USDC_DECIMALS, BigNumber.ROUND_DOWN)
+                .toFixed()
+            : '0',
+        maxRemove: new BigNumber(Math.min(maxRemove, allocated))
+          .decimalPlaces(LIGHTER_USDC_DECIMALS, BigNumber.ROUND_DOWN)
+          .toFixed(),
+      };
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[LighterProvider] Margin adjustment limits unavailable',
+        { symbol: params.symbol, error: String(error) },
+      );
+      return { status: 'unavailable', reason: 'account_unknown' };
+    }
+  }
 
   async updateMargin(input: UpdateMarginParams): Promise<MarginResult> {
     return await this.#runTradingFlow(
