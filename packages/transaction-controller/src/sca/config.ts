@@ -16,6 +16,13 @@ export type PQScaChain = {
    * frames included. Defaults to the EIP-8141 placeholder of 100,000.
    */
   maxVerifyGas?: number;
+
+  /**
+   * Mempool cap of the frame validation prefix state gas, which a post-quantum
+   * account's deploy frame gets. Frames don't spill state gas into execution
+   * gas. Defaults to the EIP-8141 cap of 500,000.
+   */
+  maxVerifyStateGas?: number;
 };
 
 /**
@@ -77,9 +84,10 @@ const PQ_SCA_CHAINS: Record<Hex, PQScaChain> = {
       'leanSPHINCS Keyring',
       'SLH-DSA-SHA2-128s Keyring',
     ],
-    // Matches the devnet mempool, raised from EIP-8141's 200,000 so a
-    // leanSPHINCS account can deploy itself and verify in one transaction.
+    // Match the devnet mempool, raised from EIP-8141's caps so a leanSPHINCS
+    // account can deploy itself and verify in one transaction.
     maxVerifyGas: 1_000_000,
+    maxVerifyStateGas: 1_000_000,
   },
 
   // Base PQ devnet.

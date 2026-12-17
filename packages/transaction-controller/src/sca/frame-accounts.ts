@@ -1,4 +1,3 @@
-import { defaultAbiCoder } from '@ethersproject/abi';
 import {
   FrameFlags,
   FrameMode,
@@ -6,6 +5,7 @@ import {
   getProtocolVerifierGas,
 } from '@ethereumjs/tx-v10';
 import type { FrameData } from '@ethereumjs/tx-v10';
+import { defaultAbiCoder } from '@ethersproject/abi';
 import { add0x, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
@@ -43,8 +43,11 @@ const DEPLOYED_VERIFY_FRAME_GAS = 50_000;
 /** Execution gas limit of the VERIFY frame of an ECDSA EOA's default code. */
 const ECDSA_VERIFY_FRAME_GAS = 10_000;
 
-/** State gas limit of the deploy frame of a post-quantum account. */
-const DEPLOY_FRAME_STATE_GAS = 500_000;
+/**
+ * EIP-8141 mempool cap of the validation prefix state gas, which the deploy
+ * frame of a post-quantum account gets, on chains not configuring their own.
+ */
+const DEFAULT_MAX_VERIFY_STATE_GAS = 500_000;
 
 /**
  * Selector of the set-delegate operation of the EIP-8141 default code, which
@@ -134,7 +137,7 @@ export function getPQFrameAccount(
           flags: FrameFlags.None,
           gasLimit: deployGas,
           mode: FrameMode.Default,
-          stateGasLimit: DEPLOY_FRAME_STATE_GAS,
+          stateGasLimit: getMaxVerifyStateGas(chainId),
           target: DETERMINISTIC_DEPLOYER,
           value: 0n,
         },
@@ -461,6 +464,18 @@ function getVerifyFrame(gasLimit: number): FrameData {
  */
 function getMaxVerifyGas(chainId: Hex): number {
   return getPQScaChain(chainId)?.maxVerifyGas ?? DEFAULT_MAX_VERIFY_GAS;
+}
+
+/**
+ * Get the mempool cap of the frame validation prefix state gas of a chain.
+ *
+ * @param chainId - Chain ID.
+ * @returns State gas.
+ */
+function getMaxVerifyStateGas(chainId: Hex): number {
+  return (
+    getPQScaChain(chainId)?.maxVerifyStateGas ?? DEFAULT_MAX_VERIFY_STATE_GAS
+  );
 }
 
 /**
