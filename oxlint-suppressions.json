@@ -1703,9 +1703,6 @@
   "packages/bridge-controller/tests/mock-sse.ts": {
     "no-shadow": {
       "count": 1
-    },
-    "typescript/consistent-type-imports": {
-      "count": 1
     }
   },
   "packages/bridge-status-controller/src/bridge-status-controller.batch-sell.test.ts": {
