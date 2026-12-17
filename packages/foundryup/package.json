@@ -50,9 +50,9 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "tar": "^8.1.5",
+    "tar": "^8.1.8",
     "unzipper": "^0.12.5",
-    "yargs": "^18.2.0",
+    "yargs": "^18.2.1",
     "yargs-parser": "^22.0.0"
   },
   "devDependencies": {
@@ -62,11 +62,11 @@
     "@types/yargs-parser": "^21.0.3",
     "@typescript/native": "npm:typescript@^7.0.2",
     "nock": "^15.0.7",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1"
   },
