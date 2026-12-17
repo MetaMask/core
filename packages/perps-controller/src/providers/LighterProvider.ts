@@ -8008,15 +8008,26 @@ export class LighterProvider implements PerpsProvider {
       return;
     }
     const run = this.#runIntegratorApproval(this.#sessionGeneration);
+    // A declined signature settles the run without an approval; the flag
+    // is captured ahead of the latch cleanup so a kick that was remembered
+    // while the run was in flight does not immediately re-prompt the user
+    // who just declined — the decline stays retryable on the next kick.
+    let declined = false;
+    const settled = run.catch((error) => {
+      declined = isDeclinedRegistration(error);
+      throw error;
+    });
     // The latch cleanup must be attached OUTSIDE the run, before the first
     // await here: a run can settle synchronously before the assignment
     // below stores it. Attached here, the cleanup always runs after the
     // latch is stored, settled run or not.
-    this.#integratorApprovalInFlight = run.finally(() => {
+    this.#integratorApprovalInFlight = settled.finally(() => {
       this.#integratorApprovalInFlight = null;
       if (this.#integratorApprovalKickPending) {
         this.#integratorApprovalKickPending = false;
-        this.#kickIntegratorApproval();
+        if (!declined) {
+          this.#kickIntegratorApproval();
+        }
       }
     });
     await this.#integratorApprovalInFlight;

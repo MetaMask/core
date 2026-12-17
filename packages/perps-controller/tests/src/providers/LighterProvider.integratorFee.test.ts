@@ -158,6 +158,21 @@ const setFeeResolution = (
 };
 
 /**
+ * Wait until the predicate holds, bounded across macrotask rounds.
+ *
+ * @param predicate - Completion check polled between rounds.
+ */
+const waitFor = async (predicate: () => boolean): Promise<void> => {
+  for (let index = 0; index < 200; index += 1) {
+    if (predicate()) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  throw new Error('condition not met within the wait budget');
+};
+
+/**
  * The create-order calls the bridge saw.
  *
  * @param built - Provider bundle under test.
@@ -1259,6 +1274,53 @@ describe('LighterProvider integrator fee', () => {
         amount: '1000',
       });
       expect(approvedQuote.chargesMetamaskBuilderFee).toBe(true);
+    });
+
+    it('does not re-prompt a declined signature when a kick was remembered', async () => {
+      // The tier move and the pre-trade session both kick the approval, so
+      // a kick can arrive while a run is parked on its signature request;
+      // the latch remembers it. A declined signature must not start the
+      // remembered attempt: the user just said no, and the decline stays
+      // retryable on the next kick instead.
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([]),
+      );
+      let declineSignature: (() => void) | undefined;
+      const signatureGate = new Promise<void>((resolve) => {
+        declineSignature = resolve;
+      });
+      built.signPersonalMessageMock.mockImplementationOnce(() =>
+        signatureGate.then(() => {
+          throw new Error('user rejected the request');
+        }),
+      );
+      await built.provider.prepareTradingWallet();
+      // Let the detached kick start the approval run and reach the
+      // signature request, where the run parks.
+      await waitFor(() => built.signPersonalMessageMock.mock.calls.length > 0);
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
+      // A second kick arrives while the run is parked: the latch
+      // remembers it.
+      await built.provider.prepareTradingWallet();
+      declineSignature?.();
+      // A decline re-prompts nothing: no remembered attempt, no second
+      // signature request.
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length > 1,
+      ).catch(() => undefined);
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
+      expect(
+        built.calls.filter(
+          (call) => call.function === '_getApproveIntegratorTransaction',
+        ),
+      ).toHaveLength(1);
+
+      // The decline stays retryable: the next pre-trade kick prompts
+      // again.
+      await built.provider.prepareTradingWallet();
+      await waitFor(() => built.signPersonalMessageMock.mock.calls.length > 1);
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(2);
     });
 
     it('keeps the refusal while the approved-integrator slots stay full', async () => {
