@@ -20,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deprecate the type-only re-exports of helpers that moved to other packages ([#12243](https://github.com/MetaMask/core/pull/12243))
   - Import `Bytes` and `Hex` from `@metamask/byte-utils` instead.
   - Import `AssertionErrorConstructor`, `Json`, `Mutable`, `NonEmptyArray`, `PartialOrAbsent`, `PublicInterface` and `RuntimeObject` from `@metamask/type-utils` instead. `PlainObject` is `RuntimeObject` there.
-  - These are kept, without any runtime code, so that the type declarations of packages that still import them from `@metamask/utils` keep resolving.
 
 ### Removed
 
