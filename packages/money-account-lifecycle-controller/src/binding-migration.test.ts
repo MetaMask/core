@@ -1,8 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   DerivedIdentity,
   DerivedIdentityMigration,
 } from '@metamask/chomp-api-service';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import {

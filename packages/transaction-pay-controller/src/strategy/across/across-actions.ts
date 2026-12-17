@@ -1,7 +1,7 @@
 import { Interface } from '@ethersproject/abi';
 import type { TransactionDescription } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 
 import type { QuoteRequest } from '../../types.js';
 import { isPerpsDepositRequest } from '../../utils/perps.js';

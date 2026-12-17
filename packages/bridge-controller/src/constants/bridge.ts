@@ -1,4 +1,5 @@
 import { AddressZero } from '@ethersproject/constants';
+import type { Hex } from '@metamask/byte-utils';
 import {
   BtcScope,
   SolScope,
@@ -6,7 +7,6 @@ import {
   XlmScope,
   XrpScope,
 } from '@metamask/keyring-api';
-import type { Hex } from '@metamask/utils';
 
 import type {
   BridgeControllerState,

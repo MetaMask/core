@@ -1,6 +1,6 @@
 import { verifyMessage } from '@ethersproject/wallet';
-import type { Hex } from '@metamask/utils';
-import { add0x, hexToBytes, remove0x } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import { add0x, hexToBytes, remove0x } from '@metamask/byte-utils';
 
 /**
  * Maximum number of cached signature verification results.

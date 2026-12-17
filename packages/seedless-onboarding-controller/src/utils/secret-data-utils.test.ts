@@ -1,7 +1,7 @@
 import { keccak256AndHexify } from '@metamask/auth-network-utils';
+import { bigIntToHex, stringToBytes } from '@metamask/byte-utils';
 import type { FetchedSecretDataItem } from '@metamask/toprf-secure-backup';
 import { EncAccountDataType } from '@metamask/toprf-secure-backup';
-import { bigIntToHex, stringToBytes } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

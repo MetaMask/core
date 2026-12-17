@@ -1,6 +1,6 @@
+import { hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { handleFetch } from '@metamask/controller-utils';
-import { hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import { CHAIN_IDS } from '../constants.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';

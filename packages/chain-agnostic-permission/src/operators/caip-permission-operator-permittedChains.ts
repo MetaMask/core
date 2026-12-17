@@ -1,6 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
+import { hexToBigInt } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
-import type { Hex, CaipChainId, CaipNamespace } from '@metamask/utils';
-import { hexToBigInt, KnownCaipNamespace } from '@metamask/utils';
+import type { CaipChainId, CaipNamespace } from '@metamask/utils';
+import { KnownCaipNamespace } from '@metamask/utils';
 
 import { Caip25CaveatType } from '../caip25Permission.js';
 import type { Caip25CaveatValue } from '../caip25Permission.js';

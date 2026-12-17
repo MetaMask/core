@@ -15,8 +15,8 @@ import type {
 } from '@metamask/json-rpc-engine';
 import type { Messenger } from '@metamask/messenger';
 import type { PermissionControllerGetCaveatAction } from '@metamask/permission-controller';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
   PendingJsonRpcResponse,

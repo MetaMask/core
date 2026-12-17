@@ -1,6 +1,6 @@
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
-import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { createModuleLogger, projectLogger } from '../logger.js';

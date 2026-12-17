@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 
 import { GasFeeEstimateType } from '../types.js';
 import type {

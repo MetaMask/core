@@ -16,6 +16,7 @@ import {
   getCaipAccountAddress,
   getCrossMarginRatioTone,
   getCrossMarginSpotCollateral,
+  getSpendableBalanceForMarket,
   getSpotBalance,
   sumCrossMarginSummaries,
 } from '../../../src/utils/accountUtils.js';
@@ -1485,4 +1486,208 @@ describe('getCrossMarginRatioTone', () => {
       expect(getCrossMarginRatioTone(ratio)).toBeUndefined();
     },
   );
+});
+
+describe('getSpendableBalanceForMarket', () => {
+  // Standard account: 30 on the main DEX, 50 on xyz, 20 on abc. The summed
+  // spendableBalance (100) is more than any single order can draw on.
+  const standardAccount = {
+    accountMode: 'disabled',
+    spendableBalance: '100',
+    subAccountBreakdown: {
+      '': {
+        spendableBalance: '30',
+        withdrawableBalance: '30',
+        totalBalance: '30',
+      },
+      xyz: {
+        spendableBalance: '50',
+        withdrawableBalance: '50',
+        totalBalance: '50',
+      },
+      abc: {
+        spendableBalance: '20',
+        withdrawableBalance: '20',
+        totalBalance: '20',
+      },
+    },
+  } satisfies Pick<
+    AccountState,
+    'accountMode' | 'spendableBalance' | 'subAccountBreakdown'
+  >;
+
+  it('uses only the main DEX balance for a main-DEX market on a Standard account', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standardAccount,
+        symbol: 'BTC',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 30 });
+  });
+
+  it('adds the largest single other DEX to a HIP-3 market on a Standard account', () => {
+    // Auto-transfer funds a HIP-3 order from one source DEX: the main DEX (30)
+    // beats abc (20), so xyz can reach 50 + 30, not 50 + 30 + 20.
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standardAccount,
+        symbol: 'xyz:TSLA',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 80 });
+  });
+
+  it('reads the main DEX under the account stream key', () => {
+    const { '': main, ...hip3Dexs } = standardAccount.subAccountBreakdown;
+    const streamedAccount = {
+      ...standardAccount,
+      subAccountBreakdown: { main, ...hip3Dexs },
+    };
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: streamedAccount,
+        symbol: 'SOL',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 30 });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: streamedAccount,
+        symbol: 'xyz:TSLA',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 80 });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: { ...streamedAccount, unavailableSubAccounts: [''] },
+        symbol: 'SOL',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+  });
+
+  it('returns an undefined balance for a HIP-3 market with an open position on a Standard account', () => {
+    // Adding to the position makes the provider budget margin for the whole
+    // position before the transfer, which a balance cannot size.
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standardAccount,
+        symbol: 'xyz:TSLA',
+        positions: [{ symbol: 'xyz:TSLA' }],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standardAccount,
+        symbol: 'xyz:TSLA',
+        positions: [{ symbol: 'xyz:NVDA' }, { symbol: 'BTC' }],
+      }),
+    ).toStrictEqual({ spendableBalance: 80 });
+  });
+
+  it('leaves out another DEX whose balance is unknown', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: {
+          ...standardAccount,
+          subAccountBreakdown: {
+            ...standardAccount.subAccountBreakdown,
+            '': {
+              spendableBalance: '--',
+              withdrawableBalance: '--',
+              totalBalance: '--',
+            },
+          },
+        },
+        symbol: 'xyz:TSLA',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 70 });
+  });
+
+  it('accepts the default abstraction mode as Standard', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: { ...standardAccount, accountMode: 'default' },
+        symbol: 'BTC',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 30 });
+  });
+
+  it.each(['unifiedAccount', 'portfolioMargin', undefined])(
+    'keeps the summed balance when the account mode is %s',
+    (accountMode) => {
+      expect(
+        getSpendableBalanceForMarket({
+          accountState: { ...standardAccount, accountMode },
+          symbol: 'xyz:TSLA',
+          positions: [],
+        }),
+      ).toStrictEqual({ spendableBalance: 100 });
+    },
+  );
+
+  it('returns an undefined balance for a Standard account read without a per-DEX breakdown', () => {
+    // The standalone getAccountState read: an aggregate with the mode only.
+    const standaloneAccount = {
+      accountMode: 'disabled',
+      spendableBalance: '100',
+    } satisfies Pick<AccountState, 'accountMode' | 'spendableBalance'>;
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standaloneAccount,
+        symbol: 'xyz:TSLA',
+        positions: [{ symbol: 'xyz:TSLA' }],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standaloneAccount,
+        symbol: 'BTC',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+  });
+
+  it('keeps the summed balance for a Unified account read without a per-DEX breakdown', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: {
+          accountMode: 'unifiedAccount',
+          spendableBalance: '100',
+        },
+        symbol: 'BTC',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: 100 });
+  });
+
+  it('returns an undefined balance when the market DEX is unavailable or missing', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: { ...standardAccount, unavailableSubAccounts: ['xyz'] },
+        symbol: 'xyz:TSLA',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standardAccount,
+        symbol: 'unknown:ABC',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+  });
+
+  it('returns an undefined balance when the summed balance is not a number', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: { spendableBalance: '' },
+        symbol: 'BTC',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+  });
 });

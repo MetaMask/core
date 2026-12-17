@@ -1,6 +1,7 @@
 import { decode, encode } from '@metamask/abi-utils';
-import { bytesToHex, isHexAddress } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { isHexAddress } from '@metamask/utils';
 
 import {
   ARBITRUM_MAINNET_CAIP_CHAIN_ID,

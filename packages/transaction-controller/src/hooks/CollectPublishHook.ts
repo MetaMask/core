@@ -1,4 +1,5 @@
-import type { DeferredPromise, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { DeferredPromise } from '@metamask/utils';
 import { createDeferredPromise, createModuleLogger } from '@metamask/utils';
 import { sortBy } from 'lodash-es';
 

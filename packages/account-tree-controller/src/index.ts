@@ -42,9 +42,9 @@ export type {
   AccountTreeControllerClearStateAction,
   AccountTreeControllerSyncWithUserStorageAction,
   AccountTreeControllerSyncWithUserStorageAtLeastOnceAction,
-  AccountTreeControllerInitAction,
+  AccountTreeControllerEnsureReadyAction,
   AccountTreeControllerIsInitializedAction,
-  AccountTreeControllerReinitAction,
+  AccountTreeControllerRefreshAction,
   AccountTreeControllerExportStateAction,
   AccountTreeControllerImportStateAction,
 } from './AccountTreeController-method-action-types.js';

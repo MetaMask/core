@@ -52,6 +52,7 @@
   "dependencies": {
     "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/rpc-errors": "^7.0.3",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "@types/lodash": "^4.17.28",
     "lodash-es": "^4.18.1",

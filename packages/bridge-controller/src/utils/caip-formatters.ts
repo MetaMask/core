@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { getAddress } from '@ethersproject/address';
 import { AddressZero } from '@ethersproject/constants';
+import { isStrictHexString, numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   convertHexToDecimal,
   toChecksumHexAddress,
@@ -15,14 +17,12 @@ import {
 import { toEvmCaipChainId } from '@metamask/multichain-network-controller';
 import {
   isCaipChainId,
-  isStrictHexString,
   parseCaipChainId,
   isCaipReference,
   isCaipAssetType,
   CaipAssetTypeStruct,
-  numberToHex,
 } from '@metamask/utils';
-import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 
 import type { GenericQuoteRequest } from '../types.js';
 import { ChainId } from '../types.js';

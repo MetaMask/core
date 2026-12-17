@@ -1,8 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   TransactionControllerEstimateGasBatchAction,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 

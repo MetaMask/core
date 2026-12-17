@@ -1,6 +1,7 @@
 import { Interface } from '@ethersproject/abi';
-import type { Hex } from '@metamask/utils';
-import { add0x, createModuleLogger } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import { add0x } from '@metamask/byte-utils';
+import { createModuleLogger } from '@metamask/utils';
 import BN from 'bn.js';
 
 import { projectLogger } from '../logger.js';

@@ -29,6 +29,8 @@ import {
   getAccountByAddress,
   isNativeAddress,
 } from '@metamask/bridge-controller';
+import { numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import {
   TransactionStatus,
@@ -37,8 +39,8 @@ import {
   generateBatchId,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import { numberToHex, parseCaipAssetType } from '@metamask/utils';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import { parseCaipAssetType } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import { IntentManager } from './bridge-status-controller.intent.js';
 import {

@@ -1,5 +1,6 @@
+import type { Json } from '@metamask/type-utils';
 import { gtVersion, isValidSemVerVersion } from '@metamask/utils';
-import type { Json, SemVerVersion } from '@metamask/utils';
+import type { SemVerVersion } from '@metamask/utils';
 
 import type { MultiVersionFeatureFlagValue } from '../remote-feature-flag-controller-types.js';
 

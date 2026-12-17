@@ -1,10 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
+import { getErrorMessage } from '@metamask/error-utils';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
-import { getErrorMessage } from '@metamask/utils';
-import type {
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-  Hex,
-} from '@metamask/utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 
 import { DELEGATION_INDICATOR_PREFIX } from './constants.js';
 import type { GetAccountUpgradeStatusParams } from './types.js';

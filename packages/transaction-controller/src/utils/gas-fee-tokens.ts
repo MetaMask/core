@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import { rpcErrors } from '@metamask/rpc-errors';
 import type {
@@ -5,7 +6,6 @@ import type {
   SentinelSimulationResponseTransaction,
   SentinelSimulationTransaction,
 } from '@metamask/sentinel-api-service';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { simulateTransactions } from '../api/simulation-api.js';
