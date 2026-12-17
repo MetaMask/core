@@ -1,9 +1,9 @@
+import { areUint8ArraysEqual, stringToBytes } from '@metamask/byte-utils';
 import type {
   FetchedSecretDataItem,
   ToprfSecureBackup,
 } from '@metamask/toprf-secure-backup';
 import { EncAccountDataType } from '@metamask/toprf-secure-backup';
-import { areUint8ArraysEqual, stringToBytes } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
