@@ -40,14 +40,27 @@ export {
 // `@metamask/byte-utils` and `@metamask/type-utils`, and new code should
 // import the types from there too. They are kept so that the type declarations
 // of packages that still import them from `@metamask/utils` keep resolving.
-export type { Bytes, Hex } from '@metamask/byte-utils';
 export type {
+  /** @deprecated Please use the equivalent symbol from `@metamask/byte-utils`. */
+  Bytes,
+  /** @deprecated Please use the equivalent symbol from `@metamask/byte-utils`. */
+  Hex,
+} from '@metamask/byte-utils';
+export type {
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   AssertionErrorConstructor,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   Json,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   Mutable,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   NonEmptyArray,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   PartialOrAbsent,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   PublicInterface,
+  /** @deprecated Please use the equivalent symbol from `@metamask/type-utils`. */
   RuntimeObject,
+  /** @deprecated Please use `RuntimeObject` from `@metamask/type-utils`. */
   RuntimeObject as PlainObject,
 } from '@metamask/type-utils';
