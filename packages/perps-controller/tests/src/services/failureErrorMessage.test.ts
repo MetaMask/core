@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   resolveBatchFailureErrorMessage,
   resolveFailureErrorMessage,
+  resolveSettledBatchFailureErrorMessage,
 } from '../../../src/services/failureErrorMessage.js';
 
 describe('resolveFailureErrorMessage', () => {
@@ -120,4 +121,64 @@ describe('resolveBatchFailureErrorMessage', () => {
       }),
     ).toBe('Network error');
   });
+});
+
+describe('resolveSettledBatchFailureErrorMessage', () => {
+  it('returns undefined when no item failed', () => {
+    expect(
+      resolveSettledBatchFailureErrorMessage('cancel_orders_batch', [
+        { status: 'fulfilled', value: { success: true } },
+      ]),
+    ).toBeUndefined();
+  });
+
+  it('prefers the first failure with its own message', () => {
+    expect(
+      resolveSettledBatchFailureErrorMessage('cancel_orders_batch', [
+        { status: 'rejected', reason: undefined },
+        { status: 'fulfilled', value: { success: false, error: '' } },
+        { status: 'rejected', reason: new Error('Order not found') },
+        { status: 'fulfilled', value: { success: false, error: 'Later' } },
+      ]),
+    ).toBe('Order not found');
+  });
+
+  it('keeps a returned item error', () => {
+    expect(
+      resolveSettledBatchFailureErrorMessage('close_positions_batch', [
+        {
+          status: 'fulfilled',
+          value: { success: false, error: 'Reduce only' },
+        },
+      ]),
+    ).toBe('Reduce only');
+  });
+
+  it.each([
+    [
+      'undefined rejection',
+      { status: 'rejected' as const, reason: undefined },
+      'close_positions_batch:nullish_thrown',
+    ],
+    [
+      'non-Error rejection',
+      { status: 'rejected' as const, reason: { code: 42 } },
+      'close_positions_batch:non_error_thrown',
+    ],
+    [
+      'failure without error',
+      { status: 'fulfilled' as const, value: { success: false } },
+      'close_positions_batch:empty_result_error',
+    ],
+  ])(
+    'codes the first failure when none has a message: %s',
+    (_label, outcome, expected) => {
+      expect(
+        resolveSettledBatchFailureErrorMessage('close_positions_batch', [
+          { status: 'fulfilled', value: { success: true } },
+          outcome,
+        ]),
+      ).toBe(expected);
+    },
+  );
 });

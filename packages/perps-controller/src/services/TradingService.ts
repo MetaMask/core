@@ -82,6 +82,7 @@ import { environmentTypeProperty } from './environmentTypeProperty.js';
 import {
   resolveBatchFailureErrorMessage,
   resolveFailureErrorMessage,
+  resolveSettledBatchFailureErrorMessage,
 } from './failureErrorMessage.js';
 import type { RewardsIntegrationService } from './RewardsIntegrationService.js';
 import type { ServiceContext } from './ServiceContext.js';
@@ -1634,7 +1635,8 @@ export class TradingService {
    * @param metrics.requestedSize - The requested size value.
    * @param result - The transaction result to check.
    * @param status - The status value.
-   * @param error - The error that occurred.
+   * @param error - The thrown error, read for its structured slippage fields.
+   * @param errorMessage - The resolved failure message of a failed close.
    * @returns The result of the operation.
    */
   #buildCloseEventProperties(
@@ -1649,7 +1651,8 @@ export class TradingService {
     },
     result: OrderResult | null,
     status: string,
-    error?: Error | string,
+    error?: Error,
+    errorMessage?: string,
   ): Record<string, unknown> {
     // Effective leverage = positionUSD / marginUSD, rounded to 1 decimal place.
     // Computed from the live position rather than the configured leverage so it's
@@ -1722,11 +1725,7 @@ export class TradingService {
       ...(params.trackingData?.vipDiscount !== undefined && {
         [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: params.trackingData.vipDiscount,
       }),
-      ...this.#buildSlippageProperties(
-        params.trackingData,
-        result,
-        error instanceof Error ? error : undefined,
-      ),
+      ...this.#buildSlippageProperties(params.trackingData, result, error),
       // Effective leverage on close events
       ...(effectiveLeverage !== undefined && {
         [PERPS_EVENT_PROPERTY.LEVERAGE]: effectiveLeverage,
@@ -1760,9 +1759,8 @@ export class TradingService {
     // Add error for failures
     return {
       ...baseProperties,
-      ...(error && {
-        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
-          error instanceof Error ? error.message : error,
+      ...(errorMessage !== undefined && {
+        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
       }),
       ...(orderValue !== undefined && {
         [PERPS_EVENT_PROPERTY.ORDER_VALUE]: orderValue,
@@ -1880,6 +1878,7 @@ export class TradingService {
       metrics,
       result,
       status,
+      error,
       errorMessage,
     );
 
@@ -2731,6 +2730,9 @@ export class TradingService {
     let operationError: Error | null = null;
     // The raw thrown value, kept so the failed event can classify it.
     let operationThrown: { thrown: unknown } | undefined;
+    // Analytics-only message of an item-by-item batch, read from the raw
+    // per-item outcomes; the returned item errors keep their own copy.
+    let fallbackFailureMessage: string | undefined;
     // Margin types by venue and market, started alongside the batch. Settled
     // in the finally block, so the batch is never held behind the lookup.
     let batchMarginTypesPromise: Promise<Map<string, MarginMode>> | undefined;
@@ -3005,6 +3007,11 @@ export class TradingService {
           ),
         );
 
+        fallbackFailureMessage = resolveSettledBatchFailureErrorMessage(
+          'cancel_orders_batch',
+          results,
+        );
+
         // Aggregate results
         const successCount = results.filter(
           (res) => res.status === 'fulfilled' && res.value.success,
@@ -3136,6 +3143,7 @@ export class TradingService {
       };
       if (batchCancelFailed) {
         batchCancelProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
+          (operationThrown ? undefined : fallbackFailureMessage) ??
           resolveBatchFailureErrorMessage(
             'cancel_orders_batch',
             'no_orders',
@@ -3401,6 +3409,9 @@ export class TradingService {
     let operationError: Error | null = null;
     // The raw thrown value, kept so the failed event can classify it.
     let operationThrown: { thrown: unknown } | undefined;
+    // Analytics-only message of an item-by-item batch, read from the raw
+    // per-item outcomes; the returned item errors keep their own copy.
+    let fallbackFailureMessage: string | undefined;
     // Margin type by market symbol, recorded before the batch runs.
     const batchMarginTypes = new Map<string, MarginMode>();
 
@@ -3589,6 +3600,10 @@ export class TradingService {
         );
 
         // Aggregate results
+        fallbackFailureMessage = resolveSettledBatchFailureErrorMessage(
+          'close_positions_batch',
+          results,
+        );
         const successCount = results.filter(
           (res) => res.status === 'fulfilled' && res.value.success,
         ).length;
@@ -3718,6 +3733,7 @@ export class TradingService {
       };
       if (batchCloseFailed) {
         batchCloseProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
+          (operationThrown ? undefined : fallbackFailureMessage) ??
           resolveBatchFailureErrorMessage(
             'close_positions_batch',
             'no_positions',

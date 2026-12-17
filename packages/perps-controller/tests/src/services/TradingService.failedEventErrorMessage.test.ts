@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
 import { PERPS_EVENT_PROPERTY } from '../../../src/constants/eventNames.js';
+import { PerpsControllerError } from '../../../src/errors.js';
+import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import type { ServiceContext } from '../../../src/services/ServiceContext.js';
 import { TradingService } from '../../../src/services/TradingService.js';
 import { PerpsAnalyticsEvent } from '../../../src/types/index.js';
@@ -101,6 +103,29 @@ function failedErrorMessages(
         name === event && props[PERPS_EVENT_PROPERTY.STATUS] === 'failed',
     )
     .map(([, props]) => props[PERPS_EVENT_PROPERTY.ERROR_MESSAGE]);
+}
+
+/**
+ * The properties of the last failed event of one type.
+ *
+ * @param deps - The mocked platform dependencies.
+ * @param event - The analytics event.
+ * @returns The event properties.
+ */
+function lastFailedProperties(
+  deps: Mocked<PerpsPlatformDependencies>,
+  event: PerpsAnalyticsEvent,
+): Record<string, unknown> | undefined {
+  return (
+    deps.metrics.trackPerpsEvent as Mock<
+      (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
+    >
+  ).mock.calls
+    .filter(
+      ([name, props]) =>
+        name === event && props[PERPS_EVENT_PROPERTY.STATUS] === 'failed',
+    )
+    .at(-1)?.[1];
 }
 
 const withStreamPause = async <TResult>(
@@ -207,6 +232,29 @@ describe('TradingService failed event error_message', () => {
       expect(
         failedErrorMessages(deps, PerpsAnalyticsEvent.OrderCancelTransaction),
       ).toStrictEqual(['cancel_orders_batch:all_results_failed']);
+    });
+
+    it('classifies an item-by-item batch from the raw rejections and keeps the returned item error', async () => {
+      const { service, provider, context, deps } = setup();
+      const withoutBatch = { ...provider, cancelOrders: undefined };
+      provider.cancelOrder.mockRejectedValue(undefined);
+
+      const result = await service.cancelOrders({
+        provider: withoutBatch,
+        params: { cancelAll: true },
+        context,
+        withStreamPause,
+      });
+
+      expect(result.results).toStrictEqual([
+        { orderId: '1', symbol: 'BTC', success: false, error: 'Unknown error' },
+      ]);
+      expect(
+        failedErrorMessages(deps, PerpsAnalyticsEvent.OrderCancelTransaction),
+      ).toStrictEqual([
+        'cancel_order:nullish_thrown',
+        'cancel_orders_batch:nullish_thrown',
+      ]);
     });
 
     it('reports cancel_orders_batch:no_orders when there is nothing to cancel', async () => {
@@ -334,6 +382,66 @@ describe('TradingService failed event error_message', () => {
       expect(
         failedErrorMessages(deps, PerpsAnalyticsEvent.PositionCloseTransaction),
       ).toStrictEqual(['Insufficient liquidity']);
+    });
+
+    it('keeps failure_reason and price_delta_bps of a typed close rejection', async () => {
+      const { service, provider, context, deps } = setup();
+      const error = new PerpsControllerError(
+        PERPS_ERROR_CODES.PRICE_MOVED,
+        'Price moved too much',
+        {
+          code: PERPS_ERROR_CODES.PRICE_MOVED,
+          priceDeltaBps: 336,
+          maxSlippageBps: 300,
+          expectedPrice: 50_000,
+          currentPrice: 51_680,
+        },
+      );
+      provider.closePosition.mockRejectedValue(error);
+
+      await expect(
+        service.closePosition({
+          provider,
+          params: { symbol: 'BTC' },
+          context,
+          reportOrderToDataLake,
+        }),
+      ).rejects.toBe(error);
+
+      expect(
+        lastFailedProperties(
+          deps,
+          PerpsAnalyticsEvent.PositionCloseTransaction,
+        ),
+      ).toStrictEqual(
+        expect.objectContaining({
+          [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: 'Price moved too much',
+          [PERPS_EVENT_PROPERTY.FAILURE_REASON]: PERPS_ERROR_CODES.PRICE_MOVED,
+          [PERPS_EVENT_PROPERTY.PRICE_DELTA_BPS]: 336,
+        }),
+      );
+    });
+
+    it('classifies an item-by-item batch close from the raw rejections and keeps the returned item error', async () => {
+      const { service, provider, context, deps } = setup();
+      const withoutBatch = { ...provider, closePositions: undefined };
+      provider.closePosition.mockRejectedValue(undefined);
+
+      const result = await service.closePositions({
+        provider: withoutBatch,
+        params: { closeAll: true },
+        context,
+      });
+
+      expect(result.results).toStrictEqual([
+        { symbol: 'BTC', success: false, error: 'Unknown error' },
+      ]);
+      expect(
+        failedErrorMessages(deps, PerpsAnalyticsEvent.PositionCloseTransaction),
+      ).toStrictEqual([
+        'close_position:nullish_thrown',
+        'close_positions_batch:nullish_thrown',
+      ]);
     });
 
     it('reports close_positions_batch:all_results_failed when no item has an error', async () => {

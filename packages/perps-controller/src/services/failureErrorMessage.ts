@@ -111,3 +111,38 @@ export function resolveBatchFailureErrorMessage(
     ? `${site}:all_results_failed`
     : `${site}:no_successful_results`;
 }
+
+/**
+ * Resolve the `error_message` of a batch run item by item (a provider without
+ * a batch method). Reads the raw settled outcomes, so a rejection Core turns
+ * into returned copy is still classified. Prefers the first failure with its
+ * own message, otherwise the code of the first failure.
+ *
+ * @param site - The batch operation that failed.
+ * @param settled - The settled per-item operations.
+ * @returns A non-empty error message, or undefined when no item failed.
+ */
+export function resolveSettledBatchFailureErrorMessage(
+  site: FailureSite,
+  settled: PromiseSettledResult<{
+    success?: boolean;
+    error?: string | null;
+  }>[],
+): string | undefined {
+  const failures = settled.flatMap((outcome): FailureSource[] => {
+    if (outcome.status === 'rejected') {
+      return [{ thrown: outcome.reason }];
+    }
+    return outcome.value.success ? [] : [{ result: outcome.value }];
+  });
+  if (failures.length === 0) {
+    return undefined;
+  }
+  const withOwnMessage = failures.find((failure) =>
+    'thrown' in failure
+      ? nonEmpty(failure.thrown) ||
+        (failure.thrown instanceof Error && nonEmpty(failure.thrown.message))
+      : nonEmpty(failure.result?.error),
+  );
+  return resolveFailureErrorMessage(site, withOwnMessage ?? failures[0]);
+}
