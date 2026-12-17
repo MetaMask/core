@@ -48,7 +48,8 @@ type MarginRequiredParams = {
 };
 
 type MaxAllowedAmountParams = {
-  // Balance the order can draw on; see `getSpendableBalanceForMarket`.
+  // Balance the order can draw on: the side's `availableToTrade`, else
+  // `getSpendableBalanceForMarket`.
   spendableBalance: number;
   assetPrice: number;
   assetSzDecimals: number;
