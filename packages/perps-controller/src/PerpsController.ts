@@ -2475,10 +2475,11 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Whether the multi-provider (aggregated) mode flag is on.
+   * Whether multi-provider (aggregated) mode is on.
    *
-   * Version-gated like `perpsLighterProviderEnabled`: enabled only when the
-   * flag is on and the app version meets its minimum.
+   * Driven by the version-gated `perpsLighterProviderEnabled` flag: enabled
+   * only when the flag is on and the app version meets its minimum. The
+   * retired `perpsMultiProviderModeEnabled` flag is no longer read.
    *
    * @returns Whether the flag is enabled for the current app version, or
    * undefined when flags or version validation are not available yet.
@@ -2489,7 +2490,7 @@ export class PerpsController extends BaseController<
         'RemoteFeatureFlagController:getState',
       );
       const remoteFlag =
-        remoteState.remoteFeatureFlags?.perpsMultiProviderModeEnabled;
+        remoteState.remoteFeatureFlags?.perpsLighterProviderEnabled;
 
       if (isVersionGatedFeatureFlag(remoteFlag)) {
         // An explicit kill switch does not require version validation. Missing

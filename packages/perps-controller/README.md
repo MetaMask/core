@@ -51,10 +51,12 @@ routing are controlled by client configuration and feature flags.
 
 ## Multi-provider rollout prerequisites
 
-`perpsMultiProviderModeEnabled` is version-gated. Before enabling it for Mobile,
-set its `minimumVersion` to the first release that removes automatic
-navigation-driven calls to `switchProvider`. Do not enable the flag for older
-Mobile releases that still perform these switches.
+Aggregated mode follows the version-gated `perpsLighterProviderEnabled` flag.
+The `perpsMultiProviderModeEnabled` flag is no longer read. Before enabling
+`perpsLighterProviderEnabled` for Mobile, set its `minimumVersion` to the first
+release that removes automatic navigation-driven calls to `switchProvider`. Do
+not enable the flag for older Mobile releases that still perform these
+switches.
 
 In particular, remove the automatic switch to `market.providerId` in
 `PerpsMarketDetailsRouter` and the switch to Lighter when opening an order in
