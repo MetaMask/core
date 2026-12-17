@@ -792,6 +792,89 @@ describe('wallet_invokeMethod', () => {
 
         expect(end).toHaveBeenCalledWith(error);
       });
+
+      it('reports originMetadata.selfReportedOrigin when the request carries it', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler({
+          ...createTransactionMethodRequest(),
+          originMetadata: {
+            transport: 'walletconnect',
+            selfReportedOrigin: 'https://dapp.example',
+          },
+        });
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              origin: 'https://dapp.example',
+            }),
+          }),
+        );
+      });
+
+      it('reports the request origin when the request carries no originMetadata', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler(createTransactionMethodRequest());
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              origin: 'http://test.com',
+            }),
+          }),
+        );
+      });
+
+      it('reports the request origin when originMetadata is null', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler({
+          ...createTransactionMethodRequest(),
+          originMetadata: null,
+        });
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              origin: 'http://test.com',
+            }),
+          }),
+        );
+      });
+
+      it('reports the request origin when selfReportedOrigin is empty', async () => {
+        const error = { code: 4001, message: 'User rejected the request.' };
+        const { handler, handleNonEvmRequestForOrigin, trackEvent } =
+          createMockedHandler();
+        handleNonEvmRequestForOrigin.mockRejectedValue(error);
+
+        await handler({
+          ...createTransactionMethodRequest(),
+          originMetadata: {
+            transport: 'walletconnect',
+            selfReportedOrigin: '',
+          },
+        });
+
+        expect(trackEvent).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              origin: 'http://test.com',
+            }),
+          }),
+        );
+      });
     });
   });
 });

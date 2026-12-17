@@ -46,6 +46,15 @@ export type WalletInvokeMethodParams = {
 export type WalletInvokeMethodRequest =
   JsonRpcRequest<WalletInvokeMethodParams> & {
     origin: string;
+    /**
+     * Provenance for transports whose request origin is not verifiable, e.g.
+     * WalletConnect. When present and non-empty, `selfReportedOrigin` is
+     * preferred over `origin` on analytics events.
+     */
+    originMetadata?: {
+      transport: string;
+      selfReportedOrigin: string;
+    } | null;
   };
 
 export type WalletInvokeMethodActions =
@@ -162,7 +171,7 @@ async function handleWalletInvokeMethod(
 
     if (isDappTransaction && isDappTransactionErrorEnvelope(result)) {
       trackDappTransactionFailed(messenger, {
-        origin: request.origin,
+        origin: request.originMetadata?.selfReportedOrigin || request.origin,
         scope,
         method: wrappedRequest.method,
         error: result.error,
@@ -171,7 +180,7 @@ async function handleWalletInvokeMethod(
   } catch (error) {
     if (isDappTransaction) {
       trackDappTransactionFailed(messenger, {
-        origin: request.origin,
+        origin: request.originMetadata?.selfReportedOrigin || request.origin,
         scope,
         method: wrappedRequest.method,
         error,
