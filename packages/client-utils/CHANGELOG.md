@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
 - Bump `@metamask/slip44` from `^4.5.0` to `^4.6.0` ([#12221](https://github.com/MetaMask/core/pull/12221))
+- Import the moved helpers from `@metamask/byte-utils` instead of `@metamask/utils` ([#12242](https://github.com/MetaMask/core/pull/12242))
 
 ## [3.6.0]
 

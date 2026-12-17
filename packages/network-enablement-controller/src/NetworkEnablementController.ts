@@ -3,6 +3,7 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { selectEvmAutoEnabledNetworksChainIds } from '@metamask/config-registry-controller';
 import type { ConfigRegistryControllerGetStateAction } from '@metamask/config-registry-controller';
 import { BuiltInNetworkName, ChainId, toHex } from '@metamask/controller-utils';
@@ -23,7 +24,7 @@ import type {
   NetworkControllerStateChangeEvent,
 } from '@metamask/network-controller';
 import type { TransactionControllerTransactionSubmittedEvent } from '@metamask/transaction-controller';
-import type { CaipChainId, CaipNamespace, Hex } from '@metamask/utils';
+import type { CaipChainId, CaipNamespace } from '@metamask/utils';
 import { KnownCaipNamespace, parseCaipChainId } from '@metamask/utils';
 
 import { POPULAR_NETWORKS } from './constants.js';

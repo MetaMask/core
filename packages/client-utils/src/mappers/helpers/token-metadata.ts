@@ -1,6 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import contractMap from '@metamask/contract-metadata';
 import { toChecksumHexAddress } from '@metamask/controller-utils';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import { formatAddressToAssetId } from './caip.js';
 

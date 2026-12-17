@@ -12,7 +12,8 @@ import type { Messenger } from '@metamask/messenger';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { RemoteFeatureFlagControllerStateChangeEvent } from '@metamask/remote-feature-flag-controller';
-import { CaipChainId, Duration, inMilliseconds, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { CaipChainId, Duration, inMilliseconds } from '@metamask/utils';
 
 import type {
   ConfigRegistryApiServiceFetchConfigAction,

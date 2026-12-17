@@ -1,3 +1,4 @@
+import { isStrictHexString } from '@metamask/byte-utils';
 import {
   boolean,
   number,
@@ -8,7 +9,7 @@ import {
   validate,
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
-import { isCaipChainId, isStrictHexString } from '@metamask/utils';
+import { isCaipChainId } from '@metamask/utils';
 
 /**
  * Validates that a key is a valid chain ID (hex or CAIP-2 format).
