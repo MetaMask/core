@@ -39,7 +39,7 @@ describe('classifyDappTransactionError', () => {
     expect(
       classifyDappTransactionError({
         code: 4001,
-        data: { failure_phase: 'broadcast', error_code: 'sequence_conflict' },
+        data: { failurePhase: 'broadcast', errorCode: 'sequence_conflict' },
       }),
     ).toStrictEqual({
       failurePhase: 'confirmation',
@@ -51,7 +51,7 @@ describe('classifyDappTransactionError', () => {
     expect(
       classifyDappTransactionError({
         code: -32000,
-        data: { failure_phase: 'broadcast' },
+        data: { failurePhase: 'broadcast' },
       }),
     ).toStrictEqual({
       failurePhase: 'broadcast',
@@ -63,7 +63,7 @@ describe('classifyDappTransactionError', () => {
     expect(
       classifyDappTransactionError({
         code: -32000,
-        data: { failure_phase: 'snap_rpc', error_code: 'insufficient_funds' },
+        data: { failurePhase: 'snap_rpc', errorCode: 'insufficient_funds' },
       }),
     ).toStrictEqual({
       failurePhase: 'snap_rpc',
@@ -84,7 +84,7 @@ describe('classifyDappTransactionError', () => {
     expect(
       classifyDappTransactionError({
         code: -32000,
-        data: { failure_phase: 'not_a_phase' },
+        data: { failurePhase: 'not_a_phase' },
       }),
     ).toStrictEqual({
       failurePhase: 'snap_rpc',
@@ -152,7 +152,7 @@ describe('classifyDappTransactionError', () => {
     expect(
       classifyDappTransactionError({
         code: -32000,
-        data: { failure_phase: 'broadcast', error_code: 'sequence_conflict' },
+        data: { failurePhase: 'broadcast', errorCode: 'sequence_conflict' },
       }),
     ).toStrictEqual({
       failurePhase: 'broadcast',
