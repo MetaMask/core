@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `FeeType.RESERVE` (`'reserve'`) for the native amount that must remain in the source account after the swap. `quote.feeData.reserve` already existed as a non-enum feeData entry; it is now a `FeeType` ([#12244](https://github.com/MetaMask/core/pull/12244))
+- Add optional `isCoercedToV2` on `QuoteResponse` to mark quotes converted from V1 ([#12245](https://github.com/MetaMask/core/pull/12245))
 
 ### Changed
 
