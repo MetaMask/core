@@ -1,5 +1,6 @@
 import type { TypedTransaction } from '@ethereumjs/tx';
-import { TransactionFactory } from '@ethereumjs/tx';
+import type * as TxModule from '@ethereumjs/tx';
+import { createTx } from '@ethereumjs/tx';
 import { Interface } from '@ethersproject/abi';
 import type { Provider } from '@metamask/network-controller';
 import { add0x } from '@metamask/utils';
@@ -15,6 +16,11 @@ import type { Layer1GasFeeFlowRequest, TransactionMeta } from '../types.js';
 import { rpcRequest } from '../utils/provider.js';
 import { bnFromHex, padHexToEvenLength } from '../utils/utils.js';
 import { OracleLayer1GasFeeFlow } from './OracleLayer1GasFeeFlow.js';
+
+vi.mock('@ethereumjs/tx', async (importOriginal) => {
+  const actual = await importOriginal<typeof TxModule>();
+  return { ...actual, createTx: vi.fn(actual.createTx) };
+});
 
 vi.mock('../utils/provider');
 
@@ -163,7 +169,7 @@ describe('OracleLayer1GasFeeFlow', () => {
       );
 
       const transactionFactoryMock = vi
-        .spyOn(TransactionFactory, 'fromTxData')
+        .mocked(createTx)
         .mockReturnValueOnce(
           createMockTypedTransaction(serializedTransactionMock),
         );
@@ -213,9 +219,7 @@ describe('OracleLayer1GasFeeFlow', () => {
         serializedTransactionMock,
       );
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
-        typedTransactionMock,
-      );
+      vi.mocked(createTx).mockReturnValueOnce(typedTransactionMock);
 
       const flow = new MockOracleLayer1GasFeeFlow(true);
       const response = await flow.getLayer1Fee(request);
@@ -270,9 +274,7 @@ describe('OracleLayer1GasFeeFlow', () => {
         serializedTransactionMock,
       );
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
-        typedTransactionMock,
-      );
+      vi.mocked(createTx).mockReturnValueOnce(typedTransactionMock);
 
       const flow = new DefaultOracleLayer1GasFeeFlow();
       await flow.getLayer1Fee(request);
@@ -379,7 +381,7 @@ describe('OracleLayer1GasFeeFlow', () => {
       const multiplier = new BN(2);
       getOperatorFeeMock.mockResolvedValueOnce(OPERATOR_FEE_MOCK);
 
-      vi.spyOn(TransactionFactory, 'fromTxData').mockReturnValueOnce(
+      vi.mocked(createTx).mockReturnValueOnce(
         createMockTypedTransaction(
           Buffer.from(SERIALIZED_TRANSACTION_MOCK, 'hex'),
         ),

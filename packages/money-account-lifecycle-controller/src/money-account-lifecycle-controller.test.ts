@@ -26,7 +26,7 @@ describe('MoneyAccountLifecycleController', () => {
     it('fills in missing initial state with defaults', async () => {
       await withController(({ controller }) => {
         expect(controller.state).toStrictEqual({
-          moneyAccounts: {},
+          moneyAccountLifecycles: {},
           addressRegistrations: {},
           addressRetirements: {},
           bindingMigrations: null,
@@ -36,7 +36,7 @@ describe('MoneyAccountLifecycleController', () => {
 
     it('accepts initial state', async () => {
       const state = {
-        moneyAccounts: {
+        moneyAccountLifecycles: {
           [MONEY_ACCOUNT_KEY]: {
             type: 'sfa' as const,
             identity: SFA_IDENTITY,
@@ -153,6 +153,43 @@ describe('MoneyAccountLifecycleController', () => {
       },
     );
 
+    it('waits for the unlock to finish before fetching, so listeners of KeyringController:unlock run first', async () => {
+      await withController(
+        { isUnlocked: false },
+        async ({
+          controller,
+          gates,
+          messenger,
+          mocks,
+          rootMessenger,
+          init,
+        }) => {
+          mocks.getDerivedIdentities.mockRejectedValue(
+            new Error('getBearerToken - unable to proceed, wallet is locked'),
+          );
+          await init();
+
+          gates.isUnlocked = true;
+          rootMessenger.publish(
+            'KeyringController:stateChange',
+            messenger.call('KeyringController:getState'),
+            [],
+          );
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [SFA_IDENTITY],
+          });
+          await flushPromises();
+
+          expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(1);
+          expect(mocks.captureException).not.toHaveBeenCalled();
+          expect(getLifecycle(controller)).toStrictEqual({
+            type: 'sfa',
+            identity: SFA_IDENTITY,
+          });
+        },
+      );
+    });
+
     it('refetches when the remote feature flags change', async () => {
       await withController(async ({ controller, mocks, init, refetch }) => {
         await init();
@@ -196,7 +233,7 @@ describe('MoneyAccountLifecycleController', () => {
           resolve({ identities: [SFA_IDENTITY] });
           await flushPromises();
 
-          expect(controller.state.moneyAccounts).toStrictEqual({});
+          expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
         },
       );
     });
@@ -231,7 +268,7 @@ describe('MoneyAccountLifecycleController', () => {
           await init();
 
           expect(mocks.captureException).toHaveBeenCalledWith(error);
-          expect(controller.state.moneyAccounts).toStrictEqual({});
+          expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
 
           await triggerFlagChange();
 
@@ -307,7 +344,9 @@ describe('MoneyAccountLifecycleController', () => {
         await withController(
           {
             options: {
-              state: { moneyAccounts: { [MONEY_ACCOUNT_KEY]: lifecycle } },
+              state: {
+                moneyAccountLifecycles: { [MONEY_ACCOUNT_KEY]: lifecycle },
+              },
             },
           },
           ({ rootMessenger }) => {
@@ -348,7 +387,9 @@ describe('MoneyAccountLifecycleController', () => {
         {
           options: {
             state: {
-              moneyAccounts: { [MONEY_ACCOUNT_KEY]: { type: 'notInIdentity' } },
+              moneyAccountLifecycles: {
+                [MONEY_ACCOUNT_KEY]: { type: 'notInIdentity' },
+              },
             },
           },
         },
@@ -375,7 +416,7 @@ describe('MoneyAccountLifecycleController', () => {
           moneyAccountAddress: undefined,
           options: {
             state: {
-              moneyAccounts: {
+              moneyAccountLifecycles: {
                 [MONEY_ACCOUNT_KEY]: { type: 'sfa', identity: SFA_IDENTITY },
               },
             },
@@ -392,7 +433,7 @@ describe('MoneyAccountLifecycleController', () => {
         {
           options: {
             state: {
-              moneyAccounts: {
+              moneyAccountLifecycles: {
                 [MONEY_ACCOUNT_KEY]: { type: 'mfa', identity: MFA_IDENTITY },
               },
               addressRetirements: {
@@ -535,13 +576,13 @@ describe('MoneyAccountLifecycleController', () => {
       await withController(async ({ controller, init }) => {
         await init();
         await flushPromises();
-        expect(controller.state.moneyAccounts).not.toStrictEqual({});
+        expect(controller.state.moneyAccountLifecycles).not.toStrictEqual({});
         expect(controller.state.addressRegistrations).not.toStrictEqual({});
 
         controller.clearState();
 
         expect(controller.state).toStrictEqual({
-          moneyAccounts: {},
+          moneyAccountLifecycles: {},
           addressRegistrations: {},
           addressRetirements: {},
           bindingMigrations: null,
@@ -557,7 +598,7 @@ describe('MoneyAccountLifecycleController', () => {
           controller.clearState();
           await triggerMoneyAccountChange();
 
-          expect(controller.state.moneyAccounts).toStrictEqual({});
+          expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
           expect(mocks.getMoneyAccount).toHaveBeenCalledTimes(1);
         },
       );
@@ -574,7 +615,7 @@ describe('MoneyAccountLifecycleController', () => {
         resolve({ identities: [SFA_IDENTITY] });
         await flushPromises();
 
-        expect(controller.state.moneyAccounts).toStrictEqual({});
+        expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
       });
     });
 
@@ -611,7 +652,7 @@ describe('MoneyAccountLifecycleController', () => {
 
         expect(mocks.upgradeAccount).toHaveBeenCalledTimes(1);
         expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(1);
-        expect(controller.state.moneyAccounts).toStrictEqual({});
+        expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
       });
     });
 
@@ -627,7 +668,7 @@ describe('MoneyAccountLifecycleController', () => {
         await upgrade;
 
         expect(mocks.upgradeAccount).not.toHaveBeenCalled();
-        expect(controller.state.moneyAccounts).toStrictEqual({});
+        expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
       });
     });
 
@@ -690,7 +731,7 @@ describe('MoneyAccountLifecycleController', () => {
         expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
         expect(mocks.startFundsTransfer).not.toHaveBeenCalled();
         expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(3);
-        expect(controller.state.moneyAccounts).toStrictEqual({});
+        expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
       });
     });
 
@@ -754,7 +795,7 @@ describe('MoneyAccountLifecycleController', () => {
             "addressRegistrations": {},
             "addressRetirements": {},
             "bindingMigrations": null,
-            "moneyAccounts": {},
+            "moneyAccountLifecycles": {},
           }
         `);
       });
@@ -772,7 +813,7 @@ describe('MoneyAccountLifecycleController', () => {
           {
             "addressRegistrations": {},
             "addressRetirements": {},
-            "moneyAccounts": {},
+            "moneyAccountLifecycles": {},
           }
         `);
       });
@@ -790,7 +831,7 @@ describe('MoneyAccountLifecycleController', () => {
           {
             "addressRetirements": {},
             "bindingMigrations": null,
-            "moneyAccounts": {},
+            "moneyAccountLifecycles": {},
           }
         `);
       });

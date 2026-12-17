@@ -363,6 +363,29 @@ describe('MarketDataService', () => {
       vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     });
 
+    it.each(['getOrderFills', 'getFunding'] as const)(
+      'does not share lenient %s results with a strict read for the same account',
+      async (method) => {
+        const error = new Error('venue unavailable');
+        mockProvider[method].mockImplementation(async (params) => {
+          if (params?.throwOnUnavailable) {
+            throw error;
+          }
+          return [];
+        });
+        const options = { provider: mockProvider, context: mockContext };
+        const lenient = marketDataService[method](options);
+
+        await expect(
+          marketDataService[method]({
+            ...options,
+            params: { throwOnUnavailable: true },
+          }),
+        ).rejects.toBe(error);
+        expect(await lenient).toStrictEqual([]);
+      },
+    );
+
     it('dedupes concurrent getOrderFills calls with identical params', async () => {
       let resolveFetch: (value: OrderFill[]) => void = () => undefined;
       mockProvider.getOrderFills.mockImplementation(
@@ -1397,6 +1420,29 @@ describe('MarketDataService', () => {
       );
     });
 
+    it('forwards providerId to the provider', async () => {
+      mockProvider.fetchHistoricalCandles = vi
+        .fn()
+        .mockResolvedValue(mockCandleData);
+
+      await marketDataService.fetchHistoricalCandles({
+        provider: mockProvider,
+        symbol: 'BTC',
+        interval: '1h' as CandlePeriod,
+        limit: 100,
+        providerId: 'lighter',
+        context: mockContext,
+      });
+
+      expect(mockProvider.fetchHistoricalCandles).toHaveBeenCalledWith({
+        symbol: 'BTC',
+        interval: '1h',
+        limit: 100,
+        endTime: undefined,
+        providerId: 'lighter',
+      });
+    });
+
     it('throws error when provider lacks clientService support', async () => {
       const providerWithoutClient = { ...mockProvider };
 
@@ -1521,8 +1567,8 @@ describe('MarketDataService', () => {
       });
     });
 
-    describe('getMarkets with useTerminalApi', () => {
-      it('uses terminal API when flag is enabled and returns data', async () => {
+    describe('getMarkets with the Terminal API', () => {
+      it('uses terminal API  and returns data', async () => {
         mockTerminalService.fetchMarkets.mockResolvedValue({
           markets: terminalMarkets,
           metadata: terminalMetadata,
@@ -1530,7 +1576,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1550,7 +1595,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1573,30 +1617,13 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
         expect(result).toEqual(providerMarkets);
       });
 
-      it('uses provider when useTerminalApi is false', async () => {
-        const providerMarkets: MarketInfo[] = [
-          { name: 'BTC', szDecimals: 5, maxLeverage: 50, marginTableId: 0 },
-        ];
-        mockProvider.getMarkets.mockResolvedValue(providerMarkets);
-
-        const result = await serviceWithTerminal.getMarkets({
-          provider: mockProvider,
-          params: { useTerminalApi: false },
-          context: mockContext,
-        });
-
-        expect(result).toEqual(providerMarkets);
-        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-      });
-
-      it('ignores useTerminalApi when the active provider is not HyperLiquid-backed', async () => {
+      it('ignores the Terminal API when the active provider is not HyperLiquid-backed', async () => {
         const providerMarkets: MarketInfo[] = [
           {
             name: 'ETH',
@@ -1614,7 +1641,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: lighterProvider as unknown as typeof mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1648,7 +1674,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: aggregatedProvider as unknown as typeof mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1669,7 +1694,7 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true, symbols: ['DOGE'] },
+          params: { symbols: ['DOGE'] },
           context: mockContext,
         });
 
@@ -1695,7 +1720,7 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true, dex: 'xyz' },
+          params: { dex: 'xyz' },
           context: mockContext,
         });
 
@@ -1712,7 +1737,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1766,7 +1790,6 @@ describe('MarketDataService', () => {
       it('reads the snapshot cache and does not call /v1', async () => {
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -1779,7 +1802,6 @@ describe('MarketDataService', () => {
       it('applies the allowlist to the snapshot', async () => {
         const allowed = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
           isMarketAllowed: (symbol) => symbol === 'BTC',
         });
@@ -1788,35 +1810,32 @@ describe('MarketDataService', () => {
         expect(mockProvider.getMarkets).not.toHaveBeenCalled();
       });
 
-      it.each([undefined, false, true])(
-        'discovers markets outside snapshot DEXes with skipFilters and useTerminalApi=%s',
-        async (useTerminalApi) => {
-          const providerMarkets: MarketInfo[] = [
-            ...snapshotInfos,
-            {
-              name: 'flx:TSLA',
-              szDecimals: 2,
-              maxLeverage: 10,
-              marginTableId: 1,
-            },
-          ];
-          mockProvider.getMarkets.mockResolvedValue(providerMarkets);
-          const params = { skipFilters: true, useTerminalApi };
+      it('discovers markets outside snapshot DEXes with skipFilters', async () => {
+        const providerMarkets: MarketInfo[] = [
+          ...snapshotInfos,
+          {
+            name: 'flx:TSLA',
+            szDecimals: 2,
+            maxLeverage: 10,
+            marginTableId: 1,
+          },
+        ];
+        mockProvider.getMarkets.mockResolvedValue(providerMarkets);
+        const params = { skipFilters: true };
 
-          const result = await serviceWithTerminal.getMarkets({
-            provider: mockProvider,
-            params,
-            context: snapshotContext(),
-            isMarketAllowed: (symbol) => symbol === 'BTC',
-          });
+        const result = await serviceWithTerminal.getMarkets({
+          provider: mockProvider,
+          params,
+          context: snapshotContext(),
+          isMarketAllowed: (symbol) => symbol === 'BTC',
+        });
 
-          expect(result).toEqual(providerMarkets);
-          expect(mockProvider.getMarkets).toHaveBeenCalledTimes(1);
-          expect(mockProvider.getMarkets).toHaveBeenCalledWith(params);
-          expect(fetchGlobalSnapshot).not.toHaveBeenCalled();
-          expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-        },
-      );
+        expect(result).toEqual(providerMarkets);
+        expect(mockProvider.getMarkets).toHaveBeenCalledTimes(1);
+        expect(mockProvider.getMarkets).toHaveBeenCalledWith(params);
+        expect(fetchGlobalSnapshot).not.toHaveBeenCalled();
+        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
+      });
 
       it('applies dex and symbol filters to the snapshot list', async () => {
         const byDex = await serviceWithTerminal.getMarkets({
@@ -1856,7 +1875,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -1876,24 +1894,12 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
         expect(result).toEqual(providerMarkets);
         expect(fetchGlobalSnapshot).not.toHaveBeenCalled();
         expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-      });
-
-      it('reads the snapshot when useTerminalApi is omitted', async () => {
-        const result = await serviceWithTerminal.getMarkets({
-          provider: mockProvider,
-          context: snapshotContext(),
-        });
-
-        expect(result).toEqual(snapshotInfos);
-        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-        expect(mockProvider.getMarkets).not.toHaveBeenCalled();
       });
 
       it('uses the legacy /v1 list when a snapshot service is injected without a URL', async () => {
@@ -1905,7 +1911,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -1980,7 +1985,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -2017,7 +2021,6 @@ describe('MarketDataService', () => {
 
         const pending = serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext({ isCurrent }),
         });
         await providerCalled;
@@ -2029,7 +2032,7 @@ describe('MarketDataService', () => {
       });
     });
 
-    describe('getMarketDataWithPrices with useTerminalApi', () => {
+    describe('getMarketDataWithPrices with the Terminal API', () => {
       const providerMarketData: PerpsMarketData[] = [
         {
           symbol: 'BTC',
@@ -2094,7 +2097,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: false },
           context: createGlobalSnapshotContext({ isCurrent }),
         });
 
@@ -2147,7 +2149,6 @@ describe('MarketDataService', () => {
 
           const result = await serviceWithTerminal.getMarketDataWithPrices({
             provider: mockProvider,
-            params: { useTerminalApi: true },
             context: createGlobalSnapshotContext(),
           });
 
@@ -2221,7 +2222,6 @@ describe('MarketDataService', () => {
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
           params: {
-            useTerminalApi: true,
             categories: ['all'],
             excludeSymbols: ['ETH'],
             limit: 1,
@@ -2249,7 +2249,6 @@ describe('MarketDataService', () => {
         await expect(
           serviceWithTerminal.getMarketDataWithPrices({
             provider: mockProvider,
-            params: { useTerminalApi: true },
             context: createGlobalSnapshotContext(),
           }),
         ).rejects.toThrow('provider failed');
@@ -2287,7 +2286,7 @@ describe('MarketDataService', () => {
         expect(mockProvider.getMarketDataWithPrices).toHaveBeenCalledTimes(1);
       });
 
-      it('enriches provider data with terminal metadata when flag is enabled', async () => {
+      it('enriches provider data with terminal metadata ', async () => {
         mockTerminalService.fetchMarkets.mockResolvedValue({
           markets: terminalMarkets,
           metadata: terminalMetadata,
@@ -2298,7 +2297,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -2347,7 +2345,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -2366,28 +2363,12 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
         expect(result[0]?.name).toBe('BTC');
         expect(result[0]?.keywords).toBeUndefined();
         expect(mockTerminalService.logError).toHaveBeenCalled();
-      });
-
-      it('returns provider data unchanged when flag is disabled', async () => {
-        mockProvider.getMarketDataWithPrices.mockResolvedValue(
-          providerMarketData,
-        );
-
-        const result = await serviceWithTerminal.getMarketDataWithPrices({
-          provider: mockProvider,
-          params: { useTerminalApi: false },
-          context: mockContext,
-        });
-
-        expect(result[0]?.name).toBe('BTC');
-        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
       });
 
       it('does not enrich aggregated market data with HyperLiquid-only Terminal metadata', async () => {
@@ -2414,7 +2395,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: aggregatedProvider as unknown as typeof mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -2439,7 +2419,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 

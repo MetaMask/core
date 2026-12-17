@@ -4,7 +4,7 @@ import type { AccessList } from '@ethereumjs/tx';
 import type { AccountsController } from '@metamask/accounts-controller';
 import type { GasFeeState } from '@metamask/gas-fee-controller';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { CaipAssetType, Hex, Json } from '@metamask/utils';
 import type { Operation } from 'fast-json-patch';
 
 import type { TransactionControllerMessenger } from './TransactionController.js';
@@ -218,6 +218,11 @@ export type TransactionMeta = {
    * Whether the transaction is active.
    */
   isActive?: boolean;
+
+  /**
+   * Whether the dapp-supplied gas limit is below the node's gas estimate.
+   */
+  isDappGasLimitTooLow?: boolean;
 
   /**
    * Whether the transaction is the first time interaction.
@@ -1050,6 +1055,9 @@ export enum TransactionType {
 export enum TransactionContainerType {
   /** Transaction has been converted to a delegation including caveats to validate the simulated balance changes. */
   EnforcedSimulations = 'enforcedSimulations',
+
+  /** Transaction has calls appended that reset any token approvals granted and spent by the transaction. */
+  RevokeApproval = 'revokeApproval',
 }
 
 /**
@@ -2463,6 +2471,12 @@ export type RequiredAsset = {
 
   /** Amount of the asset required. */
   amount: Hex;
+
+  /**
+   * CAIP-19 asset type of the asset, when it is not identified by `address`
+   * alone, for example a balance held off-chain such as `lighter:mainnet/perps:usdc`.
+   */
+  assetId?: CaipAssetType;
 
   /** Token standard of the asset (e.g., 'erc20'). */
   standard: string;

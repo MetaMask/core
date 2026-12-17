@@ -12,21 +12,27 @@ import type {
   UserStorageController,
 } from '@metamask/profile-sync-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { isCaipAssetType, parseCaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 import type { Draft } from 'immer';
 
 import type { AutorampTransactionSummary } from './autoramp-types.js';
 import type {
   AutorampAccount,
+  AutorampDestination,
   AutorampRemoteSnapshot,
   CreateAutorampRequest,
 } from './autorampAccount.js';
 import {
   applyAutorampRemoteStatus,
-  AutorampStatus,
+  AutorampDestinationConflictError,
+  autorampRouteMatches,
   createAutorampAccount,
+  getDefaultAutorampDestination,
+  isTerminalAutorampStatus,
   markAutorampNotified,
+  readAutorampDestination,
 } from './autorampAccount.js';
 import type {
   AutorampTransactionChange,
@@ -43,7 +49,7 @@ import type {
   NeoBankServiceGetAutorampAction,
   NeoBankServiceGetAutorampsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
-  NeoBankServiceGetCustomerByExternalIdAction,
+  NeoBankServiceGetCustomerAction,
   NeoBankServiceListAutorampTransactionsAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
@@ -249,7 +255,7 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'NeoBankService:getAutoramps',
   'NeoBankService:createAutoramp',
   'NeoBankService:listAutorampTransactions',
-  'NeoBankService:getCustomerByExternalId',
+  'NeoBankService:getCustomer',
   'NeoBankService:getWalletRegistrationStatus',
   'NeoBankService:registerSelfHostedWallet',
   'NeoBankService:getCustomerAbilities',
@@ -544,31 +550,60 @@ function resolveVbaKycStatus(
 }
 
 /**
- * Idempotency key for a standing fiat to mUSD autoramp on Monad.
+ * Idempotency key for a standing fiat to destination autoramp.
  *
- * The source fiat, customer, and wallet keep retries of one create on the
- * same key (`brl-musd-monad` versus `usd-musd-monad`). Rejected or cancelled
- * route ids are appended, sorted, so a replacement create is a new key and
- * MoonPay does not replay the terminal route.
+ * The source fiat, destination token and chain, customer, and wallet keep
+ * retries of one create on the same key (`brl-musd-monad` and
+ * `usd-musd-monad` as before, `eur-usdc-monad` for EUR to USDC). Rejected or
+ * cancelled route ids for the same route are appended, sorted, so a
+ * replacement create is a new key and MoonPay does not replay the terminal
+ * route.
  *
  * @param sourceCurrencyCode - Fiat code from the create body. Trimmed and lowercased here.
+ * @param destination - Destination token and chain of the create.
  * @param customerId - MoonPay customer id.
- * @param walletAddress - Money Account address that receives mUSD.
- * @param terminalAutorampIds - Ids of rejected or cancelled routes for this wallet.
+ * @param walletAddress - Money Account address that receives the token.
+ * @param terminalAutorampIds - Ids of rejected or cancelled routes for this route.
  * @returns Idempotency-Key value.
  */
-function buildMusdAutorampIdempotencyKey(
+function buildAutorampIdempotencyKey(
   sourceCurrencyCode: string,
+  destination: AutorampDestination,
   customerId: string,
   walletAddress: string,
   terminalAutorampIds: readonly string[],
 ): string {
   const fiatPrefix = sourceCurrencyCode.trim().toLowerCase();
-  const base = `${fiatPrefix}-musd-monad:${customerId}:${walletAddress.trim().toLowerCase()}`;
+  const token = destination.token.trim().toLowerCase();
+  const chain = destination.blockchain.trim().toLowerCase();
+  const base = `${fiatPrefix}-${token}-${chain}:${customerId}:${walletAddress.trim().toLowerCase()}`;
   if (terminalAutorampIds.length === 0) {
     return base;
   }
   return `${base}:${[...terminalAutorampIds].sort().join(':')}`;
+}
+
+/**
+ * Identity of a hydration request for coalescing: the wallet and the requested
+ * route, normalized so the same request spelled differently shares one run.
+ * `refreshKyc` and `refreshAutoramps` stay out of the key on purpose, so a
+ * joined call still has them ignored.
+ *
+ * @param request - Wallet and route the hydration asked about.
+ * @returns Key for {@link RampsController} in-flight hydrations.
+ */
+function buildVbaHydrationKey(request: {
+  walletAddress: string;
+  sourceCurrency: string | undefined;
+  destination: AutorampDestination | undefined;
+}): string {
+  const { walletAddress, sourceCurrency, destination } = request;
+  return JSON.stringify([
+    walletAddress.trim().toLowerCase(),
+    sourceCurrency?.trim().toLowerCase() ?? '',
+    destination?.token.trim().toLowerCase() ?? '',
+    destination?.blockchain.trim().toLowerCase() ?? '',
+  ]);
 }
 
 /**
@@ -1218,7 +1253,7 @@ type AllowedActions =
   | NeoBankServiceGetAutorampsAction
   | NeoBankServiceCreateAutorampAction
   | NeoBankServiceListAutorampTransactionsAction
-  | NeoBankServiceGetCustomerByExternalIdAction
+  | NeoBankServiceGetCustomerAction
   | NeoBankServiceGetWalletRegistrationStatusAction
   | NeoBankServiceRegisterSelfHostedWalletAction
   | NeoBankServiceGetCustomerAbilitiesAction
@@ -1478,6 +1513,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getCountries',
   'getTokens',
   'setSelectedToken',
+  'getCanonicalAssetId',
   'getProviders',
   'getPaymentMethods',
   'getPaymentMethodsForContext',
@@ -1663,7 +1699,32 @@ export class RampsController extends BaseController<
 
   #initPromise: Promise<void> | null = null;
 
-  #vbaOnboardingHydrationPromise: Promise<VbaOnboardingSnapshot> | null = null;
+  /**
+   * In-flight `hydrateVbaOnboarding` runs, keyed by wallet and requested route.
+   * Only calls that ask about the same route share a run: the run's
+   * `autorampStatus` depends on that route, so a joined call must not be
+   * answered with another route's result. The key leaves out `refreshKyc` and
+   * `refreshAutoramps`, which a joined call has always had ignored.
+   */
+  readonly #vbaOnboardingHydrations = new Map<
+    string,
+    Promise<VbaOnboardingSnapshot>
+  >();
+
+  /**
+   * Wallets this session already listed autoramps for, to learn the fiat and
+   * destination of their stored routes, so an unknown route does not cost a
+   * GET on every hydration. Keyed by wallet because hydration is per wallet,
+   * and cleared when the VBA state is cleared for another profile.
+   */
+  readonly #autorampRouteRefreshAttempted = new Set<string>();
+
+  /**
+   * In-flight autoramp list fetch and apply. Callers share it so two
+   * hydrations starting at once replace the cursor once, instead of each
+   * applying a list that can be missing a row the other just learned.
+   */
+  #autorampListReplace: Promise<void> | null = null;
 
   /**
    * In-flight `refreshAutorampTransactions` calls, keyed by autoramp id.
@@ -2643,8 +2704,15 @@ export class RampsController extends BaseController<
 
   /**
    * Exact CAIP-19 match, then a case-insensitive match for `eip155` ERC-20
-   * only. Solana, Tron, and Bitcoin references stay exact: their case is
-   * part of the id. The returned token keeps the catalog's own `assetId`.
+   * only, then a native `slip44` match by chain. Solana, Tron, and Bitcoin
+   * references stay exact: their case is part of the id. The returned token
+   * keeps the catalog's own `assetId`, which is the canonical spelling.
+   *
+   * The native branch resolves a `slip44:.` placeholder (and any `slip44`
+   * reference drift, e.g. a numeric coin type that disagrees with the
+   * catalog) to the chain's native token. It works purely off the `assetId`
+   * string and never trusts a token's separate `chainId` field, so the two
+   * can never disagree on format.
    *
    * @param tokens - Region catalog from the top-tokens response.
    * @param assetId - Caller CAIP-19 id.
@@ -2657,15 +2725,65 @@ export class RampsController extends BaseController<
     const exact =
       tokens.allTokens.find((tok) => tok.assetId === assetId) ??
       tokens.topTokens.find((tok) => tok.assetId === assetId);
-    if (exact || !isEip155Erc20AssetId(assetId)) {
+    if (exact) {
       return exact;
     }
-    const target = assetId.toLowerCase();
-    const matchesEvm = (tok: RampsToken): boolean =>
-      isEip155Erc20AssetId(tok.assetId) && tok.assetId.toLowerCase() === target;
+
+    if (isEip155Erc20AssetId(assetId)) {
+      const target = assetId.toLowerCase();
+      const matchesEvm = (tok: RampsToken): boolean =>
+        isEip155Erc20AssetId(tok.assetId) &&
+        tok.assetId.toLowerCase() === target;
+      return (
+        tokens.allTokens.find(matchesEvm) ?? tokens.topTokens.find(matchesEvm)
+      );
+    }
+
+    // Native resolution. Guard the parse with `isCaipAssetType` so a
+    // structurally invalid id can never make `parseCaipAssetType` throw; this
+    // keeps `getCanonicalAssetId` a pure, non-throwing read regardless of how
+    // it is called.
+    if (!isCaipAssetType(assetId)) {
+      return undefined;
+    }
+    const { assetNamespace, chainId } = parseCaipAssetType(assetId);
+    if (assetNamespace !== 'slip44') {
+      return undefined;
+    }
+    // Match the chain's native token by its `${chain}/slip44:` prefix. The
+    // trailing `/` pins the chain, so `eip155:1/slip44:` never matches
+    // `eip155:11/...`. Assumes one native token per chain and takes the first.
+    const nativePrefix = `${chainId}/slip44:`;
+    const matchesNative = (tok: RampsToken): boolean =>
+      tok.assetId.startsWith(nativePrefix);
     return (
-      tokens.allTokens.find(matchesEvm) ?? tokens.topTokens.find(matchesEvm)
+      tokens.allTokens.find(matchesNative) ??
+      tokens.topTokens.find(matchesNative)
     );
+  }
+
+  /**
+   * Resolves an incoming CAIP-19 asset id to the canonical catalog spelling.
+   *
+   * Pure read: it never throws and never mutates state. Returns `undefined`
+   * when the id is structurally malformed (catalog-independent), when the
+   * token catalog is not yet loaded, or when the id does not resolve to a
+   * catalog token. Resolution covers exact matches, case-insensitive `eip155`
+   * ERC-20, and the native `slip44:.` placeholder (and `slip44` drift) per
+   * chain; the returned string is the catalog token's own `assetId`.
+   *
+   * @param assetId - The incoming CAIP-19 asset id, in any valid case form.
+   * @returns The canonical catalog asset id, or `undefined`.
+   */
+  getCanonicalAssetId(assetId: string): string | undefined {
+    if (!isCaipAssetType(assetId)) {
+      return undefined;
+    }
+    const tokens = this.state.tokens.data;
+    if (!tokens) {
+      return undefined;
+    }
+    return this.#findTokenForAssetId(tokens, assetId)?.assetId;
   }
 
   /**
@@ -2674,7 +2792,7 @@ export class RampsController extends BaseController<
    * fetches payment methods for that token.
    *
    * @param assetId - The asset identifier in CAIP-19 format (e.g., "eip155:1/erc20:0x..."), or undefined to clear.
-   * @throws If region is not set, tokens are not loaded, or token is not found.
+   * @throws If the asset id is structurally malformed, region is not set, tokens are not loaded, or token is not found.
    */
   setSelectedToken(assetId?: string): void {
     if (!assetId) {
@@ -2682,6 +2800,16 @@ export class RampsController extends BaseController<
         state.tokens.selected = null;
       });
       return;
+    }
+
+    // Fail closed on a structurally malformed id before any region/tokens
+    // check or lookup, so a bad id never reaches state and the native-branch
+    // parse in `#findTokenForAssetId` is always operating on a valid id. This
+    // check is catalog-independent, so it rejects even while tokens load.
+    if (!isCaipAssetType(assetId)) {
+      throw new Error(
+        `Malformed asset ID "${assetId}". Expected a CAIP-19 asset type.`,
+      );
     }
 
     this.#requireRegion();
@@ -4108,10 +4236,22 @@ export class RampsController extends BaseController<
    * {@link RampsController.resolveAutorampCustomerId} and injected into the
    * request (any caller-supplied `customer_id` is overwritten). The caller
    * supplies the fiat body. When that body names a source fiat and a
-   * recipient wallet, the idempotency key is derived from that fiat
-   * (`brl-musd-monad` or `usd-musd-monad`), the customer, the wallet, and
-   * rejected or cancelled autoramp ids. A caller-supplied key is used only
-   * when the body has no source fiat or recipient address.
+   * recipient wallet, the idempotency key is derived from the `(fiat,
+   * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
+   * the wallet, and rejected or cancelled autoramp ids for that same route. A
+   * caller-supplied key is used only when the body has no source fiat or
+   * recipient address. The key's destination comes from the body's
+   * `destination_currency`, or from {@link getDefaultAutorampDestination} when
+   * the body names none; the body itself is forwarded unchanged.
+   *
+   * When the create returns HTTP 409 (conflict), the method refetches the
+   * autoramp list and returns the open route stored for the same customer,
+   * wallet and `(fiat, destination)` route, or an open route whose stored fiat
+   * or destination is unknown. A rejected or cancelled row never resolves a
+   * 409. An open candidate whose stored fiat or destination is known and
+   * differs throws {@link AutorampDestinationConflictError}, preferring one on
+   * the requested fiat. When no candidate is found for the wallet after a 409,
+   * an error is thrown with a descriptive message.
    *
    * @param request - CreateAutoramp payload, including the source fiat.
    * @param options - Optional idempotency key forwarded when the body does
@@ -4127,33 +4267,118 @@ export class RampsController extends BaseController<
     const customerId = await this.resolveAutorampCustomerId();
     const fiatCode = readCreateAutorampFiatCode(request);
     const walletAddress = readCreateAutorampWalletAddress(request);
+    // Uppercase like `readAutorampSourceCurrency`, so the conflict error's
+    // `requested` fiat compares directly with the stored `existing` fiat.
+    const destination =
+      readAutorampDestination(request.destination_currency) ??
+      (fiatCode ? getDefaultAutorampDestination(fiatCode) : undefined);
+    const requestedRoute = {
+      sourceCurrency: fiatCode?.toUpperCase(),
+      destination,
+    };
     const requestOptions =
-      fiatCode && walletAddress
+      fiatCode && walletAddress && destination
         ? {
             ...options,
-            idempotencyKey: buildMusdAutorampIdempotencyKey(
+            idempotencyKey: buildAutorampIdempotencyKey(
               fiatCode,
+              destination,
               customerId,
               walletAddress,
-              this.#terminalAutorampIdsForWallet(walletAddress),
+              this.#terminalAutorampIdsForRoute(
+                walletAddress,
+                requestedRoute.sourceCurrency,
+                requestedRoute.destination,
+              ),
             ),
           }
         : options;
 
-    const body = { ...request, customer_id: customerId };
-    const remote = await this.messenger.call(
-      'NeoBankService:createAutoramp',
-      body,
-      requestOptions,
-    );
-    return this.#applyAutorampRemoteSnapshot(remote);
+    const { customer_id: _omittedCustomerId, ...body } = request;
+
+    try {
+      const remote = await this.messenger.call(
+        'NeoBankService:createAutoramp',
+        body,
+        requestOptions,
+      );
+      return this.#applyAutorampRemoteSnapshot(remote);
+    } catch (error) {
+      if (error instanceof HttpError && error.httpStatus === 409) {
+        // Conflict: an autoramp already exists. Refetch the list and return
+        // the open route that serves the requested (fiat, destination).
+        await this.#replaceAutorampCursorFromList();
+
+        // Only an open route can resolve a 409: a rejected or cancelled row
+        // never caused it, and returning one would report a closed route as
+        // the create's outcome.
+        const match = walletAddress
+          ? this.#findUsableAutorampForRoute(
+              walletAddress,
+              requestedRoute.sourceCurrency,
+              requestedRoute.destination,
+            )
+          : null;
+
+        if (match) {
+          return match;
+        }
+
+        // An open route for this wallet is stored but its known fiat or
+        // destination differs from the request, so returning it would report a
+        // route that funds another token as ready. The proxy refuses a second
+        // open route per wallet, so one of these blocked the create; prefer the
+        // one on the requested fiat, which is the route the user was shown.
+        const conflictingCandidates = walletAddress
+          ? this.state.autoramps.filter(
+              (autoramp) =>
+                autoramp.walletAddress.trim().toLowerCase() ===
+                  walletAddress.trim().toLowerCase() &&
+                !isTerminalAutorampStatus(autoramp.status) &&
+                !autorampRouteMatches(autoramp, requestedRoute),
+            )
+          : [];
+        const conflicting =
+          conflictingCandidates.find((autoramp) => {
+            const storedFiat =
+              autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency;
+            return (
+              requestedRoute.sourceCurrency !== undefined &&
+              storedFiat !== undefined &&
+              storedFiat.trim().toLowerCase() ===
+                requestedRoute.sourceCurrency.trim().toLowerCase()
+            );
+          }) ?? conflictingCandidates[0];
+        if (conflicting) {
+          throw new AutorampDestinationConflictError({
+            existingAutorampId: conflicting.id,
+            existing: {
+              // The rails fallback settled the decision, so report it too
+              // rather than calling a known fiat unknown.
+              sourceCurrency:
+                conflicting.sourceCurrency ??
+                conflicting.depositRailsSummary?.currency,
+              destination: conflicting.destination,
+            },
+            requested: requestedRoute,
+          });
+        }
+
+        // No matching autoramp found after 409. This can happen if the
+        // conflicting autoramp belongs to a different wallet, or was
+        // deleted between the POST and the refetch.
+        throw new Error(
+          `Autoramp creation returned HTTP 409 (already exists), but no matching autoramp was found${walletAddress ? ` for wallet ${walletAddress}` : ''}. The existing autoramp may belong to a different wallet or have been deleted.`,
+        );
+      }
+      throw error;
+    }
   }
 
   /**
-   * Resolves the vendor `customer_id` for autoramp / Money Account operations.
-   *
-   * Maps the wallet's Profile Sync id (the partner `external_id`) to the
-   * vendor customer via `GET /neobank/customers/{external_id}/external`.
+   * Resolves the vendor `customer_id` for autoramp / Money Account operations
+   * via `GET /neobank/customers/me` (the proxy derives the caller from the
+   * verified JWT `sub`).
    *
    * @returns The vendor customer id.
    */
@@ -4163,35 +4388,18 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Loads the MoonPay customer for the signed-in profile, including lifecycle
+   * Loads the MoonPay customer for the signed-in caller, including lifecycle
    * `status`. Wallet registration is allowed only when that status is `Active`.
    *
    * @returns The customer id and status.
    */
   async #resolveMoonpayCustomer(): Promise<MoonpayCustomerRecord> {
-    const profile = await this.messenger.call(
-      'AuthenticationController:getSessionProfile',
-    );
-    const canonical = profile?.canonicalProfileId;
-    const externalId =
-      typeof canonical === 'string' && canonical.length > 0
-        ? canonical
-        : profile?.profileId;
-    if (typeof externalId !== 'string' || externalId.length === 0) {
-      throw new Error(
-        'Cannot resolve MoonPay customer id: wallet is not signed in to Profile Sync.',
-      );
-    }
-
     const customer = readMoonpayCustomerRecord(
-      await this.messenger.call(
-        'NeoBankService:getCustomerByExternalId',
-        externalId,
-      ),
+      await this.messenger.call('NeoBankService:getCustomer'),
     );
     if (!customer) {
       throw new Error(
-        `Cannot resolve MoonPay customer id: no MoonPay customer is mapped to external id "${externalId}".`,
+        'Cannot resolve MoonPay customer id: no MoonPay customer exists for the signed-in caller.',
       );
     }
     return customer;
@@ -4258,7 +4466,7 @@ export class RampsController extends BaseController<
       try {
         return await this.messenger.call(
           'NeoBankService:getWalletRegistrationStatus',
-          { customerId, address },
+          { address },
         );
       } catch (error) {
         return toLookupUnavailableResult(error);
@@ -4340,7 +4548,6 @@ export class RampsController extends BaseController<
           'NeoBankService:registerSelfHostedWallet',
           {
             address,
-            customerId,
             message,
             signature,
             idempotencyKey,
@@ -4412,15 +4619,29 @@ export class RampsController extends BaseController<
    * The read uses the persisted KYC session. `refreshKyc` performs one
    * session-status GET when a session id is already stored and `finalStatus`
    * is not terminal. `refreshAutoramps` lists autoramps when KYC is approved,
-   * unless this wallet already has a usable route. An approved session with no
+   * unless a stored route already confirms the requested route. A route whose
+   * fiat or destination is unknown does not confirm a requested fiat or
+   * destination, so it never skips a refresh. An approved session with no
    * usable autoramp returns `needs_wallet_registration` or
    * `needs_source_currency` only when
    * `GET /neobank/customers/{external_id}/external` reports
    * `status: 'Active'`. Any other customer status returns `not_ready`.
+   *
+   * A route the caller names with `sourceCurrency` and `destination` makes
+   * "usable" mean a route for that `(fiat, destination)`: a stored route for
+   * another fiat or token is not usable, while a stored route whose fiat or
+   * destination is unknown is. When an open route leaves a requested fiat or
+   * destination unknown, this lists autoramps so rows persisted before the
+   * cursor carried the route can learn it: once per wallet per session without
+   * `refreshAutoramps`, and on every call with it, since the refresh was asked
+   * for. A failed or still-unsettled fetch falls back to the stored answer, and
+   * an unrequested list is not fetched again for that wallet in this session.
+   *
    * It does not sign, post a self-hosted address, create an autoramp, or start
    * KYC polling.
    *
-   * Overlapping calls share one run.
+   * Overlapping calls for the same wallet and route share one run; a call that
+   * names another route runs on its own, since the answer is route-specific.
    *
    * @param params - VBA onboarding parameters.
    * @param params.walletAddress - Monad Money Account wallet address.
@@ -4428,37 +4649,53 @@ export class RampsController extends BaseController<
    * non-terminal persisted session. A failed GET keeps that session. Defaults
    * to false.
    * @param params.refreshAutoramps - When true, replace the autoramp cursor
-   * from `GET /neobank/autoramps` unless a usable route is already stored.
-   * Defaults to false.
+   * from `GET /neobank/autoramps` unless a stored route already confirms the
+   * requested route. Defaults to false.
+   * @param params.sourceCurrency - Fiat code the usable route must serve. When
+   * absent, any stored fiat matches.
+   * @param params.destination - Token and chain the usable route must fund.
+   * When absent, any stored destination matches.
    * @returns Independent KYC and autoramp facts for the current customer.
    */
   async hydrateVbaOnboarding({
     walletAddress,
     refreshKyc = false,
     refreshAutoramps = false,
+    sourceCurrency,
+    destination,
   }: {
     walletAddress: string;
     refreshKyc?: boolean;
     refreshAutoramps?: boolean;
+    sourceCurrency?: string;
+    destination?: AutorampDestination;
   }): Promise<VbaOnboardingSnapshot> {
     this.#assertNetworkAccessAllowed();
-    if (this.#vbaOnboardingHydrationPromise) {
-      return await this.#vbaOnboardingHydrationPromise;
+    const hydrationKey = buildVbaHydrationKey({
+      walletAddress,
+      sourceCurrency,
+      destination,
+    });
+    const inFlight = this.#vbaOnboardingHydrations.get(hydrationKey);
+    if (inFlight) {
+      return await inFlight;
     }
 
     const hydrationPromise = this.#hydrateVbaOnboarding({
       walletAddress,
       refreshKyc,
       refreshAutoramps,
+      sourceCurrency,
+      destination,
     });
-    this.#vbaOnboardingHydrationPromise = hydrationPromise;
+    this.#vbaOnboardingHydrations.set(hydrationKey, hydrationPromise);
 
     try {
       return await hydrationPromise;
     } finally {
-      if (this.#vbaOnboardingHydrationPromise === hydrationPromise) {
-        this.#vbaOnboardingHydrationPromise = null;
-      }
+      // A re-entrant call with this key returned above without setting, so the
+      // entry is this run's promise.
+      this.#vbaOnboardingHydrations.delete(hydrationKey);
     }
   }
 
@@ -4466,10 +4703,14 @@ export class RampsController extends BaseController<
     walletAddress,
     refreshKyc,
     refreshAutoramps,
+    sourceCurrency,
+    destination,
   }: {
     walletAddress: string;
     refreshKyc: boolean;
     refreshAutoramps: boolean;
+    sourceCurrency: string | undefined;
+    destination: AutorampDestination | undefined;
   }): Promise<VbaOnboardingSnapshot> {
     let session = this.messenger.call('KycController:readSessionStatus');
 
@@ -4479,6 +4720,7 @@ export class RampsController extends BaseController<
     // is keyed by profile.
     if (session && !(await this.#isVbaSessionOwnedByCurrentProfile(session))) {
       this.messenger.call('KycController:clearState');
+      this.#autorampRouteRefreshAttempted.clear();
       this.update((state) => {
         state.moneyAccountWalletRegistrations = [];
         state.autoramps = [];
@@ -4539,17 +4781,80 @@ export class RampsController extends BaseController<
       throw new Error('walletAddress is required after KYC acceptance.');
     }
 
-    if (this.#hasUsableAutorampForWallet(walletAddress)) {
+    // A row persisted before the cursor carried its fiat and destination cannot
+    // confirm a route the caller named. When a requested field is left
+    // unsettled, list autoramps before answering from the stored row, and
+    // accept a route the remote still omits. A caller that did not ask for a
+    // refresh lists once per session, which keeps a remote that never names the
+    // route from costing a GET on every hydration; a caller that asked for one
+    // lists on every call, since an unknown stored route matches anything and
+    // would otherwise answer it from the pre-refresh cursor. The fetch is
+    // opportunistic, so a failure falls through to the stored answer rather
+    // than downgrading a usable route.
+    const attemptedWallet = walletAddress.trim().toLowerCase();
+    const routeUnsettled = this.#isStoredRouteUnsettled(
+      walletAddress,
+      sourceCurrency,
+      destination,
+    );
+    let listedAutoramps = false;
+    if (routeUnsettled && refreshAutoramps) {
+      listedAutoramps = true;
+      try {
+        // Not `reuseInFlight`: the caller asked for a list fetched after they
+        // asked, so joining an older one would answer with stale data.
+        await this.#replaceAutorampCursorFromList();
+      } catch {
+        // Keep the cursor: an unknown route still matches the request.
+      }
+    } else if (routeUnsettled) {
+      if (this.#autorampRouteRefreshAttempted.has(attemptedWallet)) {
+        // Another hydration for this wallet is listing autoramps right now.
+        // Wait for it, so this route is not answered from the pre-refresh
+        // cursor, where an unknown stored route matches anything.
+        const inFlightList = this.#autorampListReplace;
+        if (inFlightList) {
+          try {
+            await inFlightList;
+          } catch {
+            // The other hydration reports the failed fetch.
+          }
+        }
+      } else {
+        // Record the attempt before the fetch, so a failing endpoint or a
+        // second caller cannot start another one.
+        this.#autorampRouteRefreshAttempted.add(attemptedWallet);
+        try {
+          await this.#replaceAutorampCursorFromList({ reuseInFlight: true });
+        } catch {
+          // Keep the cursor: an unknown route still matches the request.
+        }
+      }
+    }
+
+    if (
+      this.#findUsableAutorampForRoute(
+        walletAddress,
+        sourceCurrency,
+        destination,
+      )
+    ) {
       return { ...snapshot, autorampStatus: 'ready' };
     }
 
-    if (refreshAutoramps) {
+    if (refreshAutoramps && !listedAutoramps) {
       try {
         await this.#replaceAutorampCursorFromList();
       } catch {
         return { ...snapshot, autorampStatus: 'retryable_failure' };
       }
-      if (this.#hasUsableAutorampForWallet(walletAddress)) {
+      if (
+        this.#findUsableAutorampForRoute(
+          walletAddress,
+          sourceCurrency,
+          destination,
+        )
+      ) {
         return { ...snapshot, autorampStatus: 'ready' };
       }
     }
@@ -4612,48 +4917,139 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Ids of rejected or cancelled autoramps for a wallet, used in create keys.
+   * Ids of rejected or cancelled autoramps for a route, used in create keys.
+   * An id stays in the key while its stored route is unknown or matches the
+   * request; a refresh that teaches a row a different fiat or destination
+   * drops it out again, so the key can lose an id it once carried.
    *
    * @param walletAddress - Destination wallet address.
-   * @returns Terminal autoramp ids for that wallet.
+   * @param sourceCurrency - Requested source fiat.
+   * @param destination - Requested destination token and chain.
+   * @returns Terminal autoramp ids for that wallet and route.
    */
-  #terminalAutorampIdsForWallet(walletAddress: string): string[] {
+  #terminalAutorampIdsForRoute(
+    walletAddress: string,
+    sourceCurrency: string | undefined,
+    destination: AutorampDestination | undefined,
+  ): string[] {
     const normalized = walletAddress.trim().toLowerCase();
     return this.state.autoramps
       .filter(
         (autoramp) =>
           autoramp.walletAddress.toLowerCase() === normalized &&
-          (autoramp.status === AutorampStatus.Rejected ||
-            autoramp.status === AutorampStatus.Cancelled),
+          isTerminalAutorampStatus(autoramp.status) &&
+          autorampRouteMatches(autoramp, { sourceCurrency, destination }),
       )
       .map((autoramp) => autoramp.id);
   }
 
   /**
-   * Whether this wallet has an autoramp that is not Rejected or Cancelled.
+   * Whether a list fetch could tell the caller something its cursor cannot: no
+   * open route confirms the requested route, and one leaves a requested field
+   * unknown. A route that already confirms the request settles it, so a fetch
+   * would only cost a request.
    *
    * @param walletAddress - Destination wallet address.
-   * @returns Whether a usable route is already on the cursor.
+   * @param sourceCurrency - Requested source fiat, when the caller named one.
+   * @param destination - Requested destination token and chain, when named.
+   * @returns Whether a fetch could settle a requested field.
    */
-  #hasUsableAutorampForWallet(walletAddress: string): boolean {
+  #isStoredRouteUnsettled(
+    walletAddress: string,
+    sourceCurrency: string | undefined,
+    destination: AutorampDestination | undefined,
+  ): boolean {
+    if (!sourceCurrency && !destination) {
+      return false;
+    }
     const normalized = walletAddress.trim().toLowerCase();
-    return this.state.autoramps.some(
-      (autoramp) =>
-        autoramp.walletAddress.toLowerCase() === normalized &&
-        autoramp.status !== AutorampStatus.Rejected &&
-        autoramp.status !== AutorampStatus.Cancelled,
+    let unsettled = false;
+    for (const autoramp of this.state.autoramps) {
+      if (
+        autoramp.walletAddress.toLowerCase() !== normalized ||
+        isTerminalAutorampStatus(autoramp.status)
+      ) {
+        continue;
+      }
+      const storedFiat =
+        autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency;
+      const storedDestination = autoramp.destination;
+      if (
+        (!sourceCurrency || storedFiat) &&
+        (!destination || storedDestination) &&
+        autorampRouteMatches(autoramp, { sourceCurrency, destination })
+      ) {
+        return false;
+      }
+      if (
+        (sourceCurrency && !storedFiat) ||
+        (destination && !storedDestination)
+      ) {
+        unsettled = true;
+      }
+    }
+    return unsettled;
+  }
+
+  /**
+   * Finds a usable (non-terminal) autoramp that serves a route: the same
+   * wallet, and a stored fiat and destination that are unknown or match the
+   * request.
+   *
+   * @param walletAddress - Destination wallet address.
+   * @param sourceCurrency - Requested source fiat, when the caller named one.
+   * @param destination - Requested destination token and chain, when named.
+   * @returns The usable match, or null when there is none.
+   */
+  #findUsableAutorampForRoute(
+    walletAddress: string,
+    sourceCurrency?: string,
+    destination?: AutorampDestination,
+  ): AutorampAccount | null {
+    const normalized = walletAddress.trim().toLowerCase();
+    return (
+      this.state.autoramps.find(
+        (autoramp) =>
+          autoramp.walletAddress.toLowerCase() === normalized &&
+          !isTerminalAutorampStatus(autoramp.status) &&
+          autorampRouteMatches(autoramp, { sourceCurrency, destination }),
+      ) ?? null
     );
   }
 
   /**
    * Replaces the autoramp cursor from `GET /neobank/autoramps` and records
    * `vbaAutorampListFetchedAt` only after that GET succeeds.
+   *
+   * @param options - Replace options.
+   * @param options.reuseInFlight - When true, a caller joins a fetch already in
+   * flight instead of issuing its own. Used by the opportunistic hydration
+   * lookup; a 409 refetch and `refreshAutoramps` need a list fetched after they
+   * asked, so they always fetch.
+   * @returns Resolves once the cursor holds the fetched list.
    */
-  async #replaceAutorampCursorFromList(): Promise<void> {
-    const customerId = await this.resolveAutorampCustomerId();
+  async #replaceAutorampCursorFromList({
+    reuseInFlight = false,
+  }: { reuseInFlight?: boolean } = {}): Promise<void> {
+    if (!reuseInFlight) {
+      return await this.#fetchAndReplaceAutorampCursor();
+    }
+    this.#autorampListReplace ??= this.#fetchAndReplaceAutorampCursor().finally(
+      () => {
+        this.#autorampListReplace = null;
+      },
+    );
+    return await this.#autorampListReplace;
+  }
+
+  /**
+   * Fetches the autoramp list and replaces the cursor with it.
+   *
+   * @returns Resolves once the cursor holds the fetched list.
+   */
+  async #fetchAndReplaceAutorampCursor(): Promise<void> {
     const remoteAutoramps = await this.messenger.call(
       'NeoBankService:getAutoramps',
-      { customerId },
     );
     const remoteAutorampIds = new Set(
       remoteAutoramps.map((autoramp) => autoramp.id),

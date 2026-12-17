@@ -9,10 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
-- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.10.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040), [#12208](https://github.com/MetaMask/core/pull/12208))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
-- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.1` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
+- Bump `@metamask/network-enablement-controller` from `^7.1.4` to `^7.1.5` ([#11974](https://github.com/MetaMask/core/pull/11974))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/storage-service` from `^2.0.0` to `^2.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12231](https://github.com/MetaMask/core/pull/12231))
+
+### Removed
+
+- **BREAKING:** Remove the legacy fungible-asset controllers, which are superseded by `AssetsController` from `@metamask/assets-controller` ([#11959](https://github.com/MetaMask/core/pull/11959))
+  - Removed `AccountTrackerController`, `CurrencyRateController`, `MultichainAssetsRatesController`, `MultichainBalancesController`, `TokenBalancesController`, `TokenDetectionController`, `TokenListController`, `TokenRatesController` and `TokensController`.
+  - Removed their messenger, action, event and options types, including `CurrencyRateMessenger`, `CurrencyRateStateChange`, `GetTokenListState`, `TokenListStateChange`, `MultichainAssetsRatesControllerStateChange` and `MultichainBalancesControllerStateChange`.
+  - Removed `TokenListService`, `buildTokenListMap`, `getDefaultTokenRatesControllerState` and `getDefaultMultichainAssetsRatesControllerState`.
+  - The state types of these controllers are still exported, so clients can keep building these shapes from `AssetsController` data: `AccountInformation`, `AccountTrackerControllerState`, `AccountTrackerControllerGetStateAction`, `ContractExchangeRates`, `ContractMarketData`, `CurrencyRateState`, `CurrencyRateControllerGetStateAction`, `MarketDataDetails`, `MultichainAssetsRatesControllerState`, `MultichainBalancesControllerState`, `Token`, `TokenBalancesControllerState`, `TokenListMap`, `TokenListState`, `TokenListToken`, `TokenRatesControllerState` and `TokensControllerState`.
+  - `CurrencyRateControllerActions` is still exported, but is now an alias of `CurrencyRateControllerGetStateAction` only.
+- **BREAKING:** Remove `calculateBalanceForAllWallets`, `calculateBalanceChangeForAccountGroup`, and the `WalletBalance` and `AllWalletsBalance` types ([#11959](https://github.com/MetaMask/core/pull/11959))
+  - Use `calculateBalanceForAllWallets` and `calculateBalanceChangeForAccountGroup` from `@metamask/assets-controller` instead.
+- **BREAKING:** Remove the `createFormatters`, `getKeyByValue`, `isTokenDetectionSupportedForNetwork`, `SINGLE_CALL_BALANCES_ADDRESS_BY_CHAINID` and `SUPPORTED_CHAIN_IDS` exports ([#11959](https://github.com/MetaMask/core/pull/11959))
+- Remove the dependencies `@metamask/contract-metadata`, `@metamask/eth-query`, `@metamask/multichain-account-service`, `@metamask/network-enablement-controller`, `@metamask/profile-sync-controller`, `@metamask/storage-service`, `@tanstack/query-core` and `bitcoin-address-validation` ([#11959](https://github.com/MetaMask/core/pull/11959))
 
 ## [113.3.6]
 

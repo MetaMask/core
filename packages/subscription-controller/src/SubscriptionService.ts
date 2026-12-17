@@ -9,12 +9,10 @@ import { handleWhen, HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
 import { create } from '@metamask/superstruct';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import {
-  Env,
-  getEnvUrls,
   SubscriptionControllerErrorMessage,
   SubscriptionServiceErrorMessage,
 } from './constants.js';
@@ -63,9 +61,6 @@ import type {
 } from './types.js';
 
 export const serviceName = 'SubscriptionService';
-
-export const SUBSCRIPTION_URL = (env: Env, path: string): string =>
-  `${getEnvUrls(env).subscriptionApiUrl}/v1/${path}`;
 
 const MESSENGER_EXPOSED_METHODS = [
   'getSubscriptions',
@@ -124,7 +119,7 @@ export type SubscriptionServiceOptions = {
    * The `fetch` function to use for requests. Defaults to the global `fetch`.
    */
   fetchFunction?: typeof fetch;
-  env?: Env;
+  baseUrl: string;
   captureException?: (error: Error) => void;
   queryClientConfig?: QueryClientConfig;
   policyOptions?: CreateServicePolicyOptions;
@@ -158,7 +153,7 @@ export class SubscriptionService extends BaseDataService<
   typeof serviceName,
   SubscriptionServiceMessenger
 > {
-  readonly #env: Env;
+  readonly #baseUrl: string;
 
   readonly #fetch: typeof fetch;
 
@@ -167,7 +162,7 @@ export class SubscriptionService extends BaseDataService<
   constructor({
     messenger,
     fetchFunction = globalThis.fetch,
-    env = Env.PRD,
+    baseUrl,
     captureException,
     queryClientConfig = {},
     policyOptions = {},
@@ -179,7 +174,7 @@ export class SubscriptionService extends BaseDataService<
       policyOptions: { ...DEFAULT_POLICY_OPTIONS, ...policyOptions },
     });
 
-    this.#env = env;
+    this.#baseUrl = baseUrl;
     this.#fetch = fetchFunction;
     this.#captureException = captureException;
 
@@ -205,7 +200,34 @@ export class SubscriptionService extends BaseDataService<
       errorMessage: SubscriptionServiceErrorMessage.FailedToGetSubscriptions,
     });
 
-    return create(jsonResponse, GetSubscriptionsResponseStruct);
+    let response: GetSubscriptionsResponse;
+    try {
+      response = create(jsonResponse, GetSubscriptionsResponseStruct);
+    } catch (error) {
+      // A StructError can contain the full response, including payment details.
+      this.#captureException?.(new Error('Invalid getSubscriptions response'));
+      throw error;
+    }
+
+    for (const subscription of [
+      ...response.subscriptions,
+      response.lastSubscription,
+    ]) {
+      if (
+        subscription &&
+        !(
+          'card' in subscription.paymentMethod ||
+          'crypto' in subscription.paymentMethod
+        )
+      ) {
+        this.#captureException?.(
+          new Error(
+            `Missing ${subscription.paymentMethod.type} payment details for subscription ${subscription.id}`,
+          ),
+        );
+      }
+    }
+    return response;
   }
 
   /**
@@ -822,7 +844,7 @@ export class SubscriptionService extends BaseDataService<
 
   #getSubscriptionApiUrl(path: string): URL {
     try {
-      return new URL(SUBSCRIPTION_URL(this.#env, path));
+      return new URL(`${this.#baseUrl}/v1/${path}`);
     } catch (error) {
       const errorMessage =
         error instanceof Error

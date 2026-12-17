@@ -1,4 +1,5 @@
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { ChainId } from '@metamask/controller-utils';
 import { MOCK_ANY_NAMESPACE, Messenger } from '@metamask/messenger';
 import type {
@@ -6,17 +7,16 @@ import type {
   MessengerEvents,
   MockAnyNamespace,
 } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 import assert from 'assert';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import type { Token } from '../legacy-state-types.js';
 import type {
   AbstractTokenPricesService,
   EvmAssetWithMarketData,
 } from '../token-prices-service/abstract-token-prices-service.js';
 import { fetchTokenMetadata } from '../token-service.js';
-import type { Token } from '../TokenRatesController.js';
 import {
   getDefaultTokenSearchDiscoveryDataControllerState,
   TokenSearchDiscoveryDataController,

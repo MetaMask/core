@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { CaipAccountId } from '@metamask/utils';
 
 import type { CANCELLATION_REASONS } from './constants.js';
 
@@ -192,7 +193,7 @@ export type Currency = 'usd';
 
 export type Product = {
   name: ProductType;
-  currency: Currency;
+  currency: string;
   unitAmount: number;
   unitDecimals: number;
 };
@@ -235,7 +236,8 @@ export type SubscriptionInvoice = {
 
 export type SubscriptionCardPaymentMethod = {
   type: Extract<PaymentType, 'card'>;
-  card: {
+  /** Omitted when the API returns missing or invalid card details. */
+  card?: {
     brand: string;
     /** display brand account for dual brand card */
     displayBrand?: string;
@@ -245,7 +247,8 @@ export type SubscriptionCardPaymentMethod = {
 
 export type SubscriptionCryptoPaymentMethod = {
   type: Extract<PaymentType, 'crypto'>;
-  crypto: {
+  /** Omitted when the API returns missing or invalid crypto details. */
+  crypto?: {
     payerAddress: Hex;
     chainId: Hex;
     tokenSymbol: string;
@@ -265,13 +268,28 @@ export type GetSubscriptionsResponse = {
   /** The last subscription that user has subscribed to if any. */
   lastSubscription?: Subscription;
   /** The reward account ID if user has linked rewards to the subscription. */
-  rewardAccountId?: CaipAccountId;
+  rewardAccountId?: string;
+};
+
+/**
+ * Lifetime fee sums a metered benefit feature reports (Subscription API doc
+ * 19). Sent on every benefits response path; read as zero when the feature
+ * has earned nothing yet.
+ *
+ * Optional for API version skew: the API marks both fields optional, and
+ * older API versions omit them.
+ */
+export type LifetimeFeeFields = {
+  /** Sum of all waived fees for the feature, in micro-USD. */
+  lifetimeWaivedFeeMicroUsd?: number;
+  /** Sum of all original fees for the feature, in micro-USD. */
+  lifetimeOriginalFeeMicroUsd?: number;
 };
 
 /**
  * Benefits available to a subscription user.
  */
-export type SwapsBenefitUsage = {
+export type SwapsBenefitUsage = LifetimeFeeFields & {
   feeBips: string | null;
   capMicroUsd?: number;
   consumedMicroUsd?: number;
@@ -279,7 +297,7 @@ export type SwapsBenefitUsage = {
   exhausted: boolean;
 };
 
-export type PerpsBenefitUsage = {
+export type PerpsBenefitUsage = LifetimeFeeFields & {
   builderFeeBips: string | null;
   capMicroUsd?: number;
   consumedMicroUsd?: number;
@@ -287,7 +305,7 @@ export type PerpsBenefitUsage = {
   exhausted: boolean;
 };
 
-export type PredictBenefitUsage = {
+export type PredictBenefitUsage = LifetimeFeeFields & {
   builderCode: string | null;
   capTxCount?: number;
   consumedTxCount?: number;

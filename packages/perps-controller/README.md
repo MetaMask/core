@@ -433,10 +433,10 @@ The result distinguishes `settled`, `unresolved`, and `unsupported`. This is an
 explicit financial operation and must never run as part of review or rendering.
 
 `getRecoveredDispatches()` and `getPendingManualRecoveries()` list local recovery
-state. Confirmed account absence and known Premium accounts retain their local rows without signer setup
+state. Confirmed account absence and pool-kind accounts retain their local rows without signer setup
 or venue reconciliation; a wallet with no recorded obligations returns an empty
-inventory. Premium trading remains unsupported. Transport failures, corrupt or
-unavailable storage, wrong-wallet accounts and unknown account types still reject.
+inventory. Pool-kind accounts are never traded with. Transport failures, corrupt or
+unavailable storage, wrong-wallet accounts and unknown account kinds still reject.
 Verified accounts are indexed before venue mutation so nonce-only obligations
 remain discoverable after restart even if the venue reports account absence.
 Existing protection indices also preserve older account identities. Legacy
@@ -521,7 +521,7 @@ child market execution prices.
 `OrderResult.attachedOrderGroup` separates signed client IDs from observed
 venue IDs and returns an opaque group handle. `getAttachedOrderGroups` lists
 durable local identities across restarts and trading-key changes without signer
-setup. Confirmed absent or known Premium accounts retain local groups through
+setup. Confirmed absent or pool-kind accounts retain local groups through
 the wallet-scoped recovery account index; listing never acknowledges or replays
 them. `reviewAttachedOrderGroups` uses an existing registered local key for
 read-only venue authentication, then matches exact signed IDs against bounded

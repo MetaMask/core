@@ -13,7 +13,10 @@ import type {
  * restores on failure. Everything outside the scope is untouched, even on
  * failure: instances, references, and all.
  */
-export type TransactionScope = WalletTransactionScope | KeyringTransactionScope;
+export type TransactionScope =
+  | WalletTransactionScope
+  | KeyringTransactionScope
+  | AtomicTransactionScope;
 
 /**
  * The wallet transaction scope: the transaction owns the whole wallet —
@@ -48,6 +51,24 @@ export type VaultPersistPolicy = (
  */
 export type KeyringTransactionScope = {
   type: 'keyring';
+  /**
+   * The operated keyring entry.
+   */
+  entry: KeyringEntry;
+  /**
+   * Whether the transaction created the operated keyring entry.
+   */
+  created: boolean;
+};
+
+/**
+ * Track an atomic keyring's registration without snapshotting its state.
+ * Remove newly created entries if registration fails.
+ * Persist newly created registrations only. The keyring serializes its
+ * own operations and persists state through `update`.
+ */
+export type AtomicTransactionScope = {
+  type: 'atomic';
   /**
    * The operated keyring entry.
    */
@@ -240,7 +261,7 @@ export class VaultTransaction {
    * Take the pre-mutation snapshot that defines the restore point: every
    * keyring of the wallet for the wallet scope, the operated keyring for
    * the keyring scope (skipped when the transaction created it), plus the
-   * wholesale-captured session state.
+   * wholesale-captured session state. Atomic scopes take no snapshot.
    *
    * Must be called once, before the transaction's first mutation; a
    * failure leaves the session untouched.
@@ -260,6 +281,10 @@ export class VaultTransaction {
       return;
     }
 
+    if (type === 'atomic') {
+      return;
+    }
+
     if (!this.#scope.created) {
       this.#keyringSnapshot = await this.#snapshotKeyring(
         this.#scope.entry,
@@ -275,7 +300,7 @@ export class VaultTransaction {
    * another keyring sharing its id must not affect the decision. For the
    * wallet scope, the whole session state — the serialized keyrings, the
    * unsupported keyrings, and the encryption key — is compared against the
-   * state captured at `begin()`.
+   * state captured at `begin()`. Atomic scopes report new registrations only.
    *
    * @returns Whether the scope has changed.
    */
@@ -286,13 +311,17 @@ export class VaultTransaction {
       return await this.#hasWalletChanged();
     }
 
+    if (scope.type === 'atomic') {
+      return scope.created;
+    }
+
     return await this.#hasKeyringChanged(scope);
   }
 
   /**
    * Persist what the scope owns according to its policy: the keyring scope
-   * persists the vault when the operated keyring changed, and the wallet
-   * scope when its persist policy says so.
+   * persists changed keyrings, the wallet scope follows its persist policy,
+   * and the atomic scope persists new registrations only.
    *
    * Must be called while the controller mutex is held, after `begin()` and
    * a successful operation.
@@ -307,6 +336,13 @@ export class VaultTransaction {
       return;
     }
 
+    if (scope.type === 'atomic') {
+      if (scope.created) {
+        await this.#operations.updateVault();
+      }
+      return;
+    }
+
     if (await scope.persist(() => this.hasChanged())) {
       await this.#operations.updateVault();
     }
@@ -316,7 +352,8 @@ export class VaultTransaction {
    * Restore what the scope owns from the snapshot taken at `begin()`:
    * every keyring of the wallet, plus the unsupported keyrings and the
    * encryption key, for the wallet scope; the single operated keyring for
-   * the keyring scope. Everything outside the scope is untouched.
+   * the keyring scope. Atomic scopes remove newly created entries only.
+   * Everything outside the scope is untouched.
    *
    * Must be called while the controller mutex is held, and only after
    * `begin()`.
@@ -326,6 +363,14 @@ export class VaultTransaction {
 
     if (scope.type === 'wallet') {
       await this.#rollbackWallet();
+      return;
+    }
+
+    if (scope.type === 'atomic') {
+      // Only commit failures reach here; the atomic operation runs later.
+      if (scope.created && this.#session.removeKeyring(scope.entry)) {
+        await this.destroy(scope.entry, { ignoreErrors: true });
+      }
       return;
     }
 

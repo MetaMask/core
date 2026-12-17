@@ -8,6 +8,8 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import { hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   ChompApiServiceAssociateAddressV2Action,
   ChompApiServiceCreateAddressChallengeAction,
@@ -45,8 +47,6 @@ import type {
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
-import { hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import {
   MissingMoneyAccountVaultConfigError,

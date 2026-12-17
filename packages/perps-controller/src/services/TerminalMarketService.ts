@@ -1,3 +1,4 @@
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import type { Infer } from '@metamask/superstruct';
 import {
   array,
@@ -13,10 +14,9 @@ import {
   type,
   union,
 } from '@metamask/superstruct';
-import { bytesToHex, sha256, stringToBytes } from '@metamask/utils';
+import { sha256 } from '@metamask/utils';
 
 import {
-  canonicalizeHyperLiquidDexes,
   HYPERLIQUID_VENUE_MARGIN_MODES,
   isUnrestrictedMarginMode,
 } from '../constants/hyperLiquidConfig.js';
@@ -25,6 +25,7 @@ import {
   TERMINAL_API_CONFIG,
 } from '../constants/perpsConfig.js';
 import { buildMarketNumericValues } from '../internal/marketNumericValues.js';
+import { hasErrorInCauseChain } from '../services/causeChain.js';
 import type {
   MarketInfo,
   PerpsGlobalSnapshotRequest,
@@ -34,7 +35,11 @@ import type {
   TerminalAssetMetadata,
 } from '../types/index.js';
 import { MarketCategory } from '../types/index.js';
-import { ensureError } from '../utils/errorUtils.js';
+import {
+  ensureError,
+  isAbortError,
+  isDeviceNetworkError,
+} from '../utils/errorUtils.js';
 import { formatChange } from '../utils/marketDataTransform.js';
 import {
   clonePerpsMarketData,
@@ -51,6 +56,37 @@ const MINIMUM_EPOCH_MILLISECONDS = Date.UTC(2000, 0, 1);
 const DECIMAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 const NON_NEGATIVE_DECIMAL_PATTERN = /^(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 const DEX_PATTERN = /^(?:main|[a-z0-9][a-z0-9-]*)$/u;
+
+/**
+ * Abort reasons this service passes to `controller.abort` when its fetch
+ * timeout elapses. `logError` classifies them as timeouts: both Terminal
+ * endpoints are best-effort metadata reads whose callers fall back to
+ * provider data, so a slow Terminal API is not an error-level failure.
+ */
+const MARKET_FETCH_TIMEOUT_REASON = 'Terminal API fetch timed out';
+const SNAPSHOT_FETCH_TIMEOUT_REASON = 'Terminal global snapshot timed out';
+
+/**
+ * The classes `logError` uses to group device-side network failures of the
+ * Terminal fetches away from real API failures.
+ */
+type TerminalNetworkErrorClass = 'network_unreachable' | 'timeout' | 'abort';
+
+/**
+ * Whether an error is one of this service's own fetch timeouts, anywhere in
+ * its `cause` chain.
+ *
+ * @param error - The caught error.
+ * @returns True when the error is a Terminal fetch timeout.
+ */
+function isTerminalFetchTimeout(error: unknown): boolean {
+  return hasErrorInCauseChain(
+    error,
+    (current) =>
+      current.message === MARKET_FETCH_TIMEOUT_REASON ||
+      current.message === SNAPSHOT_FETCH_TIMEOUT_REASON,
+  );
+}
 
 const isTrend = (value: unknown): value is [number, string][] =>
   Array.isArray(value) &&
@@ -183,6 +219,16 @@ export class TerminalMarketService {
 
   #globalSnapshotGeneration = 0;
 
+  /**
+   * Network-class reports already sent for a `${method}:${errorClass}` key.
+   * One entry per service instance (a fresh instance starts a new session),
+   * so a single offline install cannot flood a group.
+   */
+  readonly #reportedNetworkErrors = new Set<string>();
+
+  /** When a Terminal fetch last succeeded, for the report context. */
+  #lastSuccessfulFetchAt: number | undefined;
+
   constructor(deps: PerpsPlatformDependencies) {
     this.#deps = deps;
   }
@@ -216,7 +262,7 @@ export class TerminalMarketService {
     const url = marketDataUrl;
     const controller = new AbortController();
     const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal API fetch timed out')),
+      () => controller.abort(new Error(MARKET_FETCH_TIMEOUT_REASON)),
       TERMINAL_API_CONFIG.FetchTimeoutMs,
     );
 
@@ -248,6 +294,7 @@ export class TerminalMarketService {
     const metadata = this.#extractMetadata(items);
 
     this.#cache = { markets, metadata, timestamp: Date.now() };
+    this.#lastSuccessfulFetchAt = Date.now();
     return { markets, metadata };
   }
 
@@ -318,7 +365,7 @@ export class TerminalMarketService {
   ): Promise<PerpsGlobalSnapshotResult> {
     const controller = new AbortController();
     const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal global snapshot timed out')),
+      () => controller.abort(new Error(SNAPSHOT_FETCH_TIMEOUT_REASON)),
       TERMINAL_API_CONFIG.FetchTimeoutMs,
     );
 
@@ -360,7 +407,13 @@ export class TerminalMarketService {
       if (!is(body, GlobalSnapshotStruct)) {
         throw new Error('Terminal global snapshot failed schema validation');
       }
-      return this.#validateAndMapGlobalSnapshot(body, identity, Date.now());
+      const result = await this.#validateAndMapGlobalSnapshot(
+        body,
+        identity,
+        Date.now(),
+      );
+      this.#lastSuccessfulFetchAt = Date.now();
+      return result;
     } finally {
       clearTimeout(timeoutId);
     }
@@ -501,17 +554,16 @@ export class TerminalMarketService {
     if (new Set(normalized).size !== normalized.length) {
       throw new Error('Terminal global snapshot contains duplicate DEXes');
     }
-    if (!normalized.includes('main')) {
-      throw new Error('Terminal global snapshot requires the main DEX');
-    }
     if (provider === 'lighter') {
       // Lighter has one order-book venue and no HIP-3 style DEXes.
-      if (normalized.length !== 1) {
+      if (normalized.length !== 1 || normalized[0] !== 'main') {
         throw new Error('Terminal global snapshot Lighter DEX must be main');
       }
       return normalized;
     }
-    return canonicalizeHyperLiquidDexes(normalized);
+    // Lexical order, as terminal-backend canonicalizes the set for its
+    // fingerprint. `main` is optional: a venue set may list only HIP-3 DEXes.
+    return [...normalized].sort();
   }
 
   async #createFingerprint(
@@ -999,13 +1051,27 @@ export class TerminalMarketService {
   /**
    * Log a Terminal API error to Sentry without surfacing it to the user.
    *
+   * Device-side network failures (the browser's fetch rejections, offline
+   * and DNS-class errors, connection resets), expected aborts and this
+   * service's own fetch timeouts stay visible in Sentry but are reported at
+   * `warning` severity in a dedicated fingerprint group per method and
+   * error class, so they group separately from real API failures and one
+   * offline install cannot flood them: each class is reported at most once
+   * per service instance. Both Terminal endpoints are best-effort metadata
+   * reads whose callers fall back to provider data. Every network-class
+   * failure also keeps a debug line.
+   *
+   * Real API failures (non-2xx responses, schema validation problems)
+   * report as they did before, at error severity with the default grouping.
+   *
    * @param error - The caught error.
    * @param method - The calling method name for context.
    */
   logError(error: unknown, method: string): void {
-    this.#deps.logger.error(
-      ensureError(error, `TerminalMarketService.${method}`),
-      {
+    const ensuredError = ensureError(error, `TerminalMarketService.${method}`);
+    const errorClass = this.#classifyNetworkError(error);
+    if (errorClass === undefined) {
+      this.#deps.logger.error(ensuredError, {
         tags: { feature: PERPS_CONSTANTS.FeatureName, source: 'terminal-api' },
         context: {
           name: `TerminalMarketService.${method}`,
@@ -1016,7 +1082,82 @@ export class TerminalMarketService {
                 this.#deps.terminalApiUrl),
           },
         },
-      },
+      });
+      return;
+    }
+
+    const rateLimitKey = `${method}:${errorClass}`;
+    const isFirstReport = !this.#reportedNetworkErrors.has(rateLimitKey);
+    if (isFirstReport) {
+      this.#reportedNetworkErrors.add(rateLimitKey);
+    }
+    this.#deps.debugLogger.log(
+      `[Perps terminal network error] TerminalMarketService.${method} (${errorClass})${
+        isFirstReport ? '' : ', not re-reported'
+      }: ${ensuredError.message}`,
     );
+    if (!isFirstReport) {
+      return;
+    }
+
+    const online = this.#getNavigatorOnline();
+    const lastSuccessfulFetchAt = this.#lastSuccessfulFetchAt;
+    this.#deps.logger.error(ensuredError, {
+      level: 'warning',
+      fingerprint: ['perps', 'terminal-api', method, errorClass],
+      tags: {
+        feature: PERPS_CONSTANTS.FeatureName,
+        source: 'terminal-api',
+        terminal_error_class: errorClass,
+      },
+      context: {
+        name: `TerminalMarketService.${method}`,
+        data: {
+          url: method.includes('globalSnapshot')
+            ? this.#deps.terminalApi?.globalSnapshotUrl
+            : (this.#deps.terminalApi?.marketDataUrl ??
+              this.#deps.terminalApiUrl),
+          ...(online !== undefined && { online }),
+          ...(lastSuccessfulFetchAt !== undefined && {
+            msSinceLastSuccessfulFetch: Math.max(
+              0,
+              Date.now() - lastSuccessfulFetchAt,
+            ),
+          }),
+        },
+      },
+    });
+  }
+
+  /**
+   * Classify a caught error as a device-side network failure of the
+   * Terminal fetches, or undefined when it is a real failure.
+   *
+   * @param error - The caught error.
+   * @returns The network error class, or undefined for real failures.
+   */
+  #classifyNetworkError(error: unknown): TerminalNetworkErrorClass | undefined {
+    if (isTerminalFetchTimeout(error)) {
+      return 'timeout';
+    }
+    if (isAbortError(error)) {
+      return 'abort';
+    }
+    if (isDeviceNetworkError(error)) {
+      return 'network_unreachable';
+    }
+    return undefined;
+  }
+
+  /**
+   * Read the browser's connectivity flag when the runtime exposes it.
+   *
+   * @returns `navigator.onLine`, or undefined outside browsers.
+   */
+  #getNavigatorOnline(): boolean | undefined {
+    if (typeof navigator === 'undefined') {
+      return undefined;
+    }
+    return typeof navigator.onLine === 'boolean' ? navigator.onLine : undefined;
   }
 }

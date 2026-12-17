@@ -20,6 +20,7 @@ import {
 
 vi.mock('@nktkas/hyperliquid', () => ({}));
 
+import { CandlePeriod } from '../../src/constants/chartConfig.js';
 import {
   PERPS_EVENT_PROPERTY,
   PERPS_EVENT_VALUE,
@@ -127,6 +128,7 @@ const mockMarketDataServiceInstance = {
   calculateFees: vi.fn().mockResolvedValue({ totalFee: 0 }),
   previewPositionModify: vi.fn(),
   getAvailableDexs: vi.fn().mockResolvedValue([]),
+  fetchHistoricalCandles: vi.fn(),
   getBlockExplorerUrl: vi.fn(),
   getOrderFills: vi.fn(),
   getOrders: vi.fn(),
@@ -378,8 +380,13 @@ class TestablePerpsController extends PerpsController {
   public testReportOrderToDataLake(
     data: any,
     provider: PerpsProvider,
+    ownership?: { isTestnet: boolean; userAddress?: string },
   ): Promise<any> {
-    return this.reportOrderToDataLake(data, provider);
+    return this.reportOrderToDataLake(data, provider, ownership);
+  }
+
+  public testMessenger(): PerpsController['messenger'] {
+    return this.messenger;
   }
 
   public testHasStandaloneProvider(): boolean {
@@ -3172,6 +3179,92 @@ describe('PerpsController', () => {
       });
     });
 
+    const selectMessengerAccount = (account: {
+      address: `0x${string}`;
+    }): void => {
+      (controller.testMessenger().call as unknown as Mock).mockImplementation(
+        (action: string) => {
+          if (
+            action ===
+            'AccountTreeController:getAccountsFromSelectedAccountGroup'
+          ) {
+            return [account];
+          }
+          return undefined;
+        },
+      );
+    };
+
+    it('reports with the placement network and account when they still match', async () => {
+      vi.spyOn(mockDataLakeServiceInstance, 'reportOrder').mockResolvedValue({
+        success: true,
+        error: undefined,
+      });
+      selectMessengerAccount(createMockEvmAccount());
+
+      await controller.testReportOrderToDataLake(
+        { action: 'open' as const, symbol: 'BTC' },
+        mockProvider,
+        {
+          isTestnet: false,
+          userAddress: createMockEvmAccount().address.toLowerCase(),
+        },
+      );
+
+      expect(mockDataLakeServiceInstance.reportOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ isTestnet: false }),
+      );
+    });
+
+    it('pins the deferred report to the placement network, not the current one', async () => {
+      vi.spyOn(mockDataLakeServiceInstance, 'reportOrder').mockResolvedValue({
+        success: true,
+        error: undefined,
+      });
+      // The controller has since been toggled to testnet; the deferred
+      // report must still carry the placement's mainnet flag.
+      controller.testUpdate((state) => {
+        state.isTestnet = true;
+      });
+      selectMessengerAccount(createMockEvmAccount());
+
+      await controller.testReportOrderToDataLake(
+        { action: 'open' as const, symbol: 'BTC' },
+        mockProvider,
+        {
+          isTestnet: false,
+          userAddress: createMockEvmAccount().address.toLowerCase(),
+        },
+      );
+
+      expect(mockDataLakeServiceInstance.reportOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ isTestnet: false }),
+      );
+    });
+
+    it('skips a deferred report when the selected account has changed', async () => {
+      vi.spyOn(mockDataLakeServiceInstance, 'reportOrder');
+      selectMessengerAccount({
+        ...createMockEvmAccount(),
+        address: '0x9999999999999999999999999999999999999999' as `0x${string}`,
+      });
+
+      const result = await controller.testReportOrderToDataLake(
+        { action: 'open' as const, symbol: 'BTC' },
+        mockProvider,
+        {
+          isTestnet: false,
+          userAddress: createMockEvmAccount().address.toLowerCase(),
+        },
+      );
+
+      expect(result).toEqual({
+        success: false,
+        error: 'Selected account changed since placement',
+      });
+      expect(mockDataLakeServiceInstance.reportOrder).not.toHaveBeenCalled();
+    });
+
     describe('lighter', () => {
       const mockLighterProvider = {
         getNotificationAccountIndex: vi.fn().mockResolvedValue(9828),
@@ -3851,6 +3944,40 @@ describe('PerpsController', () => {
           }
         ).acknowledgeRecoveredDispatch,
       ).toHaveBeenCalledWith('42:abcd');
+    });
+  });
+
+  describe('fetchHistoricalCandles', () => {
+    beforeEach(() => {
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+    });
+
+    it('forwards providerId to the market data service', async () => {
+      const candleData = { symbol: 'BTC', interval: '1h', candles: [] };
+      mockMarketDataServiceInstance.fetchHistoricalCandles.mockResolvedValue(
+        candleData,
+      );
+
+      const result = await controller.fetchHistoricalCandles({
+        symbol: 'BTC',
+        interval: CandlePeriod.OneHour,
+        limit: 50,
+        providerId: 'lighter',
+      });
+
+      expect(result).toBe(candleData);
+      expect(
+        mockMarketDataServiceInstance.fetchHistoricalCandles,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: mockProvider,
+          symbol: 'BTC',
+          interval: '1h',
+          limit: 50,
+          providerId: 'lighter',
+        }),
+      );
     });
   });
 

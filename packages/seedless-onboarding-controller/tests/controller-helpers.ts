@@ -2,6 +2,7 @@ import type {
   EncryptionKey,
   KeyDerivationOptions,
 } from '@metamask/browser-passworder';
+import { stringToBytes } from '@metamask/byte-utils';
 import type {
   DefaultEncryptionResult,
   Encryptor,
@@ -11,7 +12,6 @@ import type {
   KeyPair,
   ToprfSecureBackup,
 } from '@metamask/toprf-secure-backup';
-import { stringToBytes } from '@metamask/utils';
 import type { webcrypto } from 'node:crypto';
 import type { Mock, MockInstance } from 'vitest';
 import { vi } from 'vitest';

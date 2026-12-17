@@ -3088,6 +3088,32 @@ describe('AssetsController', () => {
       });
     });
 
+    it('does not re-subscribe when a disabled chain is removed', async () => {
+      await withController(async ({ controller, messenger }) => {
+        await activateTracking(messenger);
+        const subscribeSpy = vi.spyOn(controller, 'subscribeAssetsPrice');
+
+        // eip155:137 is not enabled in the default fixture.
+        const onActiveChainsUpdated = controller.getOnActiveChainsUpdated();
+        onActiveChainsUpdated('TestDataSource', [], ['eip155:137']);
+
+        expect(subscribeSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not re-subscribe when a disabled chain is added', async () => {
+      await withController(async ({ controller, messenger }) => {
+        await activateTracking(messenger);
+        const subscribeSpy = vi.spyOn(controller, 'subscribeAssetsPrice');
+
+        // eip155:137 is not enabled in the default fixture.
+        const onActiveChainsUpdated = controller.getOnActiveChainsUpdated();
+        onActiveChainsUpdated('TestDataSource', ['eip155:137'], []);
+
+        expect(subscribeSpy).not.toHaveBeenCalled();
+      });
+    });
+
     it('does not re-subscribe after tracking has stopped', async () => {
       await withController(async ({ controller, messenger }) => {
         await activateTracking(messenger);

@@ -1,5 +1,5 @@
 import type { FeatureFlags } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /**
  * Remote (LaunchDarkly) feature flag key for the Headless Buy all-providers

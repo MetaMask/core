@@ -45,10 +45,10 @@ export function getSubscriptionByProduct(
 export function isSubscriptionChargeRetryable(
   subscription: Subscription,
 ): subscription is Subscription & {
-  paymentMethod: SubscriptionCryptoPaymentMethod;
+  paymentMethod: Required<SubscriptionCryptoPaymentMethod>;
 } {
   const { paymentMethod, lastInvoice, status } = subscription;
-  if (paymentMethod.type !== PAYMENT_TYPES.byCrypto) {
+  if (paymentMethod.type !== PAYMENT_TYPES.byCrypto || !paymentMethod.crypto) {
     return false;
   }
   const isBalanceFailure =

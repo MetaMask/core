@@ -8,14 +8,15 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import { stringToBytes } from '@metamask/byte-utils';
 import type { TraceRequest } from '@metamask/controller-utils';
+import { wrapError } from '@metamask/error-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationControllerGetPartnerIdentityTokenAction } from '@metamask/profile-sync-controller/auth';
 import type {
   UserStorageControllerPerformGetStorageAction,
   UserStorageControllerPerformSetStorageAction,
 } from '@metamask/profile-sync-controller/user-storage';
-import { stringToBytes, wrapError } from '@metamask/utils';
 
 import type {
   KycAnalyticsStatus,
@@ -42,7 +43,10 @@ import {
   isSumSubSubmissionStatus,
 } from './providers/sumsub.js';
 import type { KycSumSubLauncher } from './providers/sumsub.js';
-import { consentRecordsFromAcceptedList } from './sessionDisclaimers.js';
+import {
+  consentRecordsFromAcceptedList,
+  isConsentConflictError,
+} from './sessionDisclaimers.js';
 import {
   needsCapabilityAuthorizationRefresh,
   FINAL_STATUSES_TO_STOP_POLLING,
@@ -1209,10 +1213,12 @@ export class KycController extends BaseController<
       throw new Error('No session was found');
     }
 
+    const sessionId = this.state.sessionStatus.id;
+
     // TODO: Check if these can simply be mapped to `{key, version}` pairs instead
     const disclaimers = await this.messenger.call(
       'KycService:fetchSessionDisclaimersBySessionId',
-      { sessionId: this.state.sessionStatus.id },
+      { sessionId },
     );
 
     const idOS = consentRecordsFromAcceptedList(
@@ -1226,13 +1232,16 @@ export class KycController extends BaseController<
 
     try {
       await this.messenger.call('KycService:submitSessionDisclaimers', {
-        sessionId: this.state.sessionStatus.id,
+        sessionId,
         idOS,
         kycProvider,
         credentialReusabilityConsentGiven:
           params.credentialReusabilityConsentGiven,
       });
-    } catch {
+    } catch (error) {
+      if (!isConsentConflictError(error)) {
+        throw error;
+      }
       // A 409 means the session already recorded these consents.
     }
     this.update((state) => {

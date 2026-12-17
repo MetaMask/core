@@ -1,5 +1,6 @@
 import {
   BNToHex,
+  ORIGIN_METAMASK,
   fractionBN,
   hexToBN,
   toHex,
@@ -46,9 +47,9 @@ import { getChainId, rpcRequest } from './provider.js';
 import { decodeRevert } from './revert-reason.js';
 
 export type UpdateGasRequest = {
+  getSimulationConfig?: GetSimulationConfig;
   isCustomNetwork: boolean;
   isSimulationEnabled: boolean;
-  getSimulationConfig?: GetSimulationConfig;
   messenger: TransactionControllerMessenger;
   txMeta: TransactionMeta;
 };
@@ -123,6 +124,14 @@ export const REPLACE_AUTHORIZATION_GAS = Math.max(
   EIP7702_AUTHORIZATION_INTRINSIC_GAS,
   EIP7280_AUTHORIZATION_INTRINSIC_GAS,
 );
+
+/**
+ * Result of comparing a dapp-supplied gas limit against the node estimate.
+ */
+export type DappGasComparisonResult = {
+  isDappGasLimitTooLow: boolean;
+  originalGasEstimate: string;
+};
 
 /**
  * Error for a simulated transaction that failed, as opposed to the simulation
@@ -588,6 +597,102 @@ export async function simulateGasBatch({
 }
 
 /**
+ * Return the dapp-supplied gas limit if it is currently active on the transaction.
+ *
+ * @param txMeta - The transaction metadata.
+ * @returns The active dapp gas limit, or `undefined`.
+ */
+export function getActiveDappGasLimit(
+  txMeta: TransactionMeta,
+): string | undefined {
+  const dappGas = txMeta.dappSuggestedGasFees?.gas;
+
+  if (
+    !txMeta.txParams.gas ||
+    txMeta.origin === ORIGIN_METAMASK ||
+    !dappGas ||
+    txMeta.txParams.gas !== dappGas
+  ) {
+    return undefined;
+  }
+
+  return dappGas;
+}
+
+/**
+ * Estimate gas without the dapp-supplied limit and compare it with that limit.
+ *
+ * @param request - The request object including the transaction metadata and estimation options.
+ * @returns The comparison result and buffered estimate, or `undefined` if not applicable or estimation failed.
+ */
+export async function estimateDappGasComparison(
+  request: UpdateGasRequest,
+): Promise<DappGasComparisonResult | undefined> {
+  const {
+    getSimulationConfig,
+    isCustomNetwork,
+    isSimulationEnabled,
+    messenger,
+    txMeta,
+  } = request;
+
+  const dappGas = getActiveDappGasLimit(txMeta);
+
+  if (!dappGas) {
+    return undefined;
+  }
+
+  const txParamsWithoutGas = { ...txMeta.txParams };
+  delete txParamsWithoutGas.gas;
+  delete txParamsWithoutGas.gasLimit;
+
+  let estimateResult: Awaited<ReturnType<typeof estimateGas>>;
+
+  try {
+    estimateResult = await estimateGas({
+      getSimulationConfig,
+      isSimulationEnabled,
+      messenger,
+      networkClientId: txMeta.networkClientId,
+      txParams: txParamsWithoutGas,
+    });
+  } catch (error) {
+    log('Failed to estimate gas for dapp gas comparison', error);
+    return undefined;
+  }
+
+  const { blockGasLimit, estimatedGas, isUpgradeWithData, simulationFails } =
+    estimateResult;
+
+  if (simulationFails) {
+    log('Skipping dapp gas comparison as estimation failed');
+    return undefined;
+  }
+
+  let suggestedGas = estimatedGas;
+
+  if (!txMeta.disableGasBuffer) {
+    const chainId = getChainId({
+      messenger,
+      networkClientId: txMeta.networkClientId,
+    });
+    const bufferMultiplier = getGasEstimateBuffer({
+      chainId,
+      isCustomRPC: isCustomNetwork,
+      isUpgradeWithData,
+      messenger,
+    });
+
+    suggestedGas = addGasBuffer(estimatedGas, blockGasLimit, bufferMultiplier);
+  }
+
+  return {
+    isDappGasLimitTooLow: hexToBN(dappGas).lt(hexToBN(estimatedGas)),
+    originalGasEstimate: suggestedGas,
+  };
+}
+
+/**
  * Determine the gas for the provided request.
  *
  * @param request - The request object including the necessary parameters.
@@ -630,9 +735,7 @@ async function getGas(
 
   if (simulationFails) {
     log('Using original fallback estimate as simulation failed');
-  }
-
-  if (disableGasBuffer) {
+  } else if (disableGasBuffer) {
     log('Gas buffer disabled');
   }
 

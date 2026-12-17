@@ -1,3 +1,5 @@
+import { add0x, bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   ROOT_AUTHORITY,
   createERC20TransferAmountTerms,
@@ -5,8 +7,6 @@ import {
   createValueLteTerms,
   hashDelegation,
 } from '@metamask/delegation-core';
-import { add0x, bytesToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import type { MoneyAccountUpgradeControllerMessenger } from '../MoneyAccountUpgradeController.js';
 import type { VaultDelegationType } from '../types.js';

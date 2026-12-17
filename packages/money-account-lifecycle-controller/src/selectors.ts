@@ -30,9 +30,10 @@ const selectBindingMigrations = (
 ): MoneyAccountLifecycleControllerState['bindingMigrations'] =>
   state.bindingMigrations;
 
-const selectMoneyAccounts = (
+const selectMoneyAccountLifecycles = (
   state: MoneyAccountLifecycleControllerState,
-): MoneyAccountLifecycleControllerState['moneyAccounts'] => state.moneyAccounts;
+): MoneyAccountLifecycleControllerState['moneyAccountLifecycles'] =>
+  state.moneyAccountLifecycles;
 
 /**
  * Selects whether a binding migrator that `startMigration` can still run has
@@ -55,13 +56,13 @@ const selectMoneyAccounts = (
  * unknown, or the migration still has to start its funds transfer.
  */
 const selectHasUnfinishedBindingMigrations = createSelector(
-  [selectBindingMigrations, selectMoneyAccounts],
-  (bindingMigrations, moneyAccounts): boolean => {
+  [selectBindingMigrations, selectMoneyAccountLifecycles],
+  (bindingMigrations, moneyAccountLifecycles): boolean => {
     if (!bindingMigrations) {
       return false;
     }
     const migrators = Object.values(bindingMigrations.migrators);
-    const lifecycle = moneyAccounts[bindingMigrations.previousAddress];
+    const lifecycle = moneyAccountLifecycles[bindingMigrations.previousAddress];
     const migration =
       lifecycle?.type === 'migrating' ? lifecycle.identity.migration : null;
     const isTransferringFunds = Boolean(
@@ -118,13 +119,13 @@ const selectBlockedBindingMigrations = createSelector(
  * @returns The ids of the skipped binding migrators.
  */
 const selectSkippedBindingMigrations = createSelector(
-  [selectBindingMigrations, selectMoneyAccounts],
-  (bindingMigrations, moneyAccounts): string[] => {
+  [selectBindingMigrations, selectMoneyAccountLifecycles],
+  (bindingMigrations, moneyAccountLifecycles): string[] => {
     if (!bindingMigrations) {
       return [];
     }
     const runnablePhases = getRunnableBindingMigrationPhases(
-      moneyAccounts[bindingMigrations.previousAddress],
+      moneyAccountLifecycles[bindingMigrations.previousAddress],
     );
     return Object.entries(bindingMigrations.migrators)
       .filter(

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Replace `@metamask/utils` dependency with `@metamask/byte-utils`, `@metamask/error-utils` and `@metamask/type-utils`, importing `Hex`, `Json`, `PublicInterface`, `assert`, `bytesToHex`, `concatBytes`, `createDataView`, `getErrorMessage`, `hexToBytes`, `remove0x` and `stringToBytes` from them ([#12169](https://github.com/MetaMask/core/pull/12169))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.0` to `^13.0.1` ([#12043](https://github.com/MetaMask/core/pull/12043))
+- Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
+
+## [36.3.1]
+
+### Changed
+
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
+
 ## [36.3.0]
 
 ### Added
@@ -1178,7 +1193,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.3.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.3.1...HEAD
+[36.3.1]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.3.0...@metamask/profile-sync-controller@36.3.1
 [36.3.0]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.2.0...@metamask/profile-sync-controller@36.3.0
 [36.2.0]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.3...@metamask/profile-sync-controller@36.2.0
 [36.1.3]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.2...@metamask/profile-sync-controller@36.1.3

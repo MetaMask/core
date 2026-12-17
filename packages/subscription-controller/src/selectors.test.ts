@@ -301,6 +301,7 @@ describe('subscription selectors', () => {
 
     it.each([
       SUBSCRIPTION_STATUSES.canceled,
+      SUBSCRIPTION_STATUSES.awaitingFunds,
       SUBSCRIPTION_STATUSES.paused,
       SUBSCRIPTION_STATUSES.pastDue,
       SUBSCRIPTION_STATUSES.unpaid,
@@ -491,6 +492,17 @@ describe('subscription selectors', () => {
       expect(
         selectIsChargeRetryPending(stateWith(MOCK_MONEY_ACCOUNT_SUBSCRIPTION)),
       ).toBe(true);
+    });
+
+    it('returns false for a paused subscription without crypto payment details', () => {
+      expect(
+        selectIsChargeRetryPending(
+          stateWith({
+            ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+            paymentMethod: { type: PAYMENT_TYPES.byCrypto },
+          }),
+        ),
+      ).toBe(false);
     });
 
     it('returns false once the charge is processing', () => {

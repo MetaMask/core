@@ -9,13 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.7.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+- Import `Hex` and `isStrictHexString` from `@metamask/byte-utils` instead of `@metamask/utils` ([#12224](https://github.com/MetaMask/core/pull/12224))
+
+## [85.0.0]
+
+### Added
+
+- Add XRPL support for bridge token flows: `isXrplChainId`, `ChainId.XRPL`, native XRP metadata, CAIP/decimal formatting aligned with Bridge API (`xrpl:0`), XRPL in `isNonEvmChainId`, `ALLOWED_BRIDGE_CHAIN_IDS`, XRPL issued-token CAIP-19 formatting, and support for Bridge API `trade.txHex` payloads in quote validation and Snap fee estimation ([#12026](https://github.com/MetaMask/core/pull/12026))
+- Keep XRPL out of `DEFAULT_CHAIN_RANKING` until launch ([#12026](https://github.com/MetaMask/core/pull/12026))
+- Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.9.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/assets-controller` from `^22.0.0` to `^22.0.2` ([#11797](https://github.com/MetaMask/core/pull/11797), [#11912](https://github.com/MetaMask/core/pull/11912))
 - Bump `@metamask/assets-controllers` from `^113.3.4` to `^113.3.6` ([#11797](https://github.com/MetaMask/core/pull/11797), [#11912](https://github.com/MetaMask/core/pull/11912))
-- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
-- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.1` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+### Removed
+
+- **BREAKING:** Remove the `getUseAssetsControllerForRates` constructor option ([#11959](https://github.com/MetaMask/core/pull/11959))
+  - `BridgeController` now always reads the current currency from `AssetsController:getExchangeRatesForBridge`.
+  - `CurrencyRateController:getState` is no longer an allowed action on the `BridgeController` messenger.
 
 ## [84.0.1]
 
@@ -2301,7 +2324,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@85.0.0...HEAD
+[85.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.1...@metamask/bridge-controller@85.0.0
 [84.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.0...@metamask/bridge-controller@84.0.1
 [84.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@83.4.0...@metamask/bridge-controller@84.0.0
 [83.4.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@83.3.0...@metamask/bridge-controller@83.4.0

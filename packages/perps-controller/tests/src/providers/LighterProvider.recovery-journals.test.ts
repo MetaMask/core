@@ -2216,7 +2216,7 @@ describe('LighterProvider', () => {
   );
   describe('recovery inventory for absent and unsupported accounts', () => {
     it.each(
-      (['empty', 'not-found', 'premium'] as const).flatMap((account) =>
+      (['empty', 'not-found', 'pool kind'] as const).flatMap((account) =>
         (
           [
             'getRecoveredDispatches',
@@ -2232,7 +2232,7 @@ describe('LighterProvider', () => {
         built.clientInstance.getAccountsByL1Address.mockResolvedValue({
           code: 200,
           subAccounts:
-            account === 'premium' ? [{ ...ACCOUNT, accountType: 1 }] : [],
+            account === 'pool kind' ? [{ ...ACCOUNT, accountType: 1 }] : [],
         });
         if (account === 'not-found') {
           built.clientInstance.getAccountsByL1Address.mockRejectedValue(
@@ -2246,7 +2246,7 @@ describe('LighterProvider', () => {
       },
     );
 
-    it.each(['empty', 'premium'] as const)(
+    it.each(['empty', 'pool kind'] as const)(
       'keeps durable owned obligations visible for %s accounts',
       async (account) => {
         const infra = createMockInfrastructure();
@@ -2295,7 +2295,7 @@ describe('LighterProvider', () => {
         built.clientInstance.getAccountsByL1Address.mockResolvedValue({
           code: 200,
           subAccounts:
-            account === 'premium' ? [{ ...ACCOUNT, accountType: 1 }] : [],
+            account === 'pool kind' ? [{ ...ACCOUNT, accountType: 1 }] : [],
         });
         const manuals = await built.provider.getPendingManualRecoveries();
         expect(manuals).toHaveLength(1);
@@ -2358,7 +2358,7 @@ describe('LighterProvider', () => {
       },
     );
 
-    it.each(['unknown type', 'wrong wallet'] as const)(
+    it.each(['unknown kind', 'wrong wallet'] as const)(
       'rejects %s recovery metadata without signing',
       async (issue) => {
         const built = buildProvider({ configuredAccountIndex: null });
@@ -2367,20 +2367,24 @@ describe('LighterProvider', () => {
           subAccounts: [
             {
               ...ACCOUNT,
-              ...(issue === 'unknown type'
+              ...(issue === 'unknown kind'
                 ? { accountType: 99 }
                 : { l1Address: '0x0000000000000000000000000000000000000002' }),
             },
           ],
         });
         await expect(built.provider.getRecoveredDispatches()).rejects.toThrow(
-          issue === 'unknown type' ? 'type could not be verified' : 'not owned',
+          issue === 'unknown kind'
+            ? 'not a verifiable account kind'
+            : 'not owned',
         );
         expect(built.calls).toStrictEqual([]);
       },
     );
 
-    it('keeps Premium trading unsupported after a successful local inventory read', async () => {
+    it('refuses venue writes for a pool-kind account after a successful local inventory read', async () => {
+      // `account_type` is the account kind: kind 1 is a public pool, which
+      // MetaMask lists for visibility but never trades or withdraws with.
       const built = buildProvider({ configuredAccountIndex: null });
       built.clientInstance.getAccountsByL1Address.mockResolvedValue({
         code: 200,
@@ -2389,7 +2393,7 @@ describe('LighterProvider', () => {
       expect(await built.provider.getRecoveredDispatches()).toStrictEqual([]);
       const result = await built.provider.withdraw({ amount: '1' });
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Premium accounts are not supported');
+      expect(result.error).toContain('not a regular trading account');
       expect(built.clientInstance.sendTx).not.toHaveBeenCalled();
       expect(built.calls).toStrictEqual([]);
     });
@@ -2663,7 +2667,7 @@ describe('LighterProvider', () => {
       expect(built.calls).toStrictEqual([]);
     });
 
-    it.each(['absent', 'premium'] as const)(
+    it.each(['absent', 'pool kind'] as const)(
       'does not advertise acknowledgment of recovered outcomes for %s accounts',
       async (account) => {
         const infra = createMockInfrastructure();
@@ -2695,7 +2699,7 @@ describe('LighterProvider', () => {
         built.clientInstance.getAccountsByL1Address.mockResolvedValue({
           code: 200,
           subAccounts:
-            account === 'premium' ? [{ ...ACCOUNT, accountType: 1 }] : [],
+            account === 'pool kind' ? [{ ...ACCOUNT, accountType: 1 }] : [],
         });
 
         const rows = await built.provider.getRecoveredDispatches();
@@ -2711,8 +2715,8 @@ describe('LighterProvider', () => {
         await expect(
           built.provider.acknowledgeRecoveredDispatch(rows[0].recoveryId),
         ).rejects.toThrow(
-          account === 'premium'
-            ? 'Premium accounts'
+          account === 'pool kind'
+            ? 'not a regular trading account'
             : 'No Lighter account exists',
         );
         expect(await infra.diskCache.getItem(ledgerKey)).toBe(ledger);

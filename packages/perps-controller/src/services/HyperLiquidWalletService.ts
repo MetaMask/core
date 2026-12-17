@@ -1,10 +1,8 @@
-import {
-  hasProperty,
-  isValidHexAddress,
-  numberToHex,
-  parseCaipAccountId,
-} from '@metamask/utils';
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import { numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
+import { isValidHexAddress, parseCaipAccountId } from '@metamask/utils';
+import type { CaipAccountId } from '@metamask/utils';
 
 import {
   getChainId,

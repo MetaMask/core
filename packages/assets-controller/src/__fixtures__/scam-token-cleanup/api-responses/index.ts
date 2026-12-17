@@ -11,7 +11,7 @@
  */
 import { API_URLS } from '@metamask/core-backend';
 import type { V3AssetResponse } from '@metamask/core-backend';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import nock from 'nock';
 
 import suggestedOccurrenceFloors from './token-api/suggestedOccurrenceFloors.js';

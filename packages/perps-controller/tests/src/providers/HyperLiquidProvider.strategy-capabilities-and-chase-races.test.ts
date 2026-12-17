@@ -2255,7 +2255,13 @@ describe('HyperLiquidProvider - strategy order types', () => {
       const order = vi
         .fn()
         .mockResolvedValueOnce(rested(55))
-        .mockRejectedValue(new Error('insufficient margin'));
+        .mockResolvedValue({
+          status: 'ok',
+          response: {
+            type: 'order',
+            data: { statuses: [{ error: 'insufficient margin' }] },
+          },
+        });
       const l2Book = vi
         .fn()
         .mockResolvedValueOnce(bookAt('2999'))

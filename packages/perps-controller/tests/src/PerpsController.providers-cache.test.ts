@@ -992,6 +992,7 @@ describe('PerpsController', () => {
               enabled: undefined,
               accountIndex: 2,
               apiKeyIndex: undefined,
+              integratorAccountIndex: undefined,
             },
           },
         ],
@@ -1273,6 +1274,7 @@ describe('PerpsController', () => {
             subscriptionBuilderAddressTestnet: undefined,
             subscriptionBuilderAddressMainnet: undefined,
             onChaseOrderMaxDistanceReached: expect.any(Function),
+            onWaitingChaseSettled: expect.any(Function),
             getCurrentIsTestnet: expect.any(Function),
             getAgentSigner: expect.any(Function),
             hasAgentSource: expect.any(Function),
@@ -1293,6 +1295,7 @@ describe('PerpsController', () => {
               enabled: undefined,
               accountIndex: undefined,
               apiKeyIndex: undefined,
+              integratorAccountIndex: undefined,
             },
           },
         ],
@@ -1796,6 +1799,37 @@ describe('PerpsController', () => {
       expect(result).toEqual(mockOrders);
     });
 
+    it('does not block init() on in-flight standalone operations, and retires the standalone provider once they settle', async () => {
+      let releaseOrders: (orders: never[]) => void = () => undefined;
+      const standaloneProvider = createMockHyperLiquidProvider();
+      standaloneProvider.getOpenOrders.mockReturnValue(
+        new Promise<never[]>((resolve) => {
+          releaseOrders = resolve;
+        }),
+      );
+      MockedHyperLiquidProvider.mockImplementationOnce(function () {
+        return standaloneProvider;
+      });
+
+      // Start a standalone read before init (what the startup preload does).
+      const pendingOrders = controller.getOpenOrders({
+        standalone: true,
+        userAddress: mockUserAddress,
+      });
+
+      // init() must complete while the standalone read is still pending.
+      await controller.init();
+      expect(controller.testGetInitialized()).toBe(true);
+      expect(standaloneProvider.disconnect).not.toHaveBeenCalled();
+
+      // Once the standalone operation settles, the provider is disconnected.
+      releaseOrders([]);
+      await pendingOrders;
+      await vi.waitFor(() => {
+        expect(standaloneProvider.disconnect).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('bypasses getActiveProvider check for standalone queries', async () => {
       const tempMockProvider = createMockHyperLiquidProvider();
       tempMockProvider.getOpenOrders.mockResolvedValue([]);
@@ -1847,7 +1881,6 @@ describe('PerpsController', () => {
 
       await controller.getMarketDataWithPrices({
         standalone: true,
-        useTerminalApi: true,
       });
 
       const call = mockMarketDataServiceInstance.getMarketDataWithPrices.mock
@@ -2068,7 +2101,6 @@ describe('PerpsController', () => {
 
       await controller.getMarketDataWithPrices({
         standalone: true,
-        useTerminalApi: true,
       });
 
       expect(
@@ -2142,7 +2174,7 @@ describe('PerpsController', () => {
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
       controller.testMarkInitialized();
 
-      await controller.getMarkets({ standalone: true, useTerminalApi: true });
+      await controller.getMarkets({ standalone: true });
 
       const call = mockMarketDataServiceInstance.getMarkets.mock
         .calls[0]?.[0] as {
@@ -2171,7 +2203,7 @@ describe('PerpsController', () => {
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
       controller.testMarkInitialized();
 
-      await controller.getMarkets({ standalone: true, useTerminalApi: true });
+      await controller.getMarkets({ standalone: true });
 
       const call = mockMarketDataServiceInstance.getMarkets.mock
         .calls[0]?.[0] as {
@@ -3531,6 +3563,28 @@ describe('PerpsController', () => {
         preloadController.state.cachedUserDataByProvider['hyperliquid:mainnet']
           ?.dexes,
       ).toStrictEqual(['main', 'xyz']);
+    });
+
+    it('discards a standalone snapshot that settles after the active provider is set', async () => {
+      const deferred = createDeferredSnapshot();
+      preloadMockProvider.getUserDataSnapshot = vi
+        .fn()
+        .mockReturnValue(deferred.promise);
+
+      // Started before init: no active provider instance yet (standalone).
+      const standaloneRequest = preloadController.getUserDataSnapshot();
+
+      // Init finishes while the standalone request is still in flight.
+      preloadController.testMarkInitialized();
+      preloadController.testSetProviders(
+        new Map([['hyperliquid', preloadMockProvider]]),
+      );
+
+      deferred.resolve(createUserSnapshot());
+      await expect(standaloneRequest).rejects.toThrow('context changed');
+      expect(
+        preloadController.state.cachedUserDataByProvider['hyperliquid:mainnet'],
+      ).toBeUndefined();
     });
 
     it('does not coalesce requests across provider instances', async () => {

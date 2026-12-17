@@ -1,8 +1,11 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { KeyringTypes } from '@metamask/keyring-controller';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 
 export const CONTROLLER_NAME = 'TransactionPayController';
+
+/** Provider error code for an amount above the provider maximum. */
+export const AMOUNT_TOO_HIGH_ERROR_CODE = 'AMOUNT_TOO_HIGH';
 
 /**
  * Parent transaction types that represent a Hyperliquid perps deposit and

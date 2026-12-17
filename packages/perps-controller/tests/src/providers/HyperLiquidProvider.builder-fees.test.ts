@@ -1,7 +1,8 @@
 /* eslint-disable */
 vi.mock('@nktkas/hyperliquid', () => ({}));
 
-import type { CaipAssetId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAssetId } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';
 
@@ -463,6 +464,10 @@ describe('HyperLiquidProvider', () => {
       getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
       // Abstraction-mode resolved-mode setter (unified account migration)
       setUserAbstractionMode: vi.fn(),
+      captureOrderAckContext: vi
+        .fn()
+        .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
+      reconcileRestingOrderAck: vi.fn(),
     } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
     // Mock constructors

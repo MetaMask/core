@@ -1,5 +1,6 @@
 import { decodePartialCBOR } from '@levischuck/tiny-cbor';
-import { concatBytes, sha256 } from '@metamask/utils';
+import { concatBytes } from '@metamask/byte-utils';
+import { sha256 } from '@metamask/utils';
 
 import type { AuthenticatorTransportFuture } from '../types.js';
 import {

@@ -5,6 +5,9 @@
       "path": "../base-controller"
     },
     {
+      "path": "../byte-utils"
+    },
+    {
       "path": "../controller-utils"
     },
     {
@@ -15,9 +18,6 @@
     },
     {
       "path": "../polling-controller"
-    },
-    {
-      "path": "../utils"
     }
   ],
   "include": ["../../types", "./src"]

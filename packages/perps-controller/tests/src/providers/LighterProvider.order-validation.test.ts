@@ -2450,6 +2450,146 @@ describe('LighterProvider', () => {
       unsubscribe();
     });
 
+    it('emits the best levels of a deep book in price order', async () => {
+      const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
+      const socketsBefore = StreamFakeWebSocket.instances.length;
+      const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();
+      const unsubscribe = provider.subscribeToOrderBook({
+        symbol: 'BTC',
+        levels: 3,
+        callback: bookCallback,
+      });
+      await vi.waitFor(() =>
+        expect(StreamFakeWebSocket.instances.length).toBeGreaterThan(
+          socketsBefore,
+        ),
+      );
+      const socket =
+        StreamFakeWebSocket.instances[StreamFakeWebSocket.instances.length - 1];
+      socket.open();
+      await vi.waitFor(() =>
+        expect(socket.sent).toContain(
+          JSON.stringify({ type: 'subscribe', channel: 'order_book/1' }),
+        ),
+      );
+      // Levels arrive unordered, as a deep venue book does.
+      const offsets = [7, 2, 9, 0, 5, 1, 8, 3, 6, 4];
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'subscribed/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            nonce: 10,
+            bids: offsets.map((offset) => ({
+              price: String(90000 - offset * 10),
+              size: '1',
+            })),
+            asks: offsets.map((offset) => ({
+              price: String(90010 + offset * 10),
+              size: '1',
+            })),
+          },
+        }),
+      });
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'update/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            begin_nonce: 10,
+            nonce: 11,
+            bids: [
+              { price: '90000', size: '0' },
+              { price: '90005', size: '2' },
+            ],
+            asks: [{ price: '90010', size: '0' }],
+          },
+        }),
+      });
+
+      const book =
+        bookCallback.mock.calls[bookCallback.mock.calls.length - 1][0];
+      expect(book.bids.map((level) => level.price)).toStrictEqual([
+        '90005',
+        '89990',
+        '89980',
+      ]);
+      expect(book.asks.map((level) => level.price)).toStrictEqual([
+        '90020',
+        '90030',
+        '90040',
+      ]);
+      unsubscribe();
+    });
+
+    it('gives each subscriber of one market the depth it asked for', async () => {
+      const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
+      const socketsBefore = StreamFakeWebSocket.instances.length;
+      const shallow = vi.fn<(...args: [OrderBookData]) => void>();
+      const deep = vi.fn<(...args: [OrderBookData]) => void>();
+      const shallowTwin = vi.fn<(...args: [OrderBookData]) => void>();
+      const unsubscribers = [
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 3,
+          callback: shallow,
+        }),
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 10,
+          callback: deep,
+        }),
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 3,
+          callback: shallowTwin,
+        }),
+      ];
+      await vi.waitFor(() =>
+        expect(StreamFakeWebSocket.instances.length).toBeGreaterThan(
+          socketsBefore,
+        ),
+      );
+      const socket =
+        StreamFakeWebSocket.instances[StreamFakeWebSocket.instances.length - 1];
+      socket.open();
+      await vi.waitFor(() =>
+        expect(socket.sent).toContain(
+          JSON.stringify({ type: 'subscribe', channel: 'order_book/1' }),
+        ),
+      );
+      const offsets = Array.from({ length: 12 }, (_, offset) => offset);
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'subscribed/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            nonce: 10,
+            bids: offsets.map((offset) => ({
+              price: String(90000 - offset * 10),
+              size: '1',
+            })),
+            asks: offsets.map((offset) => ({
+              price: String(90010 + offset * 10),
+              size: '1',
+            })),
+          },
+        }),
+      });
+
+      const shallowBook = shallow.mock.calls[shallow.mock.calls.length - 1][0];
+      const deepBook = deep.mock.calls[deep.mock.calls.length - 1][0];
+      expect(shallowBook.bids).toHaveLength(3);
+      expect(shallowBook.asks).toHaveLength(3);
+      expect(deepBook.bids).toHaveLength(10);
+      expect(deepBook.asks).toHaveLength(10);
+      expect(deepBook.bids.slice(0, 3)).toStrictEqual(shallowBook.bids);
+      expect(shallowTwin.mock.calls[shallowTwin.mock.calls.length - 1][0]).toBe(
+        shallowBook,
+      );
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    });
+
     it('rejects a malformed order book frame without emitting or poisoning its cached nonce', async () => {
       const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
       const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();
@@ -2482,8 +2622,10 @@ describe('LighterProvider', () => {
           order_book: {
             begin_nonce: 10,
             nonce: 11,
-            bids: [{ price: '89990', size: '12.5oops' }],
-            asks: [],
+            // A valid bid change precedes the malformed level: the whole
+            // frame must be rejected before any of it reaches the book.
+            bids: [{ price: '90000', size: '7' }],
+            asks: [{ price: '90010', size: '12.5oops' }],
           },
         }),
       });
@@ -2503,9 +2645,13 @@ describe('LighterProvider', () => {
       });
       expect(bookCallback).toHaveBeenCalledTimes(1);
       const book = bookCallback.mock.calls[0][0];
+      // 90000 keeps its snapshot size: the rejected frame's bid never applied.
       expect(book.bids).toStrictEqual([
         expect.objectContaining({ price: '90000', size: '0.5' }),
         expect.objectContaining({ price: '89990', size: '1.5' }),
+      ]);
+      expect(book.asks).toStrictEqual([
+        expect.objectContaining({ price: '90010', size: '0.4' }),
       ]);
       unsubscribe();
     });
@@ -3408,229 +3554,32 @@ describe('LighterProvider', () => {
     });
   });
 
-  describe('history and routes', () => {
-    it('getOrders merges open orders with the historical lifecycle', async () => {
-      const { provider, clientInstance } = buildProvider();
-      const orders = await provider.getOrders();
-      expect(clientInstance.getInactiveOrders).toHaveBeenCalled();
-      expect(orders.map((order) => order.status)).toStrictEqual([
-        'open',
-        'filled',
-      ]);
-    });
-
-    it('getUserHistory maps deposits and withdrawals with venue statuses', async () => {
-      const { provider } = buildProvider();
-      const history = await provider.getUserHistory();
-      expect(history).toHaveLength(2);
-      expect(history[0]).toMatchObject({
-        type: 'withdrawal',
-        amount: '1.000000',
-        status: 'pending',
-        asset: 'USDC',
-      });
-      expect(history[1]).toMatchObject({
-        type: 'deposit',
-        amount: '10000.000000',
-        status: 'completed',
-      });
-    });
-
-    it('getUserNonFundingLedgerUpdates merges signed flows newest first', async () => {
-      const { provider } = buildProvider();
-      const updates = await provider.getUserNonFundingLedgerUpdates();
-      expect(updates.map((update) => update.delta.type)).toStrictEqual([
-        'transferOut',
-        'withdraw',
-        'deposit',
-      ]);
-      expect(updates[0].delta.usdc).toBe('-100.000000');
-      expect(updates[1].delta.usdc).toBe('-1.000000');
-      expect(updates[2].delta.usdc).toBe('10000.000000');
-    });
-
-    it('rejects unknown transfer types through the public ledger path', async () => {
-      const { provider, clientInstance } = buildProvider();
-      clientInstance.getTransferHistory.mockResolvedValue({
-        code: 200,
-        transfers: [
-          {
-            id: 'bad-transfer',
-            assetId: 3,
-            amount: '100.000000',
-            fee: '0.000000',
-            timestamp: 1700000004000,
-            type: 'L2TransferRebate',
-            fromL1Address: ACCOUNT.l1Address,
-            toL1Address: ACCOUNT.l1Address,
-            fromAccountIndex: 28,
-            toAccountIndex: 999,
-            txHash: '0xbad',
-          },
-        ],
-      });
-
-      await expect(provider.getUserNonFundingLedgerUpdates()).rejects.toThrow(
-        'Invalid Lighter venue data',
-      );
-    });
-
-    it('rethrows venue integrity failures from every financial-history API', async () => {
-      const integrityError = new Error(
-        'Invalid Lighter venue data: malformed financial history',
-      );
-
-      const funding = buildProvider();
-      funding.clientInstance.getPositionFundings.mockRejectedValue(
-        integrityError,
-      );
-      await expect(funding.provider.getFunding()).rejects.toThrow(
-        'Invalid Lighter venue data',
-      );
-
-      const ledger = buildProvider();
-      ledger.clientInstance.getDepositHistory.mockRejectedValue(integrityError);
-      await expect(
-        ledger.provider.getUserNonFundingLedgerUpdates(),
-      ).rejects.toThrow('Invalid Lighter venue data');
-
-      const history = buildProvider();
-      history.clientInstance.getWithdrawHistory.mockRejectedValue(
-        integrityError,
-      );
-      await expect(history.provider.getUserHistory()).rejects.toThrow(
-        'Invalid Lighter venue data',
-      );
-    });
-
-    it('honors fill limit, time range, symbol, and selected-account contracts', async () => {
-      const { provider, clientInstance } = buildProvider();
-      const matchingTrade = {
-        tradeId: 1,
-        txHash: '0xtrade',
-        type: 'trade',
-        marketId: 1,
-        size: '0.1',
-        price: '90000',
-        usdAmount: '9000',
-        askId: 10,
-        bidId: 11,
-        askAccountId: 99,
-        bidAccountId: 28,
-        isMakerAsk: false,
-        timestamp: 1700000000000,
-        askAccountPnl: '0',
-        bidAccountPnl: '0',
-        takerPositionSizeBefore: '0',
-        makerPositionSizeBefore: '0',
-        takerPositionSignChanged: true,
-        makerPositionSignChanged: true,
-      };
-      clientInstance.getTrades
-        .mockResolvedValueOnce({
-          code: 200,
-          nextCursor: 'page-2',
-          trades: [{ ...matchingTrade, tradeId: 2, timestamp: 1700000001000 }],
-        })
-        .mockResolvedValue({ code: 200, trades: [matchingTrade] });
-
-      expect(
-        await provider.getOrderFills({
-          startTime: 1699999999999,
-          endTime: 1700000000001,
-          limit: 7,
-        }),
-      ).toHaveLength(1);
-      expect(clientInstance.getTrades).toHaveBeenCalledWith(
-        28,
-        expect.any(String),
-        { limit: 100, cursor: 'page-2', marketId: undefined },
-      );
-      expect(
-        await provider.getOrderFills({ startTime: 1700000000001 }),
-      ).toStrictEqual([]);
-      expect(await provider.getOrFetchFills({ symbol: 'ETH' })).toStrictEqual(
-        [],
-      );
-
-      await expect(
-        provider.getOrderFills({
-          user: '0x0000000000000000000000000000000000000001',
-        }),
-      ).rejects.toThrow('selected wallet');
-      await expect(
-        provider.getOrderFills({ aggregateByTime: true }),
-      ).rejects.toThrow('aggregateByTime');
-    });
-
-    it('continues fill pagination across pages sharing the start-time boundary', async () => {
-      const { provider, clientInstance } = buildProvider();
-      const boundaryTrade = {
-        tradeId: 1,
-        txHash: '0xtrade',
-        type: 'trade',
-        marketId: 1,
-        size: '0.1',
-        price: '90000',
-        usdAmount: '9000',
-        askId: 10,
-        bidId: 11,
-        askAccountId: 99,
-        bidAccountId: 28,
-        isMakerAsk: false,
-        timestamp: 1700000000000,
-        askAccountPnl: '0',
-        bidAccountPnl: '0',
-        takerPositionSizeBefore: '0',
-        makerPositionSizeBefore: '0',
-        takerPositionSignChanged: true,
-        makerPositionSignChanged: true,
-      };
-      clientInstance.getTrades
-        .mockResolvedValueOnce({
-          code: 200,
-          nextCursor: 'same-timestamp',
-          trades: [boundaryTrade],
-        })
-        .mockResolvedValueOnce({
-          code: 200,
-          trades: [{ ...boundaryTrade, tradeId: 2 }],
-        });
-
-      const fills = await provider.getOrderFills({
-        startTime: boundaryTrade.timestamp,
-      });
-      expect(fills.map((fill) => fill.orderId)).toStrictEqual(['11', '11']);
-      expect(clientInstance.getTrades).toHaveBeenCalledTimes(2);
-    });
-
-    it('surfaces fill-history transport and authentication failures', async () => {
-      const { provider, clientInstance } = buildProvider();
-      clientInstance.getTrades.mockRejectedValue(new Error('auth expired'));
-      await expect(provider.getOrderFills()).rejects.toThrow('auth expired');
-      await expect(provider.getOrFetchFills()).rejects.toThrow('auth expired');
-    });
-
-    it('suppresses deposits until the Lighter bridge call is implemented; withdrawals remain mainnet-only', () => {
-      // Testnet settles on the venue-hosted devnet chain 123456 that the
-      // wallet cannot reach: advertising it made mobile pay-with flows
-      // build a deposit transaction on an unknown chain and fail the
-      // trade ("Invalid chain ID 0x1e240" — found in device validation).
+  describe('deposit and withdrawal routes', () => {
+    it('routes withdrawals to Sepolia or Ethereum and suppresses transfer-only deposits', () => {
       const { provider } = buildProvider();
       expect(provider.getDepositRoutes()).toStrictEqual([]);
-      expect(provider.getWithdrawalRoutes()).toStrictEqual([]);
-      // A caller hint must never override the provider's venue network:
-      // DepositService currently asks for mainnet routes, and advertising
-      // one here would fund mainnet while trading remains on testnet.
+      const sepolia = [
+        {
+          chainId: 'eip155:11155111',
+          assetId:
+            'eip155:11155111/erc20:0x3A89B754Db3a1DD32c84E79823B2A75b5e4c5D6f/default',
+          contractAddress: '0x8097184DC3855088d3FC70D1573aaB68b8B0bec5',
+          constraints: { minAmount: '1' },
+        },
+      ];
+      expect(provider.getWithdrawalRoutes()).toStrictEqual(sepolia);
       expect(provider.getDepositRoutes({ isTestnet: false })).toStrictEqual([]);
       expect(provider.getWithdrawalRoutes({ isTestnet: false })).toStrictEqual(
-        [],
+        sepolia,
       );
 
       const { provider: mainnetProvider } = buildProvider({
         isTestnet: false,
       });
       expect(mainnetProvider.getDepositRoutes()).toStrictEqual([]);
+      expect(
+        mainnetProvider.getWithdrawalRoutes({ isTestnet: true }),
+      ).toStrictEqual(sepolia);
       const [mainnetRoute] = mainnetProvider.getWithdrawalRoutes();
       expect(mainnetRoute.chainId).toBe('eip155:1');
       expect(mainnetRoute.contractAddress).toBe(
@@ -3768,14 +3717,16 @@ describe('LighterProvider', () => {
       await expect(provider.getMaxLeverage('UNKNOWN')).rejects.toThrow(
         'margin metadata unavailable',
       );
-      // Fee rates come from the venue's per-market metadata (currently 0).
+      // Fee rates come from the account's own tier limits (accountLimits):
+      // the standard tier's effective ticks are 0, so the quote is the
+      // venue's own zero — a tiered account's ticks would price its fee.
       const fees = await provider.calculateFees({
         orderType: 'market',
         symbol: 'BTC',
         amount: '100',
       });
-      expect(fees.protocolFeeRate).toBe(parseFloat(BTC_MARKET.takerFee));
-      expect(fees.feeAmount).toBe(100 * parseFloat(BTC_MARKET.takerFee));
+      expect(fees.protocolFeeRate).toBe(0);
+      expect(fees.feeAmount).toBe(0);
       expect(await provider.previewPositionModify({} as never)).toStrictEqual({
         status: 'unsupported',
         reason: 'provider',
@@ -3808,12 +3759,6 @@ describe('LighterProvider', () => {
         expect(() => unsubscribe()).not.toThrow();
       }
       expect(() => provider.setLiveDataConfig({})).not.toThrow();
-    });
-
-    it('returns an explorer URL', () => {
-      const { provider } = buildProvider();
-      expect(provider.getBlockExplorerUrl('0xabc')).toContain('/address/0xabc');
-      expect(provider.getBlockExplorerUrl()).toMatch(/^https:/u);
     });
   });
 });

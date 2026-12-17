@@ -1,20 +1,25 @@
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type {
+  FiatRates,
   TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
 } from '../types.js';
 import {
   computeTokenAmounts,
+  getAssetFiatRate,
+  getAssetInfo,
   getTokenBalance,
   getTokenFiatRate,
   getTokenInfo,
+  isNonEvmAsset,
 } from './token.js';
 
 const log = createModuleLogger(projectLogger, 'required-tokens');
@@ -40,7 +45,13 @@ export function parseRequiredTokens(
   if (requiredAssets?.length) {
     const assetTokens = requiredAssets
       .map((asset) =>
-        buildRequiredToken(transaction, asset.address, asset.amount, messenger),
+        buildRequiredToken(
+          transaction,
+          asset.address,
+          asset.amount,
+          messenger,
+          asset.assetId,
+        ),
       )
       .filter(Boolean) as TransactionPayRequiredToken[];
 
@@ -116,6 +127,7 @@ function getTokenTransferToken(
  * @param tokenAddress - Token address.
  * @param amountRawHex - Raw token amount in hexadecimal format.
  * @param messenger - Controller messenger.
+ * @param assetId - CAIP-19 asset type declared by the client, if any.
  * @returns The full token properties or undefined if the token data could not be retrieved.
  */
 function buildRequiredToken(
@@ -123,19 +135,23 @@ function buildRequiredToken(
   tokenAddress: Hex,
   amountRawHex: Hex,
   messenger: TransactionPayControllerMessenger,
+  assetId?: CaipAssetType,
 ): TransactionPayRequiredToken | undefined {
-  const { chainId, txParams } = transaction;
-  const from = txParams.from as Hex;
+  const { chainId } = transaction;
 
-  const { decimals: tokenDecimals, symbol } =
-    getTokenInfo(messenger, tokenAddress, chainId) ?? {};
+  const { fiatRates, info, tokenBalance } = getRequiredTokenData(
+    transaction,
+    tokenAddress,
+    messenger,
+    assetId,
+  );
 
-  const fiatRates = getTokenFiatRate(messenger, tokenAddress, chainId);
-  const tokenBalance = getTokenBalance(messenger, from, chainId, tokenAddress);
+  const { decimals: tokenDecimals, symbol } = info ?? {};
 
   if (tokenDecimals === undefined || !symbol || fiatRates === undefined) {
     log('Missing token data', {
       transactionId: transaction.id,
+      assetId,
       chainId,
       tokenAddress,
       missing: {
@@ -168,6 +184,7 @@ function buildRequiredToken(
     amountHuman,
     amountRaw,
     amountUsd,
+    ...(assetId ? { assetId } : {}),
     balanceFiat,
     balanceHuman,
     balanceRaw,
@@ -176,6 +193,47 @@ function buildRequiredToken(
     decimals: tokenDecimals,
     skipIfBalance: false,
     symbol,
+  };
+}
+
+/**
+ * Get the info, fiat rates and balance of a required token.
+ *
+ * A declared non-EVM asset, such as a Solana token, is looked up by its asset
+ * ID with no balance, as `tokenAddress` only stands in for it. Perps balances
+ * are not in `AssetsController`, so they are looked up by `tokenAddress`.
+ *
+ * @param transaction - Transaction metadata.
+ * @param tokenAddress - Token address on the transaction chain.
+ * @param messenger - Controller messenger.
+ * @param assetId - CAIP-19 asset type declared by the client, if any.
+ * @returns The token info, fiat rates and raw balance.
+ */
+function getRequiredTokenData(
+  transaction: TransactionMeta,
+  tokenAddress: Hex,
+  messenger: TransactionPayControllerMessenger,
+  assetId?: CaipAssetType,
+): {
+  fiatRates: FiatRates | undefined;
+  info: { decimals: number; symbol: string } | undefined;
+  tokenBalance: string;
+} {
+  if (isNonEvmAsset(assetId)) {
+    return {
+      fiatRates: getAssetFiatRate(messenger, assetId),
+      info: getAssetInfo(messenger, assetId),
+      tokenBalance: '0',
+    };
+  }
+
+  const { chainId, txParams } = transaction;
+  const from = txParams.from as Hex;
+
+  return {
+    fiatRates: getTokenFiatRate(messenger, tokenAddress, chainId),
+    info: getTokenInfo(messenger, tokenAddress, chainId),
+    tokenBalance: getTokenBalance(messenger, from, chainId, tokenAddress),
   };
 }
 

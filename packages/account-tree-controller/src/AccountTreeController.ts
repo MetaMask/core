@@ -1,20 +1,27 @@
 import { AccountWalletType, select } from '@metamask/account-api';
 import type {
   AccountGroupId,
+  AccountGroupType,
   AccountWalletId,
   AccountSelector,
+  Bip44Account,
+  MultichainAccountGroupId,
   MultichainAccountWalletId,
-  AccountGroupType,
 } from '@metamask/account-api';
 import type { MultichainAccountWalletStatus } from '@metamask/account-api';
 import type { AccountId } from '@metamask/accounts-controller';
 import type { StateMetadata } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
 import type { TraceCallback } from '@metamask/controller-utils';
-import type { EntropySourceId } from '@metamask/keyring-api';
+import type { EntropySourceId, KeyringAccount } from '@metamask/keyring-api';
 import { isEvmAccountType } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import { assert, isCaipChainId } from '@metamask/utils';
+import type {
+  MultichainAccountGroupStatus,
+  MultichainAccountWallet,
+} from '@metamask/multichain-account-service';
+import { assert } from '@metamask/type-utils';
+import { isCaipChainId, isHexChecksumAddress } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 
 import type { BackupAndSyncEmitAnalyticsEventParams } from './backup-and-sync/analytics/index.js';
@@ -32,6 +39,7 @@ import {
   ACCOUNT_TYPE_TO_SORT_ORDER,
   isAccountGroupNameUnique,
   isAccountGroupNameUniqueFromWallet,
+  isMultichainAccountGroup,
   MAX_SORT_ORDER,
 } from './group.js';
 import { projectLogger as log } from './logger.js';
@@ -50,6 +58,7 @@ import type {
   AccountTreeControllerState,
 } from './types.js';
 import type { AccountWalletObject, AccountWalletObjectOf } from './wallet.js';
+import { isMultichainAccountWallet } from './wallet.js';
 
 export const controllerName = 'AccountTreeController';
 
@@ -61,6 +70,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getAccountsFromSelectedAccountGroup',
   'getAccountFromSelectedAccountGroup',
   'getAccountContext',
+  'getAccountContextByAddress',
   'setAccountWalletName',
   'setAccountGroupName',
   'setAccountGroupPinned',
@@ -72,8 +82,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'clearState',
   'syncWithUserStorage',
   'syncWithUserStorageAtLeastOnce',
-  'init',
-  'reinit',
+  'ensureReady',
+  'refresh',
   'exportState',
   'importState',
 ] as const;
@@ -163,6 +173,10 @@ export class AccountTreeController extends BaseController<
 > {
   readonly #accountIdToContext: Map<AccountId, AccountContext>;
 
+  readonly #addressToAccountId: Map<string, AccountId>;
+
+  readonly #accountIdToAddress: Map<AccountId, string>;
+
   readonly #groupIdToWalletId: Map<AccountGroupId, AccountWalletId>;
 
   /**
@@ -213,11 +227,15 @@ export class AccountTreeController extends BaseController<
       },
     });
 
-    // This will be set to true upon the first `init` call.
+    // This will be set to true after the first live build.
     this.#initialized = false;
 
     // Reverse map to allow fast node access from an account ID.
     this.#accountIdToContext = new Map();
+
+    // Index accounts by address and keep the reverse mapping for removal by ID.
+    this.#addressToAccountId = new Map();
+    this.#accountIdToAddress = new Map();
 
     // Reverse map to allow fast wallet node access from a group ID.
     this.#groupIdToWalletId = new Map();
@@ -255,7 +273,7 @@ export class AccountTreeController extends BaseController<
     );
 
     // We build the initial tree (from the state), but this might get updated
-    // after `init` got called. Having it available now, allow our consumers to
+    // when the live tree is built. Having it available now allows consumers to
     // re-use the state that was already available before we restart/lock the
     // wallet.
     this.#initTreeContext(this.state.accountTree);
@@ -291,6 +309,13 @@ export class AccountTreeController extends BaseController<
       'MultichainAccountService:walletStatusChange',
       (walletId, status) => {
         this.#handleMultichainAccountWalletStatusChange(walletId, status);
+      },
+    );
+
+    this.messenger.subscribe(
+      'MultichainAccountService:groupStatusChange',
+      (groupId, status) => {
+        this.#handleMultichainAccountGroupStatusChange(groupId, status);
       },
     );
 
@@ -331,6 +356,7 @@ export class AccountTreeController extends BaseController<
           let sortOrder = MAX_SORT_ORDER;
           if (account) {
             sortOrder = ACCOUNT_TYPE_TO_SORT_ORDER[account.type];
+            this.#indexAccountAddress(account);
           }
 
           this.#accountIdToContext.set(accountId, {
@@ -344,26 +370,37 @@ export class AccountTreeController extends BaseController<
   }
 
   /**
-   * Initialize the controller's state.
-   *
-   * It constructs the initial state of the account tree (tree nodes, nodes
-   * names, metadata, etc..) and will automatically update the controller's
-   * state with it.
+   * Builds the live tree if it is not already initialized. Call this after
+   * AccountsController has reconciled the keyring state.
    */
-  init(): void {
-    if (this.#initialized) {
-      // We prevent re-initilializing the state multiple times. Though, we can use
-      // `reinit` to re-init everything from scratch.
-      return;
+  async ensureReady(): Promise<void> {
+    if (!this.#initialized) {
+      log('Initializing...');
+      this.#refresh();
     }
+  }
 
-    log('Initializing...');
+  /**
+   * Rebuilds the tree from the current accounts, even if already initialized.
+   *
+   * Replaces the tree in one state update without clearing persisted metadata
+   * or exposing an intermediate empty tree. Emits `initialized` on completion.
+   */
+  async refresh(): Promise<void> {
+    log('Refreshing...');
+    this.#refresh();
+  }
+
+  /**
+   * Rebuilds the live tree for both initialization and forced refresh.
+   */
+  #refresh(): void {
+    this.#initialized = false;
 
     const wallets: AccountTreeControllerState['accountTree']['wallets'] = {};
 
     // Clear mappings for fresh rebuild.
-    this.#accountIdToContext.clear();
-    this.#groupIdToWalletId.clear();
+    this.#clearTreeContext();
 
     // Keep the current selected group to check if it's still part of the tree
     // after rebuilding it.
@@ -453,20 +490,8 @@ export class AccountTreeController extends BaseController<
   }
 
   /**
-   * Re-initialize the controller's state.
-   *
-   * This is done in one single (atomic) `update` block to avoid having a temporary
-   * cleared state. Use this when you need to force a full re-init even if already initialized.
-   */
-  reinit(): void {
-    log('Re-initializing...');
-    this.#initialized = false;
-    this.init();
-  }
-
-  /**
-   * Whether `init()` has completed and the account tree is ready to consume.
-   * Returns false after `clearState()` until the next successful `init()`.
+   * Whether the live tree has been built and is ready to consume.
+   * Returns false after `clearState()` until the next successful build.
    *
    * @returns True when the controller has been initialized.
    */
@@ -1102,15 +1127,73 @@ export class AccountTreeController extends BaseController<
   }
 
   /**
+   * Gets an account's context by its address in the account tree.
+   * EVM addresses are matched case-insensitively.
+   *
+   * @param address - Account address.
+   * @returns The account context if found, undefined otherwise.
+   */
+  getAccountContextByAddress(address: string): AccountContext | undefined {
+    const accountId = this.#addressToAccountId.get(
+      this.#getAddressKey(address),
+    );
+    return accountId === undefined
+      ? undefined
+      : this.getAccountContext(accountId);
+  }
+
+  /**
+   * Adds an account to the address index and records its address for removal by ID.
+   *
+   * @param account - Account to index.
+   */
+  #indexAccountAddress(account: InternalAccount): void {
+    const address = this.#getAddressKey(account.address);
+    this.#addressToAccountId.set(address, account.id);
+    this.#accountIdToAddress.set(account.id, address);
+  }
+
+  /**
+   * Normalizes EVM addresses without changing case-sensitive addresses.
+   *
+   * @param address - Account address.
+   * @returns The address key used by the index.
+   */
+  #getAddressKey(address: string): string {
+    // isHexChecksumAddress accepts any casing of the hex digits after 0x.
+    return isHexChecksumAddress(address) ? address.toLowerCase() : address;
+  }
+
+  /**
+   * Removes an account from the address index.
+   *
+   * @param id - ID of the removed account.
+   */
+  #unindexAccountAddress(id: AccountId): void {
+    const address = this.#accountIdToAddress.get(id);
+    if (address !== undefined) {
+      this.#addressToAccountId.delete(address);
+      this.#accountIdToAddress.delete(id);
+    }
+  }
+
+  /** Clears all in-memory reverse-lookup indexes for the tree. */
+  #clearTreeContext(): void {
+    this.#accountIdToContext.clear();
+    this.#groupIdToWalletId.clear();
+    this.#addressToAccountId.clear();
+    this.#accountIdToAddress.clear();
+  }
+
+  /**
    * Handles "AccountsController:accountsAdded" event to insert
    * new accounts into the tree in a single state update.
    *
    * @param accounts - New accounts.
    */
   #handleAccountsAdded(accounts: InternalAccount[]): void {
-    // We wait for the first `init` to be called to actually build up the tree and
-    // mutate it. We expect the caller to first update the `AccountsController` state
-    // to force the migration of accounts, and then call `init`.
+    // The first build uses a snapshot of AccountsController after reconciliation.
+    // Ignore incremental changes until that build has completed.
     if (!this.#initialized) {
       return;
     }
@@ -1233,6 +1316,7 @@ export class AccountTreeController extends BaseController<
     // Clear reverse-mappings after the state update
     for (const { id } of knownAccounts) {
       this.#accountIdToContext.delete(id);
+      this.#unindexAccountAddress(id);
     }
 
     this.messenger.publish(
@@ -1360,7 +1444,11 @@ export class AccountTreeController extends BaseController<
       log(`[${walletId}] Added as new wallet`);
       wallets[walletId] = {
         ...result.wallet,
-        status: 'ready',
+        status: isMultichainAccountWallet(result.wallet)
+          ? this.#getMultichainAccountWalletStatus(
+              result.wallet.metadata.entropy.id,
+            )
+          : 'ready',
         groups: {},
         metadata: {
           name: '', // Will get updated later.
@@ -1372,7 +1460,7 @@ export class AccountTreeController extends BaseController<
       wallet = wallets[walletId];
 
       // Trigger atomic sync for new wallet (only for entropy wallets)
-      if (wallet.type === AccountWalletType.Entropy) {
+      if (isMultichainAccountWallet(wallet)) {
         this.#backupAndSyncService.enqueueSingleWalletSync(walletId);
       }
     }
@@ -1411,6 +1499,13 @@ export class AccountTreeController extends BaseController<
         ...result.group,
         // Type-wise, we are guaranteed to always have at least 1 account.
         accounts: [id],
+        ...(isMultichainAccountGroup(result.group) &&
+          isMultichainAccountWallet(result.wallet) && {
+            status: this.#getMultichainAccountGroupStatus(
+              result.wallet.metadata.entropy.id,
+              result.group.metadata.entropy.groupIndex,
+            ),
+          }),
         metadata: {
           name: '',
           ...{ pinned: false, hidden: false, lastSelected: 0 }, // Default UI states
@@ -1425,7 +1520,7 @@ export class AccountTreeController extends BaseController<
       this.#groupIdToWalletId.set(groupId, walletId);
 
       // Trigger atomic sync for new group (only for entropy wallets)
-      if (wallet.type === AccountWalletType.Entropy) {
+      if (isMultichainAccountWallet(wallet)) {
         this.#backupAndSyncService.enqueueSingleGroupSync(groupId);
       }
     }
@@ -1433,12 +1528,13 @@ export class AccountTreeController extends BaseController<
       `[${groupId}] Add new account: { id: "${account.id}", type: "${account.type}", address: "${account.address}"`,
     );
 
-    // Update the reverse mapping for this account.
+    // Update the reverse mappings for this account.
     this.#accountIdToContext.set(account.id, {
       walletId: wallet.id,
       groupId: group.id,
       sortOrder,
     });
+    this.#indexAccountAddress(account);
 
     return { walletId: wallet.id, groupId: group.id, created };
   }
@@ -1650,6 +1746,80 @@ export class AccountTreeController extends BaseController<
         wallet.status = walletStatus;
       }
     });
+  }
+
+  /**
+   * Handles multichain account group status change from
+   * the MultichainAccountService.
+   *
+   * @param groupId - Multichain account group ID.
+   * @param groupStatus - New multichain account group status.
+   */
+  #handleMultichainAccountGroupStatusChange(
+    groupId: MultichainAccountGroupId,
+    groupStatus: MultichainAccountGroupStatus,
+  ): void {
+    this.update((state) => {
+      const walletId = this.#groupIdToWalletId.get(groupId);
+      if (walletId) {
+        const group = state.accountTree.wallets[walletId]?.groups[groupId];
+        if (group && isMultichainAccountGroup(group)) {
+          group.status = groupStatus;
+        }
+      }
+    });
+  }
+
+  /**
+   * Finds the multichain account wallet matching an entropy source, or
+   * `undefined` when the service has no record for it yet.
+   *
+   * @param entropySource - The entropy source ID of the wallet.
+   * @returns The matching wallet, or `undefined` if not found.
+   */
+  #getMultichainAccountWallet(
+    entropySource: string,
+  ): MultichainAccountWallet<Bip44Account<KeyringAccount>> | undefined {
+    return this.messenger
+      .call('MultichainAccountService:getMultichainAccountWallets')
+      .find((wallet) => wallet.entropySource === entropySource);
+  }
+
+  /**
+   * Gets the multichain account wallet's current status from the service.
+   * Falls back to `'uninitialized'` when the service has no record for the
+   * wallet yet (e.g. the service hasn't finished its own `init` call).
+   *
+   * @param entropySource - The entropy source ID of the wallet.
+   * @returns The wallet's current status, or `'uninitialized'` if unknown.
+   */
+  #getMultichainAccountWalletStatus(
+    entropySource: string,
+  ): MultichainAccountWalletStatus {
+    return (
+      this.#getMultichainAccountWallet(entropySource)?.status ?? 'uninitialized'
+    );
+  }
+
+  /**
+   * Gets the multichain account group's current status from the service.
+   * Falls back to `'uninitialized'` when the service has no record for the
+   * group yet (e.g. the service hasn't finished its group or hasn't finished
+   * its own `init` call).
+   *
+   * @param entropySource - The entropy source ID of the wallet.
+   * @param groupIndex - The group index within that wallet.
+   * @returns The group's current status, or `'uninitialized'` if unknown.
+   */
+  #getMultichainAccountGroupStatus(
+    entropySource: string,
+    groupIndex: number,
+  ): MultichainAccountGroupStatus {
+    return (
+      this.#getMultichainAccountWallet(
+        entropySource,
+      )?.getMultichainAccountGroup(groupIndex)?.status ?? 'uninitialized'
+    );
   }
 
   /**
@@ -1993,9 +2163,8 @@ export class AccountTreeController extends BaseController<
     this.#backupAndSyncService.clearState();
 
     // Clear in-memory reverse-lookup Maps so stale data is not accessible
-    // between this call and the next init().
-    this.#accountIdToContext.clear();
-    this.#groupIdToWalletId.clear();
+    // between this call and the next live build.
+    this.#clearTreeContext();
 
     // Notify subscribers that the selected group has been cleared,
     // mirroring what #setSelectedAccountGroup does on normal transitions.

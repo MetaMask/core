@@ -5,7 +5,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAccountId } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
@@ -332,9 +333,10 @@ describe('HyperLiquidSubscriptionService', () => {
         return Promise.resolve(mockSubscription);
       }),
       userFills: vi.fn((_params: any, callback: any) => {
-        // Simulate order fill data
+        // Simulate initial userFills snapshot delivered on subscribe
         setTimeout(() => {
           callback({
+            isSnapshot: true,
             fills: [
               {
                 oid: 12345,

@@ -3,10 +3,17 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { selectEvmAutoEnabledNetworksChainIds } from '@metamask/config-registry-controller';
 import type { ConfigRegistryControllerGetStateAction } from '@metamask/config-registry-controller';
 import { BuiltInNetworkName, ChainId, toHex } from '@metamask/controller-utils';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import type { Messenger } from '@metamask/messenger';
 import type { MultichainNetworkControllerGetStateAction } from '@metamask/multichain-network-controller';
 import { toEvmCaipChainId } from '@metamask/multichain-network-controller';
@@ -17,7 +24,7 @@ import type {
   NetworkControllerStateChangeEvent,
 } from '@metamask/network-controller';
 import type { TransactionControllerTransactionSubmittedEvent } from '@metamask/transaction-controller';
-import type { CaipChainId, CaipNamespace, Hex } from '@metamask/utils';
+import type { CaipChainId, CaipNamespace } from '@metamask/utils';
 import { KnownCaipNamespace, parseCaipChainId } from '@metamask/utils';
 
 import { POPULAR_NETWORKS } from './constants.js';
@@ -187,6 +194,9 @@ const getDefaultNetworkEnablementControllerState =
       [KnownCaipNamespace.Stellar]: {
         [XlmScope.Pubnet]: true,
         [XlmScope.Testnet]: false,
+      },
+      [KnownCaipNamespace.Xrpl]: {
+        [XrpScope.Mainnet]: true,
       },
     },
     // nativeAssetIdentifiers is initialized as empty and should be populated
@@ -433,6 +443,18 @@ export class NetworkEnablementController extends BaseController<
       ) {
         this.#ensureNamespaceBucket(state, stellarKeys.namespace);
         state.enabledNetworkMap[stellarKeys.namespace][stellarKeys.storageKey] =
+          true;
+      }
+
+      // Enable Ripple mainnet if it exists in MultichainNetworkController configurations
+      const rippleKeys = deriveKeys(XrpScope.Mainnet);
+      if (
+        multichainState.multichainNetworkConfigurationsByChainId[
+          XrpScope.Mainnet
+        ]
+      ) {
+        this.#ensureNamespaceBucket(state, rippleKeys.namespace);
+        state.enabledNetworkMap[rippleKeys.namespace][rippleKeys.storageKey] =
           true;
       }
     });
@@ -786,7 +808,11 @@ export class NetworkEnablementController extends BaseController<
       this.#ensureNamespaceBucket(state, namespace);
 
       if (isRegistryAutoAdded) {
-        state.enabledNetworkMap[namespace][storageKey] ??= false;
+        // Popular auto-added networks (e.g. Arc) follow "All networks" mode.
+        const shouldEnable =
+          this.#isInPopularNetworksMode() &&
+          this.#getPopularEvmChainIds().includes(chainId);
+        state.enabledNetworkMap[namespace][storageKey] ??= shouldEnable;
       } else {
         // Check if popular networks mode is active (>2 popular networks enabled)
         const inPopularNetworksMode = this.#isInPopularNetworksMode();
@@ -881,11 +907,11 @@ export class NetworkEnablementController extends BaseController<
   }
 
   /**
-   * Returns popular multichain (Bitcoin, Solana, Tron, Stellar) mainnet chain IDs in
-   * CAIP-2 form, restricted to networks that exist in MultichainNetworkController
-   * (multichainNetworkConfigurationsByChainId).
+   * Returns popular multichain (Bitcoin, Solana, Tron, Stellar, Ripple) mainnet
+   * chain IDs in CAIP-2 form, restricted to networks that exist in
+   * MultichainNetworkController (multichainNetworkConfigurationsByChainId).
    *
-   * @returns CAIP-2 chain IDs for Bitcoin, Solana, Tron, and Stellar mainnets that are configured.
+   * @returns CAIP-2 chain IDs for Bitcoin, Solana, Tron, Stellar, and Ripple mainnets that are configured.
    */
   listPopularMultichainNetworks(): CaipChainId[] {
     const multichainState = this.messenger.call(
@@ -896,6 +922,7 @@ export class NetworkEnablementController extends BaseController<
       SolScope.Mainnet,
       TrxScope.Mainnet,
       XlmScope.Pubnet,
+      XrpScope.Mainnet,
     ] as const;
     return multichainMainnets.filter(
       (chainId) =>
@@ -908,7 +935,7 @@ export class NetworkEnablementController extends BaseController<
    * networks that exist in NetworkController (networkConfigurationsByChainId) and
    * MultichainNetworkController (multichainNetworkConfigurationsByChainId). EVM
    * popular networks come from POPULAR_NETWORKS; multichain popular are Bitcoin,
-   * Solana, Tron, and Stellar mainnets.
+   * Solana, Tron, Stellar, and Ripple mainnets.
    *
    * @returns CAIP-2 chain IDs for popular EVM networks and multichain mainnets that are configured.
    */

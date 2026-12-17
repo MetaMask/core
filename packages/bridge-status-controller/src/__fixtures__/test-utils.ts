@@ -8,6 +8,7 @@ import {
   MetaMetricsSwapsEventSource,
   StatusTypes,
 } from '@metamask/bridge-controller';
+import { numberToHex } from '@metamask/byte-utils';
 import { MockPollingBlockTracker } from '@metamask/eth-block-tracker';
 import { MockInternalProvider } from '@metamask/eth-json-rpc-provider';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
@@ -36,8 +37,8 @@ import type {
   TransactionPayControllerState,
   TransactionPayQuote,
 } from '@metamask/transaction-pay-controller';
-import type { Json } from '@metamask/utils';
-import { numberToHex, toCaipAssetType } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { toCaipAssetType } from '@metamask/utils';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 

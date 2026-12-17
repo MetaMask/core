@@ -115,12 +115,12 @@ describe('createRootConfig', () => {
       process.argv = ['node', 'vitest', '--coverage', '--shard', '1/2'];
     });
 
-    it('uses the `v8` provider', async () => {
+    it('uses the `istanbul` provider', async () => {
       mockPackageConfigs({ 'packages/a/vitest.config.ts': {} });
 
       const config = await createRootConfig(['packages/a']);
 
-      expect(config.test?.coverage?.provider).toBe('v8');
+      expect(config.test?.coverage?.provider).toBe('istanbul');
     });
 
     it('includes and excludes the files of each package', async () => {

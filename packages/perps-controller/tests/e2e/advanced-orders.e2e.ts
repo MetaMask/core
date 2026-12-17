@@ -1,4 +1,4 @@
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 /**
  * Advanced order types — end-to-end contract proof (TAT-3511).
  *

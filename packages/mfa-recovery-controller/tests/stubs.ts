@@ -1,12 +1,12 @@
-import type { KeyPair } from '@metamask/cryptography';
-import type { AuthenticationControllerRequestMfaApprovalAction } from '@metamask/profile-sync-controller/auth';
-import { AuthConnection } from '@metamask/seedless-onboarding-controller';
 import {
   bytesToBase64,
   bytesToHex,
   hexToBytes,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import type { KeyPair } from '@metamask/cryptography';
+import type { AuthenticationControllerRequestMfaApprovalAction } from '@metamask/profile-sync-controller/auth';
+import { AuthConnection } from '@metamask/seedless-onboarding-controller';
 
 import { decodeAuthControllerToken } from '../src/auth-controller-token.js';
 import {
@@ -281,8 +281,8 @@ export class StubEscrowProvider implements RecoveryEscrowProvider {
   readonly wrapPublicKey: Uint8Array;
 
   /**
-   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey},
-   * matching cubist WRAP_KEY vs RECEIPT_KEY.
+   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey}:
+   * the wrap key is X25519 and the receipt key is Ed25519.
    */
   readonly receiptPublicKey: Uint8Array;
 

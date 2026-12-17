@@ -81,21 +81,14 @@ export type WalletRegistrationServiceOptions = {
    */
   baseUrl: string;
   getAuthToken: () => Promise<string>;
-  /**
-   * MetaMask profile / partner external id used as MoonPay `external_id`
-   * (typically `AuthenticationController:getSessionProfile().canonicalProfileId`).
-   */
-  getExternalId: () => Promise<string>;
 };
 
 export type GetRegistrationStatusRequest = {
-  customerId: string;
   address: string;
   blockchain: Blockchain;
 };
 
 export type RegisterSelfHostedWalletRequest = {
-  customerId: string;
   address: string;
   blockchain: Blockchain;
   message: string;
@@ -206,35 +199,23 @@ export class WalletRegistrationService {
 
   readonly #getAuthToken: () => Promise<string>;
 
-  readonly #getExternalId: () => Promise<string>;
-
   constructor(options: WalletRegistrationServiceOptions) {
     this.#fetch = options.fetch;
     this.#baseUrl = options.baseUrl.replace(/\/$/u, '');
     this.#getAuthToken = options.getAuthToken;
-    this.#getExternalId = options.getExternalId;
   }
 
   /**
-   * Resolves Iron's internal customer id via
-   * `GET /neobank/customers/{external_id}/external`, using the MetaMask
-   * profile/canonical id as `external_id`.
+   * Resolves Iron's internal customer id via `GET /neobank/customers/me`,
+   * where neobank-proxy derives the caller from the verified JWT `sub`.
    *
    * @returns Iron's internal customer id.
    */
   async getMoonpayCustomerId(): Promise<string> {
-    const [token, externalId] = await Promise.all([
-      this.#getAuthToken(),
-      this.#getExternalId(),
-    ]);
-    if (!externalId) {
-      throw new WalletRegistrationError('malformedResponse', {
-        message: 'MetaMask external id (canonical profile id) is empty',
-      });
-    }
+    const token = await this.#getAuthToken();
 
     const response = await this.#fetch(
-      `${this.#baseUrl}/neobank/customers/${encodeURIComponent(externalId)}/external`,
+      `${this.#baseUrl}/neobank/customers/me`,
       {
         method: 'GET',
         headers: {
@@ -268,26 +249,25 @@ export class WalletRegistrationService {
 
   /**
    * Reconciles a wallet against the customer's registered self-hosted addresses
-   * via `GET /neobank/addresses/crypto/{customer_id}?filter=SelfHosted`.
+   * via `GET /neobank/addresses/crypto?filter=SelfHosted` (the proxy resolves
+   * the caller's customer from the JWT).
    * Upstream returns all self-hosted chains; Monad filtering stays client-side
    * for the POC. Transport failures are reported as `lookupUnavailable`;
    * malformed successful responses are reported as `malformedResponse`.
    * Neither is downgraded to `absent`.
    *
-   * @param request - Customer id and Monad address to reconcile.
+   * @param request - Monad address and blockchain to reconcile.
    * @returns The active / disabled / absent status for the address.
    */
   async getRegistrationStatus(
     request: GetRegistrationStatusRequest,
   ): Promise<RegistrationStatus> {
-    const { customerId, address, blockchain } = request;
+    const { address, blockchain } = request;
 
     let response: HttpResponse;
     try {
       const token = await this.#getAuthToken();
-      const url = new URL(
-        `${this.#baseUrl}/neobank/addresses/crypto/${encodeURIComponent(customerId)}`,
-      );
+      const url = new URL(`${this.#baseUrl}/neobank/addresses/crypto`);
       url.searchParams.set('filter', 'SelfHosted');
       response = await this.#fetch(url.toString(), {
         method: 'GET',
@@ -355,13 +335,13 @@ export class WalletRegistrationService {
 
   /**
    * Registers a self-hosted wallet through neobank-proxy
-   * `POST /neobank/addresses/crypto/selfhosted`. The client supplies
-   * `customer_id` and an `Idempotency-Key` (generated when omitted). Every
-   * non-2xx response is mapped to a typed error; `409` is deliberately
-   * surfaced as an ambiguous `conflict` that the caller must reconcile with a
-   * follow-up status lookup.
+   * `POST /neobank/addresses/crypto/selfhosted`. The proxy sets `customer_id`
+   * from the verified JWT; the client supplies an `Idempotency-Key` (generated
+   * when omitted). Every non-2xx response is mapped to a typed error; `409` is
+   * deliberately surfaced as an ambiguous `conflict` that the caller must
+   * reconcile with a follow-up status lookup.
    *
-   * @param request - Customer id, address, blockchain, message, and signature.
+   * @param request - Address, blockchain, message, and signature.
    * @returns The registered outcome on success.
    */
   async registerSelfHostedWallet(
@@ -382,7 +362,6 @@ export class WalletRegistrationService {
             'Idempotency-Key': idempotencyKey,
           },
           body: JSON.stringify({
-            customer_id: request.customerId,
             address: request.address,
             blockchain: request.blockchain,
             message: request.message,

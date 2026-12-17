@@ -1,6 +1,6 @@
 {
   "name": "@metamask/approval-controller",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Manages requests that require user approval",
   "keywords": [
     "Ethereum",
@@ -55,6 +55,7 @@
     "@metamask/base-controller": "^10.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/rpc-errors": "^7.0.3",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "nanoid": "^6.0.2"
   },
@@ -65,8 +66,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

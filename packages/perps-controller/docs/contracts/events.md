@@ -25,7 +25,7 @@ Mobile's hooks, enrichment, local values and A/B registry are in [metamask-mobil
 | `SearchResultTapped`       | `Perp Search Result Tapped`       | Clients                                      |
 | `SearchAbandoned`          | `Perp Search Abandoned`           | Clients                                      |
 
-Code: `src/types/index.ts` `PerpsAnalyticsEvent`
+Code: `src/types/platform.ts` `PerpsAnalyticsEvent`
 
 ## How Core emits
 
@@ -34,7 +34,7 @@ Code: `src/types/index.ts` `PerpsAnalyticsEvent`
 - `asset` is the order's `symbol`. `completion_duration` is measured with the injected `performance.now()`, in milliseconds.
 - Core adds no `timestamp` to its events.
 
-Code: `src/types/index.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/PerpsController.ts` `#getMetrics`; `src/services/TradingService.ts`; `src/services/AccountService.ts`
+Code: `src/types/platform.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/PerpsController.ts` `#getMetrics`; `src/services/TradingService.ts`; `src/services/AccountService.ts`
 
 ## Shared property groups
 
@@ -48,9 +48,22 @@ Code: `src/types/index.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/Per
 
 Code: `src/services/TradingService.ts` `#buildTradeIntentProperties`, `#buildSlippageProperties`, `#buildAttributionProperties`; `src/services/environmentTypeProperty.ts` `environmentTypeProperty`
 
+## Failed-event `error_message`
+
+Every `failed` Perp Trade Transaction, Perp Position Close Transaction, Perp Order Cancel Transaction and Perp Risk Management event carries a non-empty `error_message`:
+
+- The failure's own message when it has one: the thrown `Error` message or thrown string, else the result's `error`. A batch summary event uses the first failed item's `error`, then the batch `error`.
+- Otherwise a `<site>:<class>` code. Sites: `place_order`, `edit_order`, `flip_position`, `cancel_order`, `cancel_orders_batch`, `close_position`, `close_positions_batch`, `update_tpsl`, `update_margin`. Classes: `nullish_thrown`, `non_error_thrown`, `empty_error_message`, `empty_result_error`, `no_result`, and for batches `no_orders`, `no_positions`, `all_results_failed`, `no_successful_results`.
+
+The code is analytics only. Returned results and thrown errors are unchanged.
+
+Code: `src/services/failureErrorMessage.ts` `resolveFailureErrorMessage`, `resolveBatchFailureErrorMessage`
+
 ## Perp Trade Transaction
 
 `placeOrder` emits `submitted` before the provider call, then `executed` or `failed`. A partial fill also emits `partially_filled` before the final event.
+
+A HyperLiquid Chase whose strategy is accepted while its first child is still being refused (`OrderResult.placement` is `waiting`: the handle is live and no child has ever rested) gets no result event at placement — the `submitted` event is its only one, because the venue has accepted nothing yet, and the data-lake "open" report is deferred with it. When the session's first child later rests, `executed` is emitted exactly once — with the full result property set and the completion duration measured from the original submit start — through the provider's `onWaitingChaseSettled` push, which `PerpsController` wires to `TradingService`; a session that stops without ever resting sends `ended`. If teardown discards a submitted child before its venue outcome can be confirmed, `unconfirmed` releases the watch without an `executed` event or an "open" report. A Chase that never rests gets no result event at all: its outcome is the chase snapshot's `status` (with `stopReason` when nothing rests), not a missing fill.
 
 | Property                                                                                                                | Constant                                                                                                                | Carried on                                                                                                                        |
 | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -101,7 +114,7 @@ Trade events send the fee as `fees` and close events send it as `fee`. This is a
 
 When Core has no local position record, the result event carries only `status`, `asset`, `order_type`, `completion_duration`, `error_message`, the slippage and attribution groups and `bulk_action_id`. It has no `direction` or `open_position_size`.
 
-`closePositions` adds one summary event with `status`, `order_type` (`market`), `completion_duration`, `bulk_action_id`, `number_positions_closed` and, on error, `error_message`.
+`closePositions` adds one summary event with `status`, `order_type` (`market`), `completion_duration`, `bulk_action_id`, `number_positions_closed` and, when `failed`, `error_message`.
 
 Core never sets `input_method` on this event.
 
@@ -186,7 +199,7 @@ Code: `src/providers/HyperLiquidProvider.ts` `#ensureUnifiedAccountEnabled`; `sr
 
 Core defines no property pairing for `Perp Screen Viewed`, `Perp Error`, `Perp Transaction Considered`, `Perp Trade Quote Received` or the three search events. Clients build them from the shared constants below.
 
-Code: `src/types/index.ts` `PerpsAnalyticsEvent`
+Code: `src/types/platform.ts` `PerpsAnalyticsEvent`
 
 ## Property keys
 

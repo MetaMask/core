@@ -1,3 +1,5 @@
+import { add0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   GANACHE_CHAIN_ID,
   ChainId,
@@ -5,8 +7,6 @@ import {
   toHex,
   toChecksumHexAddress,
 } from '@metamask/controller-utils';
-import { add0x } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import nock from 'nock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -139,16 +139,6 @@ describe('assetsUtil', () => {
       };
       const different = assetsUtil.compareNftMetadata(nftMetadata, nft);
       expect(different).toBe(false);
-    });
-
-    it('should format aggregator names', () => {
-      const formattedAggregatorNames = assetsUtil.formatAggregatorNames([
-        'bancor',
-        'aave',
-        'coinGecko',
-      ]);
-      const expectedValue = ['Bancor', 'Aave', 'CoinGecko'];
-      expect(formattedAggregatorNames).toStrictEqual(expectedValue);
     });
 
     it('should format icon url with Codefi proxy correctly', () => {

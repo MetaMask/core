@@ -36,6 +36,7 @@ export type {
   RampsControllerInitAction,
   RampsControllerGetCountriesAction,
   RampsControllerGetTokensAction,
+  RampsControllerGetCanonicalAssetIdAction,
   RampsControllerSetSelectedTokenAction,
   RampsControllerGetProvidersAction,
   RampsControllerGetPaymentMethodsAction,
@@ -157,6 +158,9 @@ export {
 export type { RampsClientIdentity } from './client-identity.js';
 export {
   addRampsClientIdentityParams,
+  isRampsClientBuild,
+  RampsClientBuild,
+  RAMPS_CLIENT_BUILD_PARAM,
   RAMPS_CLIENT_PRODUCT_PARAM,
   RAMPS_CLIENT_VERSION_PARAM,
 } from './client-identity.js';
@@ -306,6 +310,8 @@ export type {
 export type {
   AutorampAccount,
   ApplyAutorampRemoteStatusResult,
+  AutorampDepositRailReadiness,
+  AutorampDestination,
   CreateAutorampRequest,
   MusdAutorampDepositRailReadiness,
 } from './autorampAccount.js';
@@ -318,11 +324,31 @@ export {
   createAutorampAccount,
   applyAutorampRemoteStatus,
   markAutorampNotified,
+  getDefaultAutorampDestination,
+  buildAutorampRequest,
   buildMusdAutorampRequest,
+  buildBrazilAutorampRequest,
   buildBrazilMusdAutorampRequest,
+  getAutorampDepositRailReadiness,
   getMusdAutorampDepositRailReadiness,
+  isAutorampDestinationAvailable,
   isTokenUnavailableInJurisdictionError,
+  readAutorampSourceCurrency,
+  readAutorampDestination,
+  autorampRouteMatches,
+  AutorampDestinationConflictError,
 } from './autorampAccount.js';
+export type {
+  WithdrawalAutoramp,
+  WithdrawalPayoutReadiness,
+  WithdrawalRecipient,
+} from './withdrawalAutoramp.js';
+export {
+  buildWithdrawalAutorampRequest,
+  getWithdrawalPayoutReadiness,
+  readPixWithdrawalRecipient,
+  readUsBankWithdrawalRecipient,
+} from './withdrawalAutoramp.js';
 export { buildOwnershipMessage } from './ownership-message.js';
 export type {
   AutorampTransactionRecord,
@@ -356,6 +382,16 @@ export type {
   NeoBankFiatAbilities,
   NeoBankRequestOptions,
   NeoBankQueryParams,
+  NeoBankFiatAddress,
+  NeoBankPixAddress,
+  NeoBankPixKeyType,
+  NeoBankPixKeyInfo,
+  NeoBankWithdrawalLimit,
+  NeoBankPayoutCurrency,
+  NeoBankAmount,
+  NeoBankWithdrawalQuotePreview,
+  LookUpPixKeyParams,
+  GetWithdrawalQuotePreviewParams,
   GetWalletRegistrationStatusParams,
   RegisterSelfHostedWalletParams,
 } from './NeoBankService.js';
@@ -370,10 +406,16 @@ export type {
   NeoBankServiceCreateAutorampAction,
   NeoBankServiceGetAutorampQuoteForAutorampAction,
   NeoBankServiceAttachAutorampQuoteAction,
-  NeoBankServiceGetCustomerByExternalIdAction,
+  NeoBankServiceGetCustomerAction,
   NeoBankServiceGetMoonpayCustomerIdAction,
   NeoBankServiceGetMicrodepositsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
+  NeoBankServiceRegisterFiatAddressAction,
+  NeoBankServiceGetFiatAddressesAction,
+  NeoBankServiceGetPixAddressesAction,
+  NeoBankServiceLookUpPixKeyAction,
+  NeoBankServiceGetWithdrawalLimitAction,
+  NeoBankServiceGetWithdrawalQuotePreviewAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
 } from './NeoBankService-method-action-types.js';

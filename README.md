@@ -60,6 +60,7 @@ Each package has its own `README` where you can find installation and usage inst
 - [`@metamask/eip1193-permission-middleware`](packages/eip1193-permission-middleware)
 - [`@metamask/error-utils`](packages/error-utils)
 - [`@metamask/eth-block-tracker`](packages/eth-block-tracker)
+- [`@metamask/eth-json-rpc-infura`](packages/eth-json-rpc-infura)
 - [`@metamask/eth-json-rpc-middleware`](packages/eth-json-rpc-middleware)
 - [`@metamask/eth-json-rpc-provider`](packages/eth-json-rpc-provider)
 - [`@metamask/eth-sig-util`](packages/eth-sig-util)

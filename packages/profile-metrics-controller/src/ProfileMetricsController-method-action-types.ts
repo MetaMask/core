@@ -29,8 +29,20 @@ export type ProfileMetricsControllerClearStateAction = {
 };
 
 /**
+ * Sync pending metrics immediately and allow another proof reconciliation.
+ * Preserves consent, unlock checks, circuit breakers, and polling schedules.
+ *
+ * @returns Queue and reconciliation outcomes, or why execution was skipped.
+ */
+export type ProfileMetricsControllerSyncNowAction = {
+  type: `ProfileMetricsController:syncNow`;
+  handler: ProfileMetricsController['syncNow'];
+};
+
+/**
  * Union of all ProfileMetricsController action types.
  */
 export type ProfileMetricsControllerMethodActions =
   | ProfileMetricsControllerSkipInitialDelayAction
-  | ProfileMetricsControllerClearStateAction;
+  | ProfileMetricsControllerClearStateAction
+  | ProfileMetricsControllerSyncNowAction;

@@ -95,6 +95,12 @@ const NUMBER_OPTIONS: Intl.NumberFormatOptions[] = [
     maximumFractionDigits: 2,
     signDisplay: 'exceptZero',
   },
+  {
+    style: 'percent',
+    notation: 'compact',
+    maximumFractionDigits: 1,
+    signDisplay: 'always',
+  },
   { minimumFractionDigits: 0, maximumFractionDigits: 4 },
 ];
 
@@ -413,6 +419,50 @@ describe('formatNumberWithHermesFallbacks', () => {
       expect(formatNumber(1_500_000, { notation: 'compact' })).toBe('1.5M');
     });
 
+    it('scales compact percentages by 100', async () => {
+      const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
+      const { formatNumber, formatPercentWithMinThreshold } = createFormatters({
+        locale: 'en',
+      });
+      const options: Intl.NumberFormatOptions = {
+        style: 'percent',
+        notation: 'compact',
+        maximumFractionDigits: 1,
+        signDisplay: 'always',
+      };
+
+      expect(formatNumber(15, options)).toBe('+1.5K%');
+      expect(formatNumber(10.724, options)).toBe('+1.1K%');
+      expect(formatNumber(-25, options)).toBe('-2.5K%');
+      expect(formatNumber(0.157, options)).toBe('+15.7%');
+      expect(
+        formatPercentWithMinThreshold(0.1235, {
+          notation: 'compact',
+          signDisplay: 'always',
+        }),
+      ).toBe('+12.35%');
+    });
+
+    it.each([
+      ['en', [15, 10.724, -25, 0.157, -0.05, 0, 999.95, 1_500_000]],
+      ['es', [0.157, -0.05, 0, 2.5, -9.99]],
+      ['pt', [0.157, -0.05, 0, 2.5, -9.99]],
+      ['ja', [0.157, -0.05, 0, 2.5, -9.99]],
+    ])('matches V8 for compact percentages in %s', async (locale, values) => {
+      const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
+      const { formatNumber } = createFormatters({ locale });
+      const options: Intl.NumberFormatOptions = {
+        style: 'percent',
+        notation: 'compact',
+        maximumFractionDigits: 1,
+        signDisplay: 'always',
+      };
+
+      expect(values.map((value) => formatNumber(value, options))).toStrictEqual(
+        values.map((value) => formatNatively(locale, options, value)),
+      );
+    });
+
     it('keeps the sign on values below the minimum thresholds', async () => {
       const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
       const { formatCurrencyWithMinThreshold, formatPercentWithMinThreshold } =
@@ -680,6 +730,19 @@ describe('formatNumberWithHermesFallbacks', () => {
 
       expect(formatNumber(1_500_000, options)).toBe('+1.5M');
       expect(formatNumber(-1_500_000, options)).toBe('-1.5M');
+    });
+
+    it('scales native compact percentages by 100', async () => {
+      const { createFormatters } = await loadWithRuntime(SignOnlyNumberFormat);
+      const { formatNumber } = createFormatters({ locale: 'en' });
+      const options: Intl.NumberFormatOptions = {
+        style: 'percent',
+        notation: 'compact',
+        signDisplay: 'always',
+      };
+
+      expect(formatNumber(15, options)).toBe('+1.5K%');
+      expect(formatNumber(-0.157, options)).toBe('-16%');
     });
 
     it('rounds with only a minimum number of significant digits', async () => {
@@ -1024,6 +1087,117 @@ describe('formatNumberWithHermesFallbacks', () => {
       expect(formatCurrency(-5, 'CAD', { signDisplay: 'always' })).toBe(
         '(5.00)',
       );
+    });
+  });
+
+  describe('with userCurrency', () => {
+    const runtimes = [
+      { name: 'Android Hermes', runtime: AndroidHermesNumberFormat },
+      { name: 'iOS Hermes', runtime: IosHermesNumberFormat },
+    ];
+
+    it.each(runtimes)(
+      'names another currency on $name',
+      async ({ runtime }) => {
+        const { createFormatters, NumberFormatPresets } =
+          await loadWithRuntime(runtime);
+        const {
+          formatCurrency,
+          formatCurrencyCompact,
+          formatCurrencyWithMinThreshold,
+          formatCurrencyTokenPrice,
+        } = createFormatters({
+          locale: 'en',
+          currencyDisplay: 'narrowSymbol',
+          userCurrency: 'CAD',
+        });
+
+        expect(formatCurrency(100, 'USD')).toBe('US$100.00');
+        expect(formatCurrency(-1234.5, 'usd')).toBe('-US$1,234.50');
+        expect(formatCurrency(5, 'USD', { signDisplay: 'always' })).toBe(
+          '+US$5.00',
+        );
+        expect(formatCurrency(100, 'EUR')).toBe('€100.00');
+        expect(formatCurrency(100, 'JPY')).toBe('JP¥100');
+        expect(formatCurrencyCompact(1_500_000, 'USD')).toBe('US$1.50M');
+        expect(
+          formatCurrency(1_500_000, 'USD', NumberFormatPresets.compact),
+        ).toBe('US$1.5M');
+        expect(formatCurrencyWithMinThreshold(0.001, 'USD')).toBe('<US$0.01');
+        expect(formatCurrencyWithMinThreshold(-0.001, 'USD')).toBe('-<US$0.01');
+        expect(formatCurrencyTokenPrice(0.1234, 'USD')).toBe('US$0.123');
+        expect(
+          formatCurrency(28, 'USD', { trailingZeroDisplay: 'stripIfInteger' }),
+        ).toBe('US$28');
+      },
+    );
+
+    it.each(runtimes)(
+      "keeps the narrow symbol for the user's currency on $name",
+      async ({ runtime }) => {
+        const { createFormatters } = await loadWithRuntime(runtime);
+        const { formatCurrency } = createFormatters({
+          locale: 'en',
+          currencyDisplay: 'narrowSymbol',
+          userCurrency: 'CAD',
+        });
+
+        expect(formatCurrency(100, 'CAD')).toBe('$100.00');
+        expect(formatCurrency(-1234.5, 'cad')).toBe('-$1,234.50');
+      },
+    );
+
+    it.each(runtimes)(
+      'puts the symbol where the locale does on $name',
+      async ({ runtime }) => {
+        const { createFormatters } = await loadWithRuntime(runtime);
+        const format = (locale: string): string =>
+          createFormatters({
+            locale,
+            currencyDisplay: 'narrowSymbol',
+            userCurrency: 'EUR',
+          }).formatCurrency(100, 'USD');
+
+        expect(format('de')).toBe('100,00\u00a0US$');
+        expect(format('es')).toBe('100,00\u00a0US$');
+        expect(format('fr')).toBe('100,00\u00a0$US');
+        expect(format('ja')).toBe('US$100.00');
+        expect(format('en-CA')).toBe('US$100.00');
+      },
+    );
+
+    it.each(runtimes)(
+      'only changes currencies whose sign is shared on $name',
+      async ({ runtime }) => {
+        const { createFormatters } = await loadWithRuntime(runtime);
+        const { formatCurrency } = createFormatters({
+          locale: 'en',
+          currencyDisplay: 'narrowSymbol',
+          userCurrency: 'USD',
+        });
+
+        expect(formatCurrency(100, 'TRY')).toBe('₺100.00');
+        expect(formatCurrency(100, 'GBP')).toBe('£100.00');
+        expect(formatCurrency(100, 'ARS')).toBe('ARS\u00a0100.00');
+        expect(formatCurrency(100, 'SGD')).toBe('SGD\u00a0100.00');
+      },
+    );
+
+    it('does not need formatToParts, which Hermes on iOS lacks', async () => {
+      const NoPartsNumberFormat = class extends IosHermesNumberFormat {
+        formatToParts(): never {
+          throw new Error('Hermes on iOS has no formatToParts');
+        }
+      };
+      const { createFormatters } = await loadWithRuntime(NoPartsNumberFormat);
+      const { formatCurrency } = createFormatters({
+        locale: 'en',
+        currencyDisplay: 'narrowSymbol',
+        userCurrency: 'CAD',
+      });
+
+      expect(formatCurrency(100, 'USD')).toBe('US$100.00');
+      expect(formatCurrency(100, 'ARS')).toBe('ARS\u00a0100.00');
     });
   });
 });

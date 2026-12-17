@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { TransactionType } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
@@ -17,7 +17,9 @@ import {
 import type {
   GetDelegationTransactionCallback,
   QuoteRequest,
+  TransactionPayFees,
 } from '../../types.js';
+import { getAssetAccount } from '../../utils/account.js';
 import {
   getFeatureFlags,
   getSlippage,
@@ -44,22 +46,22 @@ import {
   SERVER_HYPERLIQUID_PERPS_USDC_ASSET,
   SERVER_LIGHTER_PERPS_USDC_ASSET,
 } from './constants.js';
-import { getLighterAccountIndex } from './lighter.js';
+import { processLighterRequest } from './lighter.js';
 import { fetchServerQuote } from './server-api.js';
 import { getServerQuotes } from './server-quotes.js';
 import { validateServerQuotes } from './server-validation.js';
 import type { ServerQuote } from './types.js';
 
+vi.mock(import('./lighter.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  processLighterRequest: vi.fn(),
+}));
 vi.mock(import('../../utils/feature-flags.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   getFeatureFlags: vi.fn(),
   getSlippage: vi.fn(),
   isEIP7702Chain: vi.fn(),
   isServerGaslessEnabled: vi.fn(),
-}));
-vi.mock(import('./lighter.js'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getLighterAccountIndex: vi.fn(),
 }));
 vi.mock(import('./server-api.js'));
 vi.mock(import('./server-validation.js'));
@@ -77,9 +79,18 @@ vi.mock(import('../../utils/quote-gas.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
+    'getEvmAsset',
     'getEvmQuoteSource',
+    'isHyperliquidAsset',
+    'isNonEvmAsset',
+    'isPerpsBalanceAsset',
   ]),
 );
+
+vi.mock(import('../../utils/account.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getAssetAccount: vi.fn(),
+}));
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567891' as Hex;
 const SOURCE_TOKEN_ADDRESS_MOCK =
@@ -342,7 +353,9 @@ describe('server-quotes', () => {
   });
 
   it('requests the Lighter perps asset with the account index as recipient when the payment override is PerpsLighter', async () => {
-    vi.mocked(getLighterAccountIndex).mockResolvedValue('770167');
+    vi.mocked(processLighterRequest).mockResolvedValue({
+      recipient: '770167',
+    });
 
     const result = await getServerQuotes({
       accountSupports7702: true,
@@ -366,7 +379,10 @@ describe('server-quotes', () => {
       }),
       undefined,
     );
-    expect(getLighterAccountIndex).toHaveBeenCalledWith(
+    expect(processLighterRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentOverride: PaymentOverride.PerpsLighter,
+      }),
       TRANSACTION_META_MOCK.txParams.from,
     );
     // The account index is used in the request body, but the original
@@ -375,7 +391,9 @@ describe('server-quotes', () => {
   });
 
   it('requests an exact output Lighter quote on the target amount for perpsLighterDepositAndOrder', async () => {
-    vi.mocked(getLighterAccountIndex).mockResolvedValue('770167');
+    vi.mocked(processLighterRequest).mockResolvedValue({
+      recipient: '770167',
+    });
 
     const result = await getServerQuotes({
       accountSupports7702: true,
@@ -405,6 +423,322 @@ describe('server-quotes', () => {
       undefined,
     );
     expect(result[0].isInputBased).toBe(false);
+  });
+
+  describe('with a declared non-EVM target asset', () => {
+    const targetAssetIdOverride =
+      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501';
+    const solanaAddress = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
+
+    beforeEach(() => {
+      vi.mocked(getAssetAccount).mockReturnValue({
+        address: solanaAddress,
+      } as ReturnType<typeof getAssetAccount>);
+    });
+
+    it('requests the asset for the account on its chain in the account group of the execution account', async () => {
+      const result = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetIdOverride }],
+        transaction: TRANSACTION_META_MOCK,
+      });
+
+      expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+        messenger,
+        expect.objectContaining({
+          recipient: solanaAddress,
+          targetAsset: targetAssetIdOverride,
+        }),
+        undefined,
+      );
+      expect(getAssetAccount).toHaveBeenCalledWith(messenger, {
+        accountOverride: undefined,
+        assetId: targetAssetIdOverride,
+        from: TRANSACTION_META_MOCK.txParams.from,
+      });
+      expect(result[0].request.recipient).toBe(
+        TRANSACTION_META_MOCK.txParams.from,
+      );
+    });
+
+    it('does not embed calls or require a second leg', async () => {
+      const result = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetIdOverride }],
+        transaction: COMPLEX_TRANSACTION_META_MOCK,
+      });
+
+      expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+        messenger,
+        expect.not.objectContaining({ calls: expect.anything() }),
+        undefined,
+      );
+      expect(result[0].requiresSecondLeg).toBe(false);
+    });
+
+    it('returns no quotes if there is no account on the chain of the asset', async () => {
+      vi.mocked(getAssetAccount).mockImplementation(() => {
+        throw new Error('Asset account not found');
+      });
+
+      const result = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetIdOverride }],
+        transaction: TRANSACTION_META_MOCK,
+      });
+
+      expect(result).toStrictEqual([]);
+      expect(fetchServerQuoteMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('requests the Lighter perps asset when the target asset is Lighter, leaving the payment override free', async () => {
+    vi.mocked(processLighterRequest).mockResolvedValue({
+      recipient: '770167',
+    });
+
+    await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [
+        {
+          ...QUOTE_REQUEST_MOCK,
+          paymentOverride: PaymentOverride.MoneyAccount,
+          targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
+        },
+      ],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+      messenger,
+      expect.objectContaining({
+        sourceAsset: SOURCE_ASSET_MOCK,
+        targetAsset: SERVER_LIGHTER_PERPS_USDC_ASSET,
+        recipient: '770167',
+      }),
+      undefined,
+    );
+    expect(processLighterRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentOverride: PaymentOverride.MoneyAccount,
+        targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
+      }),
+      TRANSACTION_META_MOCK.txParams.from,
+    );
+  });
+
+  it('requests the Lighter perps asset as the source of a flow that is not post-quote, for the account of the payer', async () => {
+    const payer = '0x3333333333333333333333333333333333333333' as Hex;
+    vi.mocked(processLighterRequest).mockResolvedValue({
+      sender: '770167',
+    });
+
+    await getServerQuotes({
+      accountSupports7702: true,
+      from: payer,
+      messenger,
+      requests: [
+        {
+          ...QUOTE_REQUEST_MOCK,
+          from: payer,
+          sourceAccountId: `lighter:mainnet:${payer}`,
+          sourceAssetId: 'lighter:mainnet/perps:usdc',
+        },
+      ],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+      messenger,
+      expect.objectContaining({
+        sourceAsset: 'lighter:mainnet/perps:usdc',
+        sender: '770167',
+        supportsGasless: false,
+      }),
+      undefined,
+    );
+    expect(fetchServerQuoteMock.mock.calls[0][1].calls).toBeUndefined();
+    expect(processLighterRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: payer,
+        sourceAssetId: 'lighter:mainnet/perps:usdc',
+      }),
+      TRANSACTION_META_MOCK.txParams.from,
+    );
+  });
+
+  it('requests the Lighter perps asset with the account index as sender when the source is Lighter', async () => {
+    vi.mocked(processLighterRequest).mockResolvedValue({
+      sender: '770167',
+    });
+
+    await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
+          sourceAssetId: 'lighter:mainnet/perps:usdc',
+        },
+      ],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+      messenger,
+      expect.objectContaining({
+        sourceAsset: SERVER_LIGHTER_PERPS_USDC_ASSET,
+        sender: '770167',
+        recipient: FROM_MOCK,
+        supportsGasless: false,
+      }),
+      undefined,
+    );
+    expect(fetchServerQuoteMock.mock.calls[0][1].calls).toBeUndefined();
+    expect(processLighterRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isPostQuote: true,
+        sourceAssetId: 'lighter:mainnet/perps:usdc',
+      }),
+      TRANSACTION_META_MOCK.txParams.from,
+    );
+  });
+
+  it('prices a Lighter source as USDC using the USD to fiat rate of the target token', async () => {
+    vi.mocked(processLighterRequest).mockResolvedValue({ sender: '770167' });
+    vi.mocked(getTokenFiatRate).mockReturnValue({
+      fiatRate: '3',
+      usdRate: '1.5',
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
+          sourceAssetId: 'lighter:mainnet/perps:usdc',
+        },
+      ],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(getTokenFiatRate).toHaveBeenCalledTimes(1);
+    expect(getTokenFiatRate).toHaveBeenCalledWith(
+      messenger,
+      QUOTE_REQUEST_MOCK.targetTokenAddress,
+      QUOTE_REQUEST_MOCK.targetChainId,
+    );
+    expect(result[0].sourceAmount).toStrictEqual(
+      expect.objectContaining({ fiat: '2', usd: '1' }),
+    );
+  });
+
+  describe('Lighter transfer step', () => {
+    const LIGHTER_STEP_MOCK = {
+      type: 'lighterTransfer',
+      toAccountIndex: 731033,
+      assetIndex: 3,
+      fromRouteType: 0,
+      toRouteType: 0,
+      amount: 1000000,
+      usdcFee: 1000000,
+      memo: `0x${'ab'.repeat(32)}`,
+    } as const;
+
+    async function getQuoteFees(): Promise<TransactionPayFees> {
+      vi.mocked(processLighterRequest).mockResolvedValue({
+        sender: '770167',
+      });
+      fetchServerQuoteMock.mockResolvedValue({
+        results: [
+          {
+            ...FULFILLED_RESULT_MOCK,
+            quote: {
+              ...FULFILLED_RESULT_MOCK.quote,
+              steps: [LIGHTER_STEP_MOCK],
+            },
+          },
+        ],
+      });
+
+      const quotes = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [
+          {
+            ...QUOTE_REQUEST_MOCK,
+            isPostQuote: true,
+            sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
+            sourceAssetId: 'lighter:mainnet/perps:usdc',
+          },
+        ],
+        transaction: TRANSACTION_META_MOCK,
+      });
+
+      return quotes[0].fees;
+    }
+
+    it('uses the server provider fee without adding the transfer step fee', async () => {
+      const fees = await getQuoteFees();
+
+      expect(fees.provider.usd).toBe('0.25');
+    });
+
+    it('has no source network fee', async () => {
+      const fees = await getQuoteFees();
+
+      expect(fees.sourceNetwork.estimate.raw).toBe('0');
+    });
+
+    it('keeps the sender of the quote request for the transfer', async () => {
+      vi.mocked(processLighterRequest).mockResolvedValue({
+        sender: '770167',
+      });
+      fetchServerQuoteMock.mockResolvedValue({
+        results: [
+          {
+            ...FULFILLED_RESULT_MOCK,
+            quote: {
+              ...FULFILLED_RESULT_MOCK.quote,
+              steps: [LIGHTER_STEP_MOCK],
+            },
+          },
+        ],
+      });
+
+      const quotes = await getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [
+          {
+            ...QUOTE_REQUEST_MOCK,
+            isPostQuote: true,
+            sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
+            sourceAssetId: 'lighter:mainnet/perps:usdc',
+          },
+        ],
+        transaction: TRANSACTION_META_MOCK,
+      });
+
+      expect(quotes[0].original.sender).toBe('770167');
+    });
   });
 
   it('requests native tokens as SLIP-44 assets', async () => {
@@ -797,6 +1131,57 @@ describe('server-quotes', () => {
     expect(result).toStrictEqual([]);
   });
 
+  it('throws an amount too low quote error when a provider rejects the amount as below its minimum', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: {
+            code: 'AMOUNT_TOO_LOW',
+            message: 'Lighter USDC (Perp) transfer amount is too small',
+          },
+          provider: 'relay',
+        },
+      ],
+    });
+
+    await expect(
+      getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [QUOTE_REQUEST_MOCK],
+        transaction: TRANSACTION_META_MOCK,
+      }),
+    ).rejects.toMatchObject({
+      info: {
+        message: 'Lighter USDC (Perp) transfer amount is too small',
+        reason: 'amount-too-low',
+      },
+    });
+  });
+
+  it('returns the quote when another provider quotes an amount one provider rejects as too low', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: { code: 'AMOUNT_TOO_LOW', message: 'too small' },
+          provider: 'across',
+        },
+        FULFILLED_RESULT_MOCK,
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(result).toHaveLength(1);
+  });
+
   it('passes gasless through to the normalized quote', async () => {
     fetchServerQuoteMock.mockResolvedValue({
       results: [
@@ -815,6 +1200,66 @@ describe('server-quotes', () => {
     });
 
     expect(result[0].original.gasless).toBe(true);
+  });
+
+  it('reports network fee from gasless quote separately from provider fee', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          ...FULFILLED_RESULT_MOCK,
+          quote: {
+            ...FULFILLED_RESULT_MOCK.quote,
+            fees: { ...FULFILLED_RESULT_MOCK.quote.fees, network: '0.1' },
+            gasless: true,
+          },
+        },
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    const network = { fiat: '0.1', human: '0', raw: '0', usd: '0.1' };
+
+    expect(result[0].fees.provider).toStrictEqual({
+      fiat: '0.15',
+      usd: '0.15',
+    });
+    expect(result[0].fees.sourceNetwork).toStrictEqual({
+      estimate: network,
+      max: network,
+    });
+  });
+
+  it('caps network fee from gasless quote at provider fee', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          ...FULFILLED_RESULT_MOCK,
+          quote: {
+            ...FULFILLED_RESULT_MOCK.quote,
+            fees: { ...FULFILLED_RESULT_MOCK.quote.fees, network: '1' },
+            gasless: true,
+          },
+        },
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(result[0].fees.provider).toStrictEqual({ fiat: '0', usd: '0' });
+    expect(result[0].fees.sourceNetwork.estimate.usd).toBe('0.25');
   });
 
   it('passes signature through to the normalized quote', async () => {
@@ -891,6 +1336,7 @@ describe('server-quotes', () => {
           input: quote.input,
           output: quote.output,
           provider: FULFILLED_RESULT_MOCK.provider,
+          sender: FROM_MOCK,
           steps: quote.steps,
         },
         request: {
@@ -986,6 +1432,94 @@ describe('server-quotes', () => {
     });
 
     expect(result).toStrictEqual([]);
+  });
+
+  it('throws an amount too high quote error when a provider rejects the amount as above its maximum', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: {
+            alternativeSourceAssets: [
+              'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+            ],
+            code: 'AMOUNT_TOO_HIGH',
+            maxAmountUsd: 500000,
+            message:
+              'relay amount 600000 USD exceeds the maximum of 500000 USD',
+          },
+          provider: 'relay',
+        },
+      ],
+    });
+
+    await expect(
+      getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [QUOTE_REQUEST_MOCK],
+        transaction: TRANSACTION_META_MOCK,
+      }),
+    ).rejects.toMatchObject({
+      info: {
+        alternativeSourceAssets: [
+          'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+        ],
+        maxAmountUsd: 500000,
+        message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+        reason: 'amount-too-high',
+      },
+    });
+  });
+
+  it('omits missing and empty amount too high details from the quote error', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: {
+            alternativeSourceAssets: [],
+            code: 'AMOUNT_TOO_HIGH',
+            message: 'too large',
+          },
+          provider: 'relay',
+        },
+      ],
+    });
+
+    await expect(
+      getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [QUOTE_REQUEST_MOCK],
+        transaction: TRANSACTION_META_MOCK,
+      }),
+    ).rejects.toHaveProperty('info', {
+      message: 'too large',
+      reason: 'amount-too-high',
+    });
+  });
+
+  it('returns the quote when another provider quotes an amount one provider rejects as too high', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: { code: 'AMOUNT_TOO_HIGH', message: 'too large' },
+          provider: 'relay',
+        },
+        FULFILLED_RESULT_MOCK,
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(result).toHaveLength(1);
   });
 
   describe('non-gasless source network cost', () => {

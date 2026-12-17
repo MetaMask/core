@@ -1,7 +1,8 @@
 /* eslint-disable */
 vi.mock('@nktkas/hyperliquid', () => ({}));
 
-import type { CaipAssetId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAssetId } from '@metamask/utils';
 import type { ActiveAssetDataWsEvent } from '@nktkas/hyperliquid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';
@@ -446,6 +447,8 @@ describe('HyperLiquidProvider', () => {
       getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
       getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
       getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      beginActiveAssetLeverageWrite: vi.fn().mockReturnValue(vi.fn()),
       getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
       getCachedPositions: vi.fn().mockReturnValue([]),
       updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
@@ -466,6 +469,10 @@ describe('HyperLiquidProvider', () => {
       getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
       // Abstraction-mode resolved-mode setter (unified account migration)
       setUserAbstractionMode: vi.fn(),
+      captureOrderAckContext: vi
+        .fn()
+        .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
+      reconcileRestingOrderAck: vi.fn(),
     } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
     // Mock constructors
@@ -1072,10 +1079,60 @@ describe('HyperLiquidProvider', () => {
 
       expect(Array.isArray(markets)).toBe(true);
       expect(markets.length).toBeGreaterThan(0);
-      // buildAssetMapping (via ensureReady) uses metaAndAssetCtxs to populate cache; getMarkets uses cached meta
+      // Discovery reads the cached meta only. The asset mapping and unified
+      // account setup are left to the flows that need them (#ensureReady).
       expect(
-        mockClientService.getInfoClient().metaAndAssetCtxs,
-      ).toHaveBeenCalled();
+        mockClientService.getInfoClient().userNonFundingLedgerUpdates,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('returns a HIP-3 symbol without running the wallet probe', async () => {
+      const hip3Provider = createTestProvider({
+        hip3Enabled: true,
+        allowlistMarkets: ['xyz:*'],
+      });
+      const xyzMeta = {
+        universe: [{ name: 'xyz:SKHX', szDecimals: 2, maxLeverage: 10 }],
+        collateralToken: 0,
+      };
+      const mockInfoClient = createMockInfoClient({
+        perpDexs: vi
+          .fn()
+          .mockResolvedValue([null, { name: 'xyz', url: 'https://xyz.com' }]),
+        meta: vi.fn().mockImplementation((params?: { dex?: string }) =>
+          params?.dex === 'xyz'
+            ? Promise.resolve(xyzMeta)
+            : Promise.resolve({
+                universe: [{ name: 'BTC', szDecimals: 3, maxLeverage: 50 }],
+              }),
+        ),
+        metaAndAssetCtxs: vi
+          .fn()
+          .mockImplementation((params?: { dex?: string }) =>
+            params?.dex === 'xyz'
+              ? Promise.resolve([xyzMeta, []])
+              : Promise.resolve([
+                  {
+                    universe: [{ name: 'BTC', szDecimals: 3, maxLeverage: 50 }],
+                  },
+                  [],
+                ]),
+          ),
+        spotMeta: vi.fn().mockResolvedValue({
+          tokens: [{ name: 'USDC', tokenId: '0xdef456', index: 0 }],
+          universe: [],
+        }),
+        userNonFundingLedgerUpdates: vi.fn().mockResolvedValue([]),
+      });
+
+      mockClientService.getInfoClient = vi.fn().mockReturnValue(mockInfoClient);
+
+      const markets = await hip3Provider.getMarkets({
+        symbols: ['xyz:SKHX'],
+      });
+
+      expect(markets.map((market) => market.name)).toStrictEqual(['xyz:SKHX']);
+      expect(mockInfoClient.userNonFundingLedgerUpdates).not.toHaveBeenCalled();
     });
 
     it('filters out a HIP-3 DEX from market discovery when its collateral token is not USDC (TAT-3304)', async () => {

@@ -18,6 +18,13 @@ import {
   encryptWithKey as encryptWithKeyBrowserPassworder,
 } from '@metamask/browser-passworder';
 import {
+  base64ToBytes,
+  bigIntToHex,
+  bytesToBase64,
+  bytesToString,
+  stringToBytes,
+} from '@metamask/byte-utils';
+import {
   DefaultEncryptionResult,
   Encryptor,
 } from '@metamask/keyring-controller';
@@ -35,16 +42,8 @@ import type {
   KeyPair,
   RecoverEncryptionKeyResult,
 } from '@metamask/toprf-secure-backup';
-import {
-  base64ToBytes,
-  bigIntToHex,
-  bytesToBase64,
-  bytesToString,
-  stringToBytes,
-} from '@metamask/utils';
-import { gcm } from '@noble/ciphers/aes';
-import { utf8ToBytes } from '@noble/ciphers/utils';
-import { managedNonce } from '@noble/ciphers/webcrypto';
+import { gcm } from '@noble/ciphers/aes.js';
+import { managedNonce, utf8ToBytes } from '@noble/ciphers/utils.js';
 import { Mutex } from 'async-mutex';
 import type { webcrypto } from 'node:crypto';
 import type { Mock, MockInstance } from 'vitest';

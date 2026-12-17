@@ -19,6 +19,7 @@ import {
 import type {
   ProfileMetricsControllerMessenger,
   ProfileMetricsControllerState,
+  ProofReconciliationResult,
 } from './ProfileMetricsController.js';
 import type {
   AccountOwnershipProof,
@@ -78,10 +79,1175 @@ describe('ProfileMetricsController', () => {
     vi.useFakeTimers();
   });
 
+  describe('syncNow', () => {
+    const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+    const preparedState = {
+      initialEnqueueCompleted: true,
+      proofBackfillEnqueued: true,
+      accountSourceBackfillEnqueued: true,
+      reportedAccounts: [address],
+    };
+
+    it('is exposed through the messenger and skips the initial delay', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const startPolling = vi.spyOn(controller, 'startPolling');
+
+        const result = await rootMessenger.call(
+          'ProfileMetricsController:syncNow',
+        );
+
+        expect(result).toStrictEqual({
+          status: 'completed',
+          queue: null,
+          reconciliation: [],
+        });
+        expect(controller.state.initialDelayEndTimestamp).toBe(Date.now());
+        expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+        expect(startPolling).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
+
+    it('prepares outstanding accounts after consent was unavailable on unlock', async () => {
+      await withController(
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          assertUserOptedIn,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address, false)]);
+          assertUserOptedIn.mockReturnValue(false);
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+          expect(controller.state.initialEnqueueCompleted).toBe(false);
+          assertUserOptedIn.mockReturnValue(true);
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            queue: { submittedAccountCount: 1, remainingAccountCount: 0 },
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledOnce();
+          expect(controller.state.initialEnqueueCompleted).toBe(true);
+          expect(controller.state.accountSourceBackfillEnqueued).toBe(true);
+          controller.stopAllPolling();
+        },
+      );
+    });
+
+    it('defers enqueue completion on syncNow until accounts load', async () => {
+      await withController(
+        async ({ controller, registerAccounts, mockSubmitMetrics }) => {
+          await controller.syncNow();
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: false,
+            proofBackfillEnqueued: false,
+            accountSourceBackfillEnqueued: false,
+            syncQueue: {},
+          });
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+
+          registerAccounts([createMockAccount(address, false)]);
+          await controller.syncNow();
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: true,
+            proofBackfillEnqueued: true,
+            accountSourceBackfillEnqueued: true,
+            reportedAccounts: [address],
+            syncQueue: {},
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
+            metametricsId: 'test-metrics-id',
+            entropySourceId: null,
+            accounts: [expect.objectContaining({ address })],
+          });
+          controller.stopAllPolling();
+        },
+      );
+    });
+
+    it('defers enqueue completion on unlock until accounts load', async () => {
+      await withController(
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockSubmitMetrics,
+        }) => {
+          vi.spyOn(controller, 'startPolling').mockReturnValue('polling-token');
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: false,
+            proofBackfillEnqueued: false,
+            accountSourceBackfillEnqueued: false,
+            syncQueue: {},
+          });
+
+          registerAccounts([createMockAccount(address, false)]);
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+          await controller._executePoll();
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: true,
+            proofBackfillEnqueued: true,
+            accountSourceBackfillEnqueued: true,
+            reportedAccounts: [address],
+            syncQueue: {},
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledOnce();
+        },
+      );
+    });
+
+    it('preserves a persisted queue on unlock before accounts load', async () => {
+      const syncQueue = {
+        null: [{ address, scopes: ['eip155:1'] }],
+      } satisfies ProfileMetricsControllerState['syncQueue'];
+      await withController(
+        { options: { state: { syncQueue } } },
+        async ({ controller, rootMessenger }) => {
+          vi.spyOn(controller, 'startPolling').mockReturnValue('polling-token');
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: false,
+            proofBackfillEnqueued: false,
+            accountSourceBackfillEnqueued: false,
+            syncQueue,
+          });
+          controller.stopAllPolling();
+        },
+      );
+    });
+
+    it('retries reported accounts after a failed repair without requeueing them', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockRejectedValueOnce(
+            new HttpError(503, 'private'),
+          );
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          await controller._executePoll();
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledOnce();
+          mockFetchVerifiedAccounts.mockResolvedValue([]);
+          mockFetchNonces.mockResolvedValue({ [address]: 'fresh-nonce' });
+          mockSignProof.mockResolvedValue({
+            nonce: 'fresh-nonce',
+            signature: 'signature',
+          });
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            queue: null,
+            reconciliation: [{ outcome: 'success', proofSubmittedCount: 1 }],
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledOnce();
+          expect(controller.state.syncQueue).toStrictEqual({});
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('returns sanitized failures instead of treating caught repair failures as success', async () => {
+      await withController(
+        { options: { state: preparedState } },
+        async ({ controller, registerAccounts, mockFetchVerifiedAccounts }) => {
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockRejectedValue(
+            new HttpError(503, 'private-token'),
+          );
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            reconciliation: [
+              {
+                outcome: 'failed',
+                failures: [{ stage: 'fetch_verified', httpStatus: 503 }],
+              },
+            ],
+          });
+          expect(JSON.stringify(result)).not.toContain('private-token');
+          expect(JSON.stringify(result)).not.toContain(address);
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+        },
+      );
+    });
+
+    it('skips signing and submission for accounts already verified by the backend', async () => {
+      await withController(
+        { options: { state: preparedState } },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+
+          expect(await controller.syncNow()).toMatchObject({
+            status: 'completed',
+            reconciliation: [{ outcome: 'no_work' }],
+          });
+          expect(mockFetchNonces).not.toHaveBeenCalled();
+          expect(mockSignProof).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it.each(['not_opted_in', 'locked'] as const)(
+      'does not bypass %s',
+      async (reason) => {
+        await withController(
+          async ({
+            controller,
+            assertUserOptedIn,
+            mockIsUnlocked,
+            mockSubmitMetrics,
+            mockFetchVerifiedAccounts,
+          }) => {
+            mockIsUnlocked.mockReturnValue(reason !== 'locked');
+            assertUserOptedIn.mockReturnValue(reason !== 'not_opted_in');
+
+            expect(await controller.syncNow()).toStrictEqual({
+              status: 'skipped',
+              reason,
+            });
+            expect(controller.state.initialDelayEndTimestamp).toBeUndefined();
+            expect(controller.state.initialEnqueueCompleted).toBe(false);
+            expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+            expect(mockSubmitMetrics).not.toHaveBeenCalled();
+            expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
+
+    it('exposes syncing status during scheduled and explicit runs', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({ controller, registerAccounts, mockFetchVerifiedAccounts }) => {
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockImplementation(async () => {
+            expect(controller.state.profileMetricsSyncStatus).toBe('syncing');
+            return [{ account: address, scopes: ['eip155:1'] }];
+          });
+
+          await controller._executePoll();
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+          await controller.syncNow();
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('does not emit state changes for an empty scheduled tick after reconciliation', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(controller.state.syncQueue).toStrictEqual({});
+          const onStateChange = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:stateChange',
+            onStateChange,
+          );
+
+          await controller._executePoll();
+
+          expect(onStateChange).not.toHaveBeenCalled();
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('keeps empty scheduled ticks quiet without consuming reconciliation before accounts load', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockSubmitMetrics,
+        }) => {
+          const onStateChange = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:stateChange',
+            onStateChange,
+          );
+
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(onStateChange).not.toHaveBeenCalled();
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+          expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+
+          registerAccounts([createMockAccount(address)]);
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+        },
+      );
+    });
+
+    it('restores idle status and rejects unexpected preparation errors', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const error = new Error('Accounts unavailable');
+        rootMessenger.unregisterActionHandler('AccountsController:getState');
+        rootMessenger.registerActionHandler(
+          'AccountsController:getState',
+          () => {
+            throw error;
+          },
+        );
+
+        await expect(controller.syncNow()).rejects.toThrow(error);
+
+        expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+      });
+    });
+
+    it('returns circuit-breaker failures and retains queued accounts for retry', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              ...preparedState,
+              syncQueue: { null: [{ address, scopes: ['eip155:1'] }] },
+            },
+          },
+        },
+        async ({ controller, mockSubmitMetrics }) => {
+          mockSubmitMetrics.mockRejectedValue(new BrokenCircuitError());
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            queue: {
+              submittedAccountCount: 0,
+              remainingAccountCount: 1,
+              failures: [{ stage: 'submit', breakerStatus: 'open' }],
+            },
+          });
+          expect(controller.state.syncQueue.null).toHaveLength(1);
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+        },
+      );
+    });
+
+    it('serializes explicit runs with a scheduled tick and rechecks lock before queued work', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockIsUnlocked,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+          let release = (): void => undefined;
+          const pending = new Promise<{ account: string; scopes: string[] }[]>(
+            (resolve) => {
+              release = (): void => resolve([]);
+            },
+          );
+          mockFetchVerifiedAccounts.mockReturnValue(pending);
+          const poll = controller._executePoll();
+          await vi.waitFor(() =>
+            expect(mockFetchVerifiedAccounts).toHaveBeenCalledOnce(),
+          );
+          const immediate = controller.syncNow();
+          mockIsUnlocked.mockReturnValue(false);
+          release();
+          await poll;
+
+          expect(await immediate).toStrictEqual({
+            status: 'skipped',
+            reason: 'locked',
+          });
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledOnce();
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+        },
+      );
+    });
+  });
+
   describe('proof reconciliation', () => {
     const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
     const otherAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
     const proof = { nonce: 'nonce', signature: '0xsignature' };
+
+    it('reports HTTP status without inferring circuit state', async () => {
+      const error = new HttpError(503, 'private');
+      await withController(
+        {
+          options: {
+            state: {
+              initialDelayEndTimestamp: 0,
+              syncQueue: { null: [{ address, scopes: ['eip155:1'] }] },
+            },
+          },
+        },
+        async ({ controller, rootMessenger, mockSubmitMetrics }) => {
+          const completed = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:syncQueueProcessed',
+            completed,
+          );
+          mockSubmitMetrics.mockRejectedValue(error);
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          await controller._executePoll();
+
+          expect(completed).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              failures: [
+                {
+                  stage: 'submit',
+                  errorCategory: 'http',
+                  httpStatus: 503,
+                  namespace: 'eip155',
+                  accountCount: 1,
+                },
+              ],
+            }),
+          );
+          expect(JSON.stringify(completed.mock.calls)).not.toContain('private');
+        },
+      );
+    });
+
+    it('preserves signing and submission failures in the same recovery result', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          const completed = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:proofReconciliationCompleted',
+            completed,
+          );
+          registerAccounts([
+            createMockAccount(address),
+            createMockAccount(
+              otherAddress,
+              true,
+              'Test Keyring',
+              `entropy-${address}`,
+            ),
+          ]);
+          mockFetchVerifiedAccounts.mockResolvedValue([]);
+          mockFetchNonces.mockResolvedValue({
+            [address]: 'nonce',
+            [otherAddress]: 'nonce',
+          });
+          mockSignProof
+            .mockRejectedValueOnce(new Error('private'))
+            .mockResolvedValueOnce(proof);
+          mockSubmitMetrics.mockRejectedValue(new HttpError(503, 'private'));
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          await controller._executePoll();
+
+          expect(completed).toHaveBeenCalledExactlyOnceWith({
+            outcome: 'failed',
+            candidateCount: 2,
+            missingCount: 2,
+            proofCreatedCount: 1,
+            proofSubmittedCount: 0,
+            failures: [
+              {
+                stage: 'sign',
+                errorCategory: 'signing_failed',
+                namespace: 'eip155',
+                accountCount: 1,
+              },
+              {
+                stage: 'submit',
+                errorCategory: 'http',
+                httpStatus: 503,
+                namespace: 'eip155',
+                accountCount: 1,
+              },
+            ],
+          });
+        },
+      );
+    });
+
+    it('counts only the attempted batch when an open circuit leaves later batches queued', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              initialDelayEndTimestamp: 0,
+              syncQueue: {
+                [`entropy-${address}`]: [{ address, scopes: ['eip155:1'] }],
+                [`entropy-${otherAddress}`]: [
+                  { address: otherAddress, scopes: ['eip155:1'] },
+                ],
+              },
+            },
+          },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchNonces,
+          mockSubmitMetrics,
+        }) => {
+          const completed = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:syncQueueProcessed',
+            completed,
+          );
+          registerAccounts([
+            createMockAccount(address),
+            createMockAccount(otherAddress),
+          ]);
+          mockFetchNonces.mockRejectedValue(new BrokenCircuitError());
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(completed).toHaveBeenCalledTimes(2);
+          expect(completed).toHaveBeenLastCalledWith({
+            attemptedAccountCount: 1,
+            proofEligibleAccountCount: 1,
+            proofCreatedCount: 0,
+            submittedAccountCount: 0,
+            submittedWithProofsAccountCount: 0,
+            failedAccountCount: 1,
+            remainingAccountCount: 2,
+            failures: [
+              {
+                stage: 'fetch_nonces',
+                errorCategory: 'circuit_breaker',
+                breakerStatus: 'open',
+                namespace: 'eip155',
+                accountCount: 1,
+              },
+            ],
+          });
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+          expect(mockFetchNonces).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('groups shared submission failures by bounded namespaces, not scopes or identifiers', async () => {
+      const accounts: AccountWithScopes[] = [
+        { address: 'private-evm-1', scopes: ['eip155:1', 'eip155:137'] },
+        { address: 'private-evm-2', scopes: ['eip155:1'] },
+        { address: 'private-solana', scopes: ['solana:mainnet'] },
+        { address: 'private-multiple', scopes: ['eip155:1', 'solana:mainnet'] },
+        { address: 'private-unknown', scopes: ['private:chain'] },
+        { address: 'private-empty', scopes: [] },
+        { address: 'private-invalid', scopes: ['eip155:'] },
+      ];
+      await withController(
+        {
+          options: {
+            state: {
+              initialDelayEndTimestamp: 0,
+              syncQueue: { null: accounts },
+            },
+          },
+        },
+        async ({ controller, rootMessenger, mockSubmitMetrics }) => {
+          const completed = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:syncQueueProcessed',
+            completed,
+          );
+          mockSubmitMetrics.mockRejectedValue(new HttpError(503, 'private'));
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          await controller._executePoll();
+
+          expect(completed).toHaveBeenCalledExactlyOnceWith({
+            attemptedAccountCount: 7,
+            proofEligibleAccountCount: 0,
+            proofCreatedCount: 0,
+            submittedAccountCount: 0,
+            submittedWithProofsAccountCount: 0,
+            failedAccountCount: 7,
+            remainingAccountCount: 7,
+            failures: [
+              {
+                stage: 'submit',
+                errorCategory: 'http',
+                httpStatus: 503,
+                namespace: 'eip155',
+                accountCount: 2,
+              },
+              {
+                stage: 'submit',
+                errorCategory: 'http',
+                httpStatus: 503,
+                namespace: 'solana',
+                accountCount: 1,
+              },
+              {
+                stage: 'submit',
+                errorCategory: 'http',
+                httpStatus: 503,
+                namespace: 'multiple',
+                accountCount: 1,
+              },
+              {
+                stage: 'submit',
+                errorCategory: 'http',
+                httpStatus: 503,
+                namespace: 'unknown',
+                accountCount: 3,
+              },
+            ],
+          });
+          expect(JSON.stringify(completed.mock.calls)).not.toContain('private');
+        },
+      );
+    });
+
+    it('does not emit queue summaries on empty or opted-out ticks', async () => {
+      await withController(
+        async ({ controller, rootMessenger, assertUserOptedIn }) => {
+          const completed = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:syncQueueProcessed',
+            completed,
+          );
+          await controller._executePoll();
+          controller.skipInitialDelay();
+          await controller._executePoll();
+          assertUserOptedIn.mockReturnValue(false);
+          await controller._executePoll();
+          expect(completed).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('does not let queue subscribers interrupt recovery', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              initialDelayEndTimestamp: 0,
+              syncQueue: {
+                null: [{ address: 'imported', scopes: ['eip155:1'] }],
+              },
+            },
+          },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+        }) => {
+          rootMessenger.subscribe(
+            'ProfileMetricsController:syncQueueProcessed',
+            () => {
+              throw new Error('subscriber');
+            },
+          );
+          registerAccounts([createMockAccount(address)]);
+
+          await controller._executePoll();
+
+          expect(controller.state.syncQueue).toStrictEqual({});
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('summarizes queued account submissions separately from proof failures', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              initialDelayEndTimestamp: 0,
+              syncQueue: {
+                [`entropy-${address}`]: [
+                  { address, scopes: ['eip155:1'] },
+                  { address: otherAddress, scopes: ['eip155:1'] },
+                ],
+                null: [{ address: 'imported', scopes: ['solana:mainnet'] }],
+              },
+            },
+          },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchNonces,
+          mockSignProof,
+        }) => {
+          const completed = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:syncQueueProcessed',
+            completed,
+          );
+          registerAccounts([
+            createMockAccount(address),
+            createMockAccount(
+              otherAddress,
+              true,
+              'Test Keyring',
+              `entropy-${address}`,
+            ),
+          ]);
+          mockFetchNonces.mockResolvedValue({
+            [address]: 'nonce',
+            [otherAddress]: 'nonce',
+          });
+          mockSignProof
+            .mockResolvedValueOnce(proof)
+            .mockRejectedValueOnce(new Error('private'));
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(completed).toHaveBeenCalledExactlyOnceWith({
+            attemptedAccountCount: 3,
+            proofEligibleAccountCount: 2,
+            proofCreatedCount: 1,
+            submittedAccountCount: 3,
+            submittedWithProofsAccountCount: 1,
+            failedAccountCount: 0,
+            remainingAccountCount: 0,
+            failures: [
+              {
+                stage: 'sign',
+                errorCategory: 'signing_failed',
+                namespace: 'eip155',
+                accountCount: 1,
+              },
+            ],
+          });
+        },
+      );
+    });
+
+    it.each([
+      {
+        stage: 'fetch_verified',
+        error: new HttpError(401, 'private'),
+        category: 'http',
+        status: 401,
+        counts: [null, null, null],
+      },
+      {
+        stage: 'fetch_nonces',
+        error: new HttpError(400, 'private'),
+        category: 'http',
+        status: 400,
+        counts: [1, 0, 0],
+      },
+      {
+        stage: 'fetch_nonces',
+        error: new HttpError(503, 'private'),
+        category: 'http',
+        status: 503,
+        counts: [1, null, 0],
+      },
+      {
+        stage: 'fetch_nonces',
+        error: new ProfileMetricsFetchError(new Error('private')),
+        category: 'network',
+        status: undefined,
+        counts: [1, null, 0],
+      },
+      {
+        stage: 'fetch_nonces',
+        error: new BrokenCircuitError(),
+        category: 'circuit_breaker',
+        status: undefined,
+        counts: [1, null, 0],
+      },
+      {
+        stage: 'sign',
+        error: new Error('private'),
+        category: 'signing_failed',
+        status: undefined,
+        counts: [1, 0, 0],
+      },
+      {
+        stage: 'submit',
+        error: new HttpError(429, 'private'),
+        category: 'http',
+        status: 429,
+        counts: [1, 1, 0],
+      },
+      {
+        stage: 'fetch_verified',
+        error: new Error('private'),
+        category: 'unknown',
+        status: undefined,
+        counts: [null, null, null],
+      },
+    ] as const)(
+      'publishes sanitized $stage failure diagnostics ($category)',
+      async ({ stage, error, category, status, counts }) => {
+        await withController(
+          { options: { state: { initialDelayEndTimestamp: 0 } } },
+          async ({
+            controller,
+            rootMessenger,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
+            mockSubmitMetrics,
+          }) => {
+            const completed =
+              vi.fn<(result: ProofReconciliationResult) => void>();
+            rootMessenger.subscribe(
+              'ProfileMetricsController:proofReconciliationCompleted',
+              completed,
+            );
+            registerAccounts([createMockAccount(address)]);
+            mockFetchVerifiedAccounts.mockResolvedValue([]);
+            mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+            mockSignProof.mockResolvedValue(proof);
+            const operations = {
+              fetch_verified: mockFetchVerifiedAccounts,
+              fetch_nonces: mockFetchNonces,
+              sign: mockSignProof,
+              submit: mockSubmitMetrics,
+            };
+            operations[stage].mockRejectedValue(error);
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            await controller._executePoll();
+            await controller._executePoll();
+
+            const events = completed.mock.calls;
+            expect(events).toHaveLength(1);
+            expect(events[0]?.[0]).toMatchObject({
+              outcome: 'failed',
+              candidateCount: 1,
+              failures: [
+                expect.objectContaining({
+                  stage,
+                  errorCategory: category,
+                  namespace: 'eip155',
+                  accountCount: 1,
+                }),
+              ],
+            });
+            expect(events[0]?.[0].failures[0]?.httpStatus).toBe(status);
+            expect(events[0]?.[0]).toMatchObject({
+              missingCount: counts[0],
+              proofCreatedCount: counts[1],
+              proofSubmittedCount: counts[2],
+            });
+            expect(JSON.stringify(events)).not.toContain('private');
+            expect(JSON.stringify(events)).not.toContain(address);
+          },
+        );
+      },
+    );
+
+    it.each<{
+      scenario: string;
+      verified: { account: string; scopes: string[] }[];
+      nonces: Record<string, string>;
+      signedProofs: AccountOwnershipProof[];
+      expected: Omit<ProofReconciliationResult, 'candidateCount'>;
+    }>([
+      {
+        scenario: 'success',
+        verified: [],
+        nonces: { [address]: 'nonce', [otherAddress]: 'nonce' },
+        signedProofs: [proof, proof],
+        expected: {
+          outcome: 'success',
+          missingCount: 2,
+          proofCreatedCount: 2,
+          proofSubmittedCount: 2,
+          failures: [],
+        },
+      },
+      {
+        scenario: 'no_work',
+        verified: [
+          { account: address, scopes: ['eip155:1'] },
+          { account: otherAddress, scopes: ['eip155:1'] },
+        ],
+        nonces: {},
+        signedProofs: [],
+        expected: {
+          outcome: 'no_work',
+          missingCount: 0,
+          proofCreatedCount: 0,
+          proofSubmittedCount: 0,
+          failures: [],
+        },
+      },
+      {
+        scenario: 'partial',
+        verified: [],
+        nonces: { [address]: 'nonce', [otherAddress]: 'nonce' },
+        signedProofs: [proof],
+        expected: {
+          outcome: 'partial',
+          missingCount: 2,
+          proofCreatedCount: 1,
+          proofSubmittedCount: 1,
+          failures: [
+            {
+              stage: 'sign',
+              errorCategory: 'signing_failed',
+              namespace: 'eip155',
+              accountCount: 1,
+            },
+          ],
+        },
+      },
+      {
+        scenario: 'missing_nonce',
+        verified: [],
+        nonces: {},
+        signedProofs: [],
+        expected: {
+          outcome: 'failed',
+          missingCount: 2,
+          proofCreatedCount: 0,
+          proofSubmittedCount: 0,
+          failures: [
+            {
+              stage: 'fetch_nonces',
+              errorCategory: 'unknown',
+              namespace: 'eip155',
+              accountCount: 2,
+            },
+          ],
+        },
+      },
+      {
+        scenario: 'all_signing_failed',
+        verified: [],
+        nonces: { [address]: 'nonce', [otherAddress]: 'nonce' },
+        signedProofs: [],
+        expected: {
+          outcome: 'failed',
+          missingCount: 2,
+          proofCreatedCount: 0,
+          proofSubmittedCount: 0,
+          failures: [
+            {
+              stage: 'sign',
+              errorCategory: 'signing_failed',
+              namespace: 'eip155',
+              accountCount: 2,
+            },
+          ],
+        },
+      },
+    ])(
+      'publishes accurate counts for $scenario',
+      async ({ verified, nonces, signedProofs, expected }) => {
+        await withController(
+          { options: { state: { initialDelayEndTimestamp: 0 } } },
+          async ({
+            controller,
+            rootMessenger,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
+          }) => {
+            const completed =
+              vi.fn<(result: ProofReconciliationResult) => void>();
+            rootMessenger.subscribe(
+              'ProfileMetricsController:proofReconciliationCompleted',
+              completed,
+            );
+            registerAccounts([
+              createMockAccount(address),
+              createMockAccount(
+                otherAddress,
+                true,
+                'Test Keyring',
+                `entropy-${address}`,
+              ),
+            ]);
+            mockFetchVerifiedAccounts.mockResolvedValue(verified);
+            mockFetchNonces.mockResolvedValue(nonces);
+            mockSignProof.mockRejectedValue(
+              new Error('private signing failure'),
+            );
+            for (const signedProof of signedProofs) {
+              mockSignProof.mockResolvedValueOnce(signedProof);
+            }
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            await controller._executePoll();
+            await controller._executePoll();
+
+            expect(completed).toHaveBeenCalledExactlyOnceWith({
+              candidateCount: 2,
+              ...expected,
+            });
+          },
+        );
+      },
+    );
+
+    it('continues later batches when recovery fails or a telemetry subscriber throws', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          const results: ProofReconciliationResult[] = [];
+          rootMessenger.subscribe(
+            'ProfileMetricsController:proofReconciliationCompleted',
+            (result) => {
+              results.push(result);
+              throw new Error('subscriber failed');
+            },
+          );
+          registerAccounts([
+            createMockAccount(address),
+            createMockAccount(otherAddress),
+          ]);
+          mockFetchVerifiedAccounts
+            .mockRejectedValueOnce(new Error('private'))
+            .mockResolvedValue([]);
+          mockFetchNonces.mockResolvedValue({ [otherAddress]: 'nonce' });
+          mockSignProof.mockResolvedValue(proof);
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(results.map(({ outcome }) => outcome)).toStrictEqual([
+            'failed',
+            'success',
+          ]);
+          expect(mockSubmitMetrics).toHaveBeenCalledTimes(1);
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it.each([99, 600, 401.5, '401', Number.NaN, undefined])(
+      'omits invalid HTTP status %s',
+      async (httpStatus) => {
+        await withController(
+          { options: { state: { initialDelayEndTimestamp: 0 } } },
+          async ({
+            controller,
+            rootMessenger,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+          }) => {
+            const completed =
+              vi.fn<(result: ProofReconciliationResult) => void>();
+            rootMessenger.subscribe(
+              'ProfileMetricsController:proofReconciliationCompleted',
+              completed,
+            );
+            registerAccounts([createMockAccount(address)]);
+            mockFetchVerifiedAccounts.mockRejectedValue({
+              httpStatus,
+              message: 'private',
+            });
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            await controller._executePoll();
+
+            expect(completed).toHaveBeenCalledExactlyOnceWith({
+              outcome: 'failed',
+              candidateCount: 1,
+              missingCount: null,
+              proofCreatedCount: null,
+              proofSubmittedCount: null,
+              failures: [
+                {
+                  stage: 'fetch_verified',
+                  errorCategory: 'unknown',
+                  namespace: 'eip155',
+                  accountCount: 1,
+                },
+              ],
+            });
+          },
+        );
+      },
+    );
 
     it('recovers reported mnemonic accounts only once between unlocks, even with an empty queue', async () => {
       // Restoring the same persisted state must allow another attempt after restart.
@@ -1292,6 +2458,7 @@ describe('ProfileMetricsController', () => {
 
   describe('clearState', () => {
     const populatedState: ProfileMetricsControllerState = {
+      profileMetricsSyncStatus: 'idle',
       initialDelayEndTimestamp: 0,
       initialEnqueueCompleted: true,
       proofBackfillEnqueued: true,
@@ -1447,7 +2614,7 @@ describe('ProfileMetricsController', () => {
       });
 
       describe('when the initial delay period has ended', () => {
-        it('does not read accounts again or submit anything after reconciling an empty sync queue', async () => {
+        it('only checks unlock and account state after reconciling an empty sync queue', async () => {
           await withController(
             {
               options: {
@@ -1470,7 +2637,15 @@ describe('ProfileMetricsController', () => {
               callSpy.mockClear();
               await controller._executePoll();
 
-              expect(callSpy).not.toHaveBeenCalled();
+              expect(callSpy).toHaveBeenCalledTimes(2);
+              expect(callSpy).toHaveBeenNthCalledWith(
+                1,
+                'KeyringController:isUnlocked',
+              );
+              expect(callSpy).toHaveBeenNthCalledWith(
+                2,
+                'AccountsController:getState',
+              );
               expect(mockSubmitMetrics).not.toHaveBeenCalled();
             },
           );
@@ -2534,7 +3709,11 @@ describe('ProfileMetricsController', () => {
             controller.metadata,
             'usedInUi',
           ),
-        ).toMatchInlineSnapshot(`{}`);
+        ).toMatchInlineSnapshot(`
+          {
+            "profileMetricsSyncStatus": "idle",
+          }
+        `);
       });
     });
   });
@@ -2559,6 +3738,7 @@ type WithControllerCallback<ReturnValue> = (payload: {
   messenger: ProfileMetricsControllerMessenger;
   assertUserOptedIn: Mock<() => boolean>;
   getMetaMetricsId: Mock<() => string>;
+  mockIsUnlocked: Mock<() => boolean>;
   mockSubmitMetrics: Mock<
     (request: ProfileMetricsSubmitMetricsRequest) => Promise<void>
   >;
@@ -2613,6 +3793,7 @@ function getMessenger(
     messenger,
     actions: [
       'AccountsController:getState',
+      'KeyringController:isUnlocked',
       'ProfileMetricsService:submitMetrics',
       'ProfileMetricsService:fetchNonces',
       'ProfileMetricsService:fetchVerifiedAccounts',
@@ -2654,6 +3835,7 @@ async function withController<ReturnValue>(
     .mockRejectedValue(new Error('mockSignProof not configured for this test'));
   const mockAssertUserOptedIn = vi.fn().mockReturnValue(true);
   const mockGetMetaMetricsId = vi.fn().mockReturnValue('test-metrics-id');
+  const mockIsUnlocked = vi.fn().mockReturnValue(true);
 
   // Default to an empty `AccountsController` state so existing tests that
   // do not exercise the proof-signing path keep the no-proof, submit-raw
@@ -2674,6 +3856,10 @@ async function withController<ReturnValue>(
   );
 
   const rootMessenger = getRootMessenger();
+  rootMessenger.registerActionHandler(
+    'KeyringController:isUnlocked',
+    mockIsUnlocked,
+  );
   rootMessenger.registerActionHandler(
     'ProfileMetricsService:submitMetrics',
     mockSubmitMetrics,
@@ -2716,6 +3902,7 @@ async function withController<ReturnValue>(
     messenger,
     assertUserOptedIn: mockAssertUserOptedIn,
     getMetaMetricsId: mockGetMetaMetricsId,
+    mockIsUnlocked,
     mockSubmitMetrics,
     mockFetchNonces,
     mockSignProof,

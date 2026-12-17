@@ -20,42 +20,6 @@ export const CANCELLATION_REASONS = {
   OTHER: 'other',
 } as const;
 
-export enum Env {
-  DEV = 'dev',
-  UAT = 'uat',
-  PRD = 'prd',
-}
-
-type EnvUrlsEntry = {
-  subscriptionApiUrl: string;
-};
-
-const ENV_URLS: Record<Env, EnvUrlsEntry> = {
-  dev: {
-    subscriptionApiUrl: 'https://subscription.dev-api.cx.metamask.io',
-  },
-  uat: {
-    subscriptionApiUrl: 'https://subscription.uat-api.cx.metamask.io',
-  },
-  prd: {
-    subscriptionApiUrl: 'https://subscription.api.cx.metamask.io',
-  },
-};
-
-/**
- * Validates and returns correct environment endpoints
- *
- * @param env - environment field
- * @returns the correct environment url
- * @throws on invalid environment passed
- */
-export function getEnvUrls(env: Env): EnvUrlsEntry {
-  if (!ENV_URLS[env]) {
-    throw new Error('invalid environment configuration');
-  }
-  return ENV_URLS[env];
-}
-
 export enum SubscriptionControllerErrorMessage {
   UserAlreadySubscribed = `${controllerName} - User is already subscribed`,
   UserNotSubscribed = `${controllerName} - User is not subscribed`,
@@ -119,6 +83,14 @@ export const ACTIVE_SUBSCRIPTION_STATUSES = [
   SUBSCRIPTION_STATUSES.trialing,
   SUBSCRIPTION_STATUSES.provisional,
 ] as string[];
+
+export const EXISTING_SUBSCRIPTION_STATUSES = [
+  ...ACTIVE_SUBSCRIPTION_STATUSES,
+  SUBSCRIPTION_STATUSES.awaitingFunds,
+  SUBSCRIPTION_STATUSES.paused,
+  SUBSCRIPTION_STATUSES.pastDue,
+  SUBSCRIPTION_STATUSES.unpaid,
+];
 
 /**
  * ISO 3166-1 alpha-2 country codes eligible for refund (EU 27 + EEA).

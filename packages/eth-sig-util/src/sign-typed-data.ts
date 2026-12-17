@@ -301,7 +301,7 @@ function encodeField(
     } else if (isStrictHexString(value)) {
       return ['address', add0x(value)];
     } else if (typeof value === 'string') {
-      return ['address', reallyStrangeAddressToBytes(value).subarray(0, 20)];
+      return ['address', reallyStrangeAddressToBytes(value)];
     }
   }
 

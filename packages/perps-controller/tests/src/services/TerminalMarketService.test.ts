@@ -1,6 +1,6 @@
 import { is } from '@metamask/superstruct';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Mocked } from 'vitest';
+import type { Mock, Mocked } from 'vitest';
 
 import { TERMINAL_API_CONFIG } from '../../../src/constants/perpsConfig.js';
 import { groupMarketsByMarketKey } from '../../../src/index.js';
@@ -16,6 +16,17 @@ import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
 const SNAPSHOT_NOW = 1_700_000_030_000;
 const HUGE_FINITE_DECIMAL = `1${'0'.repeat(308)}`;
+
+/**
+ * Build an abort rejection shaped like the runtime's `AbortError`.
+ *
+ * @returns An error named AbortError with the standard abort message.
+ */
+const makeAbortError = (): Error => {
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+};
 
 const createSnapshotMarket = (
   overrides: Record<string, unknown> = {},
@@ -617,7 +628,7 @@ describe('TerminalMarketService', () => {
       );
     });
 
-    it('keeps main first when canonicalizing requested DEXes', async () => {
+    it('sorts requested DEXes as the backend canonicalizes them', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue({
         ok: false,
         status: 503,
@@ -633,10 +644,88 @@ describe('TerminalMarketService', () => {
       ).rejects.toThrow('Terminal global snapshot returned 503');
 
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        'https://terminal.test-api.cx.metamask.io/v4/perpetuals?provider=hyperliquid&network=mainnet&dexes=main%2Cflx',
+        'https://terminal.test-api.cx.metamask.io/v4/perpetuals?provider=hyperliquid&network=mainnet&dexes=flx%2Cmain',
         expect.objectContaining({ method: 'GET' }),
       );
     });
+
+    it('accepts a DEX set without main', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        okJsonResponse(
+          createGlobalSnapshot({
+            network: 'testnet',
+            enabledDexes: ['ignp'],
+            fingerprint:
+              'sha256:1fea1ee60ef653237f7484bbeabf2e03fba90ad7f4acb7e62c34d804d25a4e5b',
+            markets: [
+              createSnapshotMarket({
+                id: 'ignp:aapl-hyperliquid-testnet',
+                symbol: 'ignp:AAPL',
+                network: 'testnet',
+                dex: 'ignp',
+              }),
+            ],
+          }),
+        ),
+      );
+
+      const result = await service.fetchGlobalSnapshot({
+        provider: 'hyperliquid',
+        network: 'testnet',
+        enabledDexes: ['ignp'],
+      });
+
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('network=testnet&dexes=ignp'),
+        expect.anything(),
+      );
+      expect(result.markets.map((market) => market.symbol)).toStrictEqual([
+        'ignp:AAPL',
+      ]);
+    });
+
+    it.each([[['ignp', 'main']], [['main', 'ignp']]])(
+      'accepts the %j DEX set in the backend order',
+      async (enabledDexes) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createGlobalSnapshot({
+              network: 'testnet',
+              enabledDexes: ['ignp', 'main'],
+              fingerprint:
+                'sha256:3ef43ef0f131b9371dd7573a789a59d693e75a2e7e8a249709727ba8d3672b2f',
+              markets: [
+                createSnapshotMarket({
+                  id: 'ignp:aapl-hyperliquid-testnet',
+                  symbol: 'ignp:AAPL',
+                  network: 'testnet',
+                  dex: 'ignp',
+                }),
+                createSnapshotMarket({
+                  id: 'btc-hyperliquid-testnet',
+                  network: 'testnet',
+                }),
+              ],
+            }),
+          ),
+        );
+
+        const result = await service.fetchGlobalSnapshot({
+          provider: 'hyperliquid',
+          network: 'testnet',
+          enabledDexes,
+        });
+
+        expect(globalThis.fetch).toHaveBeenCalledWith(
+          expect.stringContaining('dexes=ignp%2Cmain'),
+          expect.anything(),
+        );
+        expect(result.markets.map((market) => market.symbol)).toStrictEqual([
+          'ignp:AAPL',
+          'BTC',
+        ]);
+      },
+    );
 
     it('maps a snapshot with unknown envelope and market fields', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -1628,12 +1717,10 @@ describe('TerminalMarketService', () => {
 
       const markets = await marketData.getMarkets({
         provider,
-        params: { useTerminalApi: true },
         context,
       });
       const prices = await marketData.getMarketDataWithPrices({
         provider,
-        params: { useTerminalApi: true },
         context,
       });
 
@@ -1846,17 +1933,22 @@ describe('TerminalMarketService', () => {
         expect(result.markets[0]).not.toHaveProperty('marketKey');
       });
 
-      it('rejects a Lighter request with a DEX other than main', async () => {
-        const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      it.each([[['main', 'xyz']], [['xyz']]])(
+        'rejects the Lighter DEX set %j',
+        async (enabledDexes) => {
+          const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
-        await expect(
-          service.fetchGlobalSnapshot({
-            ...lighterRequest,
-            enabledDexes: ['main', 'xyz'],
-          }),
-        ).rejects.toThrow('Terminal global snapshot Lighter DEX must be main');
-        expect(fetchSpy).not.toHaveBeenCalled();
-      });
+          await expect(
+            service.fetchGlobalSnapshot({
+              ...lighterRequest,
+              enabledDexes,
+            }),
+          ).rejects.toThrow(
+            'Terminal global snapshot Lighter DEX must be main',
+          );
+          expect(fetchSpy).not.toHaveBeenCalled();
+        },
+      );
 
       it('rejects a Lighter snapshot served for the HyperLiquid identity', async () => {
         vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -1961,6 +2053,155 @@ describe('TerminalMarketService', () => {
           },
         }),
       );
+    });
+
+    it.each([
+      [
+        'the Chromium wording',
+        new TypeError('Failed to fetch'),
+        'network_unreachable',
+      ],
+      [
+        'the Firefox wording',
+        new TypeError('NetworkError when attempting to fetch resource'),
+        'network_unreachable',
+      ],
+      [
+        'the Safari wording',
+        new TypeError('Load failed'),
+        'network_unreachable',
+      ],
+      [
+        'the market fetch timeout',
+        new Error('Terminal API fetch timed out'),
+        'timeout',
+      ],
+      [
+        'the global snapshot timeout',
+        new Error('Terminal global snapshot timed out'),
+        'timeout',
+      ],
+      ['an abort', makeAbortError(), 'abort'],
+    ])(
+      'reports %s at warning level in its own fingerprint group',
+      (_label, error, errorClass) => {
+        service.logError(error, 'getMarkets');
+
+        expect(mockDeps.logger.error).toHaveBeenCalledTimes(1);
+        expect(mockDeps.logger.error).toHaveBeenCalledWith(
+          error,
+          expect.objectContaining({
+            level: 'warning',
+            fingerprint: ['perps', 'terminal-api', 'getMarkets', errorClass],
+            tags: {
+              feature: 'perps',
+              source: 'terminal-api',
+              terminal_error_class: errorClass,
+            },
+            context: expect.objectContaining({
+              name: 'TerminalMarketService.getMarkets',
+              data: expect.objectContaining({
+                url: 'https://terminal.test-api.cx.metamask.io/v1/perpetuals',
+              }),
+            }),
+          }),
+        );
+        expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+          expect.stringContaining('[Perps terminal network error]'),
+        );
+      },
+    );
+
+    it('reports each method and error class once per service instance', () => {
+      const error = new TypeError('Failed to fetch');
+
+      service.logError(error, 'getMarkets');
+      service.logError(error, 'getMarkets');
+      service.logError(error, 'getMarketDataWithPrices.globalSnapshot');
+
+      expect(mockDeps.logger.error).toHaveBeenCalledTimes(2);
+      expect(mockDeps.logger.error).toHaveBeenLastCalledWith(
+        error,
+        expect.objectContaining({
+          fingerprint: [
+            'perps',
+            'terminal-api',
+            'getMarketDataWithPrices.globalSnapshot',
+            'network_unreachable',
+          ],
+        }),
+      );
+      // Every occurrence keeps its debug line; only the second getMarkets
+      // report is rate-limited out of Sentry.
+      expect(mockDeps.debugLogger.log).toHaveBeenCalledTimes(3);
+    });
+
+    it('reports connectivity context after a successful Terminal fetch', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: () => Promise.resolve([]),
+      } as Response);
+      await service.fetchMarkets();
+
+      service.logError(new TypeError('Failed to fetch'), 'getMarkets');
+
+      expect(mockDeps.logger.error).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          context: expect.objectContaining({
+            data: expect.objectContaining({
+              msSinceLastSuccessfulFetch: expect.any(Number),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('omits the last-success context before any Terminal fetch succeeded', () => {
+      service.logError(new TypeError('Failed to fetch'), 'getMarkets');
+
+      const [, options] = (mockDeps.logger.error as Mock).mock
+        .calls[0] as Parameters<
+        Mocked<PerpsPlatformDependencies>['logger']['error']
+      >;
+      expect(options?.context?.data).not.toHaveProperty(
+        'msSinceLastSuccessfulFetch',
+      );
+    });
+
+    it.each([
+      [
+        'a non-2xx response',
+        new Error('Terminal API returned 503: Service Unavailable'),
+      ],
+      [
+        'a non-array body',
+        new Error('Terminal API returned non-array body: object'),
+      ],
+      [
+        'a failed schema validation',
+        new Error('Terminal global snapshot failed schema validation'),
+      ],
+      [
+        'an incomplete snapshot',
+        new Error('Terminal global snapshot is incomplete'),
+      ],
+    ])('still reports %s to Sentry', (_label, error) => {
+      service.logError(error, 'getMarketDataWithPrices.globalSnapshot');
+
+      expect(mockDeps.logger.error).toHaveBeenCalledWith(
+        error,
+        expect.anything(),
+      );
+      const [, options] = (mockDeps.logger.error as Mock).mock
+        .calls[0] as Parameters<
+        Mocked<PerpsPlatformDependencies>['logger']['error']
+      >;
+      expect(options?.level).toBeUndefined();
+      expect(options).not.toHaveProperty('fingerprint');
+      expect(mockDeps.debugLogger.log).not.toHaveBeenCalled();
     });
   });
 });

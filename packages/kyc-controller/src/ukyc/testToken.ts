@@ -1,5 +1,5 @@
+import { bytesToHex, hexToBytes, remove0x } from '@metamask/byte-utils';
 import { getRandomBytes } from '@metamask/cryptography';
-import { bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 
 import {
   UKYC_CAPABILITY_AUTH_SCHEME,

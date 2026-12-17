@@ -5,7 +5,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAccountId } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
@@ -324,9 +325,10 @@ describe('HyperLiquidSubscriptionService', () => {
         return Promise.resolve(mockSubscription);
       }),
       userFills: vi.fn((_params: any, callback: any) => {
-        // Simulate order fill data
+        // Simulate initial userFills snapshot delivered on subscribe
         setTimeout(() => {
           callback({
+            isSnapshot: true,
             fills: [
               {
                 oid: 12345,
@@ -721,6 +723,29 @@ describe('HyperLiquidSubscriptionService', () => {
       // Non-transient errors should not be retried (single attempt only)
       expect(mockSubscriptionClient.fastAssetCtxs).toHaveBeenCalledTimes(1);
       expect(typeof unsubscribe).toBe('function');
+    });
+
+    it('downgrades a device network error from the background spot refresh to debug logging', async () => {
+      const dnsCause = new Error(
+        'Error Domain=NSURLErrorDomain Code=-1003 "A server with the specified hostname could not be found."',
+      );
+      const transportError = Object.assign(
+        new Error(`Unknown HTTP request error: ${dnsCause.message}`),
+        { name: 'HttpRequestError', cause: dnsCause },
+      );
+      mockSpotClearinghouseState.mockRejectedValue(transportError);
+
+      const unsubscribe = service.subscribeToAccount({ callback: vi.fn() });
+      await vi.runAllTimersAsync();
+      unsubscribe();
+
+      expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+        expect.stringContaining('[Perps suppressed connection error]'),
+      );
+      expect(mockDeps.logger.error).not.toHaveBeenCalledWith(
+        transportError,
+        expect.anything(),
+      );
     });
 
     it('should handle missing subscription client in position subscription', async () => {

@@ -1,4 +1,4 @@
-import { hexToNumber } from '@metamask/utils';
+import { hexToNumber } from '@metamask/byte-utils';
 
 import type { MfaRequirement, MfaWhitelistConfig } from './types.js';
 import { isAddress, isSameHex, requireMfa, whitelisted } from './utils.js';

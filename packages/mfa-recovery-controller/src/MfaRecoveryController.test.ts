@@ -1,5 +1,6 @@
 import { encodeCBOR } from '@levischuck/tiny-cbor';
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MockAnyNamespace,
@@ -10,9 +11,8 @@ import {
   AuthConnection,
   getDefaultSeedlessOnboardingControllerState,
 } from '@metamask/seedless-onboarding-controller';
-import { bytesToHex, stringToBytes } from '@metamask/utils';
-import type { Json } from '@metamask/utils';
-import { sha256 } from '@noble/hashes/sha2';
+import type { Json } from '@metamask/type-utils';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

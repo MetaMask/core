@@ -2622,7 +2622,7 @@ describe('AccountsController', () => {
     });
   });
 
-  describe('updateAccounts', () => {
+  describe('refresh', () => {
     const mockAddress1 = '0x123';
     const mockAddress2 = '0x456';
     let mockSnapAccount: InternalAccount;
@@ -2725,7 +2725,7 @@ describe('AccountsController', () => {
       ];
       mockUUIDWithNormalAccounts(expectedAccounts);
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual(
         expectedAccounts,
@@ -2796,7 +2796,7 @@ describe('AccountsController', () => {
 
       const expectedAccounts = [expectedAccount1, expectedAccount2];
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(
         accountsController
@@ -2830,7 +2830,7 @@ describe('AccountsController', () => {
 
       const expectedAccounts: InternalAccount[] = [];
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual(
         expectedAccounts,
@@ -2896,7 +2896,7 @@ describe('AccountsController', () => {
       ];
       mockUUIDWithNormalAccounts(expectedAccounts);
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual(
         expectedAccounts,
@@ -2969,7 +2969,7 @@ describe('AccountsController', () => {
         }),
       ];
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual(
         expectedAccounts,
@@ -3035,7 +3035,7 @@ describe('AccountsController', () => {
         }),
       ];
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual(
         expectedAccounts,
@@ -3101,7 +3101,7 @@ describe('AccountsController', () => {
         }),
       ];
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual(
         expectedAccounts,
@@ -3174,7 +3174,7 @@ describe('AccountsController', () => {
         }),
       ];
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual(
         expectedAccounts,
@@ -3241,7 +3241,7 @@ describe('AccountsController', () => {
         }),
       ];
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(
         accountsController
@@ -3282,7 +3282,7 @@ describe('AccountsController', () => {
         messenger,
       });
 
-      await expect(accountsController.updateAccounts()).rejects.toThrow(
+      await expect(accountsController.refresh()).rejects.toThrow(
         'Unknown keyring unknown',
       );
     });
@@ -3385,7 +3385,7 @@ describe('AccountsController', () => {
           messenger,
         });
 
-        await accountsController.updateAccounts();
+        await accountsController.refresh();
 
         const selectedAccount = accountsController.getSelectedAccount();
 
@@ -3471,7 +3471,7 @@ describe('AccountsController', () => {
       });
 
       // Will automatically re-create the internal account list.
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       const account = accountsController.getAccount(mockHdSnapAccount.id);
       expect(account?.options).toStrictEqual({
@@ -3561,7 +3561,7 @@ describe('AccountsController', () => {
       });
 
       // Will automatically re-create the internal account list.
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       // This account has been skipped.
       expect(
@@ -3625,7 +3625,7 @@ describe('AccountsController', () => {
         messenger,
       });
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       const accounts = accountsController.listMultichainAccounts();
       expect(accounts).toHaveLength(1);
@@ -3685,7 +3685,7 @@ describe('AccountsController', () => {
         messenger,
       });
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       const accounts = accountsController.listMultichainAccounts();
       expect(accounts).toHaveLength(1);
@@ -3742,7 +3742,7 @@ describe('AccountsController', () => {
         messenger,
       });
 
-      await accountsController.updateAccounts();
+      await accountsController.refresh();
 
       expect(accountsController.listMultichainAccounts()).toStrictEqual([]);
     });
@@ -4951,7 +4951,6 @@ describe('AccountsController', () => {
       vi.spyOn(AccountsController.prototype, 'listAccounts');
       vi.spyOn(AccountsController.prototype, 'listMultichainAccounts');
       vi.spyOn(AccountsController.prototype, 'setAccountName');
-      vi.spyOn(AccountsController.prototype, 'updateAccounts');
       vi.spyOn(AccountsController.prototype, 'getAccountByAddress');
       vi.spyOn(AccountsController.prototype, 'getSelectedAccount');
       vi.spyOn(AccountsController.prototype, 'getAccount');
@@ -5114,8 +5113,11 @@ describe('AccountsController', () => {
       });
     });
 
-    describe('updateAccounts', () => {
-      it('update accounts', async () => {
+    describe.each([
+      'AccountsController:refresh',
+      'AccountsController:ensureReady',
+    ] as const)('%s', (action) => {
+      it('reconciles the accounts with the current keyring state', async () => {
         const messenger = buildMessenger();
         messenger.registerActionHandler(
           'KeyringController:getState',
@@ -5139,8 +5141,8 @@ describe('AccountsController', () => {
           messenger,
         });
 
-        await messenger.call('AccountsController:updateAccounts');
-        expect(accountsController.updateAccounts).toHaveBeenCalledWith();
+        await messenger.call(action);
+        expect(accountsController.listMultichainAccounts()).toStrictEqual([]);
       });
     });
 

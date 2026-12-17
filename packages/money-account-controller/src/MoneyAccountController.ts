@@ -5,6 +5,7 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { MONEY_DERIVATION_PATH } from '@metamask/eth-money-keyring';
 import type { MpcMoneyKeyring as MpcMoneyKeyringV2 } from '@metamask/eth-money-mpc-keyring/v2';
 import {
@@ -23,7 +24,6 @@ import type {
 } from '@metamask/keyring-controller';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 
 import { projectLogger as log } from './logger.js';
 import type { MoneyAccountControllerMethodActions } from './MoneyAccountController-method-action-types.js';

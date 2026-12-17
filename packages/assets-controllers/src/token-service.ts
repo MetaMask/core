@@ -1,10 +1,11 @@
+import type { Hex } from '@metamask/byte-utils';
 import {
   ChainId,
   convertHexToDecimal,
   handleFetch,
   timeoutFetch,
 } from '@metamask/controller-utils';
-import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 
 import { isTokenListSupportedForNetwork } from './assetsUtil.js';
 

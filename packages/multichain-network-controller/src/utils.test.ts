@@ -1,4 +1,10 @@
-import { BtcScope, SolScope, EthScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  EthScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import type { CaipChainId } from '@metamask/keyring-api';
 import type { NetworkConfiguration } from '@metamask/network-controller';
 import { KnownCaipNamespace } from '@metamask/utils';
@@ -35,6 +41,11 @@ describe('utils', () => {
       expect(getChainIdForNonEvm(scopes)).toBe(XlmScope.Pubnet);
     });
 
+    it('returns Ripple chain ID for XRPL scopes', () => {
+      const scopes = [XrpScope.Mainnet];
+      expect(getChainIdForNonEvm(scopes)).toBe(XrpScope.Mainnet);
+    });
+
     it('throws error if network is not found', () => {
       const scopes = ['unknown:scope' as CaipChainId];
       expect(() => getChainIdForNonEvm(scopes)).toThrow(
@@ -49,6 +60,7 @@ describe('utils', () => {
       expect(checkIfSupportedCaipChainId(BtcScope.Mainnet)).toBe(true);
       expect(checkIfSupportedCaipChainId(XlmScope.Pubnet)).toBe(true);
       expect(checkIfSupportedCaipChainId(XlmScope.Testnet)).toBe(true);
+      expect(checkIfSupportedCaipChainId(XrpScope.Mainnet)).toBe(true);
     });
 
     it('returns false for non-CAIP IDs', () => {

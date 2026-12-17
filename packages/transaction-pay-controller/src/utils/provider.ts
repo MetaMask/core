@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   NetworkClient,
   NetworkClientId,
@@ -7,7 +8,6 @@ import {
   NetworkClientType,
   RpcEndpointType,
 } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';

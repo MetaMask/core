@@ -18,6 +18,8 @@ import type {
   ControllerStateChangeEvent,
   StateMetadata,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { isStrictHexString } from '@metamask/byte-utils';
 import type {
   ClientControllerGetStateAction,
   ClientControllerStateChangeEvent,
@@ -75,10 +77,8 @@ import type {
   TransactionControllerUnapprovedTransactionAddedEvent,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import {
   isCaipChainId,
-  isStrictHexString,
   KnownCaipNamespace,
   parseCaipAssetType,
   parseCaipChainId,
@@ -1465,8 +1465,14 @@ export class AssetsController extends BaseController<
     const previous: ChainId[] = previousChains;
 
     const previousSet = new Set(previous);
-    const addedChains = activeChains.filter((ch) => !previousSet.has(ch));
-    const removedChains = previous.filter((ch) => !activeChains.includes(ch));
+    // Only enabled chains are subscribed by this controller, so a change on a
+    // disabled chain has nothing to hand off or refresh.
+    const addedChains = activeChains.filter(
+      (ch) => !previousSet.has(ch) && this.#enabledChains.has(ch),
+    );
+    const removedChains = previous.filter(
+      (ch) => !activeChains.includes(ch) && this.#enabledChains.has(ch),
+    );
 
     // Refresh subscriptions to use updated data source availability.
     if (addedChains.length > 0 || removedChains.length > 0) {
