@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Make the MetaMask tier move work against Lighter mainnet: the move now sends the `mm-base` `new_tier` value the venue accepts for the MetaMask Base tier, and it first ensures the account's `ApproveIntegrator` approval, because Lighter grants the private MetaMask tier only to accounts that have approved the client's integrator account (Partner Attribution). ([#12207](https://github.com/MetaMask/core/pull/12207))
+  - The approval is skipped without a signature when the account already covers the client's collector; a missing, declined or unconfirmed approval defers the move without ever blocking or failing trading, and an approval that lands later in the session re-kicks it. A client with no integrator index configured for its network defers both the fee and the move.
+  - The venue's `mm-base` tier name now classifies as `metamask_base`; a tier name this client does not map classifies as `unknown`, and the move postpones on it instead of acting, so only confirmed Standard accounts are ever moved.
+- Charge at least the venue's 1 bp minimum integrator fee per side on Lighter orders signed by an account on a MetaMask tier: Lighter refuses attributed orders with a lower fee on either side, so a reward or subscription discount can no longer waive a side below the minimum. ([#12207](https://github.com/MetaMask/core/pull/12207))
+  - `LIGHTER_INTEGRATOR_FEE_FLOORS` now floors every MetaMask-tier side at the new `LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS` (1 bp), and the fee quote reports the raised floor so previews cannot drift from the signed fee.
+  - An approval or platform cap below the minimum, or a placement record carrying an attribution below it (possible for orders placed before this change), signs the order or edit without a fee instead of one the venue would refuse.
+
 ## [31.0.0]
 
 ### Added
@@ -33,12 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Returned results, thrown errors and event names are unchanged.
 - Send Lighter's current positions to a `subscribeToPositions` listener that joins after another account stream (such as fills or account) already received the positions snapshot, including an empty list for an account with no open positions. Before, such a listener on a flat account received nothing and stayed loading. After a wallet switch, the previous wallet's positions are no longer replayed: `subscribeToPositions` checks the selected wallet before replaying, and the switch retires the replay before it notifies existing listeners. ([#12247](https://github.com/MetaMask/core/pull/12247))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
-- Make the MetaMask tier move work against Lighter mainnet: the move now sends the `mm-base` `new_tier` value the venue accepts for the MetaMask Base tier, and it first ensures the account's `ApproveIntegrator` approval, because Lighter grants the private MetaMask tier only to accounts that have approved the client's integrator account (Partner Attribution). ([#12207](https://github.com/MetaMask/core/pull/12207))
-  - The approval is skipped without a signature when the account already covers the client's collector; a missing, declined or unconfirmed approval defers the move without ever blocking or failing trading, and an approval that lands later in the session re-kicks it. A client with no integrator index configured for its network defers both the fee and the move.
-  - The venue's `mm-base` tier name now classifies as `metamask_base`; a tier name this client does not map classifies as `unknown`, and the move postpones on it instead of acting, so only confirmed Standard accounts are ever moved.
-- Charge at least the venue's 1 bp minimum integrator fee per side on Lighter orders signed by an account on a MetaMask tier: Lighter refuses attributed orders with a lower fee on either side, so a reward or subscription discount can no longer waive a side below the minimum. ([#12207](https://github.com/MetaMask/core/pull/12207))
-  - `LIGHTER_INTEGRATOR_FEE_FLOORS` now floors every MetaMask-tier side at the new `LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS` (1 bp), and the fee quote reports the raised floor so previews cannot drift from the signed fee.
-  - An approval or platform cap below the minimum, or a placement record carrying an attribution below it (possible for orders placed before this change), signs the order or edit without a fee instead of one the venue would refuse.
 
 ## [30.0.0]
 
