@@ -63,6 +63,12 @@ function registerDependencies(
     'ConfigRegistryApiService:fetchEventsConfig',
     async () => ({ modified: false }),
   );
+  registerActionHandler(
+    rootMessenger,
+    'ConfigRegistryApiService',
+    'ConfigRegistryApiService:fetchChinaEndpointMap',
+    async () => ({ modified: false }),
+  );
 }
 
 describe('configRegistryController', () => {
@@ -98,11 +104,12 @@ describe('configRegistryController', () => {
     });
 
     expect(instance.state).toStrictEqual({
-      configs: { networks: {}, eventsConfig: null },
+      configs: { networks: {}, eventsConfig: null, chinaEndpointMap: null },
       version: null,
       lastFetched: null,
       etag: null,
       eventsConfigEtag: null,
+      chinaEndpointMapEtag: null,
     });
   });
 
@@ -135,11 +142,12 @@ describe('configRegistryController', () => {
     expect(
       rootMessenger.call('ConfigRegistryController:getState'),
     ).toStrictEqual({
-      configs: { networks: {}, eventsConfig: null },
+      configs: { networks: {}, eventsConfig: null, chinaEndpointMap: null },
       version: null,
       lastFetched: null,
       etag: null,
       eventsConfigEtag: null,
+      chinaEndpointMapEtag: null,
     });
   });
 });

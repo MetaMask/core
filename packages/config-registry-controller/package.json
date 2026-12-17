@@ -25,6 +25,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./endpoint-map": {
+      "types": "./dist/endpoint-map/index.d.ts",
+      "default": "./dist/endpoint-map/index.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {

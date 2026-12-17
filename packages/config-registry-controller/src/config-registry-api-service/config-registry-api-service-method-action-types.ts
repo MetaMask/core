@@ -15,9 +15,15 @@ export type ConfigRegistryApiServiceFetchEventsConfigAction = {
   handler: ConfigRegistryApiService['fetchEventsConfig'];
 };
 
+export type ConfigRegistryApiServiceFetchChinaEndpointMapAction = {
+  type: `ConfigRegistryApiService:fetchChinaEndpointMap`;
+  handler: ConfigRegistryApiService['fetchChinaEndpointMap'];
+};
+
 /**
  * Union of all ConfigRegistryApiService action types.
  */
 export type ConfigRegistryApiServiceMethodActions =
   | ConfigRegistryApiServiceFetchConfigAction
-  | ConfigRegistryApiServiceFetchEventsConfigAction;
+  | ConfigRegistryApiServiceFetchEventsConfigAction
+  | ConfigRegistryApiServiceFetchChinaEndpointMapAction;

@@ -11,6 +11,7 @@ import type {
   ConfigRegistryApiServiceOptions,
 } from './config-registry-api-service.js';
 import type {
+  RegistryChinaEndpointMapApiResponse,
   RegistryConfigApiResponse,
   RegistryEventsConfigApiResponse,
 } from './types.js';
@@ -34,6 +35,7 @@ function createService(
 
 const CONFIG_PATH = '/v1/config/networks';
 const EVENTS_CONFIG_PATH = '/v1/config/events-config';
+const CHINA_ENDPOINT_MAP_PATH = '/v1/config/endpoint-map/china';
 const UAT_ORIGIN = 'https://client-config.uat-api.cx.metamask.io';
 const DEV_ORIGIN = 'https://client-config.dev-api.cx.metamask.io';
 const PRD_ORIGIN = 'https://client-config.api.cx.metamask.io';
@@ -55,6 +57,28 @@ const MOCK_EVENTS_CONFIG_RESPONSE: RegistryEventsConfigApiResponse = {
       TestEvent: ['product'],
       MarketingEvent: ['marketing'],
     },
+  },
+};
+
+const MOCK_CHINA_ENDPOINT_MAP_RESPONSE: RegistryChinaEndpointMapApiResponse = {
+  data: {
+    schemaVersion: '1.0.0',
+    version: '4a1153d78e32ac8f9975c5fe40e3526a19497525',
+    timestamp: 1761829548000,
+    region: 'china',
+    enabled: true,
+    probeUrl: 'https://client-config.api.cx.metamask.io/v1/flags',
+    hosts: {
+      'portfolio.api.cx.metamask.io': {
+        host: 'portfolio-api.din.dev',
+        enabled: true,
+      },
+      'mainnet.infura.io': {
+        host: 'mainnet-rpc.din.dev',
+        enabled: true,
+      },
+    },
+    suffixRules: [],
   },
 };
 
@@ -439,6 +463,122 @@ describe('ConfigRegistryApiService - fetchEventsConfig', () => {
     await expect(service.fetchEventsConfig()).rejects.toMatchObject(
       expect.objectContaining({
         message: 'Failed to fetch events config: 500 Internal Server Error',
+      }),
+    );
+  });
+});
+
+describe('ConfigRegistryApiService - fetchChinaEndpointMap', () => {
+  describe('URL by env', () => {
+    it('uses UAT URL when env is UAT', async () => {
+      const scope = nock(UAT_ORIGIN)
+        .get(CHINA_ENDPOINT_MAP_PATH)
+        .reply(200, MOCK_CHINA_ENDPOINT_MAP_RESPONSE);
+
+      const service = createService({ env: ConfigRegistryApiEnv.UAT });
+      await service.fetchChinaEndpointMap();
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('uses DEV URL when env is DEV', async () => {
+      const scope = nock(DEV_ORIGIN)
+        .get(CHINA_ENDPOINT_MAP_PATH)
+        .reply(200, MOCK_CHINA_ENDPOINT_MAP_RESPONSE);
+
+      const service = createService({ env: ConfigRegistryApiEnv.DEV });
+      await service.fetchChinaEndpointMap();
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('uses PRD URL when env is PRD', async () => {
+      const scope = nock(PRD_ORIGIN)
+        .get(CHINA_ENDPOINT_MAP_PATH)
+        .reply(200, MOCK_CHINA_ENDPOINT_MAP_RESPONSE);
+
+      const service = createService({ env: ConfigRegistryApiEnv.PRD });
+      await service.fetchChinaEndpointMap();
+      expect(scope.isDone()).toBe(true);
+    });
+  });
+
+  it('fetches China endpoint map from API successfully', async () => {
+    const scope = nock(UAT_ORIGIN)
+      .get(CHINA_ENDPOINT_MAP_PATH)
+      .reply(200, MOCK_CHINA_ENDPOINT_MAP_RESPONSE, {
+        ETag: '"china-map-etag-1"',
+      });
+
+    const service = createService();
+    const result = await service.fetchChinaEndpointMap();
+
+    expect(result).toMatchObject({
+      modified: true,
+      etag: '"china-map-etag-1"',
+      data: MOCK_CHINA_ENDPOINT_MAP_RESPONSE,
+    });
+    expect(scope.isDone()).toBe(true);
+  });
+
+  it('handles 304 Not Modified response and returns cached data when available', async () => {
+    const etag = '"china-map-etag-1"';
+    nock(UAT_ORIGIN)
+      .get(CHINA_ENDPOINT_MAP_PATH)
+      .reply(200, MOCK_CHINA_ENDPOINT_MAP_RESPONSE, { ETag: etag });
+
+    const service = createService();
+    await service.fetchChinaEndpointMap();
+
+    nock(UAT_ORIGIN)
+      .get(CHINA_ENDPOINT_MAP_PATH)
+      .matchHeader('If-None-Match', etag)
+      .reply(304);
+
+    const result = await service.fetchChinaEndpointMap({ etag });
+
+    expect(result.modified).toBe(false);
+    expect(result.data).toStrictEqual(MOCK_CHINA_ENDPOINT_MAP_RESPONSE);
+  });
+
+  it('handles 304 Not Modified response with null data when cache is empty', async () => {
+    const etag = '"china-map-etag-cold"';
+    nock(UAT_ORIGIN)
+      .get(CHINA_ENDPOINT_MAP_PATH)
+      .matchHeader('If-None-Match', etag)
+      .reply(304, '', { ETag: etag });
+
+    const service = createService();
+    const result = await service.fetchChinaEndpointMap({ etag });
+
+    expect(result).toStrictEqual({
+      modified: false,
+      etag,
+      data: null,
+    });
+  });
+
+  it('throws error on invalid response structure', async () => {
+    nock(UAT_ORIGIN)
+      .get(CHINA_ENDPOINT_MAP_PATH)
+      .reply(200, { invalid: 'data' });
+
+    const service = createService();
+
+    await expect(service.fetchChinaEndpointMap()).rejects.toThrow(Error);
+  });
+
+  it('throws error on HTTP error status', async () => {
+    nock(UAT_ORIGIN)
+      .get(CHINA_ENDPOINT_MAP_PATH)
+      .reply(500, 'Internal Server Error');
+
+    const service = createService({
+      policyOptions: { maxRetries: 0 },
+    });
+
+    await expect(service.fetchChinaEndpointMap()).rejects.toMatchObject(
+      expect.objectContaining({
+        message:
+          'Failed to fetch China endpoint map: 500 Internal Server Error',
       }),
     );
   });

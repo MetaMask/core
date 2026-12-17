@@ -2156,11 +2156,6 @@
       "count": 1
     }
   },
-  "packages/config-registry-controller/src/config-registry-api-service/config-registry-api-service.ts": {
-    "typescript/return-await": {
-      "count": 2
-    }
-  },
   "packages/config-registry-controller/src/selectors.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1

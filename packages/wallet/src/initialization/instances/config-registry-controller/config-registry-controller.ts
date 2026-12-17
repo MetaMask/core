@@ -32,6 +32,7 @@ export const configRegistryController: InitializationConfiguration<
         'RemoteFeatureFlagController:getState',
         'ConfigRegistryApiService:fetchConfig',
         'ConfigRegistryApiService:fetchEventsConfig',
+        'ConfigRegistryApiService:fetchChinaEndpointMap',
       ],
       events: [
         'KeyringController:unlock',

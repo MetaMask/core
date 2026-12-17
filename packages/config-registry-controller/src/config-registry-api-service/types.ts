@@ -115,6 +115,43 @@ export type RegistryEventsConfigApiResponse = Infer<
 
 export type RegistryEventsConfig = RegistryEventsConfigApiResponse['data'];
 
+const EndpointMapHostRuleSchema = type({
+  host: string(),
+  pathPrefix: optional(string()),
+  enabled: optional(boolean()),
+});
+
+const EndpointMapSuffixRuleSchema = type({
+  matchSuffix: string(),
+  targetSuffix: string(),
+  pathPrefix: optional(string()),
+  enabled: optional(boolean()),
+});
+
+/**
+ * Schema for the regional China endpoint-map API response.
+ * Maps canonical MetaMask hosts to China-reachable target hosts.
+ */
+export const RegistryChinaEndpointMapApiResponseSchema = type({
+  data: type({
+    schemaVersion: string(),
+    version: optional(string()),
+    timestamp: optional(number()),
+    region: string(),
+    enabled: boolean(),
+    probeUrl: optional(string()),
+    hosts: record(string(), EndpointMapHostRuleSchema),
+    suffixRules: optional(array(EndpointMapSuffixRuleSchema)),
+  }),
+});
+
+export type RegistryChinaEndpointMapApiResponse = Infer<
+  typeof RegistryChinaEndpointMapApiResponseSchema
+>;
+
+export type RegistryChinaEndpointMap =
+  RegistryChinaEndpointMapApiResponse['data'];
+
 export const FetchConfigResultStruct = union([
   type({
     modified: literal(false),
@@ -138,6 +175,19 @@ export const FetchEventsConfigResultStruct = union([
     modified: literal(true),
     etag: nullable(string()),
     data: RegistryEventsConfigApiResponseSchema,
+  }),
+]);
+
+export const FetchChinaEndpointMapResultStruct = union([
+  type({
+    modified: literal(false),
+    etag: nullable(string()),
+    data: nullable(RegistryChinaEndpointMapApiResponseSchema),
+  }),
+  type({
+    modified: literal(true),
+    etag: nullable(string()),
+    data: RegistryChinaEndpointMapApiResponseSchema,
   }),
 ]);
 
@@ -165,3 +215,6 @@ export type FetchConfigResult = FetchResult<RegistryConfigApiResponse>;
 
 export type FetchEventsConfigResult =
   FetchResult<RegistryEventsConfigApiResponse>;
+
+export type FetchChinaEndpointMapResult =
+  FetchResult<RegistryChinaEndpointMapApiResponse>;
