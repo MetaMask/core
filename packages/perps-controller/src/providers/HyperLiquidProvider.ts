@@ -1779,11 +1779,22 @@ export class HyperLiquidProvider implements PerpsProvider {
       // Set reconnection callback to restore subscriptions after successful reconnection
       // This is called in handleConnectionDrop() after the WebSocket reconnects successfully
       this.#clientService.setOnReconnectCallback(async () => {
+        const lifecycleGeneration = this.#lifecycleGeneration;
         try {
           this.#deps.debugLogger.log(
             '[HyperLiquidProvider] WebSocket reconnected, restoring subscriptions',
           );
           await this.#subscriptionService.restoreSubscriptions();
+          // A disconnect that began during the restore owns the channels now:
+          // resetting them would reopen the client's streams after teardown.
+          if (
+            !this.#isCacheWriteLifecycleCurrent(
+              lifecycleGeneration,
+              'restoreSubscriptions',
+            )
+          ) {
+            return;
+          }
           this.#deps.streamManager.clearAllChannels();
         } catch (restoreError) {
           this.#deps.debugLogger.log(

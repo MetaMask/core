@@ -44,6 +44,9 @@ const maxReconnectionAttempts = 10;
 // The frame the SDK's keepalive sends; the venue answers it with a `pong`.
 const KEEPALIVE_PING_FRAME = '{"method":"ping"}';
 
+// `WebSocket.OPEN`: the socket's readyState once it can send and receive.
+const WEBSOCKET_OPEN_STATE = 1;
+
 /**
  * Valid time intervals for historical candle data
  * Uses CandlePeriod enum for type safety
@@ -329,6 +332,22 @@ export class HyperLiquidClientService {
     const owningTransport = this.#wsTransport;
     // Set when a connected socket closes and the SDK reconnects it.
     let droppedWhileConnected = false;
+    let terminationReported = false;
+    // The SDK stopped reconnecting this transport for good.
+    const reportTermination = (error: Error, reason: unknown): void => {
+      if (terminationReported) {
+        return;
+      }
+      terminationReported = true;
+      droppedWhileConnected = false;
+      this.#deps.debugLogger.log('HyperLiquid: WebSocket terminated', {
+        reason,
+        timestamp: new Date().toISOString(),
+      });
+
+      this.#updateConnectionState(WebSocketConnectionState.Disconnected);
+      this.#onTerminateCallback?.(error);
+    };
     this.#wsTransport.socket.addEventListener('close', () => {
       if (this.#wsTransport !== owningTransport) {
         this.#deps.debugLogger.log(
@@ -347,13 +366,24 @@ export class HyperLiquidClientService {
       );
       this.#notifyConnectionEpochListeners();
 
+      // When the SDK runs out of retries it aborts `terminationSignal` and
+      // then dispatches this final close; it dispatches no `terminate` event.
+      // A manual reconnect handles the failure of its own transport.
+      const { terminationSignal } = owningTransport.socket;
+      if (terminationSignal.aborted) {
+        if (!this.#isReconnecting) {
+          const reason: unknown = terminationSignal.reason;
+          reportTermination(
+            ensureError(reason, 'HyperLiquidClientService.socketTerminated'),
+            (reason as { code?: unknown } | undefined)?.code,
+          );
+        }
+        return;
+      }
+
       // The SDK reopens a dropped socket by itself (a lost network, or a
-      // keepalive ping left unanswered). Report the gap as reconnecting; a
-      // terminated socket is not reopened and `terminate` reports it.
-      if (
-        this.#connectionState === WebSocketConnectionState.Connected &&
-        !owningTransport.socket.terminationSignal.aborted
-      ) {
+      // keepalive ping left unanswered). Report the gap as reconnecting.
+      if (this.#connectionState === WebSocketConnectionState.Connected) {
         droppedWhileConnected = true;
         this.#updateConnectionState(WebSocketConnectionState.Connecting);
       }
@@ -380,22 +410,14 @@ export class HyperLiquidClientService {
     // Listen for WebSocket termination (fired when SDK exhausts all reconnection attempts)
     this.#wsTransport.socket.addEventListener('terminate', (event: Event) => {
       const customEvent = event as CustomEvent;
-      this.#deps.debugLogger.log('HyperLiquid: WebSocket terminated', {
-        reason: customEvent.detail?.code,
-        timestamp: new Date().toISOString(),
-      });
-
-      this.#updateConnectionState(WebSocketConnectionState.Disconnected);
-
-      if (this.#onTerminateCallback) {
-        const error =
-          customEvent.detail instanceof Error
-            ? customEvent.detail
-            : new Error(
-                `WebSocket terminated: ${customEvent.detail?.code ?? 'unknown'}`,
-              );
-        this.#onTerminateCallback(error);
-      }
+      reportTermination(
+        customEvent.detail instanceof Error
+          ? customEvent.detail
+          : new Error(
+              `WebSocket terminated: ${customEvent.detail?.code ?? 'unknown'}`,
+            ),
+        customEvent.detail?.code,
+      );
     });
 
     return this.#wsTransport;
@@ -1828,6 +1850,12 @@ export class HyperLiquidClientService {
       if (isSuperseded()) {
         abandon();
         return;
+      }
+      // The new socket can drop while subscriptions are restored, and a
+      // restore that failed on that close still returns. Retry rather than
+      // report a connection that is down.
+      if (newWsTransport.socket.readyState !== WEBSOCKET_OPEN_STATE) {
+        throw new Error('WebSocket closed while restoring subscriptions');
       }
 
       // Cancel any pending retry timeout from previous failed attempts

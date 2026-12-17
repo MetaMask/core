@@ -62,7 +62,8 @@ const mockSocket = {
   send: vi.fn(),
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),
-  terminationSignal: { aborted: false },
+  readyState: 1,
+  terminationSignal: { aborted: false, reason: undefined as unknown },
 };
 const mockWsTransport = {
   url: 'ws://mock',
@@ -2207,6 +2208,7 @@ describe('HyperLiquidClientService', () => {
 
       afterEach(() => {
         mockSocket.terminationSignal.aborted = false;
+        mockSocket.terminationSignal.reason = undefined;
       });
 
       it('reports connecting when the socket drops and connected when the SDK reopens it', async () => {
@@ -2247,18 +2249,53 @@ describe('HyperLiquidClientService', () => {
         );
       });
 
-      it('keeps disconnected when a terminated socket reports its close', async () => {
+      it('reports disconnected when the SDK stops retrying after a drop', async () => {
         await service.initialize(mockWallet);
+        const terminateCallback = vi.fn();
+        service.setOnTerminateCallback(terminateCallback);
+        const listener = vi.fn();
+        service.subscribeToConnectionState(listener);
+        listener.mockClear();
 
+        // The socket drops; the SDK retries and the retries close too.
+        socketHandler('close')({} as Event);
+        socketHandler('close')({} as Event);
+        // Out of retries, rews aborts terminationSignal and then dispatches
+        // its final close. It dispatches no `terminate` event.
+        const reason = Object.assign(new Error('RECONNECTION_LIMIT'), {
+          code: 'RECONNECTION_LIMIT',
+        });
         mockSocket.terminationSignal.aborted = true;
-        socketHandler('terminate')({
-          detail: { code: 'RECONNECTION_LIMIT' },
-        } as unknown as Event);
+        mockSocket.terminationSignal.reason = reason;
         socketHandler('close')({} as Event);
         socketHandler('open')({} as Event);
 
+        expect(listener.mock.calls.map((call) => call[0])).toStrictEqual([
+          WebSocketConnectionState.Connecting,
+          WebSocketConnectionState.Disconnected,
+        ]);
         expect(service.getConnectionState()).toBe(
           WebSocketConnectionState.Disconnected,
+        );
+        expect(terminateCallback).toHaveBeenCalledExactlyOnceWith(reason);
+      });
+
+      it('leaves the final close of a manual reconnect to the reconnect', async () => {
+        await service.initialize(mockWallet);
+        const ready = createDeferred<void>();
+        mockWsTransportReady.mockReturnValueOnce(ready.promise);
+        const reconnecting = service.reconnect();
+
+        mockSocket.terminationSignal.aborted = true;
+        socketHandler('close')({} as Event);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
+        );
+
+        ready.reject(new Error('terminated'));
+        await reconnecting;
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
         );
       });
     });
@@ -2712,6 +2749,40 @@ describe('HyperLiquidClientService', () => {
         );
         expect(service.getSubscriptionClient()).toBe(currentClient);
         expect(current.transport.close).not.toHaveBeenCalled();
+      });
+
+      it('does not report connected when the new socket closes while subscriptions are restored', async () => {
+        await service.initialize(mockWallet);
+        const staged = stageTransport();
+        const restore = createDeferred<void>();
+        service.setOnReconnectCallback(() => restore.promise);
+        const transportsBefore = WebSocketTransport.mock.calls.length;
+
+        const reconnecting = service.reconnect();
+        staged.ready.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        // The replacement drops while a subscription awaits its confirmation;
+        // the restore handles that failure and returns.
+        staged.transport.socket.readyState = 3;
+        restore.resolve();
+        await reconnecting;
+
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
+        );
+        expect(service.getSubscriptionClient()).toBeUndefined();
+        expect(staged.transport.close).toHaveBeenCalled();
+
+        // The retry opens a fresh socket and restores again.
+        await vi.advanceTimersByTimeAsync(
+          PERPS_CONSTANTS.ReconnectionRetryDelayMs,
+        );
+        expect(WebSocketTransport.mock.calls).toHaveLength(
+          transportsBefore + 2,
+        );
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connected,
+        );
       });
 
       it('changes no state when its subscription restore finishes after a newer disconnect', async () => {
