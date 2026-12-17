@@ -217,8 +217,8 @@ export function calculateMarginRequired(params: MarginRequiredParams): string {
  * - a limit order resting above the market price needs margin at its limit
  *   price;
  * - a market buy (`isBuy: true`) is submitted at the market price plus its
- *   slippage cap (`calculateOrderPriceAndSize`), so its margin is budgeted at
- *   that price;
+ *   slippage cap, formatted onto the venue's price grid
+ *   (`calculateOrderPriceAndSize`), so its margin is budgeted at that price;
  * - `feeRate`, when passed, is charged on the submitted notional;
  * - `marginTiers`, when passed, cap `leverage` for the tier the submitted
  *   notional falls in.
@@ -253,7 +253,14 @@ export function getMaxAllowedAmount(params: MaxAllowedAmountParams): number {
       executionPriceRatio = limitPrice / assetPrice;
     }
   } else if (isBuy === true) {
-    executionPriceRatio = 1 + maxSlippageBps / BASIS_POINTS_DIVISOR;
+    // The cap as `calculateOrderPriceAndSize` sends it, on the price grid.
+    const capPrice = Number(
+      formatHyperLiquidPrice({
+        price: assetPrice * (1 + maxSlippageBps / BASIS_POINTS_DIVISOR),
+        szDecimals: assetSzDecimals,
+      }),
+    );
+    executionPriceRatio = capPrice / assetPrice;
   }
 
   const fee = feeRate !== undefined && feeRate > 0 ? feeRate : 0;

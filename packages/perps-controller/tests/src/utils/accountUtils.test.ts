@@ -1629,10 +1629,35 @@ describe('getSpendableBalanceForMarket', () => {
     },
   );
 
-  it('keeps the summed balance when there is no per-DEX breakdown', () => {
+  it('returns an undefined balance for a Standard account read without a per-DEX breakdown', () => {
+    // The standalone getAccountState read: an aggregate with the mode only.
+    const standaloneAccount = {
+      accountMode: 'disabled',
+      spendableBalance: '100',
+    } satisfies Pick<AccountState, 'accountMode' | 'spendableBalance'>;
     expect(
       getSpendableBalanceForMarket({
-        accountState: { accountMode: 'disabled', spendableBalance: '100' },
+        accountState: standaloneAccount,
+        symbol: 'xyz:TSLA',
+        positions: [{ symbol: 'xyz:TSLA' }],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: standaloneAccount,
+        symbol: 'BTC',
+        positions: [],
+      }),
+    ).toStrictEqual({ spendableBalance: undefined });
+  });
+
+  it('keeps the summed balance for a Unified account read without a per-DEX breakdown', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: {
+          accountMode: 'unifiedAccount',
+          spendableBalance: '100',
+        },
         symbol: 'BTC',
         positions: [],
       }),

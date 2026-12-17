@@ -794,9 +794,10 @@ export function getCrossMarginRatioTone(
  * account stream.
  * @param params.symbol - Market symbol, e.g. `BTC` or `xyz:TSLA`.
  * @param params.positions - The account's open positions on the same venue.
- * @returns `spendableBalance` in USD, undefined when it is unknown: the
- * market's DEX balance is missing, or a Standard account holds a position in
- * the HIP-3 market.
+ * @returns `spendableBalance` in USD, undefined when it is unknown: a Standard
+ * account state has no per-DEX breakdown (such as the standalone
+ * `getAccountState` read), the market's DEX balance is missing, or a Standard
+ * account holds a position in the HIP-3 market.
  */
 export function getSpendableBalanceForMarket(params: {
   accountState: Pick<
@@ -811,11 +812,16 @@ export function getSpendableBalanceForMarket(params: {
 }): { spendableBalance: number | undefined } {
   const { accountState, symbol, positions } = params;
   const breakdown = accountState.subAccountBreakdown;
-  if (!isHyperLiquidStandardMode(accountState.accountMode) || !breakdown) {
+  if (!isHyperLiquidStandardMode(accountState.accountMode)) {
     return {
       spendableBalance:
         parseFiniteDecimal(accountState.spendableBalance) ?? undefined,
     };
+  }
+  // A Standard account read without a per-DEX breakdown (the standalone
+  // aggregate) cannot say what one DEX holds.
+  if (!breakdown) {
+    return { spendableBalance: undefined };
   }
 
   const dex = parseAssetName(symbol).dex ?? '';

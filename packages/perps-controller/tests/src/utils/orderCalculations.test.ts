@@ -4,6 +4,8 @@ import { PerpsControllerError } from '../../../src/errors.js';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import {
   calculateFinalPositionSize,
+  calculateOrderPriceAndSize,
+  calculatePositionSize,
   floorToSizeDecimals,
   formatPartialTpslSize,
   getMaxAllowedAmount,
@@ -411,6 +413,54 @@ describe('getMaxAllowedAmount with fees, slippage and margin tiers', () => {
         (maxAmount * limitOrder.limitPrice) / base.assetPrice,
       ).toBeLessThan(10000);
       expect(limitCost(maxAmount, 40)).toBeLessThanOrEqual(300);
+    });
+
+    it('picks the tier from the cap price on the venue price grid', () => {
+      // At 3.35 with five size decimals the 3% cap (3.4505) is sent as 3.5.
+      const assetPrice = 3.35;
+      const submittedNotional = (usdAmount: number): number => {
+        const size = Number(
+          calculatePositionSize({
+            amount: String(usdAmount),
+            price: assetPrice,
+            szDecimals: base.assetSzDecimals,
+          }),
+        );
+        const { formattedPrice } = calculateOrderPriceAndSize({
+          orderType: 'market',
+          isBuy: true,
+          finalPositionSize: size,
+          currentPrice: assetPrice,
+          maxSlippageBps: 300,
+          szDecimals: base.assetSzDecimals,
+        });
+        return size * Number(formattedPrice);
+      };
+      // Sized at the unformatted cap, the Max is sent above the 10000 boundary.
+      const unformattedCapMax = getMaxAllowedAmount({
+        ...base,
+        assetPrice,
+        spendableBalance: 300,
+        leverage: 40,
+        orderType: 'limit',
+        limitPrice: assetPrice * 1.03,
+        marginTiers,
+      });
+      expect(submittedNotional(unformattedCapMax)).toBeGreaterThan(10000);
+
+      const maxAmount = getMaxAllowedAmount({
+        ...base,
+        assetPrice,
+        spendableBalance: 300,
+        leverage: 40,
+        isBuy: true,
+        maxSlippageBps: 300,
+        marginTiers,
+      });
+
+      expect(maxAmount).toBe(9523);
+      expect(submittedNotional(maxAmount)).toBeLessThan(10000);
+      expect(submittedNotional(maxAmount) / 40).toBeLessThanOrEqual(300);
     });
 
     it('keeps the requested leverage when it is below every tier cap', () => {
