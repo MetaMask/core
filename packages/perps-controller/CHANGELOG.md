@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add the `MarginRemovalBlockedReason` type ([#TBD](https://github.com/MetaMask/core/pull/TBD))
-- Lighter implements `getMarginAdjustmentLimits`: `maxAdd` is the account's available collateral (truncated to micro-USDC), `maxRemove` keeps the position's initial margin and never exceeds its allocated margin, a cross position is `not_isolated` and a failed account read is `account_unknown` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Lighter implements `getMarginAdjustmentLimits`: `maxAdd` is the account's available collateral (truncated to micro-USDC), `maxRemove` is the allocated margin above the position's initial margin (a conservative estimate; Lighter does not document its removal boundary), a cross position is `not_isolated` and a failed account read is `account_unknown` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - `getMarginAdjustmentLimits` and `subscribeToMarginAdjustmentLimits` set `removeBlockedReason: 'reduce_position'` (with `maxRemove: '0'`) on a HyperLiquid market that does not allow removing isolated margin, so clients can tell the user to reduce the position instead ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 
 ### Changed

@@ -1348,14 +1348,33 @@ describe('LighterProvider', () => {
             symbol: 'BTC',
           });
 
-          // IMF 20% of 10000 notional is 2000 initial margin, so at most
-          // 500 of the 2500 allocated can be released.
+          // IMF 20% of 10000 notional is 2000 initial margin.
           expect(limits).toStrictEqual({
             status: 'available',
             maxAdd: '9000.123456',
-            maxRemove: expect.stringMatching(/^(?:[1-4]\d{2}|500)(?:\.\d+)?$/u),
+            maxRemove: '500',
           });
           expect(calls).toHaveLength(0);
+        });
+
+        it('keeps only the initial margin, without HyperLiquid reserve buffers', async () => {
+          // $1,000 at 5% IMF with $100 allocated: $50 initial margin. The
+          // HyperLiquid formula (10% notional reserve, 1% price buffer) gives 0.
+          const { provider, clientInstance } = buildProvider();
+          withPosition(clientInstance, {
+            marginMode: 1,
+            allocatedMargin: '100',
+            initialMarginFraction: '5',
+            positionValue: '1000',
+          });
+
+          expect(
+            await provider.getMarginAdjustmentLimits({ symbol: 'BTC' }),
+          ).toStrictEqual({
+            status: 'available',
+            maxAdd: '9000.123456',
+            maxRemove: '50',
+          });
         });
 
         it('reports a cross position as not_isolated', async () => {
@@ -1389,30 +1408,49 @@ describe('LighterProvider', () => {
           ).toStrictEqual({ status: 'unavailable', reason: 'account_unknown' });
         });
 
-        it('does not refuse an add of exactly the offered maxAdd', async () => {
-          const { provider, clientInstance } = buildProvider();
+        it('signs an add of exactly the offered maxAdd and refuses one micro-USDC more', async () => {
+          const { provider, clientInstance, calls } = buildProvider({
+            registeredKey: '9c'.repeat(40),
+          });
           withPosition(
             clientInstance,
             { marginMode: 1, allocatedMargin: '2500' },
             '7.5',
           );
+          clientInstance.getTx.mockImplementation(async (hash: string) => ({
+            code: 200,
+            hash,
+            accountIndex: 28,
+            apiKeyIndex: 7,
+            nonce: calls
+              .find((item) => item.function === '_signUpdateMargin')
+              ?.params.at(-1),
+            status: 2,
+          }));
+
+          expect(
+            await provider.updateMargin({ symbol: 'BTC', amount: '7.500001' }),
+          ).toStrictEqual({
+            success: false,
+            error: PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE,
+            errorCode: PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE,
+          });
+          expect(
+            calls.filter((item) => item.function === '_signUpdateMargin'),
+          ).toHaveLength(0);
+
           const limits = await provider.getMarginAdjustmentLimits({
             symbol: 'BTC',
           });
           expect(limits).toMatchObject({ maxAdd: '7.5' });
-
-          const result = await provider.updateMargin({
-            symbol: 'BTC',
-            amount: '7.5',
-          });
-
-          expect(result.errorCode).not.toBe(
-            PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE,
-          );
           expect(
-            (await provider.updateMargin({ symbol: 'BTC', amount: '7.500001' }))
-              .errorCode,
-          ).toBe(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE);
+            await provider.updateMargin({ symbol: 'BTC', amount: '7.5' }),
+          ).toStrictEqual({ success: true });
+          expect(
+            calls
+              .filter((item) => item.function === '_signUpdateMargin')
+              .map((item) => item.params.slice(2, 4)),
+          ).toStrictEqual([[7_500_000, 1]]);
         });
       });
 

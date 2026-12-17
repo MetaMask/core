@@ -416,7 +416,6 @@ import type {
 } from '../utils/lighterScaleOrders.js';
 import { prepareLighterTwapOrder } from '../utils/lighterTwap.js';
 import { identifyLighterTwapParent } from '../utils/lighterTwapReconciliation.js';
-import { calculateMaxRemovableMargin } from '../utils/marginAdjustment.js';
 import { calculateOrderBookSpread } from '../utils/orderBookGrouping.js';
 import {
   isLimitExecutionOrderType,
@@ -20006,9 +20005,9 @@ export class LighterProvider implements PerpsProvider {
   /**
    * Report how much margin an isolated Lighter position can take in and
    * release, from the same account read `updateMargin` validates against.
-   * `maxAdd` is the account's available collateral; `maxRemove` keeps the
-   * position's initial margin (`calculateMaxRemovableMargin` at the row's
-   * initial margin fraction) and never exceeds its allocated margin. A cross
+   * `maxAdd` is the account's available collateral; `maxRemove` is the
+   * allocated margin above the position's initial margin (notional x IMF), a
+   * conservative estimate: Lighter's own removal boundary is not documented. A cross
    * position is `not_isolated`; an unreadable account or row is
    * `account_unknown`.
    *
@@ -20052,12 +20051,17 @@ export class LighterProvider implements PerpsProvider {
       ) {
         return { status: 'unavailable', reason: 'account_unknown' };
       }
-      const maxRemove = calculateMaxRemovableMargin({
-        currentMargin: allocated,
-        // The initial margin fraction is a percentage ("20" is 5x).
-        positionLeverage: 100 / marginFraction,
-        notionalValue: Math.abs(positionValue),
-      });
+      // Lighter's write checks only the allocated collateral; the venue's
+      // removal boundary is not documented. Keep the position's initial
+      // margin (notional x IMF, a percentage) as a conservative estimate.
+      const initialMargin = new BigNumber(positionValue)
+        .abs()
+        .times(marginFraction)
+        .div(100);
+      const maxRemove = BigNumber.max(
+        new BigNumber(row.allocatedMargin ?? '0').minus(initialMargin),
+        0,
+      );
       return {
         status: 'available',
         maxAdd:
@@ -20066,7 +20070,7 @@ export class LighterProvider implements PerpsProvider {
                 .decimalPlaces(LIGHTER_USDC_DECIMALS, BigNumber.ROUND_DOWN)
                 .toFixed()
             : '0',
-        maxRemove: new BigNumber(Math.min(maxRemove, allocated))
+        maxRemove: maxRemove
           .decimalPlaces(LIGHTER_USDC_DECIMALS, BigNumber.ROUND_DOWN)
           .toFixed(),
       };
