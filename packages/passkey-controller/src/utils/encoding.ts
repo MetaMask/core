@@ -1,4 +1,4 @@
-import { bytesToBase64, base64ToBytes } from '@metamask/utils';
+import { bytesToBase64, base64ToBytes } from '@metamask/byte-utils';
 
 /**
  * Encode a byte array as a base64url string (RFC 4648 §5).
