@@ -84,7 +84,6 @@ export function createCaipEngine({
 
   engine.push(createUnsupportedMethodMiddleware(CAIP_API_UNSUPPORTED_METHODS));
 
-  // This is not used in extension, but it probably should be?
   engine.push(createPermissionMiddleware({ messenger, origin }));
 
   injectEngine(engine, postPermissions);

@@ -72,7 +72,6 @@ export function createEip1193Engine({
     ),
   );
 
-  // In extension this is gated with a SubjectType check, verify if still used.
   engine.push(createPermissionMiddleware({ messenger, origin }));
 
   injectEngine(engine, postPermissions);
