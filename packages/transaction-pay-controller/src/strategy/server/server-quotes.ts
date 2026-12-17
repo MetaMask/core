@@ -436,7 +436,6 @@ async function buildServerQuoteRequest(
 
   const isHypercoreSource =
     body.sourceAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET;
-  const isSnapSource = isSnapQuoteRequest(normalizedRequest);
 
   if (isPolymarketDepositWallet) {
     await applyDepositWalletOverrides(
@@ -466,15 +465,13 @@ async function buildServerQuoteRequest(
     atomic === false ||
     (isPostQuote ?? false) ||
     // Max requests only embed calls when quoted atomically, as the calls must
-    // be re-encoded for the amount the max quote delivers. Non-EVM max quotes
-    // are never atomic, as the fee and reserve are withheld afterwards.
+    // be re-encoded for the amount the max quote delivers.
     (isMaxAmount === true &&
-      (isSnapSource ||
-        !isAtomicMaxSupported({
-          messenger,
-          request: normalizedRequest,
-          transaction,
-        }))) ||
+      !isAtomicMaxSupported({
+        messenger,
+        request: normalizedRequest,
+        transaction,
+      })) ||
     // The deposit wallet funds the quote with a plain token transfer, so there
     // are no calls to embed.
     (isPolymarketDepositWallet ?? false);

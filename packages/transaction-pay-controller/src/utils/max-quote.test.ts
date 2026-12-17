@@ -31,7 +31,12 @@ vi.mock(import('./account.js'));
 vi.mock(import('./feature-flags.js'));
 vi.mock(import('./max-gas-station.js'));
 vi.mock(import('./token.js'), async (importOriginal) =>
-  mockModuleExcept(await importOriginal(), ['getEvmQuoteSource']),
+  mockModuleExcept(await importOriginal(), [
+    'getEvmAsset',
+    'getEvmQuoteSource',
+    'isNonEvmAsset',
+    'isPerpsBalanceAsset',
+  ]),
 );
 vi.mock(import('./transaction.js'));
 
@@ -651,6 +656,19 @@ describe('max-quote', () => {
         isAtomicMaxSupported({
           messenger,
           request: { ...REQUEST_MOCK, isPostQuote: true },
+          transaction: TRANSACTION_MOCK,
+        }),
+      ).toBe(false);
+    });
+
+    it('returns false if the source is not an EVM asset', () => {
+      expect(
+        isAtomicMaxSupported({
+          messenger,
+          request: {
+            ...REQUEST_MOCK,
+            sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+          },
           transaction: TRANSACTION_MOCK,
         }),
       ).toBe(false);
