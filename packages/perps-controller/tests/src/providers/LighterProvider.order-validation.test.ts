@@ -1310,8 +1310,12 @@ describe('LighterProvider', () => {
           ],
         });
         expect(
-          (await provider.updateMargin({ symbol: 'BTC', amount: '5' })).success,
-        ).toBe(false);
+          await provider.updateMargin({ symbol: 'BTC', amount: '5' }),
+        ).toStrictEqual({
+          success: false,
+          error: PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE,
+          errorCode: PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE,
+        });
         expect(calls).toHaveLength(0);
       });
 
@@ -1319,9 +1323,10 @@ describe('LighterProvider', () => {
         const { provider, calls } = buildProvider();
         expect(
           await provider.updateMargin({ symbol: 'BTC', amount: '5' }),
-        ).toMatchObject({
+        ).toStrictEqual({
           success: false,
-          error: 'Lighter margin adjustment requires an open isolated position',
+          error: PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED,
+          errorCode: PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED,
         });
         expect(calls).toHaveLength(0);
       });

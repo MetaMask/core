@@ -832,17 +832,36 @@ describe('HyperLiquidProvider', () => {
         },
       );
 
-      it('reports no_isolated_position for a Cross position or a flat market', async () => {
+      it('reports not_isolated for a Cross position', async () => {
         useVenue();
 
-        for (const symbol of ['BTC', 'SOL']) {
-          expect(
-            await provider.getMarginAdjustmentLimits({ symbol }),
-          ).toStrictEqual({
-            status: 'unavailable',
-            reason: 'no_isolated_position',
-          });
-        }
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'BTC' }),
+        ).toStrictEqual({ status: 'unavailable', reason: 'not_isolated' });
+      });
+
+      it('reports no_isolated_position for a flat market', async () => {
+        useVenue();
+
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'SOL' }),
+        ).toStrictEqual({
+          status: 'unavailable',
+          reason: 'no_isolated_position',
+        });
+      });
+
+      it('truncates maxAdd to micro-USDC so it never exceeds the free margin', async () => {
+        useVenue({
+          userAbstraction: vi.fn().mockResolvedValue('default'),
+          clearinghouseState: vi
+            .fn()
+            .mockResolvedValue({ ...mainState, withdrawable: '7.2234569' }),
+        });
+
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
+        ).toMatchObject({ status: 'available', maxAdd: '7.223456' });
       });
 
       it('allows no removal on a strict isolated market', async () => {
@@ -863,7 +882,12 @@ describe('HyperLiquidProvider', () => {
 
         expect(
           await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
-        ).toMatchObject({ status: 'available', maxRemove: '0' });
+        ).toStrictEqual({
+          status: 'available',
+          maxAdd: '271.427458',
+          maxRemove: '0',
+          removeBlockedReason: 'reduce_position',
+        });
       });
 
       it.each([

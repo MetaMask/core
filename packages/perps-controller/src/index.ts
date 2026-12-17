@@ -420,6 +420,7 @@ export type {
   GetMarginAdjustmentLimitsParams,
   MarginAdjustmentLimits,
   MarginAdjustmentLimitsUnavailableReason,
+  MarginRemovalBlockedReason,
   SubscribeMarginAdjustmentLimitsParams,
   SubscribeMarketMetaParams,
   SubscribeConnectionLatencyParams,

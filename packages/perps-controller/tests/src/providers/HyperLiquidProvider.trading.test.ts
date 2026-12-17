@@ -17,6 +17,7 @@ import {
 } from '../../../src/constants/hyperLiquidConfig.js';
 import { PERPS_TRANSACTIONS_HISTORY_CONSTANTS } from '../../../src/constants/transactionsHistoryConfig.js';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
+import type { PerpsErrorCode } from '../../../src/perpsErrorCodes.js';
 import { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
 import { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
@@ -5235,7 +5236,7 @@ describe('HyperLiquidProvider', () => {
 
       const result = await provider.updateMargin({
         symbol: 'BTC',
-        amount: '1',
+        amount: '-1',
       });
 
       expect(result).toStrictEqual({
@@ -5283,7 +5284,33 @@ describe('HyperLiquidProvider', () => {
     });
 
     it('uses REST when the target DEX has not republished', async () => {
-      const infoClient = mockClientService.getInfoClient();
+      // The REST position is isolated, the only kind margin can move on.
+      const infoClient = createMockInfoClient({
+        clearinghouseState: vi.fn().mockResolvedValue({
+          marginSummary: { totalMarginUsed: '500', accountValue: '10500' },
+          crossMarginSummary: { accountValue: '10000', totalMarginUsed: '0' },
+          withdrawable: '9500',
+          assetPositions: [
+            {
+              position: {
+                coin: 'BTC',
+                szi: '0.1',
+                entryPx: '50000',
+                positionValue: '5000',
+                unrealizedPnl: '100',
+                marginUsed: '500',
+                leverage: { type: 'isolated', value: 10, rawUsd: '500' },
+                liquidationPx: '45000',
+                maxLeverage: 50,
+                returnOnEquity: '20',
+                cumFunding: { allTime: '10', sinceOpen: '5', sinceChange: '2' },
+              },
+              type: 'oneWay',
+            },
+          ],
+        }),
+      });
+      mockClientService.getInfoClient = vi.fn().mockReturnValue(infoClient);
       primeFrozenAggregate([createCachedPosition({ size: '-0.05' })], null);
 
       const result = await provider.updateMargin({
@@ -5326,6 +5353,150 @@ describe('HyperLiquidProvider', () => {
         },
       });
       expect(updateIsolatedMargin).not.toHaveBeenCalled();
+    });
+
+    describe('refuses an edit the venue would reject, before dispatch', () => {
+      const refused = (code: PerpsErrorCode): Record<string, unknown> => ({
+        success: false,
+        error: code,
+        errorCode: code,
+        errorDetails: { code, provider: 'hyperliquid' },
+      });
+
+      // Standard account: maxAdd is the DEX withdrawable (5.123456).
+      const useStandardVenue = (btcMarket: Record<string, unknown> = {}) => {
+        mockClientService.getInfoClient = vi.fn().mockReturnValue(
+          createMockInfoClient({
+            userAbstraction: vi.fn().mockResolvedValue('default'),
+            clearinghouseState: vi.fn().mockResolvedValue({
+              marginSummary: { accountValue: '505', totalMarginUsed: '500' },
+              crossMarginSummary: { accountValue: '5', totalMarginUsed: '0' },
+              withdrawable: '5.1234569',
+              assetPositions: [
+                {
+                  position: {
+                    coin: 'BTC',
+                    szi: '0.1',
+                    entryPx: '50000',
+                    positionValue: '5000',
+                    unrealizedPnl: '0',
+                    returnOnEquity: '0',
+                    liquidationPx: '45000',
+                    marginUsed: '500',
+                    leverage: { type: 'isolated', value: 10, rawUsd: '500' },
+                    maxLeverage: 50,
+                    cumFunding: {
+                      allTime: '0',
+                      sinceOpen: '0',
+                      sinceChange: '0',
+                    },
+                  },
+                  type: 'oneWay',
+                },
+              ],
+            }),
+            meta: vi.fn().mockResolvedValue({
+              universe: [
+                { name: 'BTC', szDecimals: 5, maxLeverage: 50, ...btcMarket },
+              ],
+              marginTables: [],
+            }),
+            metaAndAssetCtxs: vi.fn().mockResolvedValue([
+              {
+                universe: [
+                  { name: 'BTC', szDecimals: 5, maxLeverage: 50, ...btcMarket },
+                ],
+                marginTables: [],
+              },
+              [],
+            ]),
+          }),
+        );
+      };
+
+      it('refuses a Cross position with MARGIN_NOT_ISOLATED', async () => {
+        primeFrozenAggregate(
+          [],
+          [createCachedPosition({ leverage: { type: 'cross', value: 10 } })],
+        );
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '1',
+        });
+
+        expect(result).toStrictEqual(
+          refused(PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED),
+        );
+        expect(updateIsolatedMargin).not.toHaveBeenCalled();
+      });
+
+      it('refuses an add above the offered maximum with MARGIN_ADD_EXCEEDS_AVAILABLE', async () => {
+        useStandardVenue();
+        primeFrozenAggregate([], [createCachedPosition()]);
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '5.123457',
+        });
+
+        expect(result).toStrictEqual(
+          refused(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE),
+        );
+        expect(updateIsolatedMargin).not.toHaveBeenCalled();
+      });
+
+      it('dispatches an add of exactly the offered maximum', async () => {
+        useStandardVenue();
+        primeFrozenAggregate([], [createCachedPosition()]);
+        const limits = await provider.getMarginAdjustmentLimits({
+          symbol: 'BTC',
+        });
+        expect(limits).toMatchObject({ maxAdd: '5.123456' });
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: limits.status === 'available' ? limits.maxAdd : '',
+        });
+
+        expect(result).toStrictEqual({ success: true });
+        expect(updateIsolatedMargin).toHaveBeenCalledWith({
+          asset: 0,
+          isBuy: true,
+          ntli: 5_123_456,
+        });
+      });
+
+      it('refuses a removal on a strict isolated market with MARGIN_REMOVE_REQUIRES_REDUCE', async () => {
+        useStandardVenue({ marginMode: 'strictIsolated' });
+        primeFrozenAggregate([], [createCachedPosition()]);
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '-1',
+        });
+
+        expect(result).toStrictEqual(
+          refused(PERPS_ERROR_CODES.MARGIN_REMOVE_REQUIRES_REDUCE),
+        );
+        expect(updateIsolatedMargin).not.toHaveBeenCalled();
+      });
+
+      it('leaves an add to the venue when the limits cannot be read', async () => {
+        mockClientService.getInfoClient = vi.fn().mockReturnValue(
+          createMockInfoClient({
+            userAbstraction: vi.fn().mockResolvedValue('dexAbstraction'),
+          }),
+        );
+        primeFrozenAggregate([], [createCachedPosition()]);
+
+        const result = await provider.updateMargin({
+          symbol: 'BTC',
+          amount: '1',
+        });
+
+        expect(result).toStrictEqual({ success: true });
+        expect(updateIsolatedMargin).toHaveBeenCalled();
+      });
     });
 
     it('uses the current HIP-3 slice without a REST lookup', async () => {

@@ -549,6 +549,21 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.marginAdjustmentFailed',
     defaultMessage: 'Unable to adjust margin. Try again.',
   },
+  [PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED]: {
+    key: 'perps.errors.marginNotIsolated',
+    defaultMessage:
+      'Margin can only be adjusted on isolated positions. This position uses cross margin.',
+  },
+  [PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE]: {
+    key: 'perps.errors.marginAddExceedsAvailable',
+    defaultMessage:
+      'This amount is more than your available balance. Enter a smaller amount.',
+  },
+  [PERPS_ERROR_CODES.MARGIN_REMOVE_REQUIRES_REDUCE]: {
+    key: 'perps.errors.marginRemoveRequiresReduce',
+    defaultMessage:
+      "Margin can't be removed from this market. Reduce the position instead.",
+  },
   [PERPS_ERROR_CODES.TPSL_UPDATE_FAILED]: {
     key: 'perps.errors.tpslUpdateFailed',
     defaultMessage: 'Unable to update take profit/stop loss. Try again.',

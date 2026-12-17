@@ -1446,8 +1446,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     position: Position | undefined,
     market: MarketInfo | undefined,
   ): MarginAdjustmentLimits {
-    if (position?.leverage.type !== 'isolated') {
+    if (!position) {
       return { status: 'unavailable', reason: 'no_isolated_position' };
+    }
+    if (position.leverage.type !== 'isolated') {
+      return { status: 'unavailable', reason: 'not_isolated' };
     }
 
     const addable = Number.parseFloat(maxAdd);
@@ -1476,13 +1479,66 @@ export class HyperLiquidProvider implements PerpsProvider {
           notionalValue,
         })
       : 0;
-    // Margin moves in micro-USDC; truncate so the amount never exceeds it.
+    // Margin moves in micro-USDC; truncate so neither amount exceeds what
+    // the venue holds.
     const usdcUnits = 10 ** USDC_DECIMALS;
     return {
       status: 'available',
-      maxAdd: addable > 0 ? maxAdd : '0',
+      maxAdd:
+        addable > 0
+          ? new BigNumber(maxAdd)
+              .decimalPlaces(USDC_DECIMALS, BigNumber.ROUND_DOWN)
+              .toFixed()
+          : '0',
       maxRemove: (Math.floor(maxRemove * usdcUnits) / usdcUnits).toString(),
+      ...(removalAllowed ? {} : { removeBlockedReason: 'reduce_position' }),
     };
+  }
+
+  /**
+   * Refuse a margin edit the venue would reject, with the rules
+   * `getMarginAdjustmentLimits` reports: an add above `maxAdd`, or a removal
+   * on a market that forbids it. An amount the preflight offers is never
+   * refused here. Limits that cannot be read leave the decision to the venue.
+   *
+   * @param symbol - Market of the isolated position.
+   * @param amount - Signed amount (positive adds, negative removes).
+   * @throws With a `PERPS_ERROR_CODES` message for a refused edit.
+   */
+  async #assertMarginEditAllowed(
+    symbol: string,
+    amount: string,
+  ): Promise<void> {
+    // The venue moves micro-USDC, so compare at that precision.
+    const requested = new BigNumber(amount).decimalPlaces(
+      USDC_DECIMALS,
+      BigNumber.ROUND_DOWN,
+    );
+    if (requested.lt(0)) {
+      const market = (
+        await this.#fetchMarketsForDex({ dex: parseAssetName(symbol).dex })
+      ).find((item) => item.name === symbol);
+      if (isMarginRemovalAllowed(market) === false) {
+        throw new Error(PERPS_ERROR_CODES.MARGIN_REMOVE_REQUIRES_REDUCE);
+      }
+      return;
+    }
+    if (!requested.gt(0)) {
+      return;
+    }
+    const limits = await this.#readMarginAdjustmentLimits(symbol);
+    if (limits.status === 'unavailable') {
+      if (limits.reason === 'not_isolated') {
+        throw new Error(PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED);
+      }
+      if (limits.reason === 'no_isolated_position') {
+        throw new Error(PERPS_ERROR_CODES.POSITION_NOT_FOUND);
+      }
+      return;
+    }
+    if (requested.gt(limits.maxAdd)) {
+      throw new Error(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE);
+    }
   }
 
   /**
@@ -14102,6 +14158,12 @@ export class HyperLiquidProvider implements PerpsProvider {
         throw new Error(PERPS_ERROR_CODES.POSITION_NOT_FOUND);
       }
 
+      // The venue answers "Position does not use isolated margin." for a
+      // cross position; refuse it with the reason the preflight reports.
+      if (position.leverage.type !== 'isolated') {
+        throw new Error(PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED);
+      }
+
       // Determine position direction
       const isBuy = parseFloat(position.size) > 0; // true for long, false for short
 
@@ -14123,19 +14185,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         ntli,
       });
 
-      // Guard: confirm spendableBalance can cover margin addition.
-      // spendableBalance is already mode-aware (includes free spot in Unified,
-      // excludes it in Standard), so no extra spot fetch needed.
-      if (amountFloat > 0) {
-        const accountState = await this.getAccountState();
-        const spendable = parseFloat(accountState.spendableBalance);
-
-        if (spendable < amountFloat) {
-          throw new Error(
-            `Insufficient balance for margin addition: need ${amountFloat}, available ${spendable.toFixed(2)}`,
-          );
-        }
-      }
+      await this.#assertMarginEditAllowed(symbol, amount);
 
       // Call SDK to update isolated margin
       await this.#assertNoKnownUnsupportedAccount(

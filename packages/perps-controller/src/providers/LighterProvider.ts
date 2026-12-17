@@ -19908,11 +19908,19 @@ export class LighterProvider implements PerpsProvider {
       (row) => row.marketId === market.marketId || row.symbol === symbol,
     );
     const row = rows.length === 1 ? rows[0] : undefined;
+    // An open cross position: margin editing does not apply to it.
+    if (
+      row?.marketId === market.marketId &&
+      row.symbol === symbol &&
+      parseFinitePositive(row.position) !== null &&
+      row.marginMode !== LIGHTER_MARGIN_MODE_ISOLATED
+    ) {
+      throw new Error(PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED);
+    }
     if (
       !row ||
       row.marketId !== market.marketId ||
       row.symbol !== symbol ||
-      row.marginMode !== LIGHTER_MARGIN_MODE_ISOLATED ||
       (row.sign !== 1 && row.sign !== -1) ||
       parseFinitePositive(row.position) === null ||
       parseFinitePositive(row.avgEntryPrice) === null
@@ -19942,7 +19950,7 @@ export class LighterProvider implements PerpsProvider {
         available < 0 ||
         new BigNumber(amount).gt(account.availableBalance))
     ) {
-      throw new Error('Lighter margin addition exceeds available collateral');
+      throw new Error(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE);
     }
     if (
       amount < 0 &&
@@ -20076,7 +20084,13 @@ export class LighterProvider implements PerpsProvider {
         error: String(wrappedError),
         ...this.#getErrorContext('updateMargin'),
       });
-      return { success: false, error: wrappedError.message };
+      return {
+        success: false,
+        error: wrappedError.message,
+        ...(isPerpsErrorCode(wrappedError.message)
+          ? { errorCode: wrappedError.message }
+          : {}),
+      };
     }
   }
 

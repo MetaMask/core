@@ -7,11 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `MARGIN_NOT_ISOLATED`, `MARGIN_ADD_EXCEEDS_AVAILABLE` and `MARGIN_REMOVE_REQUIRES_REDUCE` error codes, with client copy, and the `MarginRemovalBlockedReason` type ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- `getMarginAdjustmentLimits` and `subscribeToMarginAdjustmentLimits` set `removeBlockedReason: 'reduce_position'` (with `maxRemove: '0'`) on a HyperLiquid market that does not allow removing isolated margin, so clients can tell the user to reduce the position instead ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+
 ### Changed
 
 - **BREAKING:** Aggregated (multi-provider) mode now follows the version-gated `perpsLighterProviderEnabled` remote feature flag, and `perpsMultiProviderModeEnabled` is no longer read ([#12262](https://github.com/MetaMask/core/pull/12262))
   - A direct provider migrates to aggregated mode when `perpsLighterProviderEnabled` is on, and `enabled: false` (or a failed version gate) restores direct mode, also on a connected session. A missing flag or flags that are not loaded yet do not trigger a rollback
   - Clients must set `minimumVersion` on `perpsLighterProviderEnabled` to the first release that no longer calls `switchProvider` automatically (see the README's multi-provider rollout prerequisites)
+- **BREAKING:** `MarginAdjustmentLimitsUnavailableReason` adds `not_isolated`. HyperLiquid `getMarginAdjustmentLimits` and `subscribeToMarginAdjustmentLimits` now report a cross-margin position as `not_isolated` instead of `no_isolated_position`, which now means only that the market has no position ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Handle `not_isolated` wherever you switch on the reason: hide or disable margin editing and explain that the position uses cross margin.
+- HyperLiquid `getMarginAdjustmentLimits` truncates `maxAdd` to micro-USDC, so the offered maximum never exceeds the free margin ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- HyperLiquid `updateMargin` checks the request against the same limits before calling the venue. It returns `MARGIN_NOT_ISOLATED` for a cross position, `MARGIN_ADD_EXCEEDS_AVAILABLE` for an add above `maxAdd` (replacing the `spendableBalance` check, which did not match the venue on Standard accounts), and `MARGIN_REMOVE_REQUIRES_REDUCE` for a removal on a market that does not allow it. When the limits cannot be read, the venue decides as before ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Lighter `updateMargin` returns `MARGIN_NOT_ISOLATED` for a cross position and `MARGIN_ADD_EXCEEDS_AVAILABLE` for an add above available collateral, as both `error` and `errorCode`, instead of free-text errors ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 
 ## [31.0.0]
 

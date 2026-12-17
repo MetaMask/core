@@ -2455,7 +2455,8 @@ describe('LighterProvider', () => {
           await provider.updateMargin({ symbol: 'BTC', amount: '5' }),
         {
           success: false,
-          error: 'Lighter margin adjustment requires an open isolated position',
+          error: PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED,
+          errorCode: PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED,
         },
       ],
       [
