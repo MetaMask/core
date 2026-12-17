@@ -1,9 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 import { TransactionStatus } from '@metamask/transaction-controller';
 import type {
   MetamaskPayMetadata,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../../logger.js';
