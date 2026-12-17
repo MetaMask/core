@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { HttpError } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
@@ -6,7 +7,6 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import { validate } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 import nock from 'nock';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
