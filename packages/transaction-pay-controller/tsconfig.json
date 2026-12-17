@@ -41,6 +41,9 @@
       "path": "../messenger"
     },
     {
+      "path": "../multichain-transactions-controller"
+    },
+    {
       "path": "../sentinel-api-service"
     },
     {

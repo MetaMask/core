@@ -27,6 +27,7 @@ import type { QuoteSimulation } from '../../utils/simulation.js';
 import { getEvmQuoteSource } from '../../utils/token.js';
 import { validateQuotes } from '../../utils/validation.js';
 import { getServerDepositData } from './deposit-step.js';
+import { validateServerSnapBalance } from './server-snap.js';
 import {
   getServerExecuteDelegation,
   getServerGasPayment,
@@ -47,7 +48,10 @@ export type ValidateServerQuotesRequest = {
  * Validate server quotes by checking the live source balance and simulating
  * the transactions each quote would submit on the source chain.
  *
- * Gated by the `confirmations_pay_server.validationEnabled` feature flag.
+ * Simulation is gated by the `confirmations_pay_server.validationEnabled`
+ * feature flag. A quote paid from a Snap account is always checked against the
+ * balance of that account instead, as it is the only affordability check for
+ * a non-EVM source.
  *
  * @param request - Validation request.
  */
@@ -55,6 +59,8 @@ export async function validateServerQuotes(
   request: ValidateServerQuotesRequest,
 ): Promise<void> {
   const { messenger, quotes, signal, transaction } = request;
+
+  validateServerSnapBalance(messenger, quotes);
 
   if (!isServerValidationEnabled(messenger, transaction)) {
     return;

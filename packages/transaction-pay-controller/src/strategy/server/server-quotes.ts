@@ -56,8 +56,10 @@ import {
 } from '../../utils/quote-gas.js';
 import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
 import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
+import { isSnapQuoteRequest } from '../../utils/snap-transaction.js';
 import {
   buildCaipAssetType,
+  getAssetFiatRate,
   getEvmQuoteSource,
   getTokenFiatRate,
   isNonEvmAsset,
@@ -80,6 +82,11 @@ import {
 } from './lighter.js';
 import { normalizeServerPerpsRequest } from './perps.js';
 import { fetchServerQuote } from './server-api.js';
+import {
+  getServerSnapNetworkCost,
+  getServerSnapSender,
+  requoteServerSnapMax,
+} from './server-snap.js';
 import { validateServerQuotes } from './server-validation.js';
 import type {
   ServerQuote,
@@ -87,6 +94,7 @@ import type {
   ServerQuoteRequest,
   ServerQuoteResponse,
   ServerQuoteResult,
+  ServerSnapQuote,
   ServerTransactionStep,
 } from './types.js';
 
@@ -100,6 +108,9 @@ const ZERO_FIAT_VALUE = { fiat: '0', usd: '0' };
 
 /** Provider error code for an amount below the provider minimum. */
 const SERVER_AMOUNT_TOO_LOW_CODE = 'AMOUNT_TOO_LOW';
+
+/** Provider error code for a source that cannot cover the amount and fees. */
+const SERVER_INSUFFICIENT_FUNDS_CODE = 'INSUFFICIENT_FUNDS';
 
 type FulfilledServerQuoteResult = ServerQuoteResult & {
   quote: NonNullable<ServerQuoteResult['quote']>;
@@ -174,7 +185,7 @@ async function getQuotesForRequest(
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   try {
     if (quoteRequest.isMaxAmount) {
-      return await getMaxQuotes({
+      const quotes = await getMaxQuotes({
         fullRequest,
         getQuoteDetails: getServerMaxQuoteDetails,
         getQuotes: (request, transaction) =>
@@ -187,6 +198,20 @@ async function getQuotesForRequest(
             quote.original,
           ),
       });
+
+      // A max quote paid in the native asset of a Snap account must also
+      // leave the network fee and reserve in the account.
+      return await Promise.all(
+        quotes.map((quote) =>
+          requoteServerSnapMax(quote, (sourceTokenAmount) =>
+            requoteProvider(
+              { ...quoteRequest, sourceTokenAmount },
+              fullRequest,
+              quote.original,
+            ),
+          ),
+        ),
+      );
     }
 
     const quotes = await fetchQuotes(quoteRequest, fullRequest);
@@ -277,6 +302,7 @@ async function fetchQuotes(
 
   throwIfAmountTooLow(response, fulfilledResults);
   throwIfAmountTooHigh(response, fulfilledResults);
+  throwIfInsufficientFunds(response, fulfilledResults);
 
   const executionAccount = transaction.txParams.from as Hex;
   const normalized = await Promise.all(
@@ -321,11 +347,6 @@ async function buildServerQuoteRequest(
     targetChainId,
     targetTokenAddress,
   } = normalizedRequest;
-  // A Lighter balance is not an EVM token, so it has no source chain or token
-  // address.
-  const evmSource = isLighterSourceRequest(normalizedRequest)
-    ? undefined
-    : getEvmQuoteSource(normalizedRequest);
 
   const singleData = getSingleTransactionData(transaction);
   const isHypercore = targetChainId === CHAIN_ID_HYPERCORE;
@@ -370,49 +391,29 @@ async function buildServerQuoteRequest(
       transaction,
     }));
 
-  const isHypercoreSource = evmSource?.chainId === CHAIN_ID_HYPERCORE;
-
-  // Deposit wallet withdraws are broadcast by the Polymarket relayer rather
-  // than as a gasless EIP-7702 batch, so the provider must not quote gasless.
-  const supportsGasless =
-    isServerGaslessEnabled(messenger) &&
-    !isHypercoreSource &&
-    evmSource !== undefined &&
-    !isPolymarketDepositWallet &&
-    accountSupports7702 &&
-    isEIP7702Chain(messenger, evmSource.chainId);
-
   const body: ServerQuoteRequestDraft = {
-    sourceAsset: evmSource
-      ? buildServerAsset(
-          evmSource.chainId,
-          evmSource.tokenAddress,
-          normalizedRequest,
-        )
-      : normalizedRequest.sourceAssetId,
+    ...buildServerQuoteSource(
+      normalizedRequest,
+      messenger,
+      accountSupports7702,
+    ),
     targetAsset: buildServerAsset(
       targetChainId,
       targetTokenAddress,
       normalizedRequest,
       normalizedRequest.targetAssetIdOverride,
     ),
-    sender: from,
     recipient,
-    slippage: Math.round(
-      getSlippage(
-        messenger,
-        evmSource?.chainId ?? targetChainId,
-        evmSource?.tokenAddress ?? targetTokenAddress,
-      ) * 10000,
-    ),
-    supportsGasless,
   };
 
-  if (isPolymarketDepositWallet && evmSource) {
+  const isHypercoreSource =
+    body.sourceAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET;
+
+  if (isPolymarketDepositWallet) {
     await applyDepositWalletOverrides(
       body,
       from,
-      evmSource.chainId,
+      getEvmQuoteSource(normalizedRequest).chainId,
       messenger,
       normalizedRequest,
     );
@@ -498,7 +499,8 @@ async function buildServerQuoteRequest(
   } else if (isPostQuote || atomic === false) {
     // Honour the caller's refund address so a failed quote refunds the account
     // the funds came from, such as the Predict Safe, rather than the payer. A
-    // deposit wallet refund address is kept, as the sweep reads refunds there.
+    // deposit wallet or non-EVM refund address is kept, as refunds must land
+    // on the source chain.
     body.refundTo ??= refundTo;
   }
 
@@ -520,6 +522,75 @@ async function buildServerQuoteRequest(
     // calls consume, so it wins over the derived amount.
     amount: body.amount ?? pricing.amount,
     tradeType: pricing.tradeType,
+  };
+}
+
+/**
+ * Build the source fields of a server quote request.
+ *
+ * A non-EVM source is sent and refunded from the account holding the source
+ * asset, and never quotes gasless.
+ *
+ * @param request - Normalized quote request.
+ * @param messenger - Controller messenger.
+ * @param accountSupports7702 - Whether the account supports EIP-7702.
+ * @returns The source fields of the request.
+ */
+function buildServerQuoteSource(
+  request: QuoteRequest,
+  messenger: TransactionPayControllerMessenger,
+  accountSupports7702: boolean,
+): Pick<
+  ServerQuoteRequestDraft,
+  'refundTo' | 'sender' | 'slippage' | 'sourceAsset' | 'supportsGasless'
+> {
+  if (isSnapQuoteRequest(request)) {
+    const sender = getServerSnapSender(messenger, request);
+
+    return {
+      refundTo: sender,
+      sender,
+      sourceAsset: request.sourceAssetId,
+      supportsGasless: false,
+    };
+  }
+
+  // A Lighter balance is not an EVM token, so it has no source chain or token
+  // address. Its sender is the Lighter account index, set by the caller.
+  if (isLighterSourceRequest(request)) {
+    return {
+      sender: request.from,
+      slippage: Math.round(
+        getSlippage(
+          messenger,
+          request.targetChainId,
+          request.targetTokenAddress,
+        ) * 10000,
+      ),
+      sourceAsset: request.sourceAssetId,
+      supportsGasless: false,
+    };
+  }
+
+  const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
+    getEvmQuoteSource(request);
+
+  // Deposit wallet withdraws are broadcast by the Polymarket relayer rather
+  // than as a gasless EIP-7702 batch, so the provider must not quote gasless.
+  const supportsGasless =
+    isServerGaslessEnabled(messenger) &&
+    sourceChainId !== CHAIN_ID_HYPERCORE &&
+    !request.isPolymarketDepositWallet &&
+    accountSupports7702 &&
+    isEIP7702Chain(messenger, sourceChainId);
+
+  return {
+    sender: request.from,
+    slippage: Math.round(
+      getSlippage(messenger, sourceChainId, sourceTokenAddress) * 10000,
+    ),
+    sourceAsset: buildServerAsset(sourceChainId, sourceTokenAddress, request),
+    supportsGasless,
   };
 }
 
@@ -836,17 +907,13 @@ async function normalizeQuote(
   const { quote } = result;
   const { gasless } = quote;
   const isInputBased = body.tradeType === TradeType.ExactInput;
-  const transactionSteps = quote.steps.filter(isTransactionStep);
-  const isSignatureOnly = transactionSteps.length === 0;
-  const sourceNetwork = await calculateSourceNetworkCost({
+  const { snap, sourceNetwork } = await getSourceNetworkCost({
     accountSupports7702,
-    gasless: gasless || isSignatureOnly,
+    body,
+    gasless,
     messenger,
     quoteRequest,
-    // A Lighter account index is not an address, and only matters for gas
-    // estimation of the transaction steps, which a Lighter withdrawal has none of.
-    sender: isStrictHexString(body.sender) ? body.sender : quoteRequest.from,
-    steps: transactionSteps,
+    steps: quote.steps,
     transaction,
   });
 
@@ -926,6 +993,7 @@ async function normalizeQuote(
       provider: result.provider,
       sender: body.sender,
       ...(quote.signature ? { signature: quote.signature } : {}),
+      ...(snap ? { snap } : {}),
       steps: quote.steps,
     },
     request: quoteRequest,
@@ -961,35 +1029,72 @@ async function normalizeQuote(
 }
 
 /**
- * Get the fiat rate of the source of a quote request.
+ * Get the source network cost of a quote. A non-EVM source pays the network
+ * fee of its Snap transaction step, priced through the account Snap.
  *
- * A Lighter balance is USDC, priced 1:1 with USD, so its rate is the USD to
- * fiat rate, which any priced token gives, such as the target token.
- *
- * @param messenger - Controller messenger.
- * @param quoteRequest - Quote request.
- * @param targetFiatRate - Fiat rate of the target token, if priced.
- * @returns The fiat rate of the source, or undefined if it is not priced.
+ * @param options - Options bag.
+ * @param options.accountSupports7702 - Whether the account supports EIP-7702.
+ * @param options.body - The built server quote request.
+ * @param options.gasless - Whether the quote is gasless.
+ * @param options.messenger - Controller messenger.
+ * @param options.quoteRequest - Quote request.
+ * @param options.steps - Steps of the server quote.
+ * @param options.transaction - Original transaction meta.
+ * @returns The source network cost, and the details of a non-EVM source.
  */
-function getSourceFiatRate(
-  messenger: TransactionPayControllerMessenger,
-  quoteRequest: QuoteRequest,
-  targetFiatRate: FiatRates | undefined,
-): FiatRates | undefined {
-  if (isLighterSourceRequest(quoteRequest)) {
-    return (
-      targetFiatRate && {
-        fiatRate: new BigNumber(targetFiatRate.fiatRate)
-          .dividedBy(targetFiatRate.usdRate)
-          .toString(10),
-        usdRate: '1',
-      }
-    );
+async function getSourceNetworkCost({
+  accountSupports7702,
+  body,
+  gasless,
+  messenger,
+  quoteRequest,
+  steps,
+  transaction,
+}: {
+  accountSupports7702: boolean;
+  body: ServerQuoteRequest;
+  gasless: boolean;
+  messenger: TransactionPayControllerMessenger;
+  quoteRequest: QuoteRequest;
+  steps: ServerQuote['steps'];
+  transaction: TransactionMeta;
+}): Promise<{ snap?: ServerSnapQuote; sourceNetwork: SourceNetworkCost }> {
+  if (isSnapQuoteRequest(quoteRequest)) {
+    const { fee, snap } = await getServerSnapNetworkCost({
+      messenger,
+      quoteRequest,
+      steps,
+    });
+
+    return {
+      snap,
+      sourceNetwork: {
+        estimate: fee,
+        gasLimits: [],
+        is7702: false,
+        max: fee,
+        maxFeePerGas: undefined,
+        maxPriorityFeePerGas: undefined,
+      },
+    };
   }
 
-  const { chainId, tokenAddress } = getEvmQuoteSource(quoteRequest);
+  const transactionSteps = steps.filter(isTransactionStep);
 
-  return getTokenFiatRate(messenger, tokenAddress, chainId);
+  return {
+    sourceNetwork: await calculateSourceNetworkCost({
+      accountSupports7702,
+      gasless: gasless || transactionSteps.length === 0,
+      messenger,
+      quoteRequest,
+      // A Lighter account index is not an address, and only matters for gas
+      // estimation of the transaction steps, which a Lighter withdrawal has
+      // none of.
+      sender: isStrictHexString(body.sender) ? body.sender : quoteRequest.from,
+      steps: transactionSteps,
+      transaction,
+    }),
+  };
 }
 
 async function calculateSourceNetworkCost({
@@ -1173,6 +1278,43 @@ function getServerMaxQuoteDetails({
   };
 }
 
+/**
+ * Get the fiat rate of the source of a quote request.
+ *
+ * A Lighter balance is USDC, priced 1:1 with USD, so its rate is the USD to
+ * fiat rate, which any priced token gives, such as the target token. A
+ * non-EVM source is priced by its CAIP-19 asset type.
+ *
+ * @param messenger - Controller messenger.
+ * @param quoteRequest - Quote request.
+ * @param targetFiatRate - Fiat rate of the target token, if priced.
+ * @returns The fiat rate of the source, or undefined if it is not priced.
+ */
+function getSourceFiatRate(
+  messenger: TransactionPayControllerMessenger,
+  quoteRequest: QuoteRequest,
+  targetFiatRate: FiatRates | undefined,
+): FiatRates | undefined {
+  if (isLighterSourceRequest(quoteRequest)) {
+    return (
+      targetFiatRate && {
+        fiatRate: new BigNumber(targetFiatRate.fiatRate)
+          .dividedBy(targetFiatRate.usdRate)
+          .toString(10),
+        usdRate: '1',
+      }
+    );
+  }
+
+  if (isSnapQuoteRequest(quoteRequest)) {
+    return getAssetFiatRate(messenger, quoteRequest.sourceAssetId);
+  }
+
+  const { chainId, tokenAddress } = getEvmQuoteSource(quoteRequest);
+
+  return getTokenFiatRate(messenger, tokenAddress, chainId);
+}
+
 function stepToGasTransaction(
   step: ServerTransactionStep,
   from: Hex,
@@ -1221,6 +1363,38 @@ function throwIfAmountTooLow(
     throw new QuoteError({
       message: amountTooLowError.message,
       reason: 'amount-too-low',
+    });
+  }
+}
+
+/**
+ * Throws a quote error when no provider returned a quote because the source
+ * cannot cover the amount and fees, such as a native Solana source that would
+ * drop below the rent-exempt minimum, so clients can tell the user why there is
+ * no quote. The server returns provider errors as results rather than failing
+ * the request, so without it the client would only see that no quote is
+ * available.
+ *
+ * @param response - Response from the server quote API.
+ * @param fulfilledResults - Provider results that returned a usable quote.
+ */
+function throwIfInsufficientFunds(
+  response: ServerQuoteResponse,
+  fulfilledResults: FulfilledServerQuoteResult[],
+): void {
+  if (fulfilledResults.length) {
+    return;
+  }
+
+  const insufficientFundsError = response.results.find(
+    (result) => result.error?.code === SERVER_INSUFFICIENT_FUNDS_CODE,
+  )?.error;
+
+  if (insufficientFundsError) {
+    throw new QuoteError({
+      detail: [insufficientFundsError.message],
+      message: 'Insufficient source balance for quote',
+      reason: 'insufficient-source-balance',
     });
   }
 }

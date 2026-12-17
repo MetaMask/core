@@ -17,7 +17,7 @@ import {
 } from './feature-flags.js';
 import { getMaxGasStationQuote } from './max-gas-station.js';
 import type { MaxGasStationQuoteDetails } from './max-gas-station.js';
-import { getEvmQuoteSource, getTokenInfo } from './token.js';
+import { getEvmQuoteSource, getTokenInfo, isNonEvmAsset } from './token.js';
 import { getTransaction } from './transaction.js';
 import { QuoteError } from './validation.js';
 
@@ -127,6 +127,9 @@ export async function getMaxQuotes<OriginalQuote>(
  * Strategies use this to decide whether to embed calls for a max request, so
  * it must agree with the routing in {@link getMaxQuotes}.
  *
+ * A non-EVM source is never quoted atomically, as the calls are re-encoded for
+ * a target amount derived from the EVM source token.
+ *
  * @param options - Options bag.
  * @param options.messenger - Controller messenger.
  * @param options.request - Quote request.
@@ -139,11 +142,13 @@ export function isAtomicMaxSupported({
   transaction,
 }: {
   messenger: TransactionPayControllerMessenger;
-  request: Pick<QuoteRequest, 'isPostQuote'>;
+  request: Pick<QuoteRequest, 'isPostQuote' | 'sourceAssetId'>;
   transaction?: TransactionMeta;
 }): boolean {
   return (
-    request.isPostQuote !== true && isAtomicMaxEnabled(messenger, transaction)
+    request.isPostQuote !== true &&
+    !isNonEvmAsset(request.sourceAssetId) &&
+    isAtomicMaxEnabled(messenger, transaction)
   );
 }
 

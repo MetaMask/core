@@ -19,6 +19,7 @@ import { GasPaymentMode } from '../../utils/gas-payment.js';
 import { buildPolymarketDepositWalletSimulation } from '../../utils/polymarket/withdraw.js';
 import { validateQuoteExecution } from '../../utils/validation.js';
 import type { ValidateQuotesRequest } from '../../utils/validation.js';
+import { validateServerSnapBalance } from './server-snap.js';
 import {
   getServerExecuteDelegation,
   getServerGasPayment,
@@ -27,6 +28,7 @@ import {
 import { validateServerQuotes } from './server-validation.js';
 import type { ServerQuote } from './types.js';
 
+vi.mock(import('./server-snap.js'));
 vi.mock(import('./server-submit.js'));
 vi.mock(import('../../utils/validation.js'), async (importOriginal) => {
   const actual = await importOriginal();
@@ -231,6 +233,38 @@ describe('validateServerQuotes', () => {
 
     expect(getServerSubmitParamsMock).not.toHaveBeenCalled();
     expect(validateQuoteExecutionMock).not.toHaveBeenCalled();
+  });
+
+  it('checks the Snap account balance when validation is disabled', async () => {
+    setFeatureFlags({});
+    const quotes = [buildQuote()];
+
+    await validateServerQuotes({
+      messenger,
+      quotes,
+      transaction: TRANSACTION_MOCK,
+    });
+
+    expect(vi.mocked(validateServerSnapBalance)).toHaveBeenCalledWith(
+      messenger,
+      quotes,
+    );
+  });
+
+  it('throws a Snap account balance error before simulating', async () => {
+    vi.mocked(validateServerSnapBalance).mockImplementation(() => {
+      throw new Error('Insufficient source balance for quote');
+    });
+
+    await expect(
+      validateServerQuotes({
+        messenger,
+        quotes: [buildQuote()],
+        transaction: TRANSACTION_MOCK,
+      }),
+    ).rejects.toThrow('Insufficient source balance for quote');
+
+    expect(getServerSubmitParamsMock).not.toHaveBeenCalled();
   });
 
   it('simulates each transaction separately when not using a 7702 batch', async () => {

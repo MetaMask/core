@@ -155,6 +155,14 @@ function setupControllers({ flags }: { flags: Record<string, unknown> }): {
     (): Record<string, never> => ({}),
   );
   unrestrictedMessenger.registerActionHandler(
+    'MultichainTransactionsController:getState',
+    () => ({ nonEvmTransactions: {} }),
+  );
+  unrestrictedMessenger.registerActionHandler(
+    'SnapController:getState',
+    (): Record<string, never> => ({}),
+  );
+  unrestrictedMessenger.registerActionHandler(
     'ApprovalController:addRequest',
     async (): Promise<Record<string, never>> => ({}),
   );
@@ -207,6 +215,7 @@ function setupControllers({ flags }: { flags: Record<string, unknown> }): {
       'AssetsController:getState',
       'GasFeeController:getState',
       'KeyringController:getState',
+      'MultichainTransactionsController:getState',
       'NetworkController:findNetworkClientIdByChainId',
       'NetworkController:getNetworkClientById',
       'NetworkController:getNetworkConfigurationByChainId',
@@ -215,6 +224,7 @@ function setupControllers({ flags }: { flags: Record<string, unknown> }): {
       'RampsController:getQuoteWithFees',
       'RampsController:getState',
       'SentinelApiService:simulateTransactions',
+      'SnapController:getState',
       'TransactionController:addTransaction',
       'TransactionController:addTransactionBatch',
       'TransactionController:estimateGas',

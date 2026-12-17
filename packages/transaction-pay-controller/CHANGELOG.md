@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support Solana source assets in `ServerStrategy`, so SOL and SPL tokens can pay for a transaction ([#10273](https://github.com/MetaMask/core/pull/10273))
+  - Enabled by the fail-closed `confirmations_pay_server.solanaEnabled` flag, in addition to `confirmations_pay_server.enabledTransactionTypes`.
+  - The source is signed once through the account Snap, and the network fee and native reserve, such as Solana rent, are included in the quote and balance check.
+  - Calls that cannot be embedded in the quote, such as a Money Account deposit, run as a second leg on the target chain when the request is non-atomic (`atomic: false`).
+
 ### Changed
 
+- **BREAKING:** `TransactionPayControllerMessenger` requires the `MultichainTransactionsController:getState`, `SnapController:handleRequest` and `SnapController:getState` actions and the `MultichainTransactionsController:stateChange` event ([#10273](https://github.com/MetaMask/core/pull/10273))
+- Report a provider `INSUFFICIENT_FUNDS` error in `ServerStrategy` as an `insufficient-source-balance` quote error, with the provider message as detail, rather than returning no quotes, such as for SOL that would drop below the rent-exempt minimum ([#10273](https://github.com/MetaMask/core/pull/10273))
+- Add dependencies `@metamask/multichain-transactions-controller`, `@metamask/snaps-controllers`, `@metamask/snaps-sdk`, `@metamask/snaps-utils` and `uuid` ([#10273](https://github.com/MetaMask/core/pull/10273))
 - Report origin gas covered by the provider on gasless quotes as the source network fee, rather than as part of the provider fee ([#11998](https://github.com/MetaMask/core/pull/11998))
   - Relay strategy uses `fees.relayerGas` on execute quotes.
   - Server strategy uses the optional `fees.network` from the quote response.
