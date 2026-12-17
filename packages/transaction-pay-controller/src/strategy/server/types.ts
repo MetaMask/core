@@ -1,5 +1,4 @@
 import type { Hex } from '@metamask/byte-utils';
-import type { Base58 } from '@metamask/transaction-controller';
 import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 
 import type { TradeType } from '../../utils/trade-type.js';
@@ -263,7 +262,10 @@ export enum ServerStatus {
 /** Response body from POST /status. */
 export type ServerStatusResponse = {
   status: ServerStatus;
-  sourceHash?: Hex | Base58;
+
+  /** Source chain transaction hash, such as a base58 Solana signature. */
+  sourceHash?: string;
+
   targetHash?: Hex;
   error?: string;
 };

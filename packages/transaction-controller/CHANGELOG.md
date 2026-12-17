@@ -7,13 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Add `Base58` type for base58 encoded strings ([#10273](https://github.com/MetaMask/core/pull/10273))
-
 ### Changed
 
-- Widen `MetamaskPayMetadata.sourceHash` to `Hex | Base58`, so it can hold the base58 transaction signature of a Solana source ([#10273](https://github.com/MetaMask/core/pull/10273))
+- **BREAKING:** Widen `MetamaskPayMetadata.sourceHash` from `Hex` to `string`, so it can hold the base58 transaction signature of a Solana source ([#10273](https://github.com/MetaMask/core/pull/10273))
+  - Code that reads it as `Hex` must check it is a hex string first.
 - **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
   - Transaction types (`TypedTransaction`, `TypedTxData`, etc.) now come from `@ethereumjs/tx` v10. Consumers must upgrade `@ethereumjs/tx` and `@ethereumjs/common` to v10 and migrate to its renamed API (e.g. `createTx` in place of `TransactionFactory.fromTxData`).
 
