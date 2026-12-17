@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { Infer } from '@metamask/superstruct';
 import {
   array,
@@ -8,7 +9,6 @@ import {
   string,
   type,
 } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 
 import {
   PERPS_ACCESS_CONFIG,

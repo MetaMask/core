@@ -52,9 +52,9 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/account-api": "^2.2.1",
+    "@metamask/account-api": "^2.2.2",
     "@metamask/accounts-controller": "^40.2.2",
-    "@metamask/eth-snap-keyring": "^24.2.0",
+    "@metamask/eth-snap-keyring": "^25.0.0",
     "@metamask/keyring-api": "^24.4.0",
     "@metamask/keyring-controller": "^28.3.0",
     "@metamask/keyring-internal-snap-client": "^11.1.1",
@@ -67,7 +67,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/keyring-utils": "^5.0.0",
+    "@metamask/keyring-utils": "^6.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",

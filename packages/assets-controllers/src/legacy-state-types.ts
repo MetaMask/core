@@ -1,10 +1,11 @@
 import type { ControllerGetStateAction } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   AssetConversion,
   FungibleAssetMarketData,
   HistoricalPriceIntervals,
 } from '@metamask/snaps-sdk';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 
 import type { TokenRwaData } from './token-service.js';
 

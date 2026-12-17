@@ -5,6 +5,7 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   toChecksumHexAddress,
   ChainId,
@@ -28,7 +29,6 @@ import type {
   PreferencesState,
 } from '@metamask/preferences-controller';
 import { createDeferredPromise } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import { Source } from './constants.js';
 import type {

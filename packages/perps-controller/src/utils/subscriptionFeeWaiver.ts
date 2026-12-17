@@ -1,5 +1,5 @@
-import { isHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { isHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import {
   BASIS_POINTS_DIVISOR,

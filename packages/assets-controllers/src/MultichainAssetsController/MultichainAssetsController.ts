@@ -35,9 +35,10 @@ import type {
 } from '@metamask/snaps-controllers';
 import type { FungibleAssetMetadata, Snap, SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
+import type { Json } from '@metamask/type-utils';
 import { isCaipAssetType, parseCaipAssetType } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 import type { MutexInterface } from 'async-mutex';
 import { Mutex } from 'async-mutex';
 

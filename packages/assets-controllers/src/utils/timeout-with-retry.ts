@@ -1,4 +1,4 @@
-import { assert } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
 
 const TIMEOUT_ERROR = new Error('timeout');
 

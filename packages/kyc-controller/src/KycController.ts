@@ -8,14 +8,15 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import { stringToBytes } from '@metamask/byte-utils';
 import type { TraceRequest } from '@metamask/controller-utils';
+import { wrapError } from '@metamask/error-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationControllerGetPartnerIdentityTokenAction } from '@metamask/profile-sync-controller/auth';
 import type {
   UserStorageControllerPerformGetStorageAction,
   UserStorageControllerPerformSetStorageAction,
 } from '@metamask/profile-sync-controller/user-storage';
-import { stringToBytes, wrapError } from '@metamask/utils';
 
 import type {
   KycAnalyticsStatus,

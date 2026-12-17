@@ -1,5 +1,6 @@
-import { hasProperty, isHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { isHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
 import { HyperliquidError } from '@nktkas/hyperliquid';
 import { BigNumber } from 'bignumber.js';
 import { v4 as uuidv4 } from 'uuid';

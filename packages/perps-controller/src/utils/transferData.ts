@@ -6,7 +6,7 @@
  * and @metamask/utils for hex conversion.
  */
 import { encode } from '@metamask/abi-utils';
-import { bytesToHex } from '@metamask/utils';
+import { bytesToHex } from '@metamask/byte-utils';
 
 /** ERC-20 transfer function selector: transfer(address,uint256) */
 const TRANSFER_FUNCTION_SIGNATURE = '0xa9059cbb';

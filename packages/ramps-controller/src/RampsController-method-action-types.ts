@@ -205,12 +205,30 @@ export type RampsControllerGetTokensAction = {
 };
 
 /**
+ * Resolves an incoming CAIP-19 asset id to the canonical catalog spelling.
+ *
+ * Pure read: it never throws and never mutates state. Returns `undefined`
+ * when the id is structurally malformed (catalog-independent), when the
+ * token catalog is not yet loaded, or when the id does not resolve to a
+ * catalog token. Resolution covers exact matches, case-insensitive `eip155`
+ * ERC-20, and the native `slip44:.` placeholder (and `slip44` drift) per
+ * chain; the returned string is the catalog token's own `assetId`.
+ *
+ * @param assetId - The incoming CAIP-19 asset id, in any valid case form.
+ * @returns The canonical catalog asset id, or `undefined`.
+ */
+export type RampsControllerGetCanonicalAssetIdAction = {
+  type: `RampsController:getCanonicalAssetId`;
+  handler: RampsController['getCanonicalAssetId'];
+};
+
+/**
  * Sets the user's selected token by asset ID.
  * Looks up the token from the current tokens in state and automatically
  * fetches payment methods for that token.
  *
  * @param assetId - The asset identifier in CAIP-19 format (e.g., "eip155:1/erc20:0x..."), or undefined to clear.
- * @throws If region is not set, tokens are not loaded, or token is not found.
+ * @throws If the asset id is structurally malformed, region is not set, tokens are not loaded, or token is not found.
  */
 export type RampsControllerSetSelectedTokenAction = {
   type: `RampsController:setSelectedToken`;
@@ -451,17 +469,22 @@ export type RampsControllerAddAutorampAction = {
  * {@link RampsController.resolveAutorampCustomerId} and injected into the
  * request (any caller-supplied `customer_id` is overwritten). The caller
  * supplies the fiat body. When that body names a source fiat and a
- * recipient wallet, the idempotency key is derived from that fiat
- * (`brl-musd-monad` or `usd-musd-monad`), the customer, the wallet, and
- * rejected or cancelled autoramp ids. A caller-supplied key is used only
- * when the body has no source fiat or recipient address.
+ * recipient wallet, the idempotency key is derived from the `(fiat,
+ * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
+ * the wallet, and rejected or cancelled autoramp ids for that same route. A
+ * caller-supplied key is used only when the body has no source fiat or
+ * recipient address. The key's destination comes from the body's
+ * `destination_currency`, or from {@link getDefaultAutorampDestination} when
+ * the body names none; the body itself is forwarded unchanged.
  *
  * When the create returns HTTP 409 (conflict), the method refetches the
- * autoramp list and returns a matching existing autoramp if one is found
- * for the same customer and recipient address. Source currency mismatches
- * do not prevent the match, so an existing BRL autoramp matches a USD create
- * request for the same wallet. When no matching autoramp is found after a
- * 409, an error is thrown with a descriptive message.
+ * autoramp list and returns the open route stored for the same customer,
+ * wallet and `(fiat, destination)` route, or an open route whose stored fiat
+ * or destination is unknown. A rejected or cancelled row never resolves a
+ * 409. An open candidate whose stored fiat or destination is known and
+ * differs throws {@link AutorampDestinationConflictError}, preferring one on
+ * the requested fiat. When no candidate is found for the wallet after a 409,
+ * an error is thrown with a descriptive message.
  *
  * @param request - CreateAutoramp payload, including the source fiat.
  * @param options - Optional idempotency key forwarded when the body does
@@ -495,15 +518,29 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * The read uses the persisted KYC session. `refreshKyc` performs one
  * session-status GET when a session id is already stored and `finalStatus`
  * is not terminal. `refreshAutoramps` lists autoramps when KYC is approved,
- * unless this wallet already has a usable route. An approved session with no
+ * unless a stored route already confirms the requested route. A route whose
+ * fiat or destination is unknown does not confirm a requested fiat or
+ * destination, so it never skips a refresh. An approved session with no
  * usable autoramp returns `needs_wallet_registration` or
  * `needs_source_currency` only when
  * `GET /neobank/customers/{external_id}/external` reports
  * `status: 'Active'`. Any other customer status returns `not_ready`.
+ *
+ * A route the caller names with `sourceCurrency` and `destination` makes
+ * "usable" mean a route for that `(fiat, destination)`: a stored route for
+ * another fiat or token is not usable, while a stored route whose fiat or
+ * destination is unknown is. When an open route leaves a requested fiat or
+ * destination unknown, this lists autoramps so rows persisted before the
+ * cursor carried the route can learn it: once per wallet per session without
+ * `refreshAutoramps`, and on every call with it, since the refresh was asked
+ * for. A failed or still-unsettled fetch falls back to the stored answer, and
+ * an unrequested list is not fetched again for that wallet in this session.
+ *
  * It does not sign, post a self-hosted address, create an autoramp, or start
  * KYC polling.
  *
- * Overlapping calls share one run.
+ * Overlapping calls for the same wallet and route share one run; a call that
+ * names another route runs on its own, since the answer is route-specific.
  *
  * @param params - VBA onboarding parameters.
  * @param params.walletAddress - Monad Money Account wallet address.
@@ -511,8 +548,12 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * non-terminal persisted session. A failed GET keeps that session. Defaults
  * to false.
  * @param params.refreshAutoramps - When true, replace the autoramp cursor
- * from `GET /neobank/autoramps` unless a usable route is already stored.
- * Defaults to false.
+ * from `GET /neobank/autoramps` unless a stored route already confirms the
+ * requested route. Defaults to false.
+ * @param params.sourceCurrency - Fiat code the usable route must serve. When
+ * absent, any stored fiat matches.
+ * @param params.destination - Token and chain the usable route must fund.
+ * When absent, any stored destination matches.
  * @returns Independent KYC and autoramp facts for the current customer.
  */
 export type RampsControllerHydrateVbaOnboardingAction = {
@@ -1072,6 +1113,7 @@ export type RampsControllerMethodActions =
   | RampsControllerInitAction
   | RampsControllerGetCountriesAction
   | RampsControllerGetTokensAction
+  | RampsControllerGetCanonicalAssetIdAction
   | RampsControllerSetSelectedTokenAction
   | RampsControllerGetProvidersAction
   | RampsControllerGetPaymentMethodsAction

@@ -1,19 +1,25 @@
 import { AccountWalletType, select } from '@metamask/account-api';
 import type {
   AccountGroupId,
+  AccountGroupType,
   AccountWalletId,
   AccountSelector,
+  Bip44Account,
+  MultichainAccountGroupId,
   MultichainAccountWalletId,
-  AccountGroupType,
 } from '@metamask/account-api';
 import type { MultichainAccountWalletStatus } from '@metamask/account-api';
 import type { AccountId } from '@metamask/accounts-controller';
 import type { StateMetadata } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
 import type { TraceCallback } from '@metamask/controller-utils';
-import type { EntropySourceId } from '@metamask/keyring-api';
+import type { EntropySourceId, KeyringAccount } from '@metamask/keyring-api';
 import { isEvmAccountType } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
+import type {
+  MultichainAccountGroupStatus,
+  MultichainAccountWallet,
+} from '@metamask/multichain-account-service';
 import { assert, isCaipChainId, isHexChecksumAddress } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 
@@ -32,6 +38,7 @@ import {
   ACCOUNT_TYPE_TO_SORT_ORDER,
   isAccountGroupNameUnique,
   isAccountGroupNameUniqueFromWallet,
+  isMultichainAccountGroup,
   MAX_SORT_ORDER,
 } from './group.js';
 import { projectLogger as log } from './logger.js';
@@ -50,6 +57,7 @@ import type {
   AccountTreeControllerState,
 } from './types.js';
 import type { AccountWalletObject, AccountWalletObjectOf } from './wallet.js';
+import { isMultichainAccountWallet } from './wallet.js';
 
 export const controllerName = 'AccountTreeController';
 
@@ -300,6 +308,13 @@ export class AccountTreeController extends BaseController<
       'MultichainAccountService:walletStatusChange',
       (walletId, status) => {
         this.#handleMultichainAccountWalletStatusChange(walletId, status);
+      },
+    );
+
+    this.messenger.subscribe(
+      'MultichainAccountService:groupStatusChange',
+      (groupId, status) => {
+        this.#handleMultichainAccountGroupStatusChange(groupId, status);
       },
     );
 
@@ -1429,7 +1444,11 @@ export class AccountTreeController extends BaseController<
       log(`[${walletId}] Added as new wallet`);
       wallets[walletId] = {
         ...result.wallet,
-        status: 'ready',
+        status: isMultichainAccountWallet(result.wallet)
+          ? this.#getMultichainAccountWalletStatus(
+              result.wallet.metadata.entropy.id,
+            )
+          : 'ready',
         groups: {},
         metadata: {
           name: '', // Will get updated later.
@@ -1441,7 +1460,7 @@ export class AccountTreeController extends BaseController<
       wallet = wallets[walletId];
 
       // Trigger atomic sync for new wallet (only for entropy wallets)
-      if (wallet.type === AccountWalletType.Entropy) {
+      if (isMultichainAccountWallet(wallet)) {
         this.#backupAndSyncService.enqueueSingleWalletSync(walletId);
       }
     }
@@ -1480,6 +1499,13 @@ export class AccountTreeController extends BaseController<
         ...result.group,
         // Type-wise, we are guaranteed to always have at least 1 account.
         accounts: [id],
+        ...(isMultichainAccountGroup(result.group) &&
+          isMultichainAccountWallet(result.wallet) && {
+            status: this.#getMultichainAccountGroupStatus(
+              result.wallet.metadata.entropy.id,
+              result.group.metadata.entropy.groupIndex,
+            ),
+          }),
         metadata: {
           name: '',
           ...{ pinned: false, hidden: false, lastSelected: 0 }, // Default UI states
@@ -1494,7 +1520,7 @@ export class AccountTreeController extends BaseController<
       this.#groupIdToWalletId.set(groupId, walletId);
 
       // Trigger atomic sync for new group (only for entropy wallets)
-      if (wallet.type === AccountWalletType.Entropy) {
+      if (isMultichainAccountWallet(wallet)) {
         this.#backupAndSyncService.enqueueSingleGroupSync(groupId);
       }
     }
@@ -1720,6 +1746,80 @@ export class AccountTreeController extends BaseController<
         wallet.status = walletStatus;
       }
     });
+  }
+
+  /**
+   * Handles multichain account group status change from
+   * the MultichainAccountService.
+   *
+   * @param groupId - Multichain account group ID.
+   * @param groupStatus - New multichain account group status.
+   */
+  #handleMultichainAccountGroupStatusChange(
+    groupId: MultichainAccountGroupId,
+    groupStatus: MultichainAccountGroupStatus,
+  ): void {
+    this.update((state) => {
+      const walletId = this.#groupIdToWalletId.get(groupId);
+      if (walletId) {
+        const group = state.accountTree.wallets[walletId]?.groups[groupId];
+        if (group && isMultichainAccountGroup(group)) {
+          group.status = groupStatus;
+        }
+      }
+    });
+  }
+
+  /**
+   * Finds the multichain account wallet matching an entropy source, or
+   * `undefined` when the service has no record for it yet.
+   *
+   * @param entropySource - The entropy source ID of the wallet.
+   * @returns The matching wallet, or `undefined` if not found.
+   */
+  #getMultichainAccountWallet(
+    entropySource: string,
+  ): MultichainAccountWallet<Bip44Account<KeyringAccount>> | undefined {
+    return this.messenger
+      .call('MultichainAccountService:getMultichainAccountWallets')
+      .find((wallet) => wallet.entropySource === entropySource);
+  }
+
+  /**
+   * Gets the multichain account wallet's current status from the service.
+   * Falls back to `'uninitialized'` when the service has no record for the
+   * wallet yet (e.g. the service hasn't finished its own `init` call).
+   *
+   * @param entropySource - The entropy source ID of the wallet.
+   * @returns The wallet's current status, or `'uninitialized'` if unknown.
+   */
+  #getMultichainAccountWalletStatus(
+    entropySource: string,
+  ): MultichainAccountWalletStatus {
+    return (
+      this.#getMultichainAccountWallet(entropySource)?.status ?? 'uninitialized'
+    );
+  }
+
+  /**
+   * Gets the multichain account group's current status from the service.
+   * Falls back to `'uninitialized'` when the service has no record for the
+   * group yet (e.g. the service hasn't finished its group or hasn't finished
+   * its own `init` call).
+   *
+   * @param entropySource - The entropy source ID of the wallet.
+   * @param groupIndex - The group index within that wallet.
+   * @returns The group's current status, or `'uninitialized'` if unknown.
+   */
+  #getMultichainAccountGroupStatus(
+    entropySource: string,
+    groupIndex: number,
+  ): MultichainAccountGroupStatus {
+    return (
+      this.#getMultichainAccountWallet(
+        entropySource,
+      )?.getMultichainAccountGroup(groupIndex)?.status ?? 'uninitialized'
+    );
   }
 
   /**
