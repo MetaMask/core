@@ -26,6 +26,18 @@ export type ConnectProviderRpcOptions = {
   rpcOptions?: RpcOptions;
 };
 
+export type WalletConnectProviderRpcOptions = Omit<
+  ConnectProviderRpcOptions,
+  'messenger'
+>;
+
+export type ConnectProviderRpcResult = {
+  eip1193Engine: JsonRpcEngine;
+  caipEngine: JsonRpcEngine;
+  destroyEip1193Engine: () => void;
+  destroyCaipEngine: () => void;
+};
+
 /**
  * Connects a provider stream to the wallet's JSON-RPC engines. The stream is
  * multiplexed into an EIP-1193 channel and a CAIP/Multichain channel, each
@@ -41,12 +53,9 @@ export type ConnectProviderRpcOptions = {
  * injected engines.
  * @returns The created engines and functions to destroy them.
  */
-export function connectProviderRpc(options: ConnectProviderRpcOptions): {
-  eip1193Engine: JsonRpcEngine;
-  caipEngine: JsonRpcEngine;
-  destroyEip1193Engine: () => void;
-  destroyCaipEngine: () => void;
-} {
+export function connectProviderRpc(
+  options: ConnectProviderRpcOptions,
+): ConnectProviderRpcResult {
   const { stream } = options;
   const { engine: eip1193Engine, destroy: destroyEip1193Engine } =
     createEip1193Engine(options);

@@ -3,6 +3,14 @@ export { AlwaysOnlineAdapter } from './initialization/instances/connectivity-con
 export { importSecretRecoveryPhrase } from './utilities.js';
 export type { WalletOptions } from './types.js';
 export type {
+  RpcOptions,
+  InjectedEngines,
+  RpcConnection,
+  AnyJsonRpcEngine,
+  DefaultMiddlewareContext,
+  WalletMiddleware,
+} from './json-rpc/types.js';
+export type {
   DefaultActions,
   DefaultEvents,
   DefaultInstances,

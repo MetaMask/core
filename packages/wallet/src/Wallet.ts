@@ -11,7 +11,10 @@ import type {
 } from './initialization/defaults.js';
 import { initialize } from './initialization/initialization.js';
 import { connectProviderRpc } from './json-rpc/rpc.js';
-import type { ConnectProviderRpcOptions } from './json-rpc/rpc.js';
+import type {
+  ConnectProviderRpcResult,
+  WalletConnectProviderRpcOptions,
+} from './json-rpc/rpc.js';
 import type { RpcOptions } from './json-rpc/types.js';
 import type { WalletOptions } from './types.js';
 
@@ -151,8 +154,8 @@ export class Wallet {
   }
 
   connectProviderRpc(
-    options: Omit<ConnectProviderRpcOptions, 'messenger'>,
-  ): ReturnType<typeof connectProviderRpc> {
+    options: WalletConnectProviderRpcOptions,
+  ): ConnectProviderRpcResult {
     return connectProviderRpc({
       ...options,
       messenger: this.#messenger,

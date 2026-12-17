@@ -77,6 +77,9 @@ export type InjectedEngines = {
 };
 
 export type GetCapabilities = (params: {
+  /**
+   * The address to get the capabilities for.
+   */
   address: string;
   /**
    * The EVM chain IDs permitted by the session. Empty when none.
