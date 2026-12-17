@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@metamask/error-utils';
 import { CircuitState, ConstantBackoff, handleWhen } from 'cockatiel';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -650,7 +651,7 @@ describe('createServicePolicy', () => {
         const policy = createServicePolicyForTestingRetries({
           options: {
             retryFilterPolicy: handleWhen(
-              (caughtError) => caughtError.message !== 'failure',
+              (caughtError) => getErrorMessage(caughtError) !== 'failure',
             ),
           },
         });
@@ -671,7 +672,7 @@ describe('createServicePolicy', () => {
         const policy = createServicePolicyForTestingRetries({
           options: {
             retryFilterPolicy: handleWhen(
-              (caughtError) => caughtError.message !== 'failure',
+              (caughtError) => getErrorMessage(caughtError) !== 'failure',
             ),
           },
         });
@@ -696,7 +697,7 @@ describe('createServicePolicy', () => {
         const policy = createServicePolicyForTestingRetries({
           options: {
             retryFilterPolicy: handleWhen(
-              (caughtError) => caughtError.message === 'failure',
+              (caughtError) => getErrorMessage(caughtError) !== 'failure',
             ),
           },
         });
@@ -714,7 +715,7 @@ describe('createServicePolicy', () => {
         const policy = createServicePolicyForTestingRetries({
           options: {
             retryFilterPolicy: handleWhen(
-              (caughtError) => caughtError.message === 'failure',
+              (caughtError) => getErrorMessage(caughtError) !== 'failure',
             ),
           },
         });
