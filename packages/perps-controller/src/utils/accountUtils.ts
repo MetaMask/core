@@ -23,6 +23,7 @@ import type {
   PerpsInternalAccount,
 } from '../types/index.js';
 import { aggregateAccountTotals } from './accountAggregation.js';
+import { parseAssetName } from './hyperLiquidAdapter.js';
 import { parseFiniteDecimal } from './stringParseUtils.js';
 
 const EVM_ACCOUNT_TYPES = new Set(['eip155:eoa', 'eip155:erc4337']);
@@ -772,4 +773,59 @@ export function getCrossMarginRatioTone(
     return 'safe';
   }
   return ratio <= CROSS_MARGIN_RATIO_THRESHOLDS.Danger ? 'warning' : 'danger';
+}
+
+/**
+ * Balance one order in `symbol` can draw on, for sizing its Max.
+ *
+ * `spendableBalance` sums every HyperLiquid DEX. A Standard account keeps a
+ * separate ledger per DEX, and an order only reaches part of that sum: a
+ * main-DEX order uses main-DEX collateral, and a HIP-3 order uses its own DEX
+ * plus what the provider auto-transfers in from one other DEX. Unified and
+ * portfolio-margin accounts share collateral across DEXs, so the sum stands.
+ *
+ * @param params - Account state and market.
+ * @param params.accountState - Account state from `getAccountState` or the
+ * account stream.
+ * @param params.symbol - Market symbol, e.g. `BTC` or `xyz:TSLA`.
+ * @returns `spendableBalance` in USD, undefined when the market's DEX balance
+ * is unknown.
+ */
+export function getSpendableBalanceForMarket(params: {
+  accountState: Pick<
+    AccountState,
+    | 'spendableBalance'
+    | 'accountMode'
+    | 'subAccountBreakdown'
+    | 'unavailableSubAccounts'
+  >;
+  symbol: string;
+}): { spendableBalance: number | undefined } {
+  const { accountState, symbol } = params;
+  const breakdown = accountState.subAccountBreakdown;
+  if (!isHyperLiquidStandardMode(accountState.accountMode) || !breakdown) {
+    return {
+      spendableBalance:
+        parseFiniteDecimal(accountState.spendableBalance) ?? undefined,
+    };
+  }
+
+  const dex = parseAssetName(symbol).dex ?? '';
+  const target = parseFiniteDecimal(breakdown[dex]?.spendableBalance);
+  if (target === null || accountState.unavailableSubAccounts?.includes(dex)) {
+    return { spendableBalance: undefined };
+  }
+  if (dex === '') {
+    return { spendableBalance: target };
+  }
+
+  // Auto-transfer funds a HIP-3 order from a single source DEX.
+  const largestOtherDex = Object.entries(breakdown).reduce(
+    (largest, [key, entry]) =>
+      key === dex
+        ? largest
+        : Math.max(largest, parseFiniteDecimal(entry.spendableBalance) ?? 0),
+    0,
+  );
+  return { spendableBalance: target + largestOtherDex };
 }

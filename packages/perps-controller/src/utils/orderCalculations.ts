@@ -15,6 +15,7 @@ import {
   formatHyperLiquidPrice,
   formatHyperLiquidSize,
 } from './hyperLiquidAdapter.js';
+import type { HyperLiquidMarginTier } from './hyperLiquidPositionPreview.js';
 import {
   getTriggerDirection,
   isLimitExecutionOrderType,
@@ -47,17 +48,30 @@ type MarginRequiredParams = {
 };
 
 type MaxAllowedAmountParams = {
+  // Balance the order can draw on; see `getSpendableBalanceForMarket`.
   spendableBalance: number;
   assetPrice: number;
   assetSzDecimals: number;
   leverage: number;
-  // Placement type. Only a resting order is margin-checked against its own
-  // submitted price; a marketable order is charged at the fill price. Defaults
-  // to 'market'.
+  // Placement type. Defaults to 'market'.
   orderType?: 'market' | 'limit';
   // Price a limit order will rest at. Needed to size a limit order that rests
   // above the market price.
   limitPrice?: number;
+  // Order direction. A market buy is submitted at the market price plus its
+  // slippage cap, so passing `true` budgets its margin at that price. A sell,
+  // or an unknown direction, is budgeted at the market price.
+  isBuy?: boolean;
+  // Market-order slippage cap in basis points, as passed to placement.
+  // Defaults to `ORDER_SLIPPAGE_CONFIG.DefaultMarketSlippageBps`.
+  maxSlippageBps?: number;
+  // Total fee rate as a decimal (`FeeCalculationResult.feeRate`). Fees are
+  // budgeted on the submitted notional. Omit when `spendableBalance` already
+  // has fees taken out.
+  feeRate?: number;
+  // The market's margin tiers (`MarketInfo.marginTiers`). The tier the order's
+  // notional falls in caps `leverage`.
+  marginTiers?: HyperLiquidMarginTier[] | null;
 };
 
 // Advanced order calculation interfaces
@@ -193,6 +207,45 @@ export function calculateMarginRequired(params: MarginRequiredParams): string {
   return (amountNum / leverage).toFixed(2);
 }
 
+/**
+ * Leverage the venue allows an order of `notional`: `leverage`, capped by the
+ * margin tier the notional falls in.
+ *
+ * @param leverage - Requested leverage.
+ * @param tiers - Margin tiers sorted by lower bound.
+ * @param notional - Order notional in USD.
+ * @returns The effective leverage.
+ */
+function getTierCappedLeverage(
+  leverage: number,
+  tiers: HyperLiquidMarginTier[],
+  notional: number,
+): number {
+  const tier = tiers.filter((item) => notional >= item.lowerBound).pop();
+  return tier ? Math.min(leverage, tier.maxLeverage) : leverage;
+}
+
+/**
+ * Largest USD order amount (market-price notional) the balance supports.
+ *
+ * The amount is budgeted so that the initial margin at the price the order is
+ * submitted at, plus the fee on that notional, fits `spendableBalance`:
+ *
+ * - a limit order resting above the market price needs margin at its limit
+ *   price;
+ * - a market buy (`isBuy: true`) is submitted at the market price plus its
+ *   slippage cap (`calculateOrderPriceAndSize`), so its margin is budgeted at
+ *   that price;
+ * - `feeRate`, when passed, is charged on the submitted notional;
+ * - `marginTiers`, when passed, cap `leverage` for the tier the notional falls
+ *   in.
+ *
+ * The result is floored to whole dollars and reduced by
+ * `MAX_ORDER_MARGIN_BUFFER`.
+ *
+ * @param params - Balance, price, precision, leverage and order details.
+ * @returns The maximum USD amount, or 0 when it cannot be computed.
+ */
 export function getMaxAllowedAmount(params: MaxAllowedAmountParams): number {
   const {
     spendableBalance,
@@ -201,26 +254,55 @@ export function getMaxAllowedAmount(params: MaxAllowedAmountParams): number {
     leverage,
     orderType = 'market',
     limitPrice,
+    isBuy,
+    maxSlippageBps = ORDER_SLIPPAGE_CONFIG.DefaultMarketSlippageBps,
+    feeRate,
+    marginTiers,
   } = params;
   if (spendableBalance === 0 || !assetPrice || assetSzDecimals === undefined) {
     return 0;
   }
 
-  // HyperLiquid reserves initial margin for a RESTING order against the price
-  // the order is submitted at, not the market price its size was derived from.
-  // A limit order resting above the market price - typically a sell - therefore
-  // needs more margin than a market-priced notional budgets for, and the
-  // exchange refuses it with "insufficient margin to place order". Price the max
-  // off that submitted price instead. A marketable order is charged at the fill
-  // price, so it needs no adjustment.
-  const executionPriceRatio =
-    orderType === 'limit' && limitPrice && limitPrice > assetPrice
-      ? limitPrice / assetPrice
-      : 1;
+  // Submitted price relative to the market price the amount is expressed in.
+  let executionPriceRatio = 1;
+  if (orderType === 'limit') {
+    if (limitPrice && limitPrice > assetPrice) {
+      executionPriceRatio = limitPrice / assetPrice;
+    }
+  } else if (isBuy === true) {
+    executionPriceRatio = 1 + maxSlippageBps / BASIS_POINTS_DIVISOR;
+  }
 
-  // The theoretical maximum is spendableBalance * leverage, expressed in the
-  // market-price notional the caller works with.
-  const theoreticalMax = (spendableBalance * leverage) / executionPriceRatio;
+  const fee = feeRate !== undefined && feeRate > 0 ? feeRate : 0;
+  const tiers = (marginTiers ?? [])
+    .filter(
+      (tier) =>
+        Number.isFinite(tier.lowerBound) &&
+        tier.lowerBound >= 0 &&
+        tier.maxLeverage > 0,
+    )
+    .sort((left, right) => left.lowerBound - right.lowerBound);
+
+  // Balance used per dollar of market-price notional at a given leverage.
+  const costPerNotional = (effectiveLeverage: number): number =>
+    executionPriceRatio * (1 / effectiveLeverage + fee);
+  const requiredBalance = (notional: number): number =>
+    notional *
+    costPerNotional(getTierCappedLeverage(leverage, tiers, notional));
+
+  // The largest notional any tier allows; a higher tier has a lower leverage
+  // cap, so the answer can sit at the top of a lower tier.
+  let theoreticalMax = spendableBalance / costPerNotional(leverage);
+  if (tiers.length > 0) {
+    theoreticalMax = tiers.reduce((best, tier, index) => {
+      const tierMax = Math.min(
+        spendableBalance /
+          costPerNotional(Math.min(leverage, tier.maxLeverage)),
+        tiers[index + 1]?.lowerBound ?? Infinity,
+      );
+      return tierMax >= tier.lowerBound ? Math.max(best, tierMax) : best;
+    }, 0);
+  }
 
   // But we need to account for position size rounding
   // Find the largest whole dollar amount that fits within this limit
@@ -233,12 +315,10 @@ export function getMaxAllowedAmount(params: MaxAllowedAmountParams): number {
     szDecimals: assetSzDecimals,
   });
 
-  const actualNotionalValue =
-    parseFloat(testPositionSize) * assetPrice * executionPriceRatio;
-  const requiredMargin = actualNotionalValue / leverage;
+  const actualNotionalValue = parseFloat(testPositionSize) * assetPrice;
 
   // If rounding caused us to exceed available balance, step down by one position increment
-  if (requiredMargin > spendableBalance) {
+  if (requiredBalance(actualNotionalValue) > spendableBalance) {
     const minPositionSizeIncrement = 1 / Math.pow(10, assetSzDecimals);
     const positionSizeIncrementUsd = Math.ceil(
       minPositionSizeIncrement * assetPrice,
@@ -247,7 +327,7 @@ export function getMaxAllowedAmount(params: MaxAllowedAmountParams): number {
   }
 
   // Apply margin buffer to reduce "Insufficient margin" rejections from the exchange
-  // (fees, rounding, and exchange-side checks can make 100% theoretical max fail)
+  // (rounding and exchange-side checks can make 100% theoretical max fail)
   const bufferedMax = maxAmount * (1 - MAX_ORDER_MARGIN_BUFFER);
 
   return Math.max(0, Math.floor(bufferedMax));

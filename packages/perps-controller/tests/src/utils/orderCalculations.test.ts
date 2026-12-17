@@ -183,6 +183,197 @@ describe('getMaxAllowedAmount', () => {
   });
 });
 
+describe('getMaxAllowedAmount with fees, slippage and margin tiers', () => {
+  // HyperLiquid taker plus MetaMask builder fee.
+  const feeRate = 0.00145;
+  const base = {
+    spendableBalance: 100,
+    assetPrice: 100000,
+    assetSzDecimals: 5,
+    leverage: 20,
+  };
+
+  /**
+   * Balance a market buy at `usdAmount` consumes: margin at the submitted
+   * (slippage-capped) price, at the leverage the tier allows, plus the fee on
+   * that notional.
+   *
+   * @param options - The order details.
+   * @param options.usdAmount - Order notional in USD at the market price.
+   * @param options.slippageBps - Slippage cap the buy is submitted with.
+   * @param options.leverage - Leverage the venue applies to this notional.
+   * @param options.fee - Fee rate charged on the submitted notional.
+   * @returns Margin plus fee in USD.
+   */
+  function marketBuyCost({
+    usdAmount,
+    slippageBps,
+    leverage,
+    fee = feeRate,
+  }: {
+    usdAmount: number;
+    slippageBps: number;
+    leverage: number;
+    fee?: number;
+  }): number {
+    const orderPrice = base.assetPrice * (1 + slippageBps / 10_000);
+    const submittedNotional = exchangeRequiredMargin({
+      usdAmount,
+      assetPrice: base.assetPrice,
+      assetSzDecimals: base.assetSzDecimals,
+      leverage: 1,
+      orderPrice,
+    });
+    return submittedNotional / leverage + submittedNotional * fee;
+  }
+
+  it('returns the previous result when no order details are passed', () => {
+    // 100 × 20 = 2000, less the 0.5% buffer.
+    expect(getMaxAllowedAmount(base)).toBe(1990);
+  });
+
+  // Regression: TAT-4010 — the previous Max needed margin at the market price
+  // only, so taking it at 20x left no room for the ~2.9%-of-margin fee or the
+  // 3% slippage cap a market buy is submitted with.
+  it('keeps a Max market buy within the balance once slippage and fees are counted', () => {
+    const previousMax = getMaxAllowedAmount(base);
+    expect(
+      marketBuyCost({ usdAmount: previousMax, slippageBps: 300, leverage: 20 }),
+    ).toBeGreaterThan(base.spendableBalance);
+
+    const maxAmount = getMaxAllowedAmount({
+      ...base,
+      orderType: 'market',
+      isBuy: true,
+      feeRate,
+    });
+
+    expect(maxAmount).toBeGreaterThan(0);
+    expect(maxAmount).toBeLessThan(previousMax);
+    expect(
+      marketBuyCost({ usdAmount: maxAmount, slippageBps: 300, leverage: 20 }),
+    ).toBeLessThanOrEqual(base.spendableBalance);
+  });
+
+  it('budgets the slippage cap the order is submitted with', () => {
+    const tight = getMaxAllowedAmount({
+      ...base,
+      isBuy: true,
+      maxSlippageBps: 50,
+    });
+    const wide = getMaxAllowedAmount({
+      ...base,
+      isBuy: true,
+      maxSlippageBps: 500,
+    });
+
+    expect(wide).toBeLessThan(tight);
+    expect(
+      marketBuyCost({
+        usdAmount: wide,
+        slippageBps: 500,
+        leverage: 20,
+        fee: 0,
+      }),
+    ).toBeLessThanOrEqual(base.spendableBalance);
+  });
+
+  it('does not add slippage margin to a market sell', () => {
+    expect(getMaxAllowedAmount({ ...base, isBuy: false })).toBe(
+      getMaxAllowedAmount(base),
+    );
+  });
+
+  it('budgets fees on a limit order at its submitted price', () => {
+    const limitPrice = base.assetPrice * 1.02;
+    const maxAmount = getMaxAllowedAmount({
+      ...base,
+      orderType: 'limit',
+      limitPrice,
+      feeRate,
+    });
+    const margin = exchangeRequiredMargin({
+      usdAmount: maxAmount,
+      assetPrice: base.assetPrice,
+      assetSzDecimals: base.assetSzDecimals,
+      leverage: base.leverage,
+      orderPrice: limitPrice,
+    });
+
+    expect(margin + margin * base.leverage * feeRate).toBeLessThanOrEqual(
+      base.spendableBalance,
+    );
+  });
+
+  describe('on a multi-tier market', () => {
+    // HyperLiquid testnet BTC (margin table 54).
+    const marginTiers = [
+      { lowerBound: 0, maxLeverage: 40 },
+      { lowerBound: 10000, maxLeverage: 25 },
+      { lowerBound: 50000, maxLeverage: 10 },
+    ];
+
+    it('stops at the tier boundary when the next tier cannot be afforded', () => {
+      // 300 × 40 = 12000 crosses into the 25x tier, where 12000 needs 480.
+      const maxAmount = getMaxAllowedAmount({
+        ...base,
+        spendableBalance: 300,
+        leverage: 40,
+        marginTiers,
+      });
+
+      expect(
+        getMaxAllowedAmount({ ...base, spendableBalance: 300, leverage: 40 }),
+      ).toBe(11940);
+      // 10000 itself is in the 25x tier, so the size steps down below it.
+      expect(maxAmount).toBe(9949);
+    });
+
+    it('sizes within a higher tier at that tier leverage', () => {
+      // 1000 at 25x is 25000, inside the 25x tier.
+      const maxAmount = getMaxAllowedAmount({
+        ...base,
+        spendableBalance: 1000,
+        leverage: 40,
+        marginTiers,
+      });
+
+      expect(maxAmount).toBeGreaterThanOrEqual(10000);
+      expect(maxAmount).toBeLessThan(50000);
+      expect(
+        exchangeRequiredMargin({
+          usdAmount: maxAmount,
+          assetPrice: base.assetPrice,
+          assetSzDecimals: base.assetSzDecimals,
+          leverage: 25,
+          orderPrice: base.assetPrice,
+        }),
+      ).toBeLessThanOrEqual(1000);
+    });
+
+    it('applies tiers, fees and slippage together', () => {
+      const maxAmount = getMaxAllowedAmount({
+        ...base,
+        spendableBalance: 1000,
+        leverage: 40,
+        isBuy: true,
+        feeRate,
+        marginTiers,
+      });
+
+      expect(
+        marketBuyCost({ usdAmount: maxAmount, slippageBps: 300, leverage: 25 }),
+      ).toBeLessThanOrEqual(1000);
+    });
+
+    it('keeps the requested leverage when it is below every tier cap', () => {
+      expect(getMaxAllowedAmount({ ...base, leverage: 5, marginTiers })).toBe(
+        getMaxAllowedAmount({ ...base, leverage: 5 }),
+      );
+    });
+  });
+});
+
 describe('floorToSizeDecimals', () => {
   it('never returns a size larger than its input', () => {
     // The invariant the helper exists to enforce: a reduce-only size may be
