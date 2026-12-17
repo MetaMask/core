@@ -819,13 +819,11 @@ export function getSpendableBalanceForMarket(params: {
     return { spendableBalance: target };
   }
 
-  // Auto-transfer funds a HIP-3 order from a single source DEX.
-  const largestOtherDex = Object.entries(breakdown).reduce(
-    (largest, [key, entry]) =>
-      key === dex
-        ? largest
-        : Math.max(largest, parseFiniteDecimal(entry.spendableBalance) ?? 0),
-    0,
-  );
-  return { spendableBalance: target + largestOtherDex };
+  // Auto-transfer funds a HIP-3 order from a single source DEX. A DEX whose
+  // balance is unknown cannot be a source, so it is left out.
+  const otherDexBalances = Object.entries(breakdown)
+    .filter(([key]) => key !== dex)
+    .map(([, entry]) => parseFiniteDecimal(entry.spendableBalance))
+    .filter((balance): balance is number => balance !== null);
+  return { spendableBalance: target + Math.max(0, ...otherDexBalances) };
 }

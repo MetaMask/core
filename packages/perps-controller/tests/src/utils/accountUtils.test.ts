@@ -1536,6 +1536,25 @@ describe('getSpendableBalanceForMarket', () => {
     ).toStrictEqual({ spendableBalance: 80 });
   });
 
+  it('leaves out another DEX whose balance is unknown', () => {
+    expect(
+      getSpendableBalanceForMarket({
+        accountState: {
+          ...standardAccount,
+          subAccountBreakdown: {
+            ...standardAccount.subAccountBreakdown,
+            '': {
+              spendableBalance: '--',
+              withdrawableBalance: '--',
+              totalBalance: '--',
+            },
+          },
+        },
+        symbol: 'xyz:TSLA',
+      }),
+    ).toStrictEqual({ spendableBalance: 70 });
+  });
+
   it('accepts the default abstraction mode as Standard', () => {
     expect(
       getSpendableBalanceForMarket({
