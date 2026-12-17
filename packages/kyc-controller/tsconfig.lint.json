@@ -15,6 +15,9 @@
       "path": "../base-data-service/tsconfig.lint.json"
     },
     {
+      "path": "../cryptography/tsconfig.lint.json"
+    },
+    {
       "path": "../controller-utils/tsconfig.lint.json"
     },
     {
@@ -28,6 +31,15 @@
     },
     {
       "path": "../authenticated-user-storage/tsconfig.lint.json"
+    },
+    {
+      "path": "../byte-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../error-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../type-utils/tsconfig.lint.json"
     }
   ]
 }

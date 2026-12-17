@@ -2,7 +2,7 @@
  * Shared transaction types for Perps deposits and withdrawals
  * Provides a unified structure while maintaining separate use cases
  */
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 
 /**
  * Base type with core properties shared between all transaction results

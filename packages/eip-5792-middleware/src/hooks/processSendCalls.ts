@@ -1,3 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
+import { add0x, bytesToHex } from '@metamask/byte-utils';
 import type { KeyringTypes } from '@metamask/keyring-controller';
 import { JsonRpcError, providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import type {
@@ -9,8 +11,7 @@ import type {
   ValidateSecurityRequest,
 } from '@metamask/transaction-controller';
 import { TransactionEnvelopeType } from '@metamask/transaction-controller';
-import type { Hex, JsonRpcRequest } from '@metamask/utils';
-import { add0x, bytesToHex } from '@metamask/utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 import { groupBy } from 'lodash-es';
 import { parse, v4 as uuid } from 'uuid';
 

@@ -14,7 +14,16 @@
       "path": "../profile-sync-controller"
     },
     {
+      "path": "../seedless-onboarding-controller"
+    },
+    {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./scripts", "./tests"]

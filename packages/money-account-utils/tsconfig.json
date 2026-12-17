@@ -2,10 +2,19 @@
   "extends": "../../tsconfig.packages.json",
   "references": [
     {
+      "path": "../chomp-api-service"
+    },
+    {
       "path": "../transaction-controller"
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

@@ -1,5 +1,7 @@
 import { publicToAddress } from '@ethereumjs/util';
 import type { Bip44Account } from '@metamask/account-api';
+import { add0x, bytesToHex, isStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceCallback } from '@metamask/controller-utils';
 import type { HdKeyring } from '@metamask/eth-hd-keyring/v2';
 import type {
@@ -18,8 +20,7 @@ import { KeyringTypes } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { AccountId } from '@metamask/keyring-utils';
 import type { Provider } from '@metamask/network-controller';
-import { add0x, assert, bytesToHex, isStrictHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
 
 import { traceFallback } from '../analytics/index.js';
 import { TraceName } from '../analytics/traces.js';

@@ -21,13 +21,17 @@ import {
 import type { Mock } from 'vitest';
 
 import { CandlePeriod } from '../../../src/constants/chartConfig.js';
+import { PERPS_CONSTANTS } from '../../../src/constants/perpsConfig.js';
 import {
   HyperLiquidClientService,
   WebSocketConnectionState,
 } from '../../../src/services/HyperLiquidClientService.js';
 import type { ValidCandleInterval } from '../../../src/services/HyperLiquidClientService.js';
 import { resetPerpsRestCacheForTests } from '../../../src/utils/coalescePerpsRestRequest.js';
-import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
+import {
+  createDeferred,
+  createMockInfrastructure,
+} from '../../helpers/serviceMocks.js';
 
 // Mock WebSocket for Jest environment (React Native provides this globally)
 (global as any).WebSocket = vi.fn();
@@ -55,8 +59,11 @@ const mockSubscriptionClient = {
   },
 };
 const mockSocket = {
+  send: vi.fn(),
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),
+  readyState: 1,
+  terminationSignal: { aborted: false, reason: undefined as unknown },
 };
 const mockWsTransport = {
   url: 'ws://mock',
@@ -203,6 +210,17 @@ describe('HyperLiquidClientService', () => {
   });
 
   describe('Client Initialization', () => {
+    it('keeps the subscription client when provider initialization reuses the stream transport', async () => {
+      await service.ensureSubscriptionClient(mockWallet);
+      const subscriptionClient = service.getSubscriptionClient();
+
+      await service.initialize(mockWallet);
+
+      expect(subscriptionClient).toBeDefined();
+      expect(service.getSubscriptionClient()).toBe(subscriptionClient);
+      expect(hyperliquidModule.SubscriptionClient).toHaveBeenCalledOnce();
+    });
+
     it('initializes clients successfully with dual transports', async () => {
       await service.initialize(mockWallet);
 
@@ -995,12 +1013,178 @@ describe('HyperLiquidClientService', () => {
       expect(mockInfoClientWs.historicalOrders).toHaveBeenCalledTimes(2);
     });
 
-    it('returns empty array when SDK returns null', async () => {
-      mockInfoClientWs.historicalOrders.mockResolvedValue(null);
+    it('distinguishes missing history from an explicit empty list', async () => {
+      mockInfoClientWs.historicalOrders
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce([]);
 
-      const result = await service.fetchHistoricalOrders(userAddress);
+      await expect(service.fetchHistoricalOrders(userAddress)).rejects.toThrow(
+        'Hyperliquid returned no historical order list',
+      );
+      expect(await service.fetchHistoricalOrders(userAddress)).toStrictEqual(
+        [],
+      );
+    });
+  });
 
-      expect(result).toEqual([]);
+  describe('public trades', () => {
+    const sdkTrade = {
+      coin: 'BTC',
+      side: 'B',
+      px: '50000',
+      sz: '0.1',
+      time: 1700000000000,
+      hash: '0xabc',
+      tid: 7,
+      users: ['0x1', '0x2'],
+    };
+
+    beforeEach(async () => {
+      await service.initialize(mockWallet);
+      vi.clearAllMocks();
+    });
+
+    it('reads recent trades for the coin over HTTP', async () => {
+      (mockInfoClientHttp as any).recentTrades = vi
+        .fn()
+        .mockResolvedValue([sdkTrade]);
+
+      const trades = await service.fetchRecentTrades('BTC');
+
+      expect((mockInfoClientHttp as any).recentTrades).toHaveBeenCalledWith({
+        coin: 'BTC',
+      });
+      expect(trades).toStrictEqual([sdkTrade]);
+    });
+
+    it('throws when the service is not initialized', () => {
+      const uninitializedService = new HyperLiquidClientService(mockDeps);
+
+      expect(() =>
+        uninitializedService.subscribeToTrades({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        }),
+      ).toThrow('CLIENT_NOT_INITIALIZED');
+    });
+
+    it('throws when the subscription client is unavailable', async () => {
+      const serviceWithNoSubClient = new HyperLiquidClientService(mockDeps);
+      await serviceWithNoSubClient.initialize(mockWallet);
+      vi.spyOn(serviceWithNoSubClient, 'getSubscriptionClient').mockReturnValue(
+        undefined,
+      );
+
+      expect(() =>
+        serviceWithNoSubClient.subscribeToTrades({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        }),
+      ).toThrow('SUBSCRIPTION_CLIENT_NOT_AVAILABLE');
+    });
+
+    it('forwards each batch until cleanup, then closes the subscription once', async () => {
+      const mockUnsubscribe = vi.fn().mockResolvedValue(undefined);
+      let listener: ((trades: unknown[]) => void) | undefined;
+      (mockSubscriptionClient as any).trades = vi.fn(
+        (_params: unknown, onTrades: (trades: unknown[]) => void) => {
+          listener = onTrades;
+          return Promise.resolve({ unsubscribe: mockUnsubscribe });
+        },
+      );
+      const callback = vi.fn();
+
+      const unsubscribe = service.subscribeToTrades({
+        symbol: 'BTC',
+        callback,
+      });
+      listener?.([sdkTrade]);
+      unsubscribe();
+      unsubscribe();
+      listener?.([sdkTrade]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect((mockSubscriptionClient as any).trades).toHaveBeenCalledWith(
+        { coin: 'BTC' },
+        expect.any(Function),
+        { onError: expect.any(Function) },
+      );
+      expect(callback.mock.calls).toStrictEqual([[[sdkTrade]]]);
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs an unsubscribe failure other than Already unsubscribed', async () => {
+      (mockSubscriptionClient as any).trades = vi.fn().mockResolvedValue({
+        unsubscribe: vi.fn().mockRejectedValue(new Error('socket broken')),
+      });
+      vi.mocked(mockDeps.logger.error).mockClear();
+
+      const unsubscribe = service.subscribeToTrades({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      unsubscribe();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockDeps.logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'socket broken' }),
+        expect.objectContaining({
+          context: expect.objectContaining({
+            name: 'websocket_unsubscription',
+          }),
+        }),
+      );
+    });
+
+    it('does not log an Already unsubscribed failure', async () => {
+      (mockSubscriptionClient as any).trades = vi.fn().mockResolvedValue({
+        unsubscribe: vi
+          .fn()
+          .mockRejectedValue(new Error('Already unsubscribed from trades')),
+      });
+      vi.mocked(mockDeps.logger.error).mockClear();
+
+      const unsubscribe = service.subscribeToTrades({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      unsubscribe();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockDeps.logger.error).not.toHaveBeenCalled();
+    });
+
+    it('reports a failure to open the subscription to onError', async () => {
+      (mockSubscriptionClient as any).trades = vi
+        .fn()
+        .mockRejectedValue(new Error('subscribe refused'));
+      const onError = vi.fn();
+
+      service.subscribeToTrades({ symbol: 'BTC', callback: vi.fn(), onError });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'subscribe refused' }),
+      );
+    });
+
+    it('does not report an open failure after cleanup', async () => {
+      (mockSubscriptionClient as any).trades = vi
+        .fn()
+        .mockRejectedValue(new Error('subscribe refused'));
+      const onError = vi.fn();
+
+      const unsubscribe = service.subscribeToTrades({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      unsubscribe();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onError).not.toHaveBeenCalled();
     });
   });
 
@@ -1652,6 +1836,132 @@ describe('HyperLiquidClientService', () => {
       );
     });
 
+    describe('keepalive latency', () => {
+      /**
+       * Fire every socket listener the service registered for an event.
+       *
+       * @param type - Event type.
+       * @returns A function that fires them with an event.
+       */
+      const socketListener =
+        (type: string) =>
+        (event: { data?: unknown }): void => {
+          for (const [eventType, listener] of mockSocket.addEventListener.mock
+            .calls) {
+            if (eventType === type) {
+              (listener as (fired: { data?: unknown }) => void)(event);
+            }
+          }
+        };
+
+      beforeEach(() => {
+        vi.useFakeTimers({ now: 1_000 });
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('measures the SDK ping to the pong, with no timer of its own', () => {
+        service.initialize(mockWallet);
+        const listener = vi.fn();
+        service.subscribeToLatency(listener);
+        const timersAfterInit = vi.getTimerCount();
+
+        mockWsTransport.socket.send('{"method":"ping"}');
+        vi.setSystemTime(1_042);
+        socketListener('message')({ data: '{"channel":"pong"}' });
+
+        expect(listener.mock.calls).toStrictEqual([[42]]);
+        expect(vi.getTimerCount()).toBe(timersAfterInit);
+      });
+
+      it('is not moved by a wall clock step between ping and pong', () => {
+        service.initialize(mockWallet);
+        const listener = vi.fn();
+        service.subscribeToLatency(listener);
+        vi.mocked(mockDeps.performance.now)
+          .mockReturnValueOnce(500)
+          .mockReturnValueOnce(542);
+
+        mockWsTransport.socket.send('{"method":"ping"}');
+        vi.setSystemTime(0);
+        socketListener('message')({ data: '{"channel":"pong"}' });
+
+        expect(listener.mock.calls).toStrictEqual([[42]]);
+      });
+
+      it('replays no measurement of a connection that closed or was replaced', async () => {
+        service.initialize(mockWallet);
+        const measure = (): void => {
+          mockWsTransport.socket.send('{"method":"ping"}');
+          socketListener('message')({ data: '{"channel":"pong"}' });
+        };
+        measure();
+        socketListener('close')({});
+        const afterClose = vi.fn();
+        service.subscribeToLatency(afterClose);
+
+        measure();
+        await service.disconnect();
+        service.initialize(mockWallet);
+        const afterReplace = vi.fn();
+        service.subscribeToLatency(afterReplace);
+
+        expect(afterClose.mock.calls).toStrictEqual([[0]]);
+        expect(afterReplace).not.toHaveBeenCalled();
+      });
+
+      it('replays the last measurement to a new listener and stops after unsubscribe', () => {
+        service.initialize(mockWallet);
+        mockWsTransport.socket.send('{"method":"ping"}');
+        vi.setSystemTime(1_030);
+        socketListener('message')({ data: '{"channel":"pong"}' });
+
+        const listener = vi.fn();
+        const unsubscribe = service.subscribeToLatency(listener);
+        unsubscribe();
+        mockWsTransport.socket.send('{"method":"ping"}');
+        socketListener('message')({ data: '{"channel":"pong"}' });
+
+        expect(listener.mock.calls).toStrictEqual([[30]]);
+      });
+
+      it('ignores other frames, and a pong after the socket closed', () => {
+        service.initialize(mockWallet);
+        const listener = vi.fn();
+        service.subscribeToLatency(listener);
+
+        mockWsTransport.socket.send('{"method":"post"}');
+        socketListener('message')({ data: '{"channel":"pong"}' });
+        mockWsTransport.socket.send('{"method":"ping"}');
+        socketListener('message')({ data: '{"channel":"allMids"}' });
+        socketListener('close')({});
+        socketListener('message')({ data: '{"channel":"pong"}' });
+
+        expect(listener).not.toHaveBeenCalled();
+      });
+
+      it('waits for the pong channel while a keepalive is pending', () => {
+        service.initialize(mockWallet);
+        const listener = vi.fn();
+        service.subscribeToLatency(listener);
+        mockWsTransport.socket.send('{"method":"ping"}');
+
+        vi.setSystemTime(1_010);
+        socketListener('message')({
+          data: '{"channel":"trades","data":{"coin":"pong"}}',
+        });
+        socketListener('message')({ data: '{"channel":"pong"' });
+        socketListener('message')({ data: '"pong"' });
+        expect(listener).not.toHaveBeenCalled();
+
+        vi.setSystemTime(1_042);
+        socketListener('message')({ data: '{"channel":"pong"}' });
+        expect(listener.mock.calls).toStrictEqual([[42]]);
+      });
+    });
+
     describe('connection epoch', () => {
       /**
        * Fire the raw socket close handler the service registered.
@@ -1739,6 +2049,7 @@ describe('HyperLiquidClientService', () => {
         // returns a singleton, which would make the stale handler
         // indistinguishable from the live one.
         const replacementSocket = {
+          send: vi.fn(),
           addEventListener: vi.fn(),
           removeEventListener: vi.fn(),
         };
@@ -1762,6 +2073,46 @@ describe('HyperLiquidClientService', () => {
         staleCloseHandler({} as Event);
 
         expect(service.getConnectionEpoch()).toBe(currentEpoch);
+      });
+
+      it('notifies subscribeToConnectionEpoch listeners on socket close and transport retirement until unsubscribed', async () => {
+        service.initialize(mockWallet);
+        const epochs: number[] = [];
+        const throwing = vi.fn(() => {
+          throw new Error('listener boom');
+        });
+        const unsubThrowing = service.subscribeToConnectionEpoch(throwing);
+        const unsub = service.subscribeToConnectionEpoch((nextEpoch) => {
+          epochs.push(nextEpoch);
+        });
+
+        expect(epochs).toStrictEqual([]);
+
+        vi.mocked(mockDeps.logger.error).mockClear();
+        fireSocketClose();
+        const afterClose = service.getConnectionEpoch();
+        expect(epochs).toStrictEqual([afterClose]);
+        expect(throwing).toHaveBeenCalledTimes(1);
+        expect(mockDeps.logger.error).toHaveBeenCalledWith(
+          expect.objectContaining({ message: 'listener boom' }),
+          expect.objectContaining({
+            context: expect.objectContaining({
+              name: 'HyperLiquidClientService.notifyConnectionEpochListeners',
+              data: { connectionEpoch: afterClose },
+            }),
+          }),
+        );
+
+        await service.disconnect();
+        const afterDisconnect = service.getConnectionEpoch();
+        expect(epochs).toStrictEqual([afterClose, afterDisconnect]);
+
+        unsub();
+        unsubThrowing();
+
+        await service.initialize(mockWallet);
+        fireSocketClose();
+        expect(epochs).toStrictEqual([afterClose, afterDisconnect]);
       });
     });
 
@@ -1847,6 +2198,136 @@ describe('HyperLiquidClientService', () => {
       expect(() => {
         terminateHandler({ detail: { code: 1006 } } as unknown as Event);
       }).not.toThrow();
+    });
+
+    describe('SDK reconnect of a dropped socket', () => {
+      const socketHandler = (type: string) =>
+        mockSocket.addEventListener.mock.calls.find(
+          (call: unknown[]) => call[0] === type,
+        )?.[1] as (event: Event) => void;
+
+      afterEach(() => {
+        mockSocket.terminationSignal.aborted = false;
+        mockSocket.terminationSignal.reason = undefined;
+      });
+
+      it('reports connecting when the socket drops and connected when the SDK reopens it', async () => {
+        await service.initialize(mockWallet);
+        const listener = vi.fn();
+        service.subscribeToConnectionState(listener);
+        listener.mockClear();
+
+        socketHandler('close')({} as Event);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
+        );
+
+        socketHandler('open')({} as Event);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connected,
+        );
+        expect(listener.mock.calls.map((call) => call[0])).toStrictEqual([
+          WebSocketConnectionState.Connecting,
+          WebSocketConnectionState.Connected,
+        ]);
+      });
+
+      it('leaves the first open to initialize', async () => {
+        const ready = createDeferred<void>();
+        mockWsTransportReady.mockReturnValueOnce(ready.promise);
+        const initializing = service.initialize(mockWallet);
+
+        socketHandler('open')({} as Event);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
+        );
+
+        ready.resolve();
+        await initializing;
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connected,
+        );
+      });
+
+      it('reports disconnected when the SDK stops retrying after a drop', async () => {
+        await service.initialize(mockWallet);
+        const terminateCallback = vi.fn();
+        service.setOnTerminateCallback(terminateCallback);
+        const listener = vi.fn();
+        service.subscribeToConnectionState(listener);
+        listener.mockClear();
+
+        // The socket drops; the SDK retries and the retries close too.
+        socketHandler('close')({} as Event);
+        socketHandler('close')({} as Event);
+        // Out of retries, rews aborts terminationSignal and then dispatches
+        // its final close. It dispatches no `terminate` event.
+        const reason = Object.assign(new Error('RECONNECTION_LIMIT'), {
+          code: 'RECONNECTION_LIMIT',
+        });
+        mockSocket.terminationSignal.aborted = true;
+        mockSocket.terminationSignal.reason = reason;
+        socketHandler('close')({} as Event);
+        socketHandler('open')({} as Event);
+
+        expect(listener.mock.calls.map((call) => call[0])).toStrictEqual([
+          WebSocketConnectionState.Connecting,
+          WebSocketConnectionState.Disconnected,
+        ]);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Disconnected,
+        );
+        expect(terminateCallback).toHaveBeenCalledExactlyOnceWith(reason);
+      });
+
+      it('tears down and opens a new socket on disconnect and initialize after the SDK stops retrying', async () => {
+        const { WebSocketTransport } = hyperliquidModule as unknown as Record<
+          string,
+          Mock
+        >;
+        await service.initialize(mockWallet);
+        socketHandler('close')({} as Event);
+        mockSocket.terminationSignal.aborted = true;
+        socketHandler('close')({} as Event);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Disconnected,
+        );
+        const transportsBefore = WebSocketTransport.mock.calls.length;
+        mockWsTransport.close.mockClear();
+
+        await service.disconnect();
+        expect(mockWsTransport.close).toHaveBeenCalledOnce();
+        expect(service.getSubscriptionClient()).toBeUndefined();
+        expect(service.isInitialized()).toBe(false);
+
+        mockSocket.terminationSignal.aborted = false;
+        await service.initialize(mockWallet);
+        expect(WebSocketTransport.mock.calls).toHaveLength(
+          transportsBefore + 1,
+        );
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connected,
+        );
+      });
+
+      it('leaves the final close of a manual reconnect to the reconnect', async () => {
+        await service.initialize(mockWallet);
+        const ready = createDeferred<void>();
+        mockWsTransportReady.mockReturnValueOnce(ready.promise);
+        const reconnecting = service.reconnect();
+
+        mockSocket.terminationSignal.aborted = true;
+        socketHandler('close')({} as Event);
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
+        );
+
+        ready.reject(new Error('terminated'));
+        await reconnecting;
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
+        );
+      });
     });
 
     it('clears terminate callback on disconnect', async () => {
@@ -2190,6 +2671,167 @@ describe('HyperLiquidClientService', () => {
         (call: unknown[]) => call[0] === WebSocketConnectionState.Connecting,
       );
       expect(connectingCall).toBeDefined();
+    });
+
+    describe('a reconnect that finishes after a newer connection change', () => {
+      const { SubscriptionClient, WebSocketTransport } =
+        hyperliquidModule as unknown as Record<string, Mock>;
+
+      /**
+       * Make the next WebSocketTransport a distinct one whose readiness the
+       * test settles.
+       *
+       * @returns The staged transport and its readiness.
+       */
+      const stageTransport = () => {
+        const ready = createDeferred<void>();
+        const transport = {
+          ...mockWsTransport,
+          close: vi.fn(),
+          ready: vi.fn(() => ready.promise),
+          socket: { ...mockSocket, addEventListener: vi.fn() },
+        };
+        WebSocketTransport.mockImplementationOnce(function () {
+          return transport;
+        });
+        return { transport, ready };
+      };
+
+      afterEach(() => {
+        SubscriptionClient.mockImplementation(function () {
+          return mockSubscriptionClient;
+        });
+      });
+
+      it('changes no state and publishes no clients when it finishes after a newer disconnect', async () => {
+        await service.initialize(mockWallet);
+        const stale = stageTransport();
+        const transportsBefore = WebSocketTransport.mock.calls.length;
+
+        const reconnecting = service.reconnect();
+        await service.disconnect();
+        const listener = vi.fn();
+        service.subscribeToConnectionState(listener);
+        listener.mockClear();
+
+        stale.ready.resolve();
+        await reconnecting;
+        await vi.advanceTimersByTimeAsync(
+          PERPS_CONSTANTS.ReconnectionRetryDelayMs,
+        );
+
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Disconnected,
+        );
+        expect(service.getSubscriptionClient()).toBeUndefined();
+        expect(service.isInitialized()).toBe(false);
+        expect(listener).not.toHaveBeenCalled();
+        expect(WebSocketTransport.mock.calls).toHaveLength(
+          transportsBefore + 1,
+        );
+      });
+
+      it('schedules no retry when its transport fails after a newer disconnect', async () => {
+        await service.initialize(mockWallet);
+        const stale = stageTransport();
+        const transportsBefore = WebSocketTransport.mock.calls.length;
+
+        const reconnecting = service.reconnect();
+        await service.disconnect();
+        stale.ready.reject(new Error('terminated by user'));
+        await reconnecting;
+        await vi.advanceTimersByTimeAsync(
+          PERPS_CONSTANTS.ReconnectionRetryDelayMs * 2,
+        );
+
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Disconnected,
+        );
+        expect(service.getSubscriptionClient()).toBeUndefined();
+        expect(WebSocketTransport.mock.calls).toHaveLength(
+          transportsBefore + 1,
+        );
+      });
+
+      it('keeps the clients and transport of a newer connect', async () => {
+        await service.initialize(mockWallet);
+        const staleClient = { initialized: true, stale: true };
+        const currentClient = { initialized: true, stale: false };
+        const stale = stageTransport();
+        SubscriptionClient.mockImplementationOnce(function () {
+          return staleClient;
+        }).mockImplementationOnce(function () {
+          return currentClient;
+        });
+
+        const reconnecting = service.reconnect();
+        await service.disconnect();
+        const current = stageTransport();
+        const connecting = service.initialize(mockWallet);
+        current.ready.resolve();
+        await connecting;
+
+        stale.ready.resolve();
+        await reconnecting;
+
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connected,
+        );
+        expect(service.getSubscriptionClient()).toBe(currentClient);
+        expect(current.transport.close).not.toHaveBeenCalled();
+      });
+
+      it('does not report connected when the new socket closes while subscriptions are restored', async () => {
+        await service.initialize(mockWallet);
+        const staged = stageTransport();
+        const restore = createDeferred<void>();
+        service.setOnReconnectCallback(() => restore.promise);
+        const transportsBefore = WebSocketTransport.mock.calls.length;
+
+        const reconnecting = service.reconnect();
+        staged.ready.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        // The replacement drops while a subscription awaits its confirmation;
+        // the restore handles that failure and returns.
+        staged.transport.socket.readyState = 3;
+        restore.resolve();
+        await reconnecting;
+
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connecting,
+        );
+        expect(service.getSubscriptionClient()).toBeUndefined();
+        expect(staged.transport.close).toHaveBeenCalled();
+
+        // The retry opens a fresh socket and restores again.
+        await vi.advanceTimersByTimeAsync(
+          PERPS_CONSTANTS.ReconnectionRetryDelayMs,
+        );
+        expect(WebSocketTransport.mock.calls).toHaveLength(
+          transportsBefore + 2,
+        );
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Connected,
+        );
+      });
+
+      it('changes no state when its subscription restore finishes after a newer disconnect', async () => {
+        await service.initialize(mockWallet);
+        const restore = createDeferred<void>();
+        service.setOnReconnectCallback(() => restore.promise);
+
+        const reconnecting = service.reconnect();
+        await vi.advanceTimersByTimeAsync(0);
+        await service.disconnect();
+
+        restore.resolve();
+        await reconnecting;
+
+        expect(service.getConnectionState()).toBe(
+          WebSocketConnectionState.Disconnected,
+        );
+        expect(service.getSubscriptionClient()).toBeUndefined();
+      });
     });
 
     it('successful reconnection notifies listeners with CONNECTED state', async () => {

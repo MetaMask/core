@@ -292,6 +292,24 @@ export const RequestMfaApprovalRequestStruct = object({
   reason: TokenReasonStruct,
 });
 
+export const RequestSocialLoginMfaApprovalRequestStruct = object({
+  requestHash: pattern(string(), /^0x[0-9a-f]{64}$/u),
+  audiences: size(array(size(string(), 1, Infinity)), 1, Infinity),
+  // Only the fields this request reads; the token stays as the caller got it.
+  verificationToken: optional(
+    sensitive(
+      type({
+        accessToken: size(string(), 1, Infinity),
+        expiresIn: integer(),
+        obtainedAt: integer(),
+        claims: type({ amr: array(string()) }),
+      }),
+    ),
+  ),
+  includeIdentifiers: optional(boolean()),
+  reason: TokenReasonStruct,
+});
+
 export const RemoveCredentialRequestStruct = object({
   credentialId: size(string(), 1, Infinity),
   reason: TokenReasonStruct,

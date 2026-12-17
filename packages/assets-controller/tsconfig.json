@@ -8,6 +8,9 @@
       "path": "../assets-controllers"
     },
     {
+      "path": "../authenticated-user-storage"
+    },
+    {
       "path": "../base-controller"
     },
     {
@@ -63,6 +66,18 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../error-utils"
+    },
+    {
+      "path": "../node-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

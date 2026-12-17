@@ -8,6 +8,7 @@ import type {
   AddResult,
 } from '@metamask/approval-controller';
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   ChainId,
   NetworkType,
@@ -33,11 +34,11 @@ import type {
   Provider,
 } from '@metamask/network-controller';
 import {
+  NetworkClientType,
   NetworkStatus,
   getDefaultNetworkControllerState,
 } from '@metamask/network-controller';
 import { errorCodes, providerErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
 import { createDeferredPromise } from '@metamask/utils';
 import assert from 'assert';
 import { v1 as uuidV1 } from 'uuid';
@@ -97,12 +98,14 @@ import {
   TransactionEnvelopeType,
   TransactionStatus,
   TransactionType,
+  UserFeeLevel,
   WalletDevice,
 } from './types.js';
 import { getBalanceChanges } from './utils/balance-changes.js';
 import { addTransactionBatch } from './utils/batch.js';
 import { getDelegationAddress } from './utils/eip7702.js';
 import {
+  getGasEstimateBuffer,
   getSubmitHistoryLimit,
   getTransactionHistoryLimit,
 } from './utils/feature-flags.js';
@@ -112,8 +115,10 @@ import { updateGasFees } from './utils/gas-fees.js';
 import { getGasFeeFlow } from './utils/gas-flow.js';
 import {
   addGasBuffer,
+  estimateDappGasComparison,
   estimateGas,
   estimateGasBatch,
+  getActiveDappGasLimit,
   updateGas,
 } from './utils/gas.js';
 import {
@@ -146,6 +151,9 @@ const DATA_MOCK = '0x12345678';
 const VALUE_MOCK = '0xabcd';
 const ORIGIN_MOCK = 'test.com';
 const GAS_FEE_TOKEN_ADDRESS_MOCK = '0x20c0000000000000000000000000000000000000';
+const { projectLoggerMock } = vi.hoisted(() => ({
+  projectLoggerMock: Object.assign(vi.fn(), { extend: vi.fn(() => vi.fn()) }),
+}));
 
 vi.mock('./api/accounts-api');
 vi.mock('./gas-flows/DefaultGasFeeFlow');
@@ -157,6 +165,12 @@ vi.mock('./helpers/MethodDataHelper');
 vi.mock('./helpers/MultichainTrackingHelper');
 vi.mock('./helpers/PendingTransactionTracker');
 vi.mock('./hooks/ExtraTransactionsPublishHook');
+vi.mock('./logger.js', () => ({
+  createModuleLogger: vi.fn(() => vi.fn()),
+  incomingTransactionsLogger: vi.fn(),
+  lifecycleLogger: vi.fn(),
+  projectLogger: projectLoggerMock,
+}));
 vi.mock('./utils/batch');
 vi.mock('./utils/feature-flags');
 vi.mock('./utils/first-time-interaction');
@@ -422,6 +436,8 @@ describe('TransactionController', () => {
   const uuidV1Mock = vi.mocked<() => string>(uuidV1);
   const rpcRequestMock = vi.mocked(rpcRequest);
   const updateGasMock = vi.mocked(updateGas);
+  const estimateDappGasComparisonMock = vi.mocked(estimateDappGasComparison);
+  const getActiveDappGasLimitMock = vi.mocked(getActiveDappGasLimit);
   const updateGasFeesMock = vi.mocked(updateGasFees);
   const estimateGasMock = vi.mocked(estimateGas);
   const estimateGasBatchMock = vi.mocked(estimateGasBatch);
@@ -1259,6 +1275,260 @@ describe('TransactionController', () => {
       );
     });
 
+    it('fails approved and signed transactions when isResumable is not provided', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          ...mockTransactionMeta,
+        },
+        {
+          id: '456',
+          chainId: toHex(5),
+          status: TransactionStatus.signed,
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+          transaction.error?.message,
+        ]),
+      ).toStrictEqual(
+        expect.arrayContaining([
+          [
+            '123',
+            TransactionStatus.failed,
+            'Transaction incomplete at startup',
+          ],
+          [
+            '456',
+            TransactionStatus.failed,
+            'Transaction incomplete at startup',
+          ],
+        ]),
+      );
+    });
+
+    it('does not fail resumable transactions or their required transactions', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['222'],
+          ...mockTransactionMeta,
+        },
+        {
+          id: '222',
+          chainId: toHex(5),
+          status: TransactionStatus.submitted,
+          ...mockTransactionMeta,
+        },
+      ];
+      const isResumable = vi.fn().mockReturnValue(true);
+
+      const { controller } = setupController({
+        options: {
+          isResumable,
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(isResumable).toHaveBeenCalledTimes(1);
+      expect(isResumable).toHaveBeenCalledWith(
+        expect.objectContaining({ id: '123' }),
+      );
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+        ]),
+      ).toStrictEqual([
+        ['222', TransactionStatus.submitted],
+        ['123', TransactionStatus.approved],
+      ]);
+    });
+
+    it('does not fail incomplete required transactions of resumable transactions', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '222',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          ...mockTransactionMeta,
+        },
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['222'],
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          isResumable: (transactionMeta: TransactionMeta) =>
+            transactionMeta.id === '123',
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+        ]),
+      ).toStrictEqual(
+        expect.arrayContaining([
+          ['222', TransactionStatus.approved],
+          ['123', TransactionStatus.approved],
+        ]),
+      );
+    });
+
+    it('does not fail required transactions shared with a resumable transaction', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '333',
+          chainId: toHex(5),
+          status: TransactionStatus.submitted,
+          ...mockTransactionMeta,
+        },
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['333'],
+          ...mockTransactionMeta,
+        },
+        {
+          id: '456',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['333'],
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          isResumable: (transactionMeta: TransactionMeta) =>
+            transactionMeta.id === '123',
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+        ]),
+      ).toStrictEqual(
+        expect.arrayContaining([
+          ['333', TransactionStatus.submitted],
+          ['123', TransactionStatus.approved],
+          ['456', TransactionStatus.failed],
+        ]),
+      );
+    });
+
+    it('fails incomplete transactions when isResumable throws', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          isResumable: () => {
+            throw new Error('Cannot resume');
+          },
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(controller.state.transactions[0].status).toBe(
+        TransactionStatus.failed,
+      );
+      expect(controller.state.transactions[0].error?.message).toBe(
+        'Transaction incomplete at startup',
+      );
+      expect(projectLoggerMock).toHaveBeenCalledWith(
+        'isResumable error',
+        expect.any(Error),
+      );
+    });
+
     it('fails signed transactions even when isSimulationEnabled throws', async () => {
       const mockTransactionMeta = {
         from: ACCOUNT_MOCK,
@@ -1404,16 +1674,60 @@ describe('TransactionController', () => {
   });
 
   describe('estimateGasBuffered', () => {
-    it('returns estimated gas and simulation fails', async () => {
-      const gasMock = '0x123';
-      const blockGasLimitMock = '0x1234';
-      const expectedEstimatedGas = '0x12345';
-      const multiplierMock = 1;
-      const transactionParamsMock = {
-        from: ACCOUNT_MOCK,
-        to: ACCOUNT_MOCK,
-      };
+    const getGasEstimateBufferMock = vi.mocked(getGasEstimateBuffer);
 
+    const gasMock = '0x123';
+    const blockGasLimitMock = '0x1234';
+    const expectedEstimatedGas = '0x12345';
+    const bufferMultiplierMock = 1.5;
+    const multiplierMock = 1;
+
+    const transactionMock: TransactionParams = {
+      chainId: '0x1',
+      from: ACCOUNT_MOCK,
+      to: ACCOUNT_2_MOCK,
+    };
+
+    /**
+     * Sets up a controller whose network client has the given configuration.
+     *
+     * @param options - The network client options.
+     * @param options.chainId - The chain id returned by the network client.
+     * @param options.networkClientType - The type of the network client.
+     * @returns The controller and its messenger.
+     */
+    function setupWithNetworkClient({
+      chainId = CHAIN_ID_MOCK,
+      networkClientType = NetworkClientType.Infura,
+    }: {
+      chainId?: Hex;
+      networkClientType?: NetworkClientType;
+    } = {}): {
+      controller: TransactionController;
+      messenger: ReturnType<typeof setupController>['messenger'];
+    } {
+      const { controller, messenger } = setupController();
+
+      multichainTrackingHelperMock.getNetworkClient.mockReturnValue({
+        configuration: { chainId, type: networkClientType },
+        id: NETWORK_CLIENT_ID_MOCK,
+      } as unknown as ReturnType<MultichainTrackingHelper['getNetworkClient']>);
+
+      getGasEstimateBufferMock.mockReturnValue(bufferMultiplierMock);
+
+      estimateGasMock.mockResolvedValue({
+        estimatedGas: gasMock,
+        blockGasLimit: blockGasLimitMock,
+        simulationFails: undefined,
+        isUpgradeWithData: false,
+      });
+
+      addGasBufferMock.mockReturnValue(expectedEstimatedGas);
+
+      return { controller, messenger };
+    }
+
+    it('returns estimated gas and simulation fails', async () => {
       const simulationFailsMock = {
         errorKey: 'testKey',
         reason: 'testReason',
@@ -1423,7 +1737,7 @@ describe('TransactionController', () => {
         },
       };
 
-      const { controller } = setupController();
+      const { controller } = setupWithNetworkClient();
 
       estimateGasMock.mockResolvedValue({
         estimatedGas: gasMock,
@@ -1432,10 +1746,8 @@ describe('TransactionController', () => {
         isUpgradeWithData: false,
       });
 
-      addGasBufferMock.mockReturnValue(expectedEstimatedGas);
-
       const { gas, simulationFails } = await controller.estimateGasBuffered(
-        transactionParamsMock,
+        transactionMock,
         multiplierMock,
         NETWORK_CLIENT_ID_MOCK,
       );
@@ -1446,7 +1758,7 @@ describe('TransactionController', () => {
         getSimulationConfig: expect.any(Function),
         messenger: expect.anything(),
         networkClientId: NETWORK_CLIENT_ID_MOCK,
-        txParams: transactionParamsMock,
+        txParams: transactionMock,
       });
 
       expect(addGasBufferMock).toHaveBeenCalledTimes(1);
@@ -1454,6 +1766,106 @@ describe('TransactionController', () => {
         gasMock,
         blockGasLimitMock,
         multiplierMock,
+      );
+
+      expect(getGasEstimateBufferMock).not.toHaveBeenCalled();
+      expect(gas).toBe(expectedEstimatedGas);
+      expect(simulationFails).toBe(simulationFailsMock);
+    });
+
+    it('uses the controller gas estimate buffer when multiplier is omitted', async () => {
+      const { controller } = setupWithNetworkClient({ chainId: '0x89' });
+
+      const { gas } = await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(getGasEstimateBufferMock).toHaveBeenCalledWith({
+        chainId: '0x89',
+        isCustomRPC: false,
+        isUpgradeWithData: false,
+        messenger: expect.anything(),
+      });
+
+      expect(addGasBufferMock).toHaveBeenCalledWith(
+        gasMock,
+        blockGasLimitMock,
+        bufferMultiplierMock,
+      );
+
+      expect(gas).toBe(expectedEstimatedGas);
+    });
+
+    it('passes a custom network client as isCustomRPC', async () => {
+      const { controller } = setupWithNetworkClient({
+        networkClientType: NetworkClientType.Custom,
+      });
+
+      await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(getGasEstimateBufferMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isCustomRPC: true,
+          isUpgradeWithData: false,
+        }),
+      );
+    });
+
+    it('passes isUpgradeWithData from the estimate', async () => {
+      const { controller } = setupWithNetworkClient();
+
+      estimateGasMock.mockResolvedValue({
+        estimatedGas: gasMock,
+        blockGasLimit: blockGasLimitMock,
+        simulationFails: undefined,
+        isUpgradeWithData: true,
+      });
+
+      await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(getGasEstimateBufferMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isCustomRPC: false,
+          isUpgradeWithData: true,
+        }),
+      );
+    });
+
+    it('applies the controller gas estimate buffer when simulation fails', async () => {
+      const simulationFailsMock = {
+        errorKey: 'testKey',
+        debug: {},
+      };
+
+      const { controller } = setupWithNetworkClient();
+
+      estimateGasMock.mockResolvedValue({
+        estimatedGas: gasMock,
+        blockGasLimit: blockGasLimitMock,
+        simulationFails: simulationFailsMock,
+        isUpgradeWithData: false,
+      });
+
+      const { gas, simulationFails } = await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(addGasBufferMock).toHaveBeenCalledWith(
+        gasMock,
+        blockGasLimitMock,
+        bufferMultiplierMock,
       );
 
       expect(gas).toBe(expectedEstimatedGas);
@@ -2037,6 +2449,167 @@ describe('TransactionController', () => {
         getSimulationConfig: expect.any(Function),
         messenger: expect.any(Object),
         txMeta: expect.any(Object),
+      });
+    });
+
+    describe('updates dapp gas limit status in background', () => {
+      it('sets isDappGasLimitTooLow and originalGasEstimate when dapp gas is too low', async () => {
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+        estimateDappGasComparisonMock.mockResolvedValueOnce({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
+
+        const { controller } = setupController();
+
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        await flushPromises();
+
+        expect(controller.state.transactions[0]).toMatchObject({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
+      });
+
+      it('omits isDappGasLimitTooLow and sets originalGasEstimate when dapp gas is sufficient', async () => {
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+        estimateDappGasComparisonMock.mockResolvedValueOnce({
+          isDappGasLimitTooLow: false,
+          originalGasEstimate: '0x7b0c',
+        });
+
+        const { controller } = setupController();
+
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        await flushPromises();
+
+        expect(
+          controller.state.transactions[0].isDappGasLimitTooLow,
+        ).toBeUndefined();
+        expect(controller.state.transactions[0].originalGasEstimate).toBe(
+          '0x7b0c',
+        );
+      });
+
+      it('ignores stale comparison when user edits gas before comparison resolves', async () => {
+        const deferred = createDeferredPromise<{
+          isDappGasLimitTooLow: boolean;
+          originalGasEstimate: string;
+        }>();
+        getActiveDappGasLimitMock
+          .mockReturnValueOnce('0x5208')
+          .mockReturnValueOnce(undefined);
+        estimateDappGasComparisonMock.mockReturnValueOnce(deferred.promise);
+
+        const { controller } = setupController();
+
+        const { transactionMeta } = await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        controller.updateTransactionGasFees(transactionMeta.id, {
+          gas: '0x6000',
+          userEditedGasLimit: true,
+        });
+
+        deferred.resolve({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
+        await flushPromises();
+
+        expect(
+          controller.state.transactions[0].isDappGasLimitTooLow,
+        ).toBeUndefined();
+        expect(
+          controller.state.transactions[0].originalGasEstimate,
+        ).toBeUndefined();
+      });
+
+      it('skips update when transaction is removed before comparison resolves', async () => {
+        const deferred = createDeferredPromise<{
+          isDappGasLimitTooLow: boolean;
+          originalGasEstimate: string;
+        }>();
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+        estimateDappGasComparisonMock.mockReturnValueOnce(deferred.promise);
+
+        const { controller } = setupController();
+
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+          },
+        );
+
+        controller.wipeTransactions();
+
+        deferred.resolve({
+          isDappGasLimitTooLow: true,
+          originalGasEstimate: '0x4be6f',
+        });
+        await flushPromises();
+
+        expect(controller.state.transactions).toHaveLength(0);
+      });
+
+      it('does not run comparison when requireApproval is false', async () => {
+        getActiveDappGasLimitMock.mockReturnValue('0x5208');
+
+        const { controller } = setupController();
+
+        await controller.addTransaction(
+          {
+            from: ACCOUNT_MOCK,
+            gas: '0x5208',
+            to: ACCOUNT_MOCK,
+          },
+          {
+            networkClientId: NETWORK_CLIENT_ID_MOCK,
+            origin: 'https://dapp.example',
+            requireApproval: false,
+          },
+        );
+
+        await flushPromises();
+
+        expect(estimateDappGasComparisonMock).not.toHaveBeenCalled();
       });
     });
 
@@ -4610,6 +5183,82 @@ describe('TransactionController', () => {
       expect(speedUpTransaction.type).toBe(TransactionType.retry);
     });
 
+    it('clears isDappGasLimitTooLow on speed-up retry transaction', async () => {
+      const { controller } = setupController({
+        network: MOCK_LINEA_MAINNET_NETWORK,
+        options: {
+          state: {
+            transactions: [
+              {
+                id: 'tx-speedup',
+                chainId: toHex(59144),
+                dappSuggestedGasFees: { gas: '0x5208' },
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                status: TransactionStatus.submitted,
+                time: 123456789,
+                type: TransactionType.simpleSend,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  gasPrice: '0x50fd51da',
+                  nonce: '0x1',
+                  to: ACCOUNT_2_MOCK,
+                  value: '0x1',
+                },
+              },
+            ],
+          },
+        },
+      });
+
+      await controller.speedUpTransaction('tx-speedup');
+
+      const retryTransaction = controller.state.transactions.find(
+        ({ type }) => type === TransactionType.retry,
+      );
+      expect(retryTransaction).toBeDefined();
+      expect(retryTransaction?.isDappGasLimitTooLow).toBeUndefined();
+    });
+
+    it('clears isDappGasLimitTooLow on cancel retry transaction', async () => {
+      const { controller } = setupController({
+        network: MOCK_LINEA_MAINNET_NETWORK,
+        options: {
+          state: {
+            transactions: [
+              {
+                id: 'tx-cancel',
+                chainId: toHex(59144),
+                dappSuggestedGasFees: { gas: '0x5208' },
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                status: TransactionStatus.submitted,
+                time: 123456789,
+                type: TransactionType.simpleSend,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  gasPrice: '0x50fd51da',
+                  nonce: '0x1',
+                  to: ACCOUNT_2_MOCK,
+                  value: '0x1',
+                },
+              },
+            ],
+          },
+        },
+      });
+
+      await controller.stopTransaction('tx-cancel');
+
+      const cancelTransaction = controller.state.transactions.find(
+        ({ type }) => type === TransactionType.cancel,
+      );
+      expect(cancelTransaction).toBeDefined();
+      expect(cancelTransaction?.isDappGasLimitTooLow).toBeUndefined();
+    });
+
     it('should throw error if transaction already confirmed', async () => {
       const { controller } = setupController({
         options: {
@@ -5643,6 +6292,233 @@ describe('TransactionController', () => {
       );
     });
 
+    it('clears isDappGasLimitTooLow when gas changes', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gas: '0x4be6f',
+        userEditedGasLimit: true,
+        userFeeLevel: UserFeeLevel.CUSTOM,
+      });
+
+      const transaction = controller.state.transactions.find(
+        ({ id }) => id === transactionId,
+      );
+
+      expect(transaction?.isDappGasLimitTooLow).toBeUndefined();
+    });
+
+    it('preserves isDappGasLimitTooLow when gas is unchanged', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gas: '0x5208',
+        maxFeePerGas: '0x2',
+        userFeeLevel: UserFeeLevel.CUSTOM,
+      });
+
+      const transaction = controller.state.transactions.find(
+        ({ id }) => id === transactionId,
+      );
+
+      expect(transaction?.isDappGasLimitTooLow).toBe(true);
+    });
+
+    it('clears isDappGasLimitTooLow when gasLimit changes or userEditedGasLimit is true', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gasLimit: '0x4be6f',
+      });
+
+      expect(
+        controller.state.transactions.find(({ id }) => id === transactionId)
+          ?.isDappGasLimitTooLow,
+      ).toBeUndefined();
+    });
+
+    it('clears isDappGasLimitTooLow when userEditedGasLimit is true', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gas: '0x5208',
+        userEditedGasLimit: true,
+      });
+
+      expect(
+        controller.state.transactions.find(({ id }) => id === transactionId)
+          ?.isDappGasLimitTooLow,
+      ).toBeUndefined();
+    });
+
+    it('preserves isDappGasLimitTooLow when only userFeeLevel changes without gas edits', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        userFeeLevel: UserFeeLevel.MEDIUM,
+      });
+
+      expect(
+        controller.state.transactions.find(({ id }) => id === transactionId)
+          ?.isDappGasLimitTooLow,
+      ).toBe(true);
+    });
+
+    it('preserves isDappGasLimitTooLow when gasLimit equals existing txParams.gas and txParams.gasLimit was undefined', () => {
+      const transactionId = '123';
+
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                id: transactionId,
+                chainId: '0x1',
+                dappSuggestedGasFees: { gas: '0x5208' },
+                isDappGasLimitTooLow: true,
+                networkClientId: NETWORK_CLIENT_ID_MOCK,
+                time: 123456789,
+                status: TransactionStatus.unapproved as const,
+                txParams: {
+                  from: ACCOUNT_MOCK,
+                  gas: '0x5208',
+                  to: ACCOUNT_2_MOCK,
+                },
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      controller.updateTransactionGasFees(transactionId, {
+        gas: '0x5208',
+        gasLimit: '0x5208',
+        maxFeePerGas: '0x2',
+        userFeeLevel: UserFeeLevel.MEDIUM,
+      });
+
+      expect(
+        controller.state.transactions.find(({ id }) => id === transactionId)
+          ?.isDappGasLimitTooLow,
+      ).toBe(true);
+    });
+
     describe('when called with userFeeLevel', () => {
       it('does not call updateTransactionGasEstimates when gasFeeEstimates is undefined', async () => {
         const transactionId = '123';
@@ -6669,6 +7545,114 @@ describe('TransactionController', () => {
       expect(() =>
         controller.failTransaction('missing-id', new Error('Test failure')),
       ).toThrow('No transaction found with id missing-id');
+    });
+  });
+
+  describe('finalizeResumedTransaction', () => {
+    const approvedTransactionMock = {
+      ...TRANSACTION_META_MOCK,
+      hash: undefined,
+      status: TransactionStatus.approved as const,
+    } as unknown as TransactionMeta;
+
+    it('marks an approved transaction as submitted with the provided hash', () => {
+      const submittedListener = vi.fn();
+      const finishedListener = vi.fn();
+      const { controller, messenger } = setupController({
+        options: {
+          isResumable: () => true,
+          state: {
+            transactions: [approvedTransactionMock],
+          },
+        },
+      });
+      messenger.subscribe(
+        'TransactionController:transactionSubmitted',
+        submittedListener,
+      );
+      messenger.subscribe(
+        'TransactionController:transactionFinished',
+        finishedListener,
+      );
+
+      controller.finalizeResumedTransaction(approvedTransactionMock.id, '0x1');
+
+      expect(controller.state.transactions[0]).toMatchObject({
+        hash: '0x1',
+        status: TransactionStatus.submitted,
+        submittedTime: expect.any(Number),
+      });
+      expect(submittedListener).toHaveBeenCalledTimes(1);
+      expect(submittedListener).toHaveBeenCalledWith({
+        transactionMeta: expect.objectContaining({
+          hash: '0x1',
+          status: TransactionStatus.submitted,
+        }),
+      });
+      expect(finishedListener).toHaveBeenCalledTimes(1);
+      expect(finishedListener).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hash: '0x1',
+          status: TransactionStatus.submitted,
+        }),
+      );
+    });
+
+    it('marks a signed transaction as submitted with the provided hash', () => {
+      const signedTransactionMock = {
+        ...TRANSACTION_META_MOCK,
+        hash: undefined,
+        status: TransactionStatus.signed as const,
+      } as unknown as TransactionMeta;
+      const { controller } = setupController({
+        options: {
+          isResumable: () => true,
+          state: {
+            transactions: [signedTransactionMock],
+          },
+        },
+      });
+
+      controller.finalizeResumedTransaction(signedTransactionMock.id, '0x1');
+
+      expect(controller.state.transactions[0]).toMatchObject({
+        hash: '0x1',
+        status: TransactionStatus.submitted,
+      });
+    });
+
+    it.each([TransactionStatus.submitted, TransactionStatus.confirmed])(
+      'throws without changing state when transaction status is %s',
+      (status) => {
+        const transactionMock = {
+          ...TRANSACTION_META_MOCK,
+          hash: '0x2',
+          status,
+        } as unknown as TransactionMeta;
+        const { controller } = setupController({
+          options: {
+            state: {
+              transactions: [transactionMock],
+            },
+          },
+        });
+
+        expect(() =>
+          controller.finalizeResumedTransaction(transactionMock.id, '0x1'),
+        ).toThrow(
+          `Cannot finalize resumed transaction ${transactionMock.id}: status is ${status}`,
+        );
+        expect(controller.state.transactions[0]).toStrictEqual(transactionMock);
+      },
+    );
+
+    it('throws if the transaction does not exist', () => {
+      const { controller } = setupController();
+
+      expect(() =>
+        controller.finalizeResumedTransaction('missing-id', '0x1'),
+      ).toThrow('No transaction found with id missing-id');
+      expect(controller.state.transactions).toStrictEqual([]);
     });
   });
 
@@ -7852,6 +8836,84 @@ describe('TransactionController', () => {
       );
     });
 
+    it('clears isDappGasLimitTooLow when gas changes', async () => {
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                ...transactionMeta,
+                isDappGasLimitTooLow: true,
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      const updatedTransaction = await controller.updateEditableParams(
+        transactionId,
+        { gas: '0x4be6f' },
+      );
+
+      expect(updatedTransaction?.isDappGasLimitTooLow).toBeUndefined();
+    });
+
+    it('preserves isDappGasLimitTooLow when only fee price params are updated', async () => {
+      const { controller } = setupController({
+        options: {
+          state: {
+            transactions: [
+              {
+                ...transactionMeta,
+                isDappGasLimitTooLow: true,
+              },
+            ],
+          },
+        },
+        updateToInitialState: true,
+      });
+
+      const updatedTransaction = await controller.updateEditableParams(
+        transactionId,
+        { gasPrice: '0x2' },
+      );
+
+      expect(updatedTransaction?.isDappGasLimitTooLow).toBe(true);
+    });
+
+    it.each([
+      ['value', { value: '0x1' }],
+      ['to', { to: ACCOUNT_MOCK }],
+      ['data', { data: '0x1234' }],
+      ['from', { from: ACCOUNT_2_MOCK }],
+    ])(
+      'clears isDappGasLimitTooLow when %s changes',
+      async (_label, editableParams) => {
+        const { controller } = setupController({
+          options: {
+            state: {
+              transactions: [
+                {
+                  ...transactionMeta,
+                  dappSuggestedGasFees: { gas: transactionMeta.txParams.gas },
+                  isDappGasLimitTooLow: true,
+                },
+              ],
+            },
+          },
+          updateToInitialState: true,
+        });
+
+        const updatedTransaction = await controller.updateEditableParams(
+          transactionId,
+          editableParams,
+        );
+
+        expect(updatedTransaction?.isDappGasLimitTooLow).toBeUndefined();
+      },
+    );
+
     it('throws an error if no transaction metadata is found', async () => {
       const { controller } = setupController();
       await expect(
@@ -8274,6 +9336,7 @@ describe('TransactionController', () => {
                 ...TRANSACTION_META_MOCK,
                 gasLimitNoBuffer: '0x100',
                 gasUsed: '0x101',
+                isDappGasLimitTooLow: true,
                 nestedTransactions: [{ to: ACCOUNT_2_MOCK, data: '0x1234' }],
                 revert: {
                   gas: { message: 'Gas reverted' },
@@ -8311,6 +9374,7 @@ describe('TransactionController', () => {
       expect(transaction.txParams.gas).toBeUndefined();
       expect(transaction.gasLimitNoBuffer).toBeUndefined();
       expect(transaction.gasUsed).toBeUndefined();
+      expect(transaction.isDappGasLimitTooLow).toBeUndefined();
       expect(transaction.securityAlertResponse).toBeUndefined();
       expect(transaction.simulationData).toBeUndefined();
       expect(transaction.simulationFails).toBeUndefined();

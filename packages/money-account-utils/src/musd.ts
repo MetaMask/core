@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { CHAIN_IDS } from '@metamask/transaction-controller';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 
 /**
  * The mUSD (MetaMask USD) token, minus any client-specific presentation

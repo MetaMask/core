@@ -1,12 +1,13 @@
+import type { Hex } from '@metamask/byte-utils';
 import { successfulFetch } from '@metamask/controller-utils';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import type { Hex } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
+import { HYPERLIQUID_EXCHANGE_URL } from '../../constants.js';
 import type { TransactionPayQuote } from '../../types.js';
-import { RELAY_AUTHORIZE_URL, HYPERLIQUID_EXCHANGE_URL } from './constants.js';
+import { RELAY_AUTHORIZE_URL } from './constants.js';
 import { submitHyperliquidWithdraw } from './hyperliquid-withdraw.js';
 import type { RelayQuote, RelaySignatureStep } from './types.js';
 

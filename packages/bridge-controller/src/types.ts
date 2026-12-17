@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import type { AccountsControllerGetAccountByAddressAction } from '@metamask/accounts-controller';
 import type { AssetsControllerGetExchangeRatesForBridgeAction } from '@metamask/assets-controller';
-import type { CurrencyRateControllerGetStateAction } from '@metamask/assets-controllers';
 import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceRequest } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type {
@@ -21,7 +21,6 @@ import type {
   CaipAssetId,
   CaipAssetType,
   CaipChainId,
-  Hex,
 } from '@metamask/utils';
 
 import type { BridgeControllerMethodActions } from './bridge-controller-method-action-types.js';
@@ -200,6 +199,10 @@ export type QuoteRequest<
    * The fee that will be charged by MetaMask
    */
   fee?: number;
+  /**
+   * Whether the destWalletAddress is a money account, only needed for same-chain swaps
+   */
+  isMoneyAccount?: boolean;
 };
 
 export enum StatusTypes {
@@ -276,6 +279,8 @@ export enum ChainId {
   BTC = 20000000000001,
   /** Internal bridge / token-list id for Stellar pubnet (Token API chain: stellar:pubnet). */
   STELLAR = 20000000000002,
+  /** Internal bridge / token-list id for XRPL mainnet (Token API chain: xrpl:0). */
+  XRPL = 20000000000003,
   TRON = 728126428,
   SEI = 1329,
   MONAD = 143,
@@ -397,13 +402,12 @@ export type BridgeControllerEvents = BridgeControllerStateChangeEvent;
 
 export type AllowedActions =
   | AccountsControllerGetAccountByAddressAction
+  | AssetsControllerGetExchangeRatesForBridgeAction
   | AuthenticationControllerGetBearerTokenAction
-  | CurrencyRateControllerGetStateAction
-  | SnapControllerHandleRequestAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetNetworkClientByIdAction
   | RemoteFeatureFlagControllerGetStateAction
-  | AssetsControllerGetExchangeRatesForBridgeAction;
+  | SnapControllerHandleRequestAction;
 export type AllowedEvents = never;
 
 /**

@@ -1,8 +1,11 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
+  AddressIdentityResponse,
+  AddressMonitoringRetirement,
   DerivedIdentitiesResponse,
   DerivedIdentity,
   DerivedIdentityMigration,
-  IntentEntry,
+  FundsTransferStart,
 } from '@metamask/chomp-api-service';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type { KeyringControllerState } from '@metamask/keyring-controller';
@@ -18,17 +21,21 @@ import type {
   MoneyAccount,
 } from '@metamask/money-account-controller';
 import type {
+  BindingMigrationContext,
+  BindingMigrationResult,
+  BindingMigrator,
+  BindingMigratorStatus,
+} from '@metamask/money-account-utils';
+import type {
   FeatureFlags,
   RemoteFeatureFlagControllerState,
 } from '@metamask/remote-feature-flag-controller';
-import type { Hex } from '@metamask/utils';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import type { MoneyAccountLifecycle } from '../src/get-money-account-lifecycle.js';
 import { MoneyAccountLifecycleController } from '../src/money-account-lifecycle-controller.js';
 import type { MoneyAccountLifecycleControllerMessenger } from '../src/money-account-lifecycle-controller.js';
-import type { RegistrationStatus } from '../src/money-account-upgrade-controller-registration-status.js';
 
 const SFA_ACCOUNT_ID = 'sfa-account-id';
 export const MPC_ACCOUNT_ID = 'mpc-account-id';
@@ -53,6 +60,14 @@ export const MFA_IDENTITY: DerivedIdentity = {
   migration: null,
 };
 
+export const SCHEDULED_RETIREMENT: AddressMonitoringRetirement = {
+  state: 'SCHEDULED',
+  migratedAt: '2026-12-02T11:54:35.682Z',
+  retiresAt: '2027-03-02T11:54:35.682Z',
+  retiredAt: null,
+  restoredAt: null,
+};
+
 export const MFA_ACCOUNT_ADDRESS = '0x00000000000000000000000000000000000000Dd';
 
 export const MFA_MONEY_ACCOUNT = {
@@ -70,13 +85,87 @@ export const MIGRATING_IDENTITY: DerivedIdentity & {
     from: MONEY_ACCOUNT_ADDRESS,
     to: SUCCESSOR_ADDRESS,
     steps: [
-      { step: 'SUCCESSOR_DEPOSIT_INTENT', completed: false },
+      { step: 'SUCCESSOR_STANDARD_DEPOSIT_INTENT', completed: false },
       { step: 'ROOT_DELEGATION', completed: false },
     ],
     transfer: null,
     premiumTransfer: null,
   },
 };
+
+/**
+ * Builds the CHOMP identity response of the money account while it migrates
+ * to the MPC Money Account.
+ *
+ * @param steps - The migration steps CHOMP reports.
+ * @returns The identity response.
+ */
+export function buildLinkedIdentityResponse(
+  steps: DerivedIdentityMigration['steps'] = MIGRATING_IDENTITY.migration.steps,
+): AddressIdentityResponse {
+  const to = MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex;
+  return {
+    identity: {
+      ...MIGRATING_IDENTITY,
+      migration: { ...MIGRATING_IDENTITY.migration, to, steps },
+    },
+    address: {
+      address: MONEY_ACCOUNT_KEY as Hex,
+      role: 'CURRENT',
+      predecessor: null,
+      successor: to,
+      retirement: null,
+    },
+  };
+}
+
+/**
+ * Builds the CHOMP response for the money account address once it is a
+ * previous address of an MFA identity.
+ *
+ * @param retirement - The monitoring retirement CHOMP reports for the address.
+ * @returns The address identity response.
+ */
+export function buildPreviousAddressResponse(
+  retirement: AddressMonitoringRetirement | null,
+): AddressIdentityResponse {
+  return {
+    identity: MFA_IDENTITY,
+    address: {
+      address: MONEY_ACCOUNT_KEY as Hex,
+      role: 'PREVIOUS',
+      predecessor: null,
+      successor: SUCCESSOR_ADDRESS.toLowerCase() as Hex,
+      retirement,
+    },
+  };
+}
+
+export const MIGRATED_IDENTITY: DerivedIdentity = {
+  currentAddress: MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+  previousAddresses: [MONEY_ACCOUNT_KEY as Hex],
+  status: 'DONE',
+  migration: null,
+};
+
+/**
+ * Builds the CHOMP identity response of the money account once it has
+ * migrated to the MPC Money Account.
+ *
+ * @returns The identity response.
+ */
+export function buildMigratedIdentityResponse(): AddressIdentityResponse {
+  return {
+    identity: MIGRATED_IDENTITY,
+    address: {
+      address: MONEY_ACCOUNT_KEY as Hex,
+      role: 'PREVIOUS',
+      predecessor: null,
+      successor: MIGRATED_IDENTITY.currentAddress,
+      retirement: null,
+    },
+  };
+}
 
 type RootMessenger = Messenger<
   MockAnyNamespace,
@@ -96,15 +185,23 @@ type Gates = {
 
 type Mocks = {
   getDerivedIdentities: Mock<() => Promise<DerivedIdentitiesResponse>>;
-  getIntentsByAddress: Mock<(address: Hex) => Promise<IntentEntry[]>>;
+  getDerivedIdentityByAddress: Mock<
+    (address: Hex) => Promise<AddressIdentityResponse | null>
+  >;
+  startFundsTransfer: Mock<(address: Hex) => Promise<FundsTransferStart>>;
   createMoneyAccount: Mock<
     (params: CreateMoneyAccountParams) => Promise<MoneyAccount>
   >;
   getMoneyAccount: Mock<
     (selector?: GetMoneyAccountSelector) => MoneyAccount | undefined
   >;
-  getRegistrationStatus: Mock<(address: string) => Promise<RegistrationStatus>>;
   upgradeAccount: Mock<(address: Hex) => Promise<void>>;
+  upgradeSuccessorAccount: Mock<
+    (address: Hex, predecessorAddress: Hex) => Promise<void>
+  >;
+  registerMigrationIntents: Mock<
+    (predecessorAddress: Hex, successorAddress: Hex) => Promise<void>
+  >;
   setDefaultMoneyAccount: Mock<(id: string) => void>;
   isEnabled: Mock<(remoteFeatureFlags: FeatureFlags) => boolean>;
   captureException: Mock<(error: Error) => void>;
@@ -129,10 +226,39 @@ type WithControllerOptions = {
   >;
 } & Partial<Gates>;
 
+export type MockBindingMigrator = BindingMigrator & {
+  reconcile: Mock<
+    (context: BindingMigrationContext) => Promise<BindingMigrationResult>
+  >;
+  getStatus: Mock<(context: BindingMigrationContext) => BindingMigratorStatus>;
+};
+
+export function buildBindingMigrator({
+  id = 'test-migrator',
+  phase = 'afterLink',
+  timeoutMs,
+}: Partial<
+  Pick<BindingMigrator, 'id' | 'phase' | 'timeoutMs'>
+> = {}): MockBindingMigrator {
+  return {
+    id,
+    phase,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    reconcile: vi
+      .fn<
+        (context: BindingMigrationContext) => Promise<BindingMigrationResult>
+      >()
+      .mockResolvedValue({ status: 'completed' }),
+    getStatus: vi
+      .fn<(context: BindingMigrationContext) => BindingMigratorStatus>()
+      .mockReturnValue({ status: 'unknown' }),
+  };
+}
+
 export function getLifecycle(
   controller: MoneyAccountLifecycleController,
 ): MoneyAccountLifecycle | undefined {
-  return controller.state.moneyAccounts[MONEY_ACCOUNT_KEY];
+  return controller.state.moneyAccountLifecycles[MONEY_ACCOUNT_KEY];
 }
 
 export async function flushPromises(): Promise<void> {
@@ -177,13 +303,15 @@ function getMessenger(
   rootMessenger.delegate({
     actions: [
       'ChompApiService:getDerivedIdentities',
-      'ChompApiService:getIntentsByAddress',
+      'ChompApiService:getDerivedIdentityByAddress',
+      'ChompApiService:startFundsTransfer',
       'KeyringController:getState',
       'MoneyAccountController:createMoneyAccount',
       'MoneyAccountController:getMoneyAccount',
       'MoneyAccountController:setDefaultMoneyAccount',
-      'MoneyAccountUpgradeController:getRegistrationStatus',
       'MoneyAccountUpgradeController:upgradeAccount',
+      'MoneyAccountUpgradeController:upgradeSuccessorAccount',
+      'MoneyAccountUpgradeController:registerMigrationIntents',
       'RemoteFeatureFlagController:getState',
     ],
     events: [
@@ -229,9 +357,17 @@ export async function withController<ReturnValue>(
     getDerivedIdentities: vi
       .fn<() => Promise<DerivedIdentitiesResponse>>()
       .mockResolvedValue({ identities: [SFA_IDENTITY] }),
-    getIntentsByAddress: vi
-      .fn<(address: Hex) => Promise<IntentEntry[]>>()
-      .mockResolvedValue([]),
+    getDerivedIdentityByAddress: vi
+      .fn<(address: Hex) => Promise<AddressIdentityResponse | null>>()
+      .mockResolvedValue(buildLinkedIdentityResponse()),
+    startFundsTransfer: vi
+      .fn<(address: Hex) => Promise<FundsTransferStart>>()
+      .mockResolvedValue({
+        from: MONEY_ACCOUNT_KEY as Hex,
+        to: MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+        transfer: { requestId: 'transfer-request-id', status: 'PENDING' },
+        premiumTransfer: null,
+      }),
     createMoneyAccount: vi
       .fn<(params: CreateMoneyAccountParams) => Promise<MoneyAccount>>()
       .mockResolvedValue(MFA_MONEY_ACCOUNT),
@@ -260,11 +396,14 @@ export async function withController<ReturnValue>(
           ? mpcAccount
           : sfaAccount;
       }),
-    getRegistrationStatus: vi
-      .fn<(address: string) => Promise<RegistrationStatus>>()
-      .mockResolvedValue({ isRegistered: true }),
     upgradeAccount: vi
       .fn<(address: Hex) => Promise<void>>()
+      .mockResolvedValue(undefined),
+    upgradeSuccessorAccount: vi
+      .fn<(address: Hex, predecessorAddress: Hex) => Promise<void>>()
+      .mockResolvedValue(undefined),
+    registerMigrationIntents: vi
+      .fn<(predecessorAddress: Hex, successorAddress: Hex) => Promise<void>>()
       .mockResolvedValue(undefined),
     setDefaultMoneyAccount: vi
       .fn<(id: string) => void>()
@@ -283,8 +422,12 @@ export async function withController<ReturnValue>(
     mocks.getDerivedIdentities,
   );
   rootMessenger.registerActionHandler(
-    'ChompApiService:getIntentsByAddress',
-    mocks.getIntentsByAddress,
+    'ChompApiService:getDerivedIdentityByAddress',
+    mocks.getDerivedIdentityByAddress,
+  );
+  rootMessenger.registerActionHandler(
+    'ChompApiService:startFundsTransfer',
+    mocks.startFundsTransfer,
   );
   rootMessenger.registerActionHandler(
     'MoneyAccountController:createMoneyAccount',
@@ -302,12 +445,16 @@ export async function withController<ReturnValue>(
     mocks.setDefaultMoneyAccount,
   );
   rootMessenger.registerActionHandler(
-    'MoneyAccountUpgradeController:getRegistrationStatus',
-    mocks.getRegistrationStatus,
-  );
-  rootMessenger.registerActionHandler(
     'MoneyAccountUpgradeController:upgradeAccount',
     mocks.upgradeAccount,
+  );
+  rootMessenger.registerActionHandler(
+    'MoneyAccountUpgradeController:upgradeSuccessorAccount',
+    mocks.upgradeSuccessorAccount,
+  );
+  rootMessenger.registerActionHandler(
+    'MoneyAccountUpgradeController:registerMigrationIntents',
+    mocks.registerMigrationIntents,
   );
   rootMessenger.registerActionHandler(
     'RemoteFeatureFlagController:getState',

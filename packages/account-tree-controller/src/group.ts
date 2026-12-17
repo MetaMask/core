@@ -1,8 +1,8 @@
+import { AccountGroupType } from '@metamask/account-api';
 import type {
-  AccountGroupType,
   MultichainAccountGroupId,
+  AccountGroupId,
 } from '@metamask/account-api';
-import type { AccountGroupId } from '@metamask/account-api';
 import type { AccountId } from '@metamask/accounts-controller';
 import {
   AnyAccountType,
@@ -11,8 +11,10 @@ import {
   SolAccountType,
   TrxAccountType,
   XlmAccountType,
+  XrpAccountType,
 } from '@metamask/keyring-api';
 import type { KeyringAccountType } from '@metamask/keyring-api';
+import type { MultichainAccountGroupStatus } from '@metamask/multichain-account-service';
 
 import type { UpdatableField, ExtractFieldValues } from './type-utils.js';
 import type { AccountTreeControllerState } from './types.js';
@@ -47,6 +49,7 @@ export const ACCOUNT_TYPE_TO_SORT_ORDER: Record<KeyringAccountType, number> = {
   [BtcAccountType.P2tr]: 6,
   [TrxAccountType.Eoa]: 7,
   [XlmAccountType.Account]: 8,
+  [XrpAccountType.Account]: 9,
   [AnyAccountType.Account]: MAX_SORT_ORDER,
 };
 
@@ -79,6 +82,7 @@ type IsAccountGroupObject<
 export type AccountGroupMultichainAccountObject = {
   type: AccountGroupType.MultichainAccount;
   id: MultichainAccountGroupId;
+  status: MultichainAccountGroupStatus;
   // Blockchain Accounts (at least 1 account per multichain-accounts):
   accounts: [AccountId, ...AccountId[]];
   metadata: AccountTreeGroupMetadata & {
@@ -140,6 +144,22 @@ export function isAccountGroupNameUniqueFromWallet(
     }
   }
   return true;
+}
+
+/**
+ * Returns `true` if the group is a multichain account group, narrowing its
+ * type to the multichain account variant.
+ *
+ * Works for both {@link AccountGroupObject} state objects and the intermediate
+ * rule-result group shapes used inside `#insert()`.
+ *
+ * @param group - The group to check.
+ * @returns `true` if the group is a multichain account group, `false` otherwise.
+ */
+export function isMultichainAccountGroup<
+  Value extends { type: AccountGroupType },
+>(group: Value): group is Value & { type: AccountGroupType.MultichainAccount } {
+  return group.type === AccountGroupType.MultichainAccount;
 }
 
 /**

@@ -133,6 +133,9 @@ export class RewardsIntegrationService {
    */
   readonly #registeredTradingAddresses = new Set<string>();
 
+  /** Expiry of the last trading fee grant read for each route. */
+  readonly #grantExpiries = new Map<string, number>();
+
   /**
    * Whether `SubscriptionController:getBenefits` has ever answered on this
    * messenger. Action registration can be delegated, in which case it does not
@@ -194,11 +197,13 @@ export class RewardsIntegrationService {
    * @param orderNotionalUsd - Order notional (USD), when the caller knows it.
    * @param scope - Provider route used to request route-scoped fee sources.
    * Omission intentionally excludes grants.
+   * @param reservedSubscriptionNotionalUsd - Allowance allocated to earlier venues in this batch, not yet reflected by the backend.
    * @returns The winning fee, its source, and the subscription gate outcome.
    */
   async resolveFee(
     orderNotionalUsd?: number,
     scope?: PerpsFeeResolverScope,
+    reservedSubscriptionNotionalUsd = 0,
   ): Promise<PerpsFeeResolution> {
     const [rewardsDiscount, grantCandidate] = await Promise.all([
       this.#calculateRewardsDiscount(),
@@ -213,9 +218,27 @@ export class RewardsIntegrationService {
       scope && isValidTradingFeeGrant(grantCandidate, scope, Date.now())
         ? grantCandidate
         : undefined;
+    if (scope) {
+      const route = `${scope.providerId}:${scope.isTestnet}`;
+      if (grant) {
+        this.#grantExpiries.set(route, grant.expiresAt);
+      } else {
+        this.#grantExpiries.delete(route);
+      }
+    }
     // Pure cache read: subscription benefits must never start a network request
     // while an order is being prepared for signing.
-    const subscription = this.getSubscriptionFeeWaiverStatus();
+    const status = this.getSubscriptionFeeWaiverStatus();
+    const subscription =
+      status.remainingNotionalUsd === undefined
+        ? status
+        : {
+            ...status,
+            remainingNotionalUsd: Math.max(
+              0,
+              status.remainingNotionalUsd - reservedSubscriptionNotionalUsd,
+            ),
+          };
 
     let feeBips = DEFAULT_FEE_BIPS;
     let source: PerpsFeeSource = 'default';
@@ -321,6 +344,20 @@ export class RewardsIntegrationService {
       subscriptionWaiverKind,
       subscriptionCoveredNotionalUsd,
     };
+  }
+
+  /**
+   * When the next known trading fee grant expires, so a fee preview can be
+   * priced again at that moment.
+   *
+   * @returns The earliest expiry still ahead, in epoch milliseconds.
+   */
+  getFeeGrantExpiry(): number | undefined {
+    const now = Date.now();
+    const ahead = [...this.#grantExpiries.values()].filter(
+      (expiresAt) => expiresAt > now,
+    );
+    return ahead.length > 0 ? Math.min(...ahead) : undefined;
   }
 
   /**
@@ -472,6 +509,7 @@ export class RewardsIntegrationService {
   invalidateSubscriptionBenefits(): void {
     this.#benefitsSnapshot = undefined;
     this.#lastAttemptAt = undefined;
+    this.#grantExpiries.clear();
     // Fence any in-flight read: it was issued for the previous identity, so its
     // result must not repopulate the cache after this point.
     this.#benefitsEpoch += 1;

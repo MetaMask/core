@@ -67,6 +67,21 @@
     },
     {
       "path": "../eth-json-rpc-provider/tsconfig.lint.json"
+    },
+    {
+      "path": "../authenticated-user-storage/tsconfig.lint.json"
+    },
+    {
+      "path": "../byte-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../error-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../node-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../type-utils/tsconfig.lint.json"
     }
   ]
 }

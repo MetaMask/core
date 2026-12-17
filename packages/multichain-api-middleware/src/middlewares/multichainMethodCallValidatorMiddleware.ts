@@ -1,7 +1,7 @@
 import { MultiChainOpenRPCDocument } from '@metamask/api-specs';
 import { createAsyncMiddleware } from '@metamask/json-rpc-engine';
 import { rpcErrors } from '@metamask/rpc-errors';
-import { isObject } from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
 import type { JsonRpcError, JsonRpcParams } from '@metamask/utils';
 import type {
   ContentDescriptorObject,
@@ -9,7 +9,7 @@ import type {
   OpenrpcDocument,
   ReferenceObject,
 } from '@open-rpc/meta-schema';
-import { dereferenceDocument } from '@open-rpc/schema-utils-js';
+import { parseOpenRPCDocument } from '@open-rpc/schema-utils-js';
 import { makeCustomResolver } from '@open-rpc/schema-utils-js/build/parse-open-rpc-document.js';
 import type { Schema, ValidationError } from 'jsonschema';
 import { Validator } from 'jsonschema';
@@ -37,9 +37,13 @@ const transformError = (
 
 const v = new Validator();
 
-const dereffedPromise = dereferenceDocument(
+const dereffedPromise = parseOpenRPCDocument(
   MultiChainOpenRPCDocument as unknown as OpenrpcDocument,
-  makeCustomResolver({}),
+  {
+    dereference: true,
+    validate: false,
+    resolver: makeCustomResolver({}),
+  },
 );
 
 /**

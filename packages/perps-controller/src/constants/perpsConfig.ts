@@ -127,8 +127,16 @@ export const ORDER_SLIPPAGE_CONFIG = {
  * native chase ignores these entirely.
  */
 export const CHASE_ORDER_CONFIG = {
-  /** Maximum submissions used to survive a touch moving before an ALO rests. */
+  /**
+   * How many submissions in a row may fail with a retryable refusal that is
+   * not a confirmed post-only would-cross rejection — an oracle-distance
+   * refusal, for example — before the placement reports failure. A confirmed
+   * would-cross refusal is not counted against this: nothing rested on that
+   * attempt, so the session keeps waiting and reprices on its next cycle.
+   */
   InitialPlacementAttempts: 3,
+  /** Maximum provider settlements buffered before their placement results arrive. */
+  EarlySettlementRetention: 25,
   /** How often the touch is re-read when the caller does not say. */
   DefaultIntervalMs: 15000,
   /** Floor on the poll interval, whatever the caller asks for. */
@@ -142,6 +150,53 @@ export const CHASE_ORDER_CONFIG = {
    * the only thing that can enforce it.
    */
   MaxActiveSessions: 5,
+  /** Most ended chases a live chase list keeps in history, newest first. */
+  HistoryLimit: 50,
+  /**
+   * Reads a live chase list keeps a running chase that a read omits. An
+   * aggregated read drops a provider whose read failed, so one omission is not
+   * proof the chase is gone.
+   */
+  OmissionGraceReads: 1,
+} as const;
+
+/** How a shared stream channel reopens a source that failed. */
+export const STREAM_RETRY_CONFIG = {
+  /** Delay before the first reopen; it doubles with each attempt. */
+  BaseDelayMs: 1000,
+  /** Longest delay between two attempts. */
+  MaxDelayMs: 30000,
+  /** Reopens before the channel waits for a reconnect or a new reader. */
+  MaxAttempts: 5,
+  /** How long a source must run, with data, to earn a fresh budget. */
+  StableMs: 60000,
+} as const;
+
+/**
+ * How long a market must look retired, or quoted again, before it counts as a
+ * change. An illiquid market's book empties for shorter than that.
+ */
+export const MARKET_STATE_CONFIRM_MS = 60000;
+
+/** Wait after a market change before reading the markets again. */
+export const MARKET_CHANGE_SETTLE_MS = 1000;
+
+/** Wait after a fill before reading the fee rates again. */
+export const FEE_CHANGE_SETTLE_MS = 1000;
+
+/** Largest delay supported by setTimeout. */
+export const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/** Read timing of a live TWAP list. */
+export const TWAP_ORDER_CONFIG = {
+  /** Delay before re-reading when the stream lists a schedule no read has. */
+  StreamCatchUpIntervalMs: 1000,
+} as const;
+
+/** Thresholds for the price warnings shown on a resting order draft. */
+export const ORDER_PRICE_WARNING_CONFIG = {
+  /** Distance from the touch, as a fraction, past which a price is far from market. */
+  FarFromMarketRatio: 0.05,
 } as const;
 
 /** Public lifecycle states reported for an emulated Chase order. */
@@ -300,6 +355,15 @@ export const TP_SL_CONFIG = {
 } as const;
 
 /**
+ * Quick-pick RoE percentages for take profit (positive) and stop loss
+ * (negative) in TP/SL forms, as Mobile and Extension show them.
+ */
+export const TP_SL_ROE_PRESETS = {
+  TakeProfit: [10, 25, 50, 100],
+  StopLoss: [-5, -10, -25, -50],
+} as const;
+
+/**
  * Bounds applied to a HyperLiquid TWAP placement.
  *
  * The pinned HyperLiquid SDK (0.33.1) validates the TWAP duration as a safe
@@ -319,6 +383,8 @@ export const HYPERLIQUID_TWAP_LIMITS = {
   MinDurationMinutes: 5,
   MaxDurationMinutes: 1440,
   MinNotionalUsd: 100,
+  /** The venue sends one TWAP suborder every 30 seconds. */
+  SliceIntervalSeconds: 30,
 } as const;
 
 /**
@@ -339,6 +405,36 @@ export const HYPERLIQUID_ORDER_LIMITS = {
   },
   // Limit orders are 10x market order limits
   LimitOrderMultiplier: 10,
+} as const;
+
+/**
+ * Cross-margin ratio levels (`PerpsAccountSummary.accountRatio`, maintenance
+ * margin over cross collateral; liquidation at 1) where clients warn: a
+ * warning from `Warning` up, danger above `Danger`.
+ */
+export const CROSS_MARGIN_RATIO_THRESHOLDS = {
+  Warning: 0.5,
+  Danger: 0.75,
+} as const;
+
+/**
+ * Order-book price grouping ladder shared by Mobile, Extension and Terminal.
+ * The `decade` ladder is `10^(floor(log10(mid)) - DecadeOffset)` times each
+ * of `Multipliers`; the `tick` ladder is the market tick times each of
+ * `TickMultipliers`.
+ */
+export const ORDER_BOOK_GROUPING_CONFIG = {
+  DecadeOffset: 4,
+  Multipliers: [1, 2, 5, 10, 100, 1000],
+  /** Multipliers of the market tick for the `tick` ladder. */
+  TickMultipliers: [1, 2, 5, 10, 20, 50],
+  /** Index of the default option; the middle option when the ladder is shorter. */
+  DefaultOptionIndex: 3,
+  /** Options when the mid price is unknown. */
+  FallbackOptions: [0.01, 0.1, 1],
+  /** Significant-figure range a venue aggregates a book stream at. */
+  MinSignificantFigures: 2,
+  MaxSignificantFigures: 5,
 } as const;
 
 /**
@@ -386,6 +482,11 @@ export const MARGIN_ADJUSTMENT_CONFIG = {
   // See: https://hyperliquid.gitbook.io/hyperliquid-docs/trading/margin-and-pnl
   MarginRemovalSafetyBuffer: 0.1,
 
+  // Share of notional kept back from a margin removal for the mark price
+  // moving before the venue processes it; the exact boundary is rejected on
+  // any adverse tick
+  MarginRemovalPriceMoveBuffer: 0.01,
+
   // Fallback max leverage when market data is unavailable
   // Conservative value to prevent over-removal of margin
   // Most HyperLiquid assets support at least 50x leverage
@@ -399,6 +500,18 @@ export const MARGIN_ADJUSTMENT_CONFIG = {
 export const DATA_LAKE_API_CONFIG = {
   // Order reporting endpoint - only used for mainnet perps trading
   OrdersEndpoint: 'https://perps.api.cx.metamask.io/api/v1/orders',
+} as const;
+
+/**
+ * notify-perps settings for Lighter notification enrollment and the shared
+ * fire-and-forget retry policy of the notify-perps reporters
+ */
+export const NOTIFY_PERPS_API_CONFIG = {
+  // Path appended to `notifyPerpsApi.baseUrl`
+  LighterNotificationAccountsPath: '/api/v1/lighter/accounts',
+  // Retries after the first attempt, with exponential backoff from RetryDelayMs
+  MaxRetries: 3,
+  RetryDelayMs: 1000,
 } as const;
 
 /**
@@ -488,6 +601,19 @@ export const TERMINAL_API_CONFIG = {
 } as const;
 
 /**
+ * Perps access policy (`GET /v1/perps/access-policy`) client settings.
+ */
+export const PERPS_ACCESS_CONFIG = {
+  /** Background refresh interval; the policy is fetched at most this often. */
+  RefreshIntervalMs: 60 * 60 * 1000,
+  FetchTimeoutMs: 10_000,
+  /** Longest provider initialization waits for access before using the interim. */
+  InitializationWaitMs: 2_000,
+  /** Disk cache key prefix, suffixed with the network. */
+  DiskCacheKeyPrefix: 'perps:access-policy:',
+} as const;
+
+/**
  * Decimal precision configuration
  * Controls maximum decimal places for price and input validation
  */
@@ -506,6 +632,25 @@ export const DECIMAL_PRECISION_CONFIG = {
 } as const;
 
 /**
+ * Decimal places kept by the shared TP/SL calculations.
+ *
+ * A calculated trigger price keeps the decimals of the first band whose
+ * `BelowPrice` it is under, else `TriggerPriceDefaultDecimals`, without
+ * trailing zeros: low-priced assets need more decimals. The provider rounds
+ * the price to the asset's submission precision when the order is sent.
+ */
+export const TP_SL_PRECISION_CONFIG = {
+  TriggerPriceBands: [
+    { BelowPrice: 0.01, Decimals: 8 },
+    { BelowPrice: 1, Decimals: DECIMAL_PRECISION_CONFIG.MaxPriceDecimals },
+    { BelowPrice: 100, Decimals: 4 },
+  ],
+  TriggerPriceDefaultDecimals: 2,
+  // Decimal places of a calculated or displayed RoE or price-move percentage
+  PercentageDecimals: 2,
+} as const;
+
+/**
  * Market sorting configuration
  * Controls sorting behavior and presets for the trending markets view
  */
@@ -520,6 +665,10 @@ export const MARKET_SORTING_CONFIG = {
     PriceChange: 'priceChange',
     OpenInterest: 'openInterest',
     FundingRate: 'fundingRate',
+    /** `sortMarkets` only: the current price. */
+    Price: 'price',
+    /** `sortMarkets` only: the market name. */
+    Name: 'name',
   } as const,
 
   // Sort button presets for filter chips (simplified buttons without direction)
@@ -709,6 +858,62 @@ export const FUNDING_RATE_CONFIG = {
 } as const;
 
 /**
+ * Decimal places shown for each displayed perps value, shared by Mobile,
+ * Extension and Terminal. Pass one as the `decimals` option of the display
+ * formatters (`formatPercentage`, `formatCrossMarginRatio`, `formatPnl`,
+ * `formatPerpsFiat`, `formatFundingRate`, `formatFeeBps`,
+ * `formatLiquidationDistance`, `formatPerpsCompact`,
+ * `formatPerpsUsdInput`). Prices follow `PRICE_RANGES_UNIVERSAL` instead.
+ */
+export const PERPS_DISPLAY_PRECISION = {
+  // Generic percentage, such as the 24h change: "+5.25%"
+  Percentage: 2,
+  // Cross margin account ratio and usage, from a 0..1 ratio: "17.4%", "63%"
+  CrossMarginRatioPercent: 1,
+  // Return on equity: "+10.3%"
+  RoePercent: 1,
+  // Profit and loss in USD: "+$12.34"
+  Pnl: 2,
+  // Fee amount in USD: "$1.50"
+  Fee: 2,
+  // Fee rate as a percentage: "0.045%"
+  FeeRatePercent: 3,
+  // Funding rate as a percentage: "0.0125%"
+  FundingRatePercent: FUNDING_RATE_CONFIG.Decimals,
+  // Estimated slippage of an order as a percentage: "0.0021%"
+  SlippageEstimatePercent: 4,
+  // Most decimals a displayed price may have (Hyperliquid limit)
+  MaxPriceDecimals: DECIMAL_PRECISION_CONFIG.MaxPriceDecimals,
+  // Most decimals of a fee in basis points: "4.5 bps", "1.44 bps"
+  FeeBps: 2,
+  // Distance from the liquidation price as a percentage: "30.00%"
+  LiquidationDistancePercent: 2,
+  // Most decimals of a leverage multiplier, trailing zeros dropped: "0.2x", "1.21x"
+  Leverage: 2,
+  // Most decimals of TWAP progress as a percentage: "25%", "33.33%"
+  TwapProgressPercent: 2,
+  // Most decimals of a typed USD amount: "12.34"
+  UsdInput: 2,
+  // Most digits of a typed USD amount, integer and fraction together
+  UsdInputMaxDigits: 9,
+  // Volume and open interest from $1M up, and below $1K: "$1.23M", "$999.50"
+  VolumeCompact: 2,
+  // Volume and open interest in thousands: "$123K"
+  VolumeCompactThousands: 0,
+  // Order book size and total from 1K up: "$2.1K", "604.9K"
+  OrderBookCompact: 1,
+  // Most decimals of an abbreviated order book price: "$61.47K"
+  OrderBookAbbreviatedPriceMax: 3,
+  // Distance of an order book depth level from the mid price as a
+  // percentage: "+0.0125%"
+  OrderBookDepthRangePercent: 4,
+  // Most decimals of the depth chart zoom range as a percentage: "0.00125"
+  OrderBookDepthZoomRangePercentMax: 5,
+  // Most decimals of a TWAP sub-order's base-asset size: "0.00012"
+  TwapSuborderSize: 5,
+} as const;
+
+/**
  * Provider configuration for multi-provider support
  */
 export const PROVIDER_CONFIG = {
@@ -741,6 +946,16 @@ export const PERPS_DISK_CACHE_THROTTLE_MS = 30_000;
  * observed user pattern of flipping mode once per session at most.
  */
 export const ABSTRACTION_MODE_REFRESH_THROTTLE_MS = 60_000;
+
+/**
+ * How long an ACK-reconciled resting order is listed without a confirming HL
+ * `openOrders` snapshot, and how long the recorded size of an open order is
+ * kept after the order was last seen before a snapshot that no longer lists it
+ * releases it. Final statuses are kept for the current WebSocket connection
+ * epoch or until stream teardown, whichever comes first. HL throttles those
+ * snapshots by up to ~5 s.
+ */
+export const ORDER_RECONCILIATION_TTL_MS = 30_000;
 
 /**
  * Build the standard provider:network cache key from controller state.

@@ -11,3 +11,4 @@ export * from './EvmAccountProvider.js';
 export * from './BtcAccountProvider.js';
 export * from './TrxAccountProvider.js';
 export * from './XlmAccountProvider.js';
+export * from './XrpAccountProvider.js';

@@ -5,6 +5,9 @@
   },
   "references": [
     {
+      "path": "../bridge-controller"
+    },
+    {
       "path": "../transaction-controller"
     },
     {
@@ -14,10 +17,19 @@
       "path": "../preferences-controller"
     },
     {
+      "path": "../sentinel-api-service"
+    },
+    {
       "path": "../keyring-controller"
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

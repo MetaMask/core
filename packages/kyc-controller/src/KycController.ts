@@ -8,14 +8,15 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import { stringToBytes } from '@metamask/byte-utils';
+import type { TraceRequest } from '@metamask/controller-utils';
+import { wrapError } from '@metamask/error-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationControllerGetPartnerIdentityTokenAction } from '@metamask/profile-sync-controller/auth';
 import type {
   UserStorageControllerPerformGetStorageAction,
   UserStorageControllerPerformSetStorageAction,
 } from '@metamask/profile-sync-controller/user-storage';
-import { stringToBytes, wrapError } from '@metamask/utils';
-import { x25519 } from '@noble/curves/ed25519';
 
 import type {
   KycAnalyticsStatus,
@@ -23,6 +24,7 @@ import type {
   KycAnalyticsVerificationOutcomePayload,
 } from './analytics.js';
 import { getKycAnalyticsStatus } from './analytics.js';
+import { generateKeyPair } from './crypto.js';
 import { toBase64Url } from './encoding.js';
 import type { KycControllerMethodActions } from './KycController-method-action-types.js';
 import type { KycServiceMethodActions } from './KycService-method-action-types.js';
@@ -30,16 +32,21 @@ import type {
   CapabilityAuthorization,
   EncryptionSchema,
 } from './KycService.js';
+import { traceLogger } from './logger.js';
 import {
   getEmailFromPartnerIdentityToken,
   isEmailRequiredError,
 } from './partnerIdentityToken.js';
 import {
-  isSumSubFlowCompleted,
   isSumSubFlowFailed,
+  isSumSubPreSubmissionStatus,
+  isSumSubSubmissionStatus,
 } from './providers/sumsub.js';
 import type { KycSumSubLauncher } from './providers/sumsub.js';
-import { consentRecordsFromAcceptedList } from './sessionDisclaimers.js';
+import {
+  consentRecordsFromAcceptedList,
+  isConsentConflictError,
+} from './sessionDisclaimers.js';
 import {
   needsCapabilityAuthorizationRefresh,
   FINAL_STATUSES_TO_STOP_POLLING,
@@ -96,6 +103,27 @@ export const KYC_PROVIDER_FLOW_STATUSES = [
  */
 export type KycProviderFlowStatus = (typeof KYC_PROVIDER_FLOW_STATUSES)[number];
 
+const KYC_PROVIDER_FLOW_TRACE_NAME = 'KYC Provider Flow';
+const KYC_PROVIDER_FLOW_TRACE_OPERATION = 'kyc.operation';
+
+/**
+ * Trace request for one SumSub launch. `op` is the Sentry span operation.
+ * The shared {@link TraceRequest} type does not include it.
+ */
+export type KycTraceRequest = TraceRequest & {
+  op?: string;
+};
+
+/**
+ * Records one finished span. The callback is empty: `startTime` is the
+ * beginning of the launch, so the span length is the flow. It may return a
+ * promise, such as the shared async `TraceCallback`; a rejection is logged.
+ */
+export type KycTraceCallback = (
+  request: KycTraceRequest,
+  fn?: () => void,
+) => void | Promise<unknown>;
+
 // Lifetime of the read-only `ukyc_capability_token` minted when creating a
 // UKYC session. The storage-and-auth spec requires the token's `expires_at` to
 // cover the KYC session's expected lifetime — including the provider journey —
@@ -109,6 +137,25 @@ const UKYC_DELETE_CAPABILITY_TOKEN_TTL_MS = 4 * 60 * 60 * 1000;
 // First wait between UKYC session-status polls. Each later wait grows by this
 // step, so the delays are 10s, 20s, 30s, and so on.
 const SESSION_STATUS_POLL_INTERVAL_MS = 10_000;
+
+// After a SumSub close that looks like a submit, how many times, and how far
+// apart, the session status is fetched to see whether idOS left the `kyc` step.
+const SUBMISSION_CHECK_ATTEMPTS = 3;
+const SUBMISSION_CHECK_INTERVAL_MS = 1_000;
+
+/**
+ * Whether idOS still has the applicant on the `kyc` step with no decision,
+ * which means it has not received a SumSub submission.
+ *
+ * @param sessionStatus - Session status from the kyc-api.
+ * @returns Whether the applicant still has documents to submit.
+ */
+function isAwaitingSubmission(sessionStatus: KycSessionStatus): boolean {
+  return (
+    sessionStatus.currentStep === KYC_CURRENT_STEPS.kyc &&
+    !FINAL_STATUSES_TO_STOP_POLLING.has(sessionStatus.finalStatus)
+  );
+}
 
 // === STATE ===
 
@@ -342,6 +389,12 @@ export type KycControllerOptions = {
    * record nothing. See {@link KycAnalyticsTrackers}.
    */
   trackKycAnalytics?: KycAnalyticsTrackers;
+  /**
+   * Optional callback that records the SumSub launch duration. Omitted
+   * clients record nothing. A throwing or rejecting callback does not change
+   * the launch outcome.
+   */
+  trace?: KycTraceCallback;
 };
 
 // === CONTROLLER DEFINITION ===
@@ -364,6 +417,8 @@ export class KycController extends BaseController<
 
   readonly #trackKycAnalytics?: KycAnalyticsTrackers;
 
+  readonly #trace?: KycTraceCallback;
+
   /** Handle for the scheduled next session-status poll, or `null`. */
   #sessionStatusPollTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -381,12 +436,14 @@ export class KycController extends BaseController<
    * @param options.state - Partial initial state; merged over defaults.
    * @param options.sumsubLauncher - The platform SumSub launcher adapter.
    * @param options.trackKycAnalytics - Optional callbacks that record KYC analytics.
+   * @param options.trace - Optional callback that records the SumSub launch duration.
    */
   constructor({
     messenger,
     state,
     sumsubLauncher,
     trackKycAnalytics,
+    trace,
   }: KycControllerOptions) {
     super({
       messenger,
@@ -397,6 +454,7 @@ export class KycController extends BaseController<
 
     this.#sumsubLauncher = sumsubLauncher;
     this.#trackKycAnalytics = trackKycAnalytics;
+    this.#trace = trace;
     this.#localUserSecretStore = new UkycLocalUserSecretStore(this.messenger);
 
     this.messenger.registerMethodActionHandlers(
@@ -536,7 +594,7 @@ export class KycController extends BaseController<
         this.update((state) => {
           state.sessionStatus = sessionStatus;
         });
-        return this.#refreshAuthorizationsIfNeeded();
+        return await this.#refreshAuthorizationsIfNeeded();
       }
 
       // TODO: Probably move this into it's own method? Feels like startSession is a little overloaded.
@@ -558,7 +616,7 @@ export class KycController extends BaseController<
         partnerIdentityToken: partnerIdentity.partnerIdentityToken,
       });
 
-      return this.#createUkycSession({
+      return await this.#createUkycSession({
         vendor: params.vendor,
         geoCountry,
         aal2Token: params.aal2Token,
@@ -572,7 +630,7 @@ export class KycController extends BaseController<
 
     this.#updateSessionStatusAndTrackAnalytics(sessionStatus);
     // TODO: Should we resume polling here?
-    return this.#refreshAuthorizationsIfNeeded();
+    return await this.#refreshAuthorizationsIfNeeded();
   }
 
   /**
@@ -646,7 +704,9 @@ export class KycController extends BaseController<
       externalUserId = sessionStatus.externalUserId;
     }
 
-    return this.messenger.call('KycService:getDataShares', { externalUserId });
+    return await this.messenger.call('KycService:getDataShares', {
+      externalUserId,
+    });
   }
 
   /**
@@ -863,12 +923,21 @@ export class KycController extends BaseController<
    * Writes that load a session into an empty slot must not use this helper, so
    * an already-decided session found on a fresh install is not reported.
    *
+   * A stored `submitted` outcome becomes `abandoned` when idOS shows that the
+   * submission never arrived, so a client that recorded one can resume.
+   *
    * @param sessionStatus - The session status to store.
    */
   #updateSessionStatusAndTrackAnalytics(sessionStatus: KycSessionStatus): void {
     const previousAnalyticsStatus = this.#getKycAnalyticsStatus();
     this.update((state) => {
       state.sessionStatus = sessionStatus;
+      if (
+        state.providerFlowStatus === 'submitted' &&
+        isAwaitingSubmission(sessionStatus)
+      ) {
+        state.providerFlowStatus = 'abandoned';
+      }
     });
     this.#trackAnalyticsStatusIfChanged(previousAnalyticsStatus);
   }
@@ -932,10 +1001,9 @@ export class KycController extends BaseController<
     // private half stays on the device; the public half is registered on the
     // session so the server can open later authorizations. Each encryption
     // schema from session creation supplies the matching server public key.
-    const sessionClientPrivateKey = x25519.utils.randomSecretKey();
-    const sessionClientPublicKey = toBase64Url(
-      x25519.getPublicKey(sessionClientPrivateKey),
-    );
+    const keyPair = await generateKeyPair();
+    const sessionClientPrivateKey = keyPair.privateKey;
+    const sessionClientPublicKey = toBase64Url(keyPair.publicKey);
     // Residence is the ISO 3166-1 alpha-3 country already resolved for
     // disclaimers / KYC-required; fetch it if this sub-flow started without
     // that earlier step.
@@ -951,7 +1019,7 @@ export class KycController extends BaseController<
       partnerIdentityToken: params.partnerIdentityToken,
     });
 
-    return this.#setAuthorizations({
+    return await this.#setAuthorizations({
       sessionId,
       sessionClientPrivateKey,
       sessionClientPublicKey,
@@ -979,7 +1047,7 @@ export class KycController extends BaseController<
    */
   async #setAuthorizations(params: {
     sessionId: string;
-    sessionClientPrivateKey: Uint8Array;
+    sessionClientPrivateKey: Uint8Array<ArrayBuffer>;
     sessionClientPublicKey: string;
     encryptionDataKeySchema: EncryptionSchema;
     capabilityTokenSchema: EncryptionSchema;
@@ -1030,10 +1098,9 @@ export class KycController extends BaseController<
       throw new Error('No session was found');
     }
 
-    const sessionClientPrivateKey = x25519.utils.randomSecretKey();
-    const sessionClientPublicKey = toBase64Url(
-      x25519.getPublicKey(sessionClientPrivateKey),
-    );
+    const keyPair = await generateKeyPair();
+    const sessionClientPrivateKey = keyPair.privateKey;
+    const sessionClientPublicKey = toBase64Url(keyPair.publicKey);
 
     const {
       encryptionDataKey: encryptionDataKeySchema,
@@ -1043,7 +1110,7 @@ export class KycController extends BaseController<
       sessionClientPublicKey,
     });
 
-    return this.#setAuthorizations({
+    return await this.#setAuthorizations({
       sessionId,
       sessionClientPrivateKey,
       sessionClientPublicKey,
@@ -1071,7 +1138,7 @@ export class KycController extends BaseController<
     if (!needsCapabilityAuthorizationRefresh(sessionStatus)) {
       return sessionStatus;
     }
-    return this.#refreshAuthorizations();
+    return await this.#refreshAuthorizations();
   }
 
   /**
@@ -1106,7 +1173,7 @@ export class KycController extends BaseController<
     }
 
     if (country) {
-      return this.messenger.call(
+      return await this.messenger.call(
         'KycService:fetchSessionDisclaimersByCountry',
         { country },
       );
@@ -1146,10 +1213,12 @@ export class KycController extends BaseController<
       throw new Error('No session was found');
     }
 
+    const sessionId = this.state.sessionStatus.id;
+
     // TODO: Check if these can simply be mapped to `{key, version}` pairs instead
     const disclaimers = await this.messenger.call(
       'KycService:fetchSessionDisclaimersBySessionId',
-      { sessionId: this.state.sessionStatus.id },
+      { sessionId },
     );
 
     const idOS = consentRecordsFromAcceptedList(
@@ -1163,13 +1232,16 @@ export class KycController extends BaseController<
 
     try {
       await this.messenger.call('KycService:submitSessionDisclaimers', {
-        sessionId: this.state.sessionStatus.id,
+        sessionId,
         idOS,
         kycProvider,
         credentialReusabilityConsentGiven:
           params.credentialReusabilityConsentGiven,
       });
-    } catch {
+    } catch (error) {
+      if (!isConsentConflictError(error)) {
+        throw error;
+      }
       // A 409 means the session already recorded these consents.
     }
     this.update((state) => {
@@ -1217,7 +1289,10 @@ export class KycController extends BaseController<
     vendor?: KycVendor;
     country: string;
   }): Promise<KycDisclaimer[]> {
-    return this.messenger.call('KycService:fetchVendorDisclaimers', params);
+    return await this.messenger.call(
+      'KycService:fetchVendorDisclaimers',
+      params,
+    );
   }
 
   /**
@@ -1298,23 +1373,34 @@ export class KycController extends BaseController<
    * Mints a fresh X25519 keypair, fetches a wrapping key from
    * `POST /deletions`, seals a `delete`-scoped `ukyc_capability_token` (4 hour
    * lifetime, client-presented) for that key, and submits it to
-   * `DELETE /deletions/{deletionId}`. Does not clear controller state.
+   * `DELETE /deletions/{deletionId}`. Both KYC API calls are authenticated
+   * with `params.aal2Token`. Does not clear controller state.
+   *
+   * @param params - The deletion parameters.
+   * @param params.aal2Token - AAL2 authentication token sent as the
+   * Authorization bearer value for both deletion requests.
    */
-  async deleteEncryptedStorage(): Promise<void> {
-    const sessionClientPrivateKey = x25519.utils.randomSecretKey();
-    const sessionClientPublicKey = toBase64Url(
-      x25519.getPublicKey(sessionClientPrivateKey),
-    );
+  async deleteEncryptedStorage(params: { aal2Token: string }): Promise<void> {
+    if (!params.aal2Token) {
+      throw new Error(
+        'KycController.deleteEncryptedStorage: aal2Token is required to delete encrypted KYC storage.',
+      );
+    }
+
+    const keyPair = await generateKeyPair();
+    const sessionClientPrivateKey = keyPair.privateKey;
+    const sessionClientPublicKey = toBase64Url(keyPair.publicKey);
 
     const { deletionId, ukycCapabilityToken: capabilityTokenSchema } =
       await this.messenger.call('KycService:createDeletion', {
         sessionClientPublicKey,
+        aal2Token: params.aal2Token,
       });
 
     await this.#verifyCapabilityTokenSchema(capabilityTokenSchema);
 
     const clientMaterial = await this.#getClientMaterial();
-    const wrappedUkycCapabilityToken = this.#wrapCapabilityToken({
+    const wrappedUkycCapabilityToken = await this.#wrapCapabilityToken({
       clientMaterial,
       sessionClientPrivateKey,
       serverPublicKeyX: capabilityTokenSchema.serverPublicKey.x,
@@ -1325,6 +1411,7 @@ export class KycController extends BaseController<
     await this.messenger.call('KycService:completeDeletion', {
       deletionId,
       wrappedUkycCapabilityToken,
+      aal2Token: params.aal2Token,
     });
   }
 
@@ -1366,12 +1453,20 @@ export class KycController extends BaseController<
     locale?: string;
     debug?: boolean;
   }): Promise<KycProviderFlowStatus> {
+    const startTime = Date.now();
+    const traceAndReturn = (
+      result: KycProviderFlowStatus,
+    ): KycProviderFlowStatus => {
+      this.#traceProviderFlow(result, startTime);
+      return result;
+    };
+
     const sessionId = this.state.sessionStatus?.id;
     if (!this.#sumsubLauncher.isAvailable() || !sessionId) {
       this.#recordLaunchOutcomeAndTrackAnalytics('failed', (state) => {
         state.providerFlowStatus = 'failed';
       });
-      return 'failed';
+      return traceAndReturn('failed');
     }
 
     try {
@@ -1381,11 +1476,11 @@ export class KycController extends BaseController<
         sessionId,
       );
 
-      // Track whether the SDK ever reported a successful completion or its own
-      // failure. A resolved `launch` alone does not imply success — the
-      // applicant may have abandoned the flow, or the SDK may have reported
-      // that it could not run.
-      let reachedCompletion = false;
+      // Whether the applicant submitted during this launch, and whether the SDK
+      // reported its own failure. A resolved `launch` alone does not imply
+      // success: the applicant may have abandoned the flow, or the SDK may
+      // have reported that it could not run.
+      let submitted = false;
       let sdkFailed = false;
 
       const result = await this.#sumsubLauncher.launch({
@@ -1398,8 +1493,12 @@ export class KycController extends BaseController<
           return journey.applicantAccessToken;
         },
         onStatusChange: (_prev, next) => {
-          if (isSumSubFlowCompleted(next)) {
-            reachedCompletion = true;
+          // A review decision keeps the previous value, so a decision the SDK
+          // opens on is not a submission but one that follows it still is.
+          if (isSumSubSubmissionStatus(next)) {
+            submitted = true;
+          } else if (isSumSubPreSubmissionStatus(next)) {
+            submitted = false;
           }
           if (isSumSubFlowFailed(next)) {
             sdkFailed = true;
@@ -1411,28 +1510,44 @@ export class KycController extends BaseController<
 
       // Some native SDKs resolve with their final status without first
       // delivering the corresponding state-change callback.
-      reachedCompletion ||= isSumSubFlowCompleted(result.status);
+      submitted ||= isSumSubSubmissionStatus(result.status);
       sdkFailed ||= isSumSubFlowFailed(result.status);
 
       const currentSessionStatus = this.state.sessionStatus;
       if (currentSessionStatus?.id !== sessionId) {
         this.#recordLaunchOutcomeAndTrackAnalytics('failed');
-        return 'failed';
+        return traceAndReturn('failed');
       }
 
       if (sdkFailed) {
         this.#recordLaunchOutcomeAndTrackAnalytics('failed', (state) => {
           state.providerFlowStatus = 'failed';
         });
-        return 'failed';
+        return traceAndReturn('failed');
       }
 
-      if (reachedCompletion) {
+      if (submitted) {
+        const unsubmittedSessionStatus =
+          await this.#getUnsubmittedSessionStatus(sessionId);
+        const latestSessionStatus = this.state.sessionStatus;
+        if (latestSessionStatus?.id !== sessionId) {
+          this.#recordLaunchOutcomeAndTrackAnalytics('failed');
+          return traceAndReturn('failed');
+        }
+
+        if (unsubmittedSessionStatus) {
+          this.#recordLaunchOutcomeAndTrackAnalytics('abandoned', (state) => {
+            state.sessionStatus = unsubmittedSessionStatus;
+            state.providerFlowStatus = 'abandoned';
+          });
+          return traceAndReturn('abandoned');
+        }
+
         // Once the SDK completes, the authoritative verification decision comes
         // from the UKYC backend, not the SDK result.
         this.#recordLaunchOutcomeAndTrackAnalytics('submitted', (state) => {
           state.sessionStatus = {
-            ...currentSessionStatus,
+            ...latestSessionStatus,
             finalStatus: KYC_STATUSES.pending,
             // The applicant has submitted documents, so the session is in
             // vendor processing rather than still on the `kyc` step.
@@ -1441,13 +1556,13 @@ export class KycController extends BaseController<
           state.providerFlowStatus = 'submitted';
         });
         this.startSessionStatusPolling();
-        return 'submitted';
+        return traceAndReturn('submitted');
       }
 
       this.#recordLaunchOutcomeAndTrackAnalytics('abandoned', (state) => {
         state.providerFlowStatus = 'abandoned';
       });
-      return 'abandoned';
+      return traceAndReturn('abandoned');
     } catch {
       if (this.state.sessionStatus?.id === sessionId) {
         this.#recordLaunchOutcomeAndTrackAnalytics('failed', (state) => {
@@ -1456,8 +1571,82 @@ export class KycController extends BaseController<
       } else {
         this.#recordLaunchOutcomeAndTrackAnalytics('failed');
       }
-      return 'failed';
+      return traceAndReturn('failed');
     }
+  }
+
+  /**
+   * Records the SumSub launch that just finished. `startTime` is when
+   * {@link KycController.#launchSumsubFlow} started, so the span covers the
+   * token fetch and the SDK. A throwing or rejecting callback is logged and
+   * ignored.
+   *
+   * @param result - The launch outcome.
+   * @param startTime - When the launch started, in epoch milliseconds.
+   */
+  #traceProviderFlow(result: KycProviderFlowStatus, startTime: number): void {
+    const logTraceError = (traceError: unknown): void => {
+      traceLogger('Failed to emit trace', {
+        traceName: KYC_PROVIDER_FLOW_TRACE_NAME,
+        traceError,
+      });
+    };
+
+    try {
+      Promise.resolve(
+        this.#trace?.(
+          {
+            name: KYC_PROVIDER_FLOW_TRACE_NAME,
+            op: KYC_PROVIDER_FLOW_TRACE_OPERATION,
+            startTime,
+            tags: {
+              feature: 'kyc',
+              provider: 'sumsub',
+              result,
+            },
+          },
+          () => undefined,
+        ),
+      ).catch(logTraceError);
+    } catch (traceError) {
+      logTraceError(traceError);
+    }
+  }
+
+  /**
+   * Checks whether idOS received a SumSub submission. SumSub reports `Pending`
+   * on some pages partway through its flow, so closing there looks like a
+   * submit, while idOS keeps the session on the `kyc` step with no decision.
+   * The status is fetched up to {@link SUBMISSION_CHECK_ATTEMPTS} times so a
+   * real submit that idOS has not processed yet still counts.
+   *
+   * @param sessionId - Session the SDK ran for.
+   * @returns The last status when idOS still has the applicant on the `kyc`
+   * step, or `null` when it shows a submission or a request fails.
+   */
+  async #getUnsubmittedSessionStatus(
+    sessionId: string,
+  ): Promise<KycSessionStatus | null> {
+    let sessionStatus: KycSessionStatus | null = null;
+    for (let attempt = 0; attempt < SUBMISSION_CHECK_ATTEMPTS; attempt++) {
+      if (attempt > 0) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, SUBMISSION_CHECK_INTERVAL_MS),
+        );
+      }
+      try {
+        sessionStatus = await this.messenger.call(
+          'KycService:getSessionStatus',
+          { sessionId },
+        );
+      } catch {
+        return null;
+      }
+      if (!isAwaitingSubmission(sessionStatus)) {
+        return null;
+      }
+    }
+    return sessionStatus;
   }
 
   /**
@@ -1487,7 +1676,7 @@ export class KycController extends BaseController<
     }
 
     try {
-      assertAttestedServerPublicKey(idosRelayKeys, capabilityTokenSchema);
+      await assertAttestedServerPublicKey(idosRelayKeys, capabilityTokenSchema);
     } catch (error) {
       throw wrapError(
         error,
@@ -1530,8 +1719,10 @@ export class KycController extends BaseController<
     }
 
     try {
-      assertAttestedServerPublicKey(idosEnclaveKeys, encryptionDataKey);
-      assertAttestedServerPublicKey(idosRelayKeys, capabilityTokenSchema);
+      await Promise.all([
+        assertAttestedServerPublicKey(idosEnclaveKeys, encryptionDataKey),
+        assertAttestedServerPublicKey(idosRelayKeys, capabilityTokenSchema),
+      ]);
     } catch (error) {
       throw wrapError(
         error,
@@ -1555,7 +1746,7 @@ export class KycController extends BaseController<
    * @returns The wrapped encryption key and capability token.
    */
   async #generateWrappedAuthorizations(
-    sessionClientPrivateKey: Uint8Array,
+    sessionClientPrivateKey: Uint8Array<ArrayBuffer>,
     encryptionDataKey: EncryptionSchema,
     capabilityTokenSchema: EncryptionSchema,
   ): Promise<{
@@ -1563,12 +1754,12 @@ export class KycController extends BaseController<
     wrappedUkycCapabilityToken: CapabilityAuthorization;
   }> {
     const clientMaterial = await this.#getClientMaterial();
-    const wrappedEncryptionDataKey = wrapEncryptionKey(
+    const wrappedEncryptionDataKey = await wrapEncryptionKey(
       sessionClientPrivateKey,
       encryptionDataKey.serverPublicKey.x,
       clientMaterial.dataEncryptionKey,
     );
-    const wrappedUkycCapabilityToken = this.#wrapCapabilityToken({
+    const wrappedUkycCapabilityToken = await this.#wrapCapabilityToken({
       clientMaterial,
       sessionClientPrivateKey,
       serverPublicKeyX: capabilityTokenSchema.serverPublicKey.x,
@@ -1590,7 +1781,7 @@ export class KycController extends BaseController<
     const localUserSecret = await getOrCreateLocalUserSecret(
       this.#localUserSecretStore,
     );
-    return deriveClientMaterial(localUserSecret);
+    return await deriveClientMaterial(localUserSecret);
   }
 
   /**
@@ -1613,19 +1804,19 @@ export class KycController extends BaseController<
    * @param params.expiresAt - Token expiry. Must be after the issue time.
    * @returns The wrapped capability token.
    */
-  #wrapCapabilityToken(params: {
+  async #wrapCapabilityToken(params: {
     clientMaterial: UkycClientMaterial;
-    sessionClientPrivateKey: Uint8Array;
+    sessionClientPrivateKey: Uint8Array<ArrayBuffer>;
     serverPublicKeyX: string;
     operations: UkycStorageOperation[];
     expiresAt: Date;
-  }): CapabilityAuthorization {
-    const ukycCapabilityToken = signStorageAccessToken({
+  }): Promise<CapabilityAuthorization> {
+    const ukycCapabilityToken = await signStorageAccessToken({
       material: params.clientMaterial,
       operations: params.operations,
       expiresAt: params.expiresAt,
     });
-    return wrapEncryptionKey(
+    return await wrapEncryptionKey(
       params.sessionClientPrivateKey,
       params.serverPublicKeyX,
       stringToBytes(encodeStorageAccessTokenForHeader(ukycCapabilityToken)),

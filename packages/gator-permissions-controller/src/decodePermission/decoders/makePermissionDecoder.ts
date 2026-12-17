@@ -2,9 +2,10 @@ import type {
   PermissionDecoderConfig,
   Rule,
 } from '@metamask/7715-permission-types';
+import { isStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { Caveat } from '@metamask/delegation-core';
-import { getChecksumAddress, isStrictHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { getChecksumAddress } from '@metamask/utils';
 
 import { EXECUTION_PERMISSION_EXPIRY_RULE_TYPE } from '../../constants.js';
 import type { PermissionDecoder, ValidateAndDecodeResult } from '../types.js';

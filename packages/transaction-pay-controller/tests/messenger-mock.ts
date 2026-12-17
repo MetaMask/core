@@ -1,3 +1,7 @@
+import type {
+  AccountTreeControllerGetAccountContextAction,
+  AccountTreeControllerGetAccountGroupObjectAction,
+} from '@metamask/account-tree-controller';
 import type { AccountsControllerGetStateAction } from '@metamask/accounts-controller';
 import { getDefaultAssetsControllerState } from '@metamask/assets-controller';
 import type { AssetsControllerGetStateAction } from '@metamask/assets-controller';
@@ -11,6 +15,7 @@ import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { NetworkControllerGetNetworkClientByIdAction } from '@metamask/network-controller';
 import type { NetworkControllerFindNetworkClientIdByChainIdAction } from '@metamask/network-controller';
 import type { NetworkControllerGetNetworkConfigurationByChainIdAction } from '@metamask/network-controller';
+import type { PerpsControllerSubmitLighterTransferAction } from '@metamask/perps-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { SentinelApiServiceSimulateTransactionsAction } from '@metamask/sentinel-api-service';
 import type {
@@ -18,6 +23,7 @@ import type {
   TransactionControllerAddTransactionBatchAction,
   TransactionControllerEstimateGasAction,
   TransactionControllerEstimateGasBatchAction,
+  TransactionControllerFailTransactionAction,
   TransactionControllerGetGasFeeTokensAction,
   TransactionControllerGetStateAction,
 } from '@metamask/transaction-controller';
@@ -89,12 +95,24 @@ export function getMessengerMock({
     TransactionControllerUpdateTransactionAction['handler']
   > = vi.fn();
 
+  const failTransactionMock: MockedFunction<
+    TransactionControllerFailTransactionAction['handler']
+  > = vi.fn();
+
   const getAccountsControllerStateMock: MockedFunction<
     AccountsControllerGetStateAction['handler']
   > = vi.fn().mockReturnValue({
     accountIdByAddress: {},
     internalAccounts: { accounts: {}, selectedAccount: '' },
   });
+
+  const getAccountContextMock: MockedFunction<
+    AccountTreeControllerGetAccountContextAction['handler']
+  > = vi.fn();
+
+  const getAccountGroupObjectMock: MockedFunction<
+    AccountTreeControllerGetAccountGroupObjectAction['handler']
+  > = vi.fn();
 
   const getAssetsControllerStateMock: MockedFunction<
     AssetsControllerGetStateAction['handler']
@@ -125,6 +143,10 @@ export function getMessengerMock({
   const getPaymentOverrideDataMock: MockedFunction<
     TransactionPayControllerGetPaymentOverrideDataAction['handler']
   > = vi.fn().mockResolvedValue({ calls: [] });
+
+  const lighterSubmitTransferMock: MockedFunction<
+    PerpsControllerSubmitLighterTransferAction['handler']
+  > = vi.fn().mockResolvedValue({ success: true, txHash: '0xabc123' });
 
   const polymarketGetDepositWalletAddressMock: MockedFunction<
     TransactionPayControllerPolymarketGetDepositWalletAddressAction['handler']
@@ -214,8 +236,23 @@ export function getMessengerMock({
     );
 
     messenger.registerActionHandler(
+      'TransactionController:failTransaction',
+      failTransactionMock,
+    );
+
+    messenger.registerActionHandler(
       'AccountsController:getState',
       getAccountsControllerStateMock,
+    );
+
+    messenger.registerActionHandler(
+      'AccountTreeController:getAccountContext',
+      getAccountContextMock,
+    );
+
+    messenger.registerActionHandler(
+      'AccountTreeController:getAccountGroupObject',
+      getAccountGroupObjectMock,
     );
 
     messenger.registerActionHandler(
@@ -246,6 +283,11 @@ export function getMessengerMock({
     messenger.registerActionHandler(
       'TransactionPayController:getPaymentOverrideData',
       getPaymentOverrideDataMock,
+    );
+
+    messenger.registerActionHandler(
+      'PerpsController:submitLighterTransfer',
+      lighterSubmitTransferMock,
     );
 
     messenger.registerActionHandler(
@@ -293,11 +335,14 @@ export function getMessengerMock({
 
   return {
     addTransactionMock,
+    getAccountContextMock,
+    getAccountGroupObjectMock,
     getAccountsControllerStateMock,
     getAssetsControllerStateMock,
     addTransactionBatchMock,
     estimateGasMock,
     estimateGasBatchMock,
+    failTransactionMock,
     findNetworkClientIdByChainIdMock,
     getClientIdMock,
     getControllerStateMock,
@@ -312,6 +357,7 @@ export function getMessengerMock({
     getRemoteFeatureFlagControllerStateMock,
     getStrategyMock,
     getTransactionControllerStateMock,
+    lighterSubmitTransferMock,
     messenger: messenger as TransactionPayControllerMessenger,
     polymarketGetDepositWalletAddressMock,
     polymarketSubmitDepositWalletBatchMock,

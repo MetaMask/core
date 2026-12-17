@@ -1,24 +1,25 @@
 import {
   array,
   boolean,
+  coerce,
   enums,
+  is,
   lazy,
   never,
   nullable,
   number,
+  object,
   optional,
   string,
   type,
   union,
 } from '@metamask/superstruct';
 import type { Struct } from '@metamask/superstruct';
-import { StrictHexStruct, CaipAccountIdStruct } from '@metamask/utils';
+import { StrictHexStruct } from '@metamask/utils';
 
 import {
   CANCEL_TYPES,
   CRYPTO_AUTH_METHODS,
-  CRYPTO_PAYMENT_ERRORS,
-  CRYPTO_PAYMENT_METHOD_ERRORS,
   INVOICE_PAYMENT_STATUSES,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
@@ -60,14 +61,12 @@ const InvoicePaymentStatusStruct = enums(
   Object.values(INVOICE_PAYMENT_STATUSES),
 );
 const CancelTypeStruct = enums(Object.values(CANCEL_TYPES));
-const CryptoPaymentMethodErrorStruct = enums(
-  Object.values(CRYPTO_PAYMENT_METHOD_ERRORS),
-);
-const CryptoPaymentErrorStruct = enums(Object.values(CRYPTO_PAYMENT_ERRORS));
+const CryptoPaymentMethodErrorStruct = string();
+const CryptoPaymentErrorStruct = string();
 
 const ProductStruct = type({
   name: ProductTypeStruct,
-  currency: enums(['usd']),
+  currency: string(),
   unitAmount: number(),
   unitDecimals: number(),
 });
@@ -91,10 +90,17 @@ const SubscriptionCryptoPaymentMethodStruct = type({
   }),
 });
 
-const SubscriptionPaymentMethodStruct = union([
+const CompletePaymentMethodStruct = union([
   SubscriptionCardPaymentMethodStruct,
   SubscriptionCryptoPaymentMethodStruct,
 ]);
+const paymentMethodType = { type: enums(Object.values(PAYMENT_TYPES)) };
+const SubscriptionPaymentMethodStruct = coerce(
+  union([CompletePaymentMethodStruct, object(paymentMethodType)]),
+  type(paymentMethodType),
+  (method) =>
+    is(method, CompletePaymentMethodStruct) ? method : { type: method.type },
+);
 
 export const SubscriptionStruct = type({
   id: string(),
@@ -130,10 +136,21 @@ export const GetSubscriptionsResponseStruct = type({
   trialedProducts: array(ProductTypeStruct),
   productEntitlements: optional(ProductEntitlementsStruct),
   lastSubscription: optional(SubscriptionStruct),
-  rewardAccountId: optional(CaipAccountIdStruct),
+  rewardAccountId: optional(string()),
 });
 
+/**
+ * Lifetime fee sums a metered benefit feature reports (Subscription API doc
+ * 19). Optional for API version skew — the API marks both fields optional,
+ * and older API versions omit them. See `LifetimeFeeFields` in types.ts.
+ */
+const LifetimeFeeFieldsStructProps = {
+  lifetimeWaivedFeeMicroUsd: optional(number()),
+  lifetimeOriginalFeeMicroUsd: optional(number()),
+};
+
 const SwapsBenefitUsageStruct = type({
+  ...LifetimeFeeFieldsStructProps,
   feeBips: nullable(string()),
   capMicroUsd: optional(number()),
   consumedMicroUsd: optional(number()),
@@ -142,6 +159,7 @@ const SwapsBenefitUsageStruct = type({
 });
 
 const PerpsBenefitUsageStruct = type({
+  ...LifetimeFeeFieldsStructProps,
   builderFeeBips: nullable(string()),
   capMicroUsd: optional(number()),
   consumedMicroUsd: optional(number()),
@@ -150,6 +168,7 @@ const PerpsBenefitUsageStruct = type({
 });
 
 const PredictBenefitUsageStruct = type({
+  ...LifetimeFeeFieldsStructProps,
   builderCode: nullable(string()),
   capTxCount: optional(number()),
   consumedTxCount: optional(number()),
@@ -159,6 +178,9 @@ const PredictBenefitUsageStruct = type({
 
 export const SubscriptionBenefitsResponseStruct = type({
   eligible: boolean(),
+  benefitPeriodId: optional(nullable(string())),
+  benefitPeriodStart: optional(nullable(string())),
+  benefitPeriodEnd: optional(nullable(string())),
   billingPeriodId: nullable(string()),
   products: type({
     swaps: SwapsBenefitUsageStruct,

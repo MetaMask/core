@@ -9,6 +9,9 @@
       "path": "../accounts-controller/tsconfig.lint.json"
     },
     {
+      "path": "../analytics-controller/tsconfig.lint.json"
+    },
+    {
       "path": "../chain-agnostic-permission/tsconfig.lint.json"
     },
     {
@@ -16,6 +19,9 @@
     },
     {
       "path": "../json-rpc-engine/tsconfig.lint.json"
+    },
+    {
+      "path": "../messenger/tsconfig.lint.json"
     },
     {
       "path": "../multichain-transactions-controller/tsconfig.lint.json"
@@ -28,6 +34,15 @@
     },
     {
       "path": "../utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../eip-5792-middleware/tsconfig.lint.json"
+    },
+    {
+      "path": "../byte-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../type-utils/tsconfig.lint.json"
     }
   ]
 }

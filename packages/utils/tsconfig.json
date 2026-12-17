@@ -17,9 +17,6 @@
       "path": "../error-utils"
     },
     {
-      "path": "../node-utils"
-    },
-    {
       "path": "../byte-utils"
     }
   ]

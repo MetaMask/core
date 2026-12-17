@@ -4,7 +4,12 @@ import {
   PERPS_ERROR_ACTION,
   PERPS_ERROR_COMPONENT,
   PERPS_ERROR_OPERATION,
+  attachErrorLogData,
+  attachProviderErrorCause,
+  carryProviderErrorCause,
   createPerpsErrorContext,
+  getErrorLogData,
+  getProviderErrorCause,
   markProviderErrorReported,
   wasProviderErrorReported,
 } from '../../../src/utils/errorContext.js';
@@ -22,6 +27,8 @@ describe('createPerpsErrorContext', () => {
       PositionTpslUpdate: 'position_tpsl_update',
       UpdateMargin: 'update_margin',
       FlipPosition: 'flip_position',
+      AccountTierChange: 'account_tier_change',
+      IntegratorApproval: 'integrator_approval',
     });
   });
 
@@ -127,5 +134,59 @@ describe('createPerpsErrorContext', () => {
       'error',
       'providerId',
     ]);
+  });
+
+  it('attaches a provider error cause without changing the result shape', () => {
+    const cause = new Error('UNKNOWN_ERROR', {
+      cause: new Error('raw venue detail'),
+    });
+    const result = attachProviderErrorCause(
+      { success: false, error: 'UNKNOWN_ERROR' },
+      cause,
+    );
+
+    expect(getProviderErrorCause(result)).toBe(cause);
+    expect(result).toStrictEqual({ success: false, error: 'UNKNOWN_ERROR' });
+    expect(JSON.stringify(result)).not.toContain('raw venue detail');
+  });
+
+  it('carries a provider error cause onto a derived result', () => {
+    const cause = new Error('UNKNOWN_ERROR');
+    const providerResult = attachProviderErrorCause(
+      { success: false, error: 'UNKNOWN_ERROR' },
+      cause,
+    );
+
+    const routedResult = carryProviderErrorCause(providerResult, {
+      ...providerResult,
+      providerId: 'hyperliquid',
+    });
+
+    expect(getProviderErrorCause(routedResult)).toBe(cause);
+    expect(
+      getProviderErrorCause(
+        carryProviderErrorCause({ success: false }, { success: false }),
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe('attachErrorLogData', () => {
+  it('carries log data on the error without changing its shape', () => {
+    const error = new Error('SIGNING_REJECTED');
+
+    expect(attachErrorLogData(error, { keyringType: 'Ledger Hardware' })).toBe(
+      error,
+    );
+    expect(getErrorLogData(error)).toStrictEqual({
+      keyringType: 'Ledger Hardware',
+    });
+    expect(Object.keys(error)).toStrictEqual([]);
+  });
+
+  it('reads no data from an error without any, or from a non-error', () => {
+    expect(getErrorLogData(new Error('x'))).toStrictEqual({});
+    expect(getErrorLogData(undefined)).toStrictEqual({});
+    expect(getErrorLogData('x')).toStrictEqual({});
   });
 });

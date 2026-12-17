@@ -2,7 +2,10 @@
   "extends": "../../tsconfig.packages.build.json",
   "compilerOptions": {
     "outDir": "./dist",
-    "rootDir": "./src"
+    "rootDir": "./src",
+    "exactOptionalPropertyTypes": true,
+    "forceConsistentCasingInFileNames": true,
+    "noUncheckedIndexedAccess": true
   },
   "include": ["../../types", "./src"],
   /**
@@ -23,9 +26,6 @@
     },
     {
       "path": "../error-utils/tsconfig.build.json"
-    },
-    {
-      "path": "../node-utils/tsconfig.build.json"
     },
     {
       "path": "../byte-utils/tsconfig.build.json"

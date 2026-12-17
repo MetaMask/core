@@ -1,6 +1,5 @@
 import type { CreateServicePolicyOptions } from '@metamask/base-data-service';
 import { ConstantBackoff } from '@metamask/base-data-service';
-import { HttpError } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MessengerActions,
@@ -12,15 +11,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   extractPixDepositInstructions,
+  extractSepaDepositInstructions,
   extractUsBankDepositInstructions,
   mapNeoBankAutorampToRemoteSnapshot,
   NeoBankService,
 } from './NeoBankService.js';
 import type { NeoBankServiceMessenger } from './NeoBankService.js';
 import { RampsEnvironment } from './RampsService.js';
-import { WalletRegistrationError } from './wallet-registration-service.js';
 
 const STAGING_BASE = 'https://on-ramp.uat-api.cx.metamask.io';
+
+/** Query params the service adds to every request. */
+const CLIENT_QUERY = { sdk: /.+/u, controller: /.+/u, context: 'test' };
 
 type RootMessenger = Messenger<
   MockAnyNamespace,
@@ -66,7 +68,6 @@ function createService(options?: {
   baseUrlOverride?: string;
   omitDefaults?: boolean;
   policyOptions?: CreateServicePolicyOptions;
-  canonicalProfileId?: string | (() => string);
 }): {
   service: NeoBankService;
   messenger: NeoBankServiceMessenger;
@@ -79,22 +80,6 @@ function createService(options?: {
     'AuthenticationController:getBearerToken',
     async () => 'test-token',
   );
-  const profileIdOption = options?.canonicalProfileId ?? 'canonical-profile-1';
-  rootMessenger.registerActionHandler(
-    'AuthenticationController:getSessionProfile',
-    async () => {
-      const canonicalProfileId =
-        typeof profileIdOption === 'function'
-          ? profileIdOption()
-          : profileIdOption;
-      return {
-        identifierId: 'id-1',
-        profileId: canonicalProfileId,
-        canonicalProfileId,
-        metaMetricsId: 'mm-1',
-      };
-    },
-  );
 
   const messenger = new Messenger({
     namespace: 'NeoBankService',
@@ -102,10 +87,7 @@ function createService(options?: {
   }) as unknown as NeoBankServiceMessenger;
   rootMessenger.delegate({
     messenger,
-    actions: [
-      'AuthenticationController:getBearerToken',
-      'AuthenticationController:getSessionProfile',
-    ],
+    actions: ['AuthenticationController:getBearerToken'],
   });
 
   const service = options?.omitDefaults
@@ -151,6 +133,37 @@ describe('NeoBankService', () => {
       });
     });
 
+    it('maps the source fiat and destination of the route', () => {
+      expect(
+        mapNeoBankAutorampToRemoteSnapshot({
+          id: 'ar-1',
+          status: 'Approved',
+          source_currencies: [
+            { type: 'Crypto', code: 'USDC' },
+            { type: 'Fiat', code: ' eur ' },
+          ],
+          destination_currency: {
+            type: 'Crypto',
+            token: ' USDC ',
+            blockchain: ' Monad ',
+          },
+        }),
+      ).toMatchObject({
+        sourceCurrency: 'EUR',
+        destination: { token: 'USDC', blockchain: 'Monad' },
+      });
+    });
+
+    it('leaves the route off the snapshot when the body omits it', () => {
+      const snapshot = mapNeoBankAutorampToRemoteSnapshot({
+        id: 'ar-1',
+        status: 'Approved',
+      });
+
+      expect(snapshot).not.toHaveProperty('sourceCurrency');
+      expect(snapshot).not.toHaveProperty('destination');
+    });
+
     it('falls back to recipient_account.address when wallet_address is absent', () => {
       expect(
         mapNeoBankAutorampToRemoteSnapshot({
@@ -176,6 +189,30 @@ describe('NeoBankService', () => {
       ).toMatchObject({
         walletAddress: '0xfrom-recipient-field',
       });
+    });
+
+    it('ignores a recipient address that is not a string', () => {
+      const snapshot = mapNeoBankAutorampToRemoteSnapshot({
+        id: 'ar-1',
+        status: 'Approved',
+        recipient: {
+          address: { city: 'New York' } as unknown as string,
+        },
+      });
+
+      expect(snapshot.walletAddress).toBeUndefined();
+    });
+
+    it('skips an empty address for the next candidate', () => {
+      expect(
+        mapNeoBankAutorampToRemoteSnapshot({
+          id: 'ar-1',
+          status: 'Approved',
+          wallet_address: '',
+          recipient_account: { address: '' },
+          recipient: { address: '0xlast' },
+        }),
+      ).toMatchObject({ walletAddress: '0xlast' });
     });
 
     it.each([
@@ -359,6 +396,81 @@ describe('NeoBankService', () => {
     });
   });
 
+  describe('extractSepaDepositInstructions', () => {
+    const sepaRail = {
+      type: 'SEPA',
+      iban: 'DE89370400440532013000',
+      bic: 'DEUTDEFF',
+      beneficiary_name: 'Jane Doe',
+      name: 'Banking Circle S.A. – German Branch',
+      address: 'Maximilianstraße 54, 80538 München',
+      phone: '+352 4015-1',
+    };
+
+    it('returns null for a non-array deposit_rails value', () => {
+      expect(extractSepaDepositInstructions(undefined)).toBeNull();
+      expect(extractSepaDepositInstructions({})).toBeNull();
+    });
+
+    it('reads a full SEPA rail', () => {
+      expect(extractSepaDepositInstructions([sepaRail])).toStrictEqual({
+        iban: 'DE89370400440532013000',
+        bic: 'DEUTDEFF',
+        accountHolder: 'Jane Doe',
+        bankName: 'Banking Circle S.A. – German Branch',
+        bankAddress: 'Maximilianstraße 54, 80538 München',
+      });
+    });
+
+    it('sets only the IBAN when the other fields are missing', () => {
+      expect(
+        extractSepaDepositInstructions([{ type: 'SEPA', iban: 'DE89' }]),
+      ).toStrictEqual({ iban: 'DE89' });
+    });
+
+    it('returns null when the IBAN is missing or empty', () => {
+      expect(extractSepaDepositInstructions([{ type: 'SEPA' }])).toBeNull();
+      expect(
+        extractSepaDepositInstructions([{ ...sepaRail, iban: '' }]),
+      ).toBeNull();
+      expect(
+        extractSepaDepositInstructions([{ ...sepaRail, iban: '   ' }]),
+      ).toBeNull();
+    });
+
+    it('strips whitespace from the IBAN', () => {
+      expect(
+        extractSepaDepositInstructions([
+          { ...sepaRail, iban: 'DE89 3704 0044 0532 0130 00' },
+        ]),
+      ).toStrictEqual({
+        iban: 'DE89370400440532013000',
+        bic: 'DEUTDEFF',
+        accountHolder: 'Jane Doe',
+        bankName: 'Banking Circle S.A. – German Branch',
+        bankAddress: 'Maximilianstraße 54, 80538 München',
+      });
+    });
+
+    it('skips non-object rails and other rail types', () => {
+      expect(
+        extractSepaDepositInstructions([
+          null,
+          'skip',
+          { type: 'Iban', iban: 'GB33BUKB20201555555555' },
+          { type: 'ACH', account_number: '123456789' },
+          sepaRail,
+        ]),
+      ).toStrictEqual({
+        iban: 'DE89370400440532013000',
+        bic: 'DEUTDEFF',
+        accountHolder: 'Jane Doe',
+        bankName: 'Banking Circle S.A. – German Branch',
+        bankAddress: 'Maximilianstraße 54, 80538 München',
+      });
+    });
+  });
+
   describe('getAutoramp', () => {
     it('gets /neobank/autoramps/{id} with bearer auth', async () => {
       const scope = nock(STAGING_BASE)
@@ -533,12 +645,12 @@ describe('NeoBankService', () => {
       ]);
     });
 
-    it('follows cursors for one customer until the list is complete', async () => {
+    it('follows cursors until the list is complete', async () => {
       const firstPage = nock(STAGING_BASE)
         .get('/neobank/autoramps')
         .query(
           (query) =>
-            query.customer_id === 'cust-1' &&
+            query.customer_id === undefined &&
             query.page_size === '100' &&
             query.cursor === undefined,
         )
@@ -557,7 +669,7 @@ describe('NeoBankService', () => {
         .get('/neobank/autoramps')
         .query(
           (query) =>
-            query.customer_id === 'cust-1' &&
+            query.customer_id === undefined &&
             query.page_size === '100' &&
             query.cursor === 'page-2',
         )
@@ -574,9 +686,7 @@ describe('NeoBankService', () => {
 
       const { service } = createService();
 
-      expect(
-        await service.getAutoramps({ customerId: 'cust-1' }),
-      ).toMatchObject([
+      expect(await service.getAutoramps()).toMatchObject([
         { id: 'ar-1', walletAddress: '0xabc' },
         { id: 'ar-2', walletAddress: '0xdef' },
       ]);
@@ -610,10 +720,71 @@ describe('NeoBankService', () => {
 
       const { service } = createService();
 
-      expect(
-        await service.getAutoramps({ customerId: 'cust-1' }),
-      ).toMatchObject([{ id: 'ar-1' }, { id: 'ar-2' }]);
+      expect(await service.getAutoramps()).toMatchObject([
+        { id: 'ar-1' },
+        { id: 'ar-2' },
+      ]);
       expect(calls).toBe(2);
+    });
+
+    it('leaves out withdrawal autoramps', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, {
+          items: [
+            {
+              id: 'deposit',
+              status: 'Approved',
+              source_currencies: [{ type: 'Fiat', code: 'USD' }],
+              destination_currency: {
+                type: 'Crypto',
+                token: 'mUSD',
+                blockchain: 'Monad',
+              },
+              wallet_address: '0xabc',
+            },
+            {
+              id: 'ach-withdrawal',
+              status: 'Approved',
+              source_currencies: [
+                { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+              ],
+              destination_currency: { type: 'Fiat', code: 'USD' },
+              recipient: { address: { city: 'New York' } },
+              deposit_rails: [{ type: 'Crypto', address: '0xdeposit' }],
+            },
+            {
+              id: 'fiat-destination-only',
+              status: 'Approved',
+              destination_currency: { type: 'fiat', code: 'BRL' },
+            },
+            {
+              id: 'crypto-source-only',
+              status: 'Approved',
+              source_currencies: [null, { type: 'CRYPTO', token: 'mUSD' }],
+            },
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(
+        (await service.getAutoramps()).map((autoramp) => autoramp.id),
+      ).toStrictEqual(['deposit']);
+    });
+
+    it('keeps an autoramp that names neither source nor destination', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, [
+          { id: 'ar-1', status: 'Approved', destination_currency: null },
+        ]);
+
+      const { service } = createService();
+
+      expect(await service.getAutoramps()).toMatchObject([{ id: 'ar-1' }]);
     });
   });
 
@@ -721,14 +892,175 @@ describe('NeoBankService', () => {
       });
     });
 
-    it('returns null when no supported rail is present', async () => {
+    it('returns the SEPA rail when present', async () => {
       nock(STAGING_BASE)
         .get('/neobank/autoramps/ar-1')
         .query(true)
         .reply(200, {
           id: 'ar-1',
           status: 'Approved',
-          deposit_rails: [{ type: 'SEPA', iban: 'DE89' }],
+          deposit_rails: [
+            {
+              type: 'SEPA',
+              iban: 'DE89 3704 0044 0532 0130 00',
+              bic: 'DEUTDEFF',
+              beneficiary_name: 'Jane Doe',
+              name: 'Banking Circle S.A. – German Branch',
+              address: 'Maximilianstraße 54, 80538 München',
+            },
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(await service.getDepositInstructions('ar-1')).toStrictEqual({
+        type: 'Sepa',
+        iban: 'DE89370400440532013000',
+        bic: 'DEUTDEFF',
+        accountHolder: 'Jane Doe',
+        bankName: 'Banking Circle S.A. – German Branch',
+        bankAddress: 'Maximilianstraße 54, 80538 München',
+      });
+    });
+
+    it('includes the inbound payment reference on the SEPA rail', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .reply(200, {
+          id: 'ar-1',
+          status: 'Approved',
+          inbound_payment_reference: 'IR-K7M2QX',
+          deposit_rails: [{ type: 'SEPA', iban: 'DE89370400440532013000' }],
+        });
+
+      const { service } = createService();
+
+      expect(await service.getDepositInstructions('ar-1')).toStrictEqual({
+        type: 'Sepa',
+        iban: 'DE89370400440532013000',
+        paymentReference: 'IR-K7M2QX',
+      });
+    });
+
+    it.each([null, ''] as const)(
+      'omits the inbound payment reference when MoonPay returns %j',
+      async (inboundPaymentReference) => {
+        nock(STAGING_BASE)
+          .get('/neobank/autoramps/ar-1')
+          .query(true)
+          .reply(200, {
+            id: 'ar-1',
+            status: 'Approved',
+            inbound_payment_reference: inboundPaymentReference,
+            deposit_rails: [{ type: 'SEPA', iban: 'DE89370400440532013000' }],
+          });
+
+        const { service } = createService();
+
+        expect(await service.getDepositInstructions('ar-1')).toStrictEqual({
+          type: 'Sepa',
+          iban: 'DE89370400440532013000',
+        });
+      },
+    );
+
+    it.each([true, false] as const)(
+      'includes isThirdParty on the SEPA rail when MoonPay returns %j',
+      async (isThirdParty) => {
+        nock(STAGING_BASE)
+          .get('/neobank/autoramps/ar-1')
+          .query(true)
+          .reply(200, {
+            id: 'ar-1',
+            status: 'Approved',
+            is_third_party: isThirdParty,
+            deposit_rails: [{ type: 'SEPA', iban: 'DE89370400440532013000' }],
+          });
+
+        const { service } = createService();
+
+        expect(await service.getDepositInstructions('ar-1')).toStrictEqual({
+          type: 'Sepa',
+          iban: 'DE89370400440532013000',
+          isThirdParty,
+        });
+      },
+    );
+
+    it('omits isThirdParty when MoonPay does not return it', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .reply(200, {
+          id: 'ar-1',
+          status: 'Approved',
+          deposit_rails: [{ type: 'SEPA', iban: 'DE89370400440532013000' }],
+        });
+
+      const { service } = createService();
+
+      expect(await service.getDepositInstructions('ar-1')).toStrictEqual({
+        type: 'Sepa',
+        iban: 'DE89370400440532013000',
+      });
+    });
+
+    it('prefers PIX over a SEPA rail', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .reply(200, {
+          id: 'ar-1',
+          status: 'Approved',
+          deposit_rails: [
+            { type: 'SEPA', iban: 'DE89370400440532013000' },
+            { type: 'Pix', br_code: '00020126', instruction: 'Pay with PIX' },
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(await service.getDepositInstructions('ar-1')).toMatchObject({
+        type: 'Pix',
+      });
+    });
+
+    it('prefers a US bank rail over a SEPA rail', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .reply(200, {
+          id: 'ar-1',
+          status: 'Approved',
+          deposit_rails: [
+            { type: 'SEPA', iban: 'DE89370400440532013000' },
+            {
+              type: 'ACH',
+              recipient_name: 'Jane Doe',
+              routing_number: '021000021',
+              account_number: '123456789',
+              bank_name: 'Lead Bank',
+            },
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(await service.getDepositInstructions('ar-1')).toMatchObject({
+        type: 'UsBank',
+        rail: 'ACH',
+      });
+    });
+
+    it('returns null when no supported rail is complete', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .reply(200, {
+          id: 'ar-1',
+          status: 'Approved',
+          deposit_rails: [{ type: 'Iban' }, { type: 'SEPA', iban: '' }],
         });
 
       const { service } = createService();
@@ -1062,16 +1394,16 @@ describe('NeoBankService', () => {
     });
   });
 
-  describe('getCustomerByExternalId', () => {
-    it('gets /neobank/customers/{external_id}/external', async () => {
+  describe('getCustomer', () => {
+    it('gets /neobank/customers/me', async () => {
       const scope = nock(STAGING_BASE)
-        .get('/neobank/customers/ext-1/external')
+        .get('/neobank/customers/me')
         .query(true)
         .matchHeader('Authorization', 'Bearer test-token')
         .reply(200, { id: 'cust-1', external_id: 'ext-1' });
 
       const { service } = createService();
-      const result = await service.getCustomerByExternalId('ext-1');
+      const result = await service.getCustomer();
 
       expect(scope.isDone()).toBe(true);
       expect(result).toMatchObject({ id: 'cust-1', external_id: 'ext-1' });
@@ -1079,20 +1411,7 @@ describe('NeoBankService', () => {
   });
 
   describe('getMicrodeposits', () => {
-    const CUSTOMER_PATH = '/neobank/customers/canonical-profile-1/external';
-    const MICRODEPOSITS_PATH =
-      '/neobank/customers/iron-customer-1/microdeposits';
-
-    /**
-     * Stubs the customer lookup that `getMicrodeposits` performs first.
-     *
-     * @returns The nock scope for the lookup.
-     */
-    function mockCustomerLookup(): nock.Scope {
-      return nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .reply(200, { id: 'iron-customer-1' });
-    }
+    const MICRODEPOSITS_PATH = '/neobank/customers/me/microdeposits';
 
     it('returns the microdeposit array unchanged', async () => {
       const microdeposits = [
@@ -1108,7 +1427,6 @@ describe('NeoBankService', () => {
           created_at: '2026-06-01T12:01:00Z',
         },
       ];
-      const customerScope = mockCustomerLookup();
       const scope = nock(STAGING_BASE)
         .get(MICRODEPOSITS_PATH)
         .query({ sdk: /.+/u, controller: /.+/u, context: 'test' })
@@ -1118,12 +1436,10 @@ describe('NeoBankService', () => {
       const { service } = createService();
 
       expect(await service.getMicrodeposits()).toStrictEqual(microdeposits);
-      expect(customerScope.isDone()).toBe(true);
       expect(scope.isDone()).toBe(true);
     });
 
-    it('resolves an empty array when MoonPay has no deposits (404)', async () => {
-      mockCustomerLookup();
+    it('resolves an empty array on 404 (no customer or no deposits yet)', async () => {
       nock(STAGING_BASE)
         .get(MICRODEPOSITS_PATH)
         .query(true)
@@ -1134,49 +1450,23 @@ describe('NeoBankService', () => {
       expect(await service.getMicrodeposits()).toStrictEqual([]);
     });
 
-    it('resolves an empty array when the customer does not exist yet (404)', async () => {
-      const scope = nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .reply(404, 'customer not found');
-
-      const { service } = createService();
-
-      expect(await service.getMicrodeposits()).toStrictEqual([]);
-      expect(scope.isDone()).toBe(true);
-    });
-
     it('throws an HttpError carrying the upstream body on a 5xx', async () => {
-      mockCustomerLookup();
       nock(STAGING_BASE)
         .get(MICRODEPOSITS_PATH)
         .query(true)
-        .reply(500, 'upstream exploded');
+        .times(5)
+        .reply(503, 'upstream down');
 
-      const { service } = createService();
+      const { service } = createService({
+        policyOptions: { maxRetries: 0 },
+      });
 
-      await expect(service.getMicrodeposits()).rejects.toThrow(
-        /status '500' - upstream exploded/u,
-      );
-    });
-
-    it('does not retry a 4xx other than 404', async () => {
-      mockCustomerLookup();
-      const scope = nock(STAGING_BASE)
-        .get(MICRODEPOSITS_PATH)
-        .query(true)
-        .once()
-        .reply(403, 'Customer is not active');
-
-      const { service } = createService({ policyOptions: { maxRetries: 2 } });
-
-      await expect(service.getMicrodeposits()).rejects.toThrow(
-        /status '403' - Customer is not active/u,
-      );
-      expect(scope.isDone()).toBe(true);
+      await expect(service.getMicrodeposits()).rejects.toMatchObject({
+        httpStatus: 503,
+      });
     });
 
     it('throws when the body is not an array', async () => {
-      mockCustomerLookup();
       nock(STAGING_BASE)
         .get(MICRODEPOSITS_PATH)
         .query(true)
@@ -1190,116 +1480,34 @@ describe('NeoBankService', () => {
     });
 
     it('shares one microdeposits request between concurrent calls', async () => {
-      nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .once()
-        .reply(200, { id: 'iron-customer-1' });
-      nock(STAGING_BASE).get(MICRODEPOSITS_PATH).query(true).reply(200, []);
-      const secondRequest = nock(STAGING_BASE)
+      const scope = nock(STAGING_BASE)
         .get(MICRODEPOSITS_PATH)
         .query(true)
-        .reply(200, [{ amount: '0.01' }]);
-      const { service } = createService();
-
-      const results = await Promise.all([
-        service.getMicrodeposits(),
-        service.getMicrodeposits(),
-      ]);
-
-      expect(results).toStrictEqual([[], []]);
-      expect(secondRequest.isDone()).toBe(false);
-    });
-
-    it('resolves the customer id once across sequential and concurrent calls', async () => {
-      const customerScope = nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .once()
-        .reply(200, { id: 'iron-customer-1' });
-      nock(STAGING_BASE)
-        .get(MICRODEPOSITS_PATH)
-        .query(true)
-        .times(3)
         .reply(200, []);
 
       const { service } = createService();
 
-      await Promise.all([
+      const [first, second] = await Promise.all([
         service.getMicrodeposits(),
         service.getMicrodeposits(),
       ]);
-      await service.getMicrodeposits();
 
-      expect(customerScope.isDone()).toBe(true);
-    });
-
-    it('rethrows customer lookup errors that carry no HTTP status unchanged', async () => {
-      const { service } = createService({ canonicalProfileId: '' });
-
-      await expect(service.getMicrodeposits()).rejects.toThrow(
-        /Unable to resolve MetaMask canonical profile id/u,
-      );
-    });
-
-    it('rethrows a WalletRegistrationError without an HTTP status unchanged', async () => {
-      nock(STAGING_BASE).get(CUSTOMER_PATH).reply(200, {});
-      const { service } = createService();
-
-      await expect(service.getMicrodeposits()).rejects.toBeInstanceOf(
-        WalletRegistrationError,
-      );
-    });
-
-    it('retries the customer lookup after a failed resolution', async () => {
-      nock(STAGING_BASE).get(CUSTOMER_PATH).once().reply(500, 'boom');
-      const { service } = createService();
-
-      const error = await service
-        .getMicrodeposits()
-        .catch((caught: unknown) => caught);
-
-      expect(error).toBeInstanceOf(HttpError);
-      expect(error).toMatchObject({
-        httpStatus: 500,
-        message:
-          "Fetching neo-bank customer lookup failed with status '500' - boom",
-      });
-
-      mockCustomerLookup();
-      nock(STAGING_BASE).get(MICRODEPOSITS_PATH).query(true).reply(200, []);
-
-      expect(await service.getMicrodeposits()).toStrictEqual([]);
+      expect(first).toStrictEqual([]);
+      expect(second).toStrictEqual([]);
+      expect(scope.isDone()).toBe(true);
     });
   });
 
   describe('getCustomerAbilities', () => {
-    const CUSTOMER_PATH = '/neobank/customers/canonical-profile-1/external';
-    const ABILITIES_PATH = '/neobank/customers/iron-customer-1/abilities';
-
-    const abilities = {
-      fiat_deposit: {
-        brl: { pix: 'Active', pix_thirdparty: 'Active' },
-        usd: { ach: 'Pending', ach_thirdparty: 'Unavailable' },
-      },
-      fiat_payout: {
-        brl: { pix: 'Active', pix_thirdparty: 'Active' },
-      },
-      currencies: [],
-      blocking_abilities: { ach_thirdparty: 'rule engine preflight' },
-    };
-
-    /**
-     * Stubs the customer lookup that `getCustomerAbilities` performs first.
-     *
-     * @returns The nock scope for the lookup.
-     */
-    function mockCustomerLookup(): nock.Scope {
-      return nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .reply(200, { id: 'iron-customer-1' });
-    }
+    const ABILITIES_PATH = '/neobank/customers/me/abilities';
 
     it('returns the abilities unchanged', async () => {
-      const customerScope = mockCustomerLookup();
+      const abilities = {
+        fiat_deposit: {
+          brl: { pix: 'Active' },
+          eur: { sepa_thirdparty: 'Active' },
+        },
+      };
       const scope = nock(STAGING_BASE)
         .get(ABILITIES_PATH)
         .query({ sdk: /.+/u, controller: /.+/u, context: 'test' })
@@ -1309,33 +1517,33 @@ describe('NeoBankService', () => {
       const { service } = createService();
 
       expect(await service.getCustomerAbilities()).toStrictEqual(abilities);
-      expect(customerScope.isDone()).toBe(true);
       expect(scope.isDone()).toBe(true);
     });
 
     it('shares one abilities request between concurrent calls', async () => {
-      nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .once()
-        .reply(200, { id: 'iron-customer-1' });
-      nock(STAGING_BASE).get(ABILITIES_PATH).query(true).reply(200, abilities);
-      const secondRequest = nock(STAGING_BASE)
+      const abilities = { fiat_deposit: {} };
+      const scope = nock(STAGING_BASE)
         .get(ABILITIES_PATH)
         .query(true)
-        .reply(200, { ...abilities, currencies: [{ unexpected: true }] });
+        .reply(200, abilities);
+
       const { service } = createService();
 
-      const results = await Promise.all([
+      const [first, second] = await Promise.all([
         service.getCustomerAbilities(),
         service.getCustomerAbilities(),
       ]);
 
-      expect(results).toStrictEqual([abilities, abilities]);
-      expect(secondRequest.isDone()).toBe(false);
+      expect(first).toStrictEqual(abilities);
+      expect(second).toStrictEqual(abilities);
+      expect(scope.isDone()).toBe(true);
     });
 
     it('throws an HttpError when the customer does not exist yet (404)', async () => {
-      nock(STAGING_BASE).get(CUSTOMER_PATH).reply(404, 'customer not found');
+      nock(STAGING_BASE)
+        .get(ABILITIES_PATH)
+        .query(true)
+        .reply(404, 'not found');
 
       const { service } = createService();
 
@@ -1344,27 +1552,8 @@ describe('NeoBankService', () => {
       });
     });
 
-    it('throws an HttpError carrying the upstream body on a 5xx', async () => {
-      mockCustomerLookup();
-      nock(STAGING_BASE)
-        .get(ABILITIES_PATH)
-        .query(true)
-        .reply(500, 'upstream exploded');
-
-      const { service } = createService();
-
-      await expect(service.getCustomerAbilities()).rejects.toThrow(
-        /status '500' - upstream exploded/u,
-      );
-    });
-
-    it.each([
-      ['an array', []],
-      ['an object without fiat_deposit', { fiat_payout: {} }],
-      ['a null fiat_deposit', { fiat_deposit: null }],
-    ])('throws when the body is %s', async (_label, body) => {
-      mockCustomerLookup();
-      nock(STAGING_BASE).get(ABILITIES_PATH).query(true).reply(200, body);
+    it('throws when the body is not an abilities object', async () => {
+      nock(STAGING_BASE).get(ABILITIES_PATH).query(true).reply(200, []);
 
       const { service } = createService();
 
@@ -1372,86 +1561,420 @@ describe('NeoBankService', () => {
         /Query function for "NeoBankService:getCustomerAbilities" returned an unexpected response/u,
       );
     });
+  });
 
-    it('shares the customer id lookup with getMicrodeposits', async () => {
-      const customerScope = nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .once()
-        .reply(200, { id: 'iron-customer-1' });
-      nock(STAGING_BASE).get(ABILITIES_PATH).query(true).reply(200, abilities);
-      nock(STAGING_BASE)
-        .get('/neobank/customers/iron-customer-1/microdeposits')
+  describe('registerFiatAddress', () => {
+    const FIAT_ADDRESSES_PATH = '/neobank/addresses/fiat';
+    const body = {
+      currency: { code: 'USD' },
+      label: 'Checking',
+      bank_details: {
+        account_identifier: {
+          type: 'ACH',
+          routing_number: '111000025',
+          account_number: '0001112223',
+        },
+      },
+    };
+
+    it('posts the bank account with bearer auth and returns it', async () => {
+      const registered = { id: 'fa-1', status: 'RegistrationPending' };
+      const scope = nock(STAGING_BASE)
+        .post(FIAT_ADDRESSES_PATH, body)
         .query(true)
-        .reply(200, []);
+        .matchHeader('Authorization', 'Bearer test-token')
+        .matchHeader('Content-Type', 'application/json')
+        .reply(200, registered);
 
       const { service } = createService();
 
-      await Promise.all([
-        service.getCustomerAbilities(),
-        service.getMicrodeposits(),
-      ]);
-
-      expect(customerScope.isDone()).toBe(true);
+      expect(await service.registerFiatAddress(body)).toStrictEqual(registered);
+      expect(scope.isDone()).toBe(true);
     });
 
-    it('looks the customer up again after the session profile changes', async () => {
-      let profileId = 'canonical-profile-1';
-      mockCustomerLookup();
-      nock(STAGING_BASE).get(ABILITIES_PATH).query(true).reply(200, abilities);
-      nock(STAGING_BASE)
-        .get('/neobank/customers/canonical-profile-2/external')
-        .reply(200, { id: 'iron-customer-2' });
-      const secondProfileScope = nock(STAGING_BASE)
-        .get('/neobank/customers/iron-customer-2/abilities')
+    it('forwards Idempotency-Key when provided', async () => {
+      const scope = nock(STAGING_BASE)
+        .post(FIAT_ADDRESSES_PATH)
         .query(true)
-        .reply(200, abilities);
+        .matchHeader('Idempotency-Key', 'idem-1')
+        .reply(200, { id: 'fa-1', status: 'Registered' });
 
-      const { service } = createService({
-        canonicalProfileId: () => profileId,
-      });
+      const { service } = createService();
+      await service.registerFiatAddress(body, { idempotencyKey: 'idem-1' });
 
-      await service.getCustomerAbilities();
-      profileId = 'canonical-profile-2';
-      await service.getCustomerAbilities();
-
-      expect(secondProfileScope.isDone()).toBe(true);
+      expect(scope.isDone()).toBe(true);
     });
 
-    it('keeps the new profile lookup when the old profile lookup fails late', async () => {
-      let profileId = 'canonical-profile-1';
+    it('throws an HttpError carrying the proxy error code', async () => {
       nock(STAGING_BASE)
-        .get(CUSTOMER_PATH)
-        .delay(50)
-        .reply(500, 'old lookup failed');
-      const newLookupScope = nock(STAGING_BASE)
-        .get('/neobank/customers/canonical-profile-2/external')
+        .post(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(409, { code: 'BANK_ACCOUNT_ALREADY_REGISTERED' });
+
+      const { service } = createService();
+      const result = service.registerFiatAddress(body);
+
+      await expect(result).rejects.toMatchObject({ httpStatus: 409 });
+      await expect(result).rejects.toThrow(/BANK_ACCOUNT_ALREADY_REGISTERED/u);
+    });
+
+    it('rejects a response without a status', async () => {
+      nock(STAGING_BASE)
+        .post(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(200, { id: 'fa-1' });
+
+      const { service } = createService();
+
+      await expect(service.registerFiatAddress(body)).rejects.toThrow(
+        /Mutation function for "NeoBankService:registerFiatAddress" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getFiatAddresses', () => {
+    const FIAT_ADDRESSES_PATH = '/neobank/addresses/fiat';
+
+    it('returns every bank account, following cursors', async () => {
+      const first = { id: 'fa-1', status: 'Registered', label: 'Checking' };
+      const second = { id: 'fa-2', status: 'RegistrationPending' };
+      const firstPage = nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, { items: [first], cursor: 'page-2' });
+      const secondPage = nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query({ ...CLIENT_QUERY, page_size: '100', cursor: 'page-2' })
+        .reply(200, { items: [second], cursor: null });
+
+      const { service } = createService();
+
+      expect(await service.getFiatAddresses()).toStrictEqual([first, second]);
+      expect(firstPage.isDone()).toBe(true);
+      expect(secondPage.isDone()).toBe(true);
+    });
+
+    it('resolves an empty list on 404 (no customer yet)', async () => {
+      nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(404, 'not found');
+
+      const { service } = createService();
+
+      expect(await service.getFiatAddresses()).toStrictEqual([]);
+    });
+
+    it('throws an HttpError on any other failure', async () => {
+      nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(503, 'upstream down');
+
+      const { service } = createService();
+
+      await expect(service.getFiatAddresses()).rejects.toMatchObject({
+        httpStatus: 503,
+      });
+    });
+
+    it('rejects an item without a status', async () => {
+      nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(200, { items: [{ id: 'fa-1' }] });
+
+      const { service } = createService();
+
+      await expect(service.getFiatAddresses()).rejects.toThrow(
+        /Query function for "NeoBankService:getFiatAddresses" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getPixAddresses', () => {
+    const PIX_ADDRESSES_PATH = '/neobank/addresses/pix';
+
+    it('returns every Pix key', async () => {
+      const pixKey = {
+        id: 'pix-1',
+        status: 'Registered',
+        label: 'Mom',
+        recipient: { account: { type: 'EMAIL', key: 'mom@example.com' } },
+      };
+      const scope = nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, { items: [pixKey], cursor: null });
+
+      const { service } = createService();
+
+      expect(await service.getPixAddresses()).toStrictEqual([pixKey]);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('resolves an empty list on 404 (no customer yet)', async () => {
+      nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query(true)
+        .reply(404, 'not found');
+
+      const { service } = createService();
+
+      expect(await service.getPixAddresses()).toStrictEqual([]);
+    });
+
+    it('throws an HttpError on any other failure', async () => {
+      nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query(true)
+        .reply(401, 'unauthorized');
+
+      const { service } = createService();
+
+      await expect(service.getPixAddresses()).rejects.toMatchObject({
+        httpStatus: 401,
+      });
+    });
+
+    it('rejects a response that is not a list', async () => {
+      nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query(true)
+        .reply(200, { keys: [] });
+
+      const { service } = createService();
+
+      await expect(service.getPixAddresses()).rejects.toThrow(
+        /Query function for "NeoBankService:getPixAddresses" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('lookUpPixKey', () => {
+    const PIX_KEY_INFO_PATH = '/neobank/pix-key-info';
+
+    it('posts the key in the body and returns the holder and bank', async () => {
+      const info = { name: 'Maria Silva', bank_name: 'Banco X', ispb: '1234' };
+      const scope = nock(STAGING_BASE)
+        .post(PIX_KEY_INFO_PATH, {
+          pix_key_type: 'EMAIL',
+          pix_key: 'maria@example.com',
+        })
+        .query(CLIENT_QUERY)
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, info);
+
+      const { service } = createService();
+
+      expect(
+        await service.lookUpPixKey({
+          pixKeyType: 'EMAIL',
+          pixKey: 'maria@example.com',
+        }),
+      ).toStrictEqual(info);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('does not retry a rate-limited lookup', async () => {
+      const scope = nock(STAGING_BASE)
+        .post(PIX_KEY_INFO_PATH)
+        .query(true)
         .once()
-        .reply(200, { id: 'iron-customer-2' });
-      nock(STAGING_BASE)
-        .get('/neobank/customers/iron-customer-2/abilities')
-        .query(true)
-        .times(2)
-        .reply(200, abilities);
+        .reply(429, { code: 'PIX_KEY_LOOKUP_LIMIT_REACHED' });
 
-      const { service } = createService({
-        canonicalProfileId: () => profileId,
+      const { service } = createService({ policyOptions: { maxRetries: 3 } });
+
+      const result = service.lookUpPixKey({
+        pixKeyType: 'CPF',
+        pixKey: '12345678909',
       });
 
-      const oldProfileCall = service.getCustomerAbilities();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      profileId = 'canonical-profile-2';
-      await service.getCustomerAbilities();
-      await expect(oldProfileCall).rejects.toMatchObject({ httpStatus: 500 });
+      await expect(result).rejects.toMatchObject({ httpStatus: 429 });
+      await expect(result).rejects.toThrow(/PIX_KEY_LOOKUP_LIMIT_REACHED/u);
+      expect(scope.isDone()).toBe(true);
+    });
 
-      expect(await service.getCustomerAbilities()).toStrictEqual(abilities);
-      expect(newLookupScope.isDone()).toBe(true);
+    it('rejects a response without the holder name', async () => {
+      nock(STAGING_BASE)
+        .post(PIX_KEY_INFO_PATH)
+        .query(true)
+        .reply(200, { bank_name: 'Banco X' });
+
+      const { service } = createService();
+
+      await expect(
+        service.lookUpPixKey({ pixKeyType: 'PHONE', pixKey: '+5511999999999' }),
+      ).rejects.toThrow(
+        /Mutation function for "NeoBankService:lookUpPixKey" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getWithdrawalLimit', () => {
+    const SPENDING_LIMIT_PATH = '/neobank/spending-limit';
+
+    it('returns the withdrawal limit', async () => {
+      const limit = {
+        currency: 'EUR',
+        limit: '25000.00',
+        used: '587.70',
+        remaining: '24412.30',
+        period_start: '2025-12-16T08:49:16Z',
+        period_end: '2026-12-15T08:49:16Z',
+      };
+      const scope = nock(STAGING_BASE)
+        .get(SPENDING_LIMIT_PATH)
+        .query(true)
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, limit);
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalLimit()).toStrictEqual(limit);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('accepts a customer without a limit', async () => {
+      const limit = {
+        currency: 'USD',
+        limit: null,
+        used: '0.00',
+        remaining: null,
+        period_start: null,
+        period_end: null,
+      };
+      nock(STAGING_BASE).get(SPENDING_LIMIT_PATH).query(true).reply(200, limit);
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalLimit()).toStrictEqual(limit);
+    });
+
+    it('throws an HttpError when the request fails', async () => {
+      nock(STAGING_BASE)
+        .get(SPENDING_LIMIT_PATH)
+        .query(true)
+        .reply(404, 'no customer');
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalLimit()).rejects.toMatchObject({
+        httpStatus: 404,
+      });
+    });
+
+    it('rejects a response without a currency', async () => {
+      nock(STAGING_BASE)
+        .get(SPENDING_LIMIT_PATH)
+        .query(true)
+        .reply(200, { limit: null, used: '0.00', remaining: null });
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalLimit()).rejects.toThrow(
+        /Query function for "NeoBankService:getWithdrawalLimit" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getWithdrawalQuotePreview', () => {
+    const QUOTES_PREVIEW_PATH = '/neobank/autoramps/quotes-preview';
+    const preview = {
+      amount_in: {
+        amount: '100',
+        currency: { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+      },
+      amount_out: { amount: '98.8', currency: { type: 'Fiat', code: 'USD' } },
+      rate: '1',
+    };
+
+    it('asks for an estimate from the amount sent', async () => {
+      const scope = nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query({
+          ...CLIENT_QUERY,
+          destination_currency_code: 'USD',
+          amount_in: '100',
+        })
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, preview);
+
+      const { service } = createService();
+
+      expect(
+        await service.getWithdrawalQuotePreview({
+          destinationCurrency: 'USD',
+          amountIn: '100',
+        }),
+      ).toStrictEqual(preview);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('asks for an estimate from the amount received', async () => {
+      const scope = nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query({
+          ...CLIENT_QUERY,
+          destination_currency_code: 'BRL',
+          amount_out: '500',
+          is_third_party: 'true',
+        })
+        .reply(200, preview);
+
+      const { service } = createService();
+
+      await service.getWithdrawalQuotePreview({
+        destinationCurrency: 'BRL',
+        amountOut: '500',
+        isThirdParty: true,
+      });
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('throws an HttpError carrying the proxy error code', async () => {
+      nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query(true)
+        .reply(400, { code: 'AMOUNT_TOO_LOW' });
+
+      const { service } = createService();
+
+      const result = service.getWithdrawalQuotePreview({
+        destinationCurrency: 'USD',
+        amountIn: '0.5',
+      });
+
+      await expect(result).rejects.toMatchObject({ httpStatus: 400 });
+      await expect(result).rejects.toThrow(/AMOUNT_TOO_LOW/u);
+    });
+
+    it('rejects a response without the amount received', async () => {
+      nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query(true)
+        .reply(200, { amount_in: preview.amount_in, rate: '1' });
+
+      const { service } = createService();
+
+      await expect(
+        service.getWithdrawalQuotePreview({
+          destinationCurrency: 'USD',
+          amountIn: '100',
+        }),
+      ).rejects.toThrow(
+        /Query function for "NeoBankService:getWithdrawalQuotePreview" returned an unexpected response/u,
+      );
     });
   });
 
   describe('Money Account wallet registration', () => {
     it('resolves the Iron customer id via neobank customer lookup', async () => {
       nock(STAGING_BASE)
-        .get('/neobank/customers/canonical-profile-1/external')
+        .get('/neobank/customers/me')
         .matchHeader('authorization', 'Bearer test-token')
         .reply(200, {
           id: 'iron-customer-1',
@@ -1463,9 +1986,9 @@ describe('NeoBankService', () => {
       expect(await service.getMoonpayCustomerId()).toBe('iron-customer-1');
     });
 
-    it('checks Monad wallet registration status for a customer', async () => {
+    it('checks Monad wallet registration status for the caller', async () => {
       nock(STAGING_BASE)
-        .get('/neobank/addresses/crypto/iron-customer-1')
+        .get('/neobank/addresses/crypto')
         .query({ filter: 'SelfHosted' })
         .reply(200, []);
 
@@ -1473,7 +1996,6 @@ describe('NeoBankService', () => {
 
       expect(
         await service.getWalletRegistrationStatus({
-          customerId: 'iron-customer-1',
           address: '0xabc',
         }),
       ).toStrictEqual({ type: 'absent' });
@@ -1484,7 +2006,6 @@ describe('NeoBankService', () => {
         .post(
           '/neobank/addresses/crypto/selfhosted',
           {
-            customer_id: 'iron-customer-1',
             address: '0xabc',
             blockchain: 'Monad',
             message: 'ownership message',
@@ -1502,7 +2023,6 @@ describe('NeoBankService', () => {
 
       expect(
         await service.registerSelfHostedWallet({
-          customerId: 'iron-customer-1',
           address: '0xabc',
           message: 'ownership message',
           signature: '0xsig',
@@ -1517,20 +2037,12 @@ describe('NeoBankService', () => {
     it('uses the baseUrlOverride host for wallet routes', async () => {
       const overrideUrl = 'https://on-ramp.dev-api.cx.metamask.io';
       nock(overrideUrl)
-        .get('/neobank/customers/canonical-profile-1/external')
+        .get('/neobank/customers/me')
         .reply(200, { id: 'iron-customer-1' });
 
       const { service } = createService({ baseUrlOverride: overrideUrl });
 
       expect(await service.getMoonpayCustomerId()).toBe('iron-customer-1');
-    });
-
-    it('throws when the session profile has no usable external id', async () => {
-      const { service } = createService({ canonicalProfileId: '' });
-
-      await expect(service.getMoonpayCustomerId()).rejects.toThrow(
-        /Unable to resolve MetaMask canonical profile id/u,
-      );
     });
   });
 
@@ -1765,8 +2277,8 @@ describe('NeoBankService', () => {
       const { service } = createService();
 
       const [first, second] = await Promise.all([
-        service.getAutoramps({ customerId: 'cust-1' }),
-        service.getAutoramps({ customerId: 'cust-1' }),
+        service.getAutoramps(),
+        service.getAutoramps(),
       ]);
 
       expect(first).toStrictEqual(second);

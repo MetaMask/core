@@ -51,6 +51,15 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../keyring-controller"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

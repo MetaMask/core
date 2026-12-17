@@ -32,6 +32,7 @@ import type { PerpsControllerState } from '../../src/PerpsController.js';
 import { PERPS_ERROR_CODES } from '../../src/perpsErrorCodes.js';
 import { HyperLiquidProvider } from '../../src/providers/HyperLiquidProvider.js';
 import type {
+  AccountState,
   PerpsProvider,
   PerpsPlatformDependencies,
   PerpsProviderType,
@@ -340,9 +341,13 @@ class TestablePerpsController extends PerpsController {
    * Test accessor for protected method reportOrderToDataLake.
    * Wrapper is necessary because protected methods can't be called from test code.
    * @param data
+   * @param provider
    */
-  public testReportOrderToDataLake(data: any): Promise<any> {
-    return this.reportOrderToDataLake(data);
+  public testReportOrderToDataLake(
+    data: any,
+    provider: PerpsProvider,
+  ): Promise<any> {
+    return this.reportOrderToDataLake(data, provider);
   }
 
   public testHasStandaloneProvider(): boolean {
@@ -760,6 +765,41 @@ describe('PerpsController', () => {
             }),
           }),
         }),
+      );
+    });
+
+    it('still reports device network errors outside connection-error reporting', () => {
+      // The constructor's remote-feature-flag read carries no connection
+      // tags, so the PerpsConnectionManager downgrade must not apply to it.
+      const testInfrastructure = createMockInfrastructure();
+      const networkError = new Error('Network request failed');
+      const testMockCall = vi.fn().mockImplementation((action: string) => {
+        if (action === 'RemoteFeatureFlagController:getState') {
+          throw networkError;
+        }
+        return undefined;
+      });
+
+      const testController = new TestablePerpsController({
+        messenger: createMockMessenger({ call: testMockCall }),
+        state: getDefaultPerpsControllerState(),
+        infrastructure: testInfrastructure,
+        clientConfig: {
+          fallbackBlockedRegions: ['FALLBACK-US'],
+        },
+      });
+
+      expect(testController).toBeDefined();
+      const blockedRegionList = testController.testGetBlockedRegionList();
+      expect(blockedRegionList.source).toBe('fallback');
+      expect(testInfrastructure.logger.error).toHaveBeenCalledWith(
+        networkError,
+        expect.anything(),
+      );
+      expect(testInfrastructure.debugLogger.log).not.toHaveBeenCalledWith(
+        '[Perps suppressed connection error]',
+        expect.anything(),
+        expect.anything(),
       );
     });
   });
@@ -1810,6 +1850,133 @@ describe('PerpsController', () => {
       expect(controller.testGetInitialized()).toBe(false);
     });
 
+    it('does not publish restored balances as initialized before confirming the wallet', async () => {
+      const restoredController = new TestablePerpsController({
+        messenger: mockMessenger,
+        infrastructure: mockInfrastructure,
+        state: {
+          perpsBalances: {
+            hyperliquid: {
+              totalBalance: '100',
+              withdrawableBalance: '95',
+              unrealizedPnl: '5',
+              lastUpdated: 1,
+            },
+          },
+        },
+      });
+      const snapshot = createDeferred<AccountState>();
+      mockMarketDataServiceInstance.getAccountState.mockReturnValueOnce(
+        snapshot.promise,
+      );
+
+      await restoredController.init();
+
+      const ready = mockMessenger.publish.mock.calls.flatMap(
+        ([event, state]) =>
+          event === 'PerpsController:stateChanged' &&
+          'initializationState' in state &&
+          state.initializationState === InitializationState.Initialized
+            ? [state.perpsBalances]
+            : [],
+      );
+      expect(ready.length).toBeGreaterThan(0);
+      expect(ready).not.toContainEqual(
+        expect.objectContaining({ hyperliquid: expect.anything() }),
+      );
+    });
+
+    it('clears and repopulates the same wallet registration after a network toggle', async () => {
+      await controller.init();
+      await vi.waitFor(() =>
+        expect(
+          controller.state.exchangeAccountStatuses.hyperliquid,
+        ).toMatchObject({ status: 'ready' }),
+      );
+      const oldAddress =
+        controller.state.exchangeAccountStatuses.hyperliquid?.accountAddress;
+      const newSnapshot = createDeferred<AccountState>();
+      mockMarketDataServiceInstance.getAccountState.mockReturnValueOnce(
+        newSnapshot.promise,
+      );
+
+      expect(await controller.toggleTestnet()).toMatchObject({ success: true });
+      expect(controller.state.perpsBalances.hyperliquid).toBeUndefined();
+      expect(
+        controller.state.exchangeAccountStatuses.hyperliquid,
+      ).toStrictEqual({ status: 'loading', accountAddress: oldAddress });
+
+      newSnapshot.resolve({
+        spendableBalance: '20',
+        withdrawableBalance: '20',
+        totalBalance: '20',
+        marginUsed: '0',
+        unrealizedPnl: '0',
+        returnOnEquity: '0',
+        exchangeAccountStatus: { registered: true, accountIndex: 8 },
+      });
+      await vi.waitFor(() =>
+        expect(
+          controller.state.exchangeAccountStatuses.hyperliquid,
+        ).toMatchObject({
+          status: 'ready',
+          accountAddress: oldAddress,
+          accountIndex: 8,
+        }),
+      );
+      expect(
+        controller.state.perpsBalances.hyperliquid.withdrawableBalance,
+      ).toBe('20');
+    });
+
+    it('clears per-venue balances when the provider selection changes', async () => {
+      await controller.init();
+      await vi.waitFor(() =>
+        expect(controller.state.perpsBalances.hyperliquid).toBeDefined(),
+      );
+      const switchedSnapshot = createDeferred<AccountState>();
+      mockMarketDataServiceInstance.getAccountState.mockReturnValueOnce(
+        switchedSnapshot.promise,
+      );
+      // Entries left by a previous aggregated session covering both venues.
+      controller.testUpdate((state) => {
+        state.perpsBalances.hyperliquid = {
+          totalBalance: '100',
+          unrealizedPnl: '1',
+          lastUpdated: 1,
+        };
+        state.perpsBalances.lighter = {
+          totalBalance: '200',
+          unrealizedPnl: '2',
+          lastUpdated: 1,
+        };
+      });
+
+      await expect(
+        controller.switchProvider('aggregated'),
+      ).resolves.toStrictEqual({ success: true, providerId: 'aggregated' });
+
+      expect(controller.state.perpsBalances).toStrictEqual({});
+      switchedSnapshot.resolve({
+        totalBalance: '45',
+        spendableBalance: '40',
+        withdrawableBalance: '40',
+        unrealizedPnl: '5',
+        marginUsed: '0',
+        returnOnEquity: '0',
+      });
+      await vi.waitFor(() =>
+        expect(controller.state.perpsBalances).toStrictEqual({
+          hyperliquid: {
+            totalBalance: '45',
+            withdrawableBalance: '40',
+            unrealizedPnl: '5',
+            lastUpdated: expect.any(Number),
+          },
+        }),
+      );
+    });
+
     it('disconnects the provider created by an in-flight provider switch', async () => {
       await controller.init();
       const replacementProvider = createMockHyperLiquidProvider();
@@ -2193,7 +2360,11 @@ describe('PerpsController', () => {
       expect(controller.testGetProviders().has('hyperliquid')).toBe(true);
       expect(mockMessenger.registerMethodActionHandlers).toHaveBeenCalledWith(
         controller,
-        expect.arrayContaining(['getOrderCapabilities', 'getMarginModeLock']),
+        expect.arrayContaining([
+          'getOrderCapabilities',
+          'getMarginModeLock',
+          'replacePositionTPSLLeg',
+        ]),
       );
     });
 

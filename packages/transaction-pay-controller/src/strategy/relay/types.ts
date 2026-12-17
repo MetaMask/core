@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type { TradeType } from '../../utils/trade-type.js';
 
@@ -14,6 +14,7 @@ export type RelayQuoteRequest = {
   }[];
   destinationChainId: number;
   destinationCurrency: Hex;
+  enableTrueExactOutput?: boolean;
   originChainId: number;
   originCurrency: Hex;
   originGasOverhead?: string;
@@ -66,6 +67,9 @@ export type RelayQuote = {
       amountUsd: string;
     };
     relayer: {
+      amountUsd: string;
+    };
+    relayerGas?: {
       amountUsd: string;
     };
     subsidized?: {
@@ -161,7 +165,6 @@ export type RelayHyperliquidDepositStep = {
 
 type RelayQuoteMetamaskBase = {
   isExecute?: boolean;
-  isMaxGasStation?: boolean;
   isSubsidized?: boolean;
   signature?: string;
 };

@@ -19,6 +19,15 @@
     },
     {
       "path": "../profile-sync-controller/tsconfig.lint.json"
+    },
+    {
+      "path": "../seedless-onboarding-controller/tsconfig.lint.json"
+    },
+    {
+      "path": "../byte-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../type-utils/tsconfig.lint.json"
     }
   ]
 }

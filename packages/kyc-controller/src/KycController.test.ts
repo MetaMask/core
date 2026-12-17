@@ -1,10 +1,14 @@
+import {
+  base64ToBytes,
+  bytesToBase64,
+  bytesToString,
+} from '@metamask/byte-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MockAnyNamespace,
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import { base64ToBytes, bytesToBase64, bytesToString } from '@metamask/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockedFunction } from 'vitest';
 
@@ -21,6 +25,7 @@ import {
   KycController,
 } from './KycController.js';
 import type { KycControllerMessenger } from './KycController.js';
+import { traceLogger } from './logger.js';
 import type { KycSumSubLauncher } from './providers/sumsub.js';
 import { KYC_CURRENT_STEPS } from './types.js';
 import type {
@@ -79,6 +84,7 @@ const MOCK_SESSION_DISCLAIMERS: KycSessionDisclaimers = {
       consented: false,
     },
   ],
+  kycConsumer: [],
   credentialReusabilityConsentGiven: false,
 };
 
@@ -911,6 +917,76 @@ describe('KycController', () => {
       vi.useRealTimers();
     });
 
+    it('resets a stored submitted outcome when idOS still has the applicant on the kyc step', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              sessionStatus: sessionStatus('pending'),
+              providerFlowStatus: 'submitted',
+            },
+          },
+        },
+        async ({ controller, handlers }) => {
+          handlers.getSessionStatus.mockResolvedValue(
+            sessionStatus('new', { currentStep: KYC_CURRENT_STEPS.kyc }),
+          );
+
+          await controller.fetchSessionStatusOnce('sid');
+
+          expect(controller.state.providerFlowStatus).toBe('abandoned');
+        },
+      );
+    });
+
+    it.each([
+      ['idOS is processing', sessionStatus('pending')],
+      [
+        'idOS decided on the kyc step',
+        sessionStatus('retry', { currentStep: KYC_CURRENT_STEPS.kyc }),
+      ],
+    ])('keeps a stored submitted outcome when %s', async (_case, latest) => {
+      await withController(
+        {
+          options: {
+            state: {
+              sessionStatus: sessionStatus('pending'),
+              providerFlowStatus: 'submitted',
+            },
+          },
+        },
+        async ({ controller, handlers }) => {
+          handlers.getSessionStatus.mockResolvedValue(latest);
+
+          await controller.fetchSessionStatusOnce('sid');
+
+          expect(controller.state.providerFlowStatus).toBe('submitted');
+        },
+      );
+    });
+
+    it('leaves other outcomes alone when idOS has the applicant on the kyc step', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              sessionStatus: sessionStatus('pending'),
+              providerFlowStatus: 'not_started',
+            },
+          },
+        },
+        async ({ controller, handlers }) => {
+          handlers.getSessionStatus.mockResolvedValue(
+            sessionStatus('new', { currentStep: KYC_CURRENT_STEPS.kyc }),
+          );
+
+          await controller.fetchSessionStatusOnce('sid');
+
+          expect(controller.state.providerFlowStatus).toBe('not_started');
+        },
+      );
+    });
+
     it('writes one session-status GET and does not poll', async () => {
       vi.useFakeTimers();
       await withController(
@@ -1344,6 +1420,61 @@ describe('KycController', () => {
         },
       );
     });
+
+    it('rethrows non-409 errors without persisting accepted records', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers }) => {
+          handlers.submitSessionDisclaimers.mockRejectedValueOnce(
+            Object.assign(new Error('Internal Server Error'), {
+              httpStatus: 500,
+            }),
+          );
+
+          await expect(
+            controller.recordSessionDisclaimers({
+              providerDisclaimersAccepted: MOCK_SUMSUB_DISCLAIMERS_ACCEPTED,
+              idosDisclaimersAccepted: MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+              credentialReusabilityConsentGiven: true,
+            }),
+          ).rejects.toThrow('Internal Server Error');
+
+          expect(
+            handlers.fetchSessionDisclaimersBySessionId,
+          ).toHaveBeenCalledTimes(1);
+          expect(
+            controller.state.providerDisclaimersAccepted.sumsub,
+          ).toBeNull();
+          expect(controller.state.idosDisclaimersAccepted).toBeNull();
+          expect(controller.state.credentialReusabilityConsentGiven).toBeNull();
+        },
+      );
+    });
+
+    it('ignores 409 conflict errors and persists accepted records', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers }) => {
+          handlers.submitSessionDisclaimers.mockRejectedValueOnce(
+            Object.assign(new Error('Conflict'), { httpStatus: 409 }),
+          );
+
+          await controller.recordSessionDisclaimers({
+            providerDisclaimersAccepted: MOCK_SUMSUB_DISCLAIMERS_ACCEPTED,
+            idosDisclaimersAccepted: MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+            credentialReusabilityConsentGiven: true,
+          });
+
+          expect(
+            controller.state.providerDisclaimersAccepted.sumsub,
+          ).toStrictEqual(MOCK_SUMSUB_DISCLAIMERS_ACCEPTED);
+          expect(controller.state.idosDisclaimersAccepted).toStrictEqual(
+            MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+          );
+          expect(controller.state.credentialReusabilityConsentGiven).toBe(true);
+        },
+      );
+    });
   });
 
   describe('hasCompletedSessionDisclaimers', () => {
@@ -1539,6 +1670,10 @@ describe('KycController', () => {
   });
 
   describe('launchProviderFlow', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it('launches SumSub when a session exists', async () => {
       await withController(
         { options: { state: { sessionStatus: sessionStatus('pending') } } },
@@ -1642,6 +1777,175 @@ describe('KycController', () => {
       );
     });
 
+    it.each(['TemporarilyDeclined', 'FinallyRejected', 'Approved'])(
+      'records abandonment when SumSub opens on %s and closes without a submission',
+      async (decision) => {
+        await withController(
+          { options: { state: { sessionStatus: sessionStatus('retry') } } },
+          async ({ controller, handlers, launcher }) => {
+            launcher.launch.mockImplementation(
+              async (params: {
+                onStatusChange: (previous: string, next: string) => void;
+              }) => {
+                params.onStatusChange('Ready', decision);
+                return { status: decision };
+              },
+            );
+
+            const result = await controller.launchProviderFlow({});
+
+            expect(result).toBe('abandoned');
+            expect(controller.state.providerFlowStatus).toBe('abandoned');
+            expect(controller.state.sessionStatus?.finalStatus).toBe('retry');
+            expect(handlers.getSessionStatus).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
+
+    it('records a submission when SumSub reports a review decision after the applicant submits', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('retry') } } },
+        async ({ controller, handlers, launcher }) => {
+          launcher.launch.mockImplementation(
+            async (params: {
+              onStatusChange: (previous: string, next: string) => void;
+            }) => {
+              params.onStatusChange('Ready', 'TemporarilyDeclined');
+              params.onStatusChange('TemporarilyDeclined', 'Incomplete');
+              params.onStatusChange('Incomplete', 'Pending');
+              params.onStatusChange('Pending', 'TemporarilyDeclined');
+              return { status: 'TemporarilyDeclined' };
+            },
+          );
+          handlers.getSessionStatus.mockRejectedValue(new Error('unavailable'));
+
+          const result = await controller.launchProviderFlow({});
+
+          expect(result).toBe('submitted');
+          expect(controller.state.providerFlowStatus).toBe('submitted');
+          expect(controller.state.sessionStatus?.finalStatus).toBe('pending');
+        },
+      );
+    });
+
+    it('records abandonment when SumSub reports Pending partway through and the applicant leaves on a later step', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers, launcher }) => {
+          launcher.launch.mockImplementation(
+            async (params: {
+              onStatusChange: (previous: string, next: string) => void;
+            }) => {
+              params.onStatusChange('Ready', 'Incomplete');
+              params.onStatusChange('Incomplete', 'Pending');
+              params.onStatusChange('Pending', 'Initial');
+              return { status: 'Initial' };
+            },
+          );
+
+          const result = await controller.launchProviderFlow({});
+
+          expect(result).toBe('abandoned');
+          expect(controller.state.providerFlowStatus).toBe('abandoned');
+          expect(handlers.getSessionStatus).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('records abandonment when SumSub closes on Pending but idOS still has the applicant on the kyc step', async () => {
+      vi.useFakeTimers();
+      const collecting = sessionStatus('new', {
+        currentStep: KYC_CURRENT_STEPS.kyc,
+      });
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers, launcher }) => {
+          launcher.launch.mockImplementation(
+            async (params: {
+              onStatusChange: (previous: string, next: string) => void;
+            }) => {
+              params.onStatusChange('Incomplete', 'Pending');
+              return { status: 'Pending' };
+            },
+          );
+          handlers.getSessionStatus.mockResolvedValue(collecting);
+
+          const launched = controller.launchProviderFlow({});
+          await vi.advanceTimersByTimeAsync(2_000);
+          const result = await launched;
+
+          expect(result).toBe('abandoned');
+          expect(controller.state.providerFlowStatus).toBe('abandoned');
+          expect(controller.state.sessionStatus).toStrictEqual(collecting);
+          expect(handlers.getSessionStatus).toHaveBeenCalledTimes(3);
+
+          await vi.advanceTimersByTimeAsync(30_000);
+          expect(handlers.getSessionStatus).toHaveBeenCalledTimes(3);
+        },
+      );
+    });
+
+    it('records a submission once idOS moves the applicant past the kyc step', async () => {
+      vi.useFakeTimers();
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers, launcher }) => {
+          launcher.launch.mockResolvedValue({ status: 'Pending' });
+          handlers.getSessionStatus
+            .mockResolvedValueOnce(
+              sessionStatus('new', { currentStep: KYC_CURRENT_STEPS.kyc }),
+            )
+            .mockResolvedValue(sessionStatus('pending'));
+
+          const launched = controller.launchProviderFlow({});
+          await vi.advanceTimersByTimeAsync(1_000);
+          const result = await launched;
+
+          expect(result).toBe('submitted');
+          expect(controller.state.providerFlowStatus).toBe('submitted');
+          expect(controller.state.sessionStatus?.currentStep).toBe(
+            KYC_CURRENT_STEPS.processing,
+          );
+        },
+      );
+    });
+
+    it('records a submission when idOS already decided while the applicant is on the kyc step', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers, launcher }) => {
+          launcher.launch.mockResolvedValue({ status: 'Pending' });
+          handlers.getSessionStatus.mockResolvedValue(
+            sessionStatus('retry', { currentStep: KYC_CURRENT_STEPS.kyc }),
+          );
+
+          const result = await controller.launchProviderFlow({});
+
+          expect(result).toBe('submitted');
+          expect(controller.state.providerFlowStatus).toBe('submitted');
+        },
+      );
+    });
+
+    it('records failure when the session is cleared while idOS is checked', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers, launcher }) => {
+          launcher.launch.mockResolvedValue({ status: 'Pending' });
+          handlers.getSessionStatus.mockImplementation(async () => {
+            await controller.reset();
+            return sessionStatus('pending');
+          });
+
+          const result = await controller.launchProviderFlow({});
+
+          expect(result).toBe('failed');
+          expect(controller.state.sessionStatus).toBeNull();
+        },
+      );
+    });
+
     it('leaves the session alone when it was cleared while the SDK ran', async () => {
       await withController(
         { options: { state: { sessionStatus: sessionStatus('pending') } } },
@@ -1686,6 +1990,165 @@ describe('KycController', () => {
         expect(launcher.launch).not.toHaveBeenCalled();
         expect(controller.state.providerFlowStatus).toBe('failed');
       });
+    });
+
+    it.each([
+      ['submitted', 'Completed'],
+      ['abandoned', 'Incomplete'],
+      ['failed', 'Failed'],
+    ] as const)(
+      'records one %s span for the launch',
+      async (result, status) => {
+        const trace = vi.fn();
+        await withController(
+          {
+            options: {
+              state: { sessionStatus: sessionStatus('pending') },
+              trace,
+            },
+          },
+          async ({ controller, launcher }) => {
+            launcher.launch.mockResolvedValue({ status });
+
+            expect(await controller.launchProviderFlow({})).toBe(result);
+            expect(trace).toHaveBeenCalledTimes(1);
+            const [request, fn] = trace.mock.calls[0] as [
+              {
+                name: string;
+                op: string;
+                startTime: number;
+                tags: Record<string, string>;
+              },
+              () => void,
+            ];
+            expect(request).toMatchObject({
+              name: 'KYC Provider Flow',
+              op: 'kyc.operation',
+              tags: { feature: 'kyc', provider: 'sumsub', result },
+            });
+            expect(request.startTime).toBeLessThanOrEqual(Date.now());
+            expect(fn()).toBeUndefined();
+          },
+        );
+      },
+    );
+
+    it('records a failed span when the SDK is unavailable', async () => {
+      const trace = vi.fn();
+      await withController(
+        {
+          options: {
+            state: { sessionStatus: sessionStatus('pending') },
+            trace,
+          },
+        },
+        async ({ controller, launcher }) => {
+          launcher.isAvailable.mockReturnValue(false);
+
+          expect(await controller.launchProviderFlow({})).toBe('failed');
+          expect(trace).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: 'KYC Provider Flow',
+              tags: { feature: 'kyc', provider: 'sumsub', result: 'failed' },
+            }),
+            expect.any(Function),
+          );
+        },
+      );
+    });
+
+    it('records a failed span when there is no session', async () => {
+      const trace = vi.fn();
+      await withController({ options: { trace } }, async ({ controller }) => {
+        expect(await controller.launchProviderFlow({})).toBe('failed');
+        expect(trace).toHaveBeenCalledWith(
+          expect.objectContaining({
+            tags: { feature: 'kyc', provider: 'sumsub', result: 'failed' },
+          }),
+          expect.any(Function),
+        );
+      });
+    });
+
+    it('keeps the launch outcome and polling when trace throws', async () => {
+      const trace = vi.fn(() => {
+        throw new Error('sentry down');
+      });
+      const messages: unknown[] = [];
+      const originalLog = traceLogger.log;
+      const wasEnabled = traceLogger.enabled;
+      traceLogger.enabled = true;
+      traceLogger.log = (...args: unknown[]): void => {
+        messages.push(args);
+      };
+
+      try {
+        await withController(
+          {
+            options: {
+              state: { sessionStatus: sessionStatus('pending') },
+              trace,
+            },
+          },
+          async ({ controller, handlers, launcher }) => {
+            launcher.launch.mockResolvedValue({ status: 'Completed' });
+            handlers.getSessionStatus.mockRejectedValue(
+              new Error('unavailable'),
+            );
+
+            expect(await controller.launchProviderFlow({})).toBe('submitted');
+            expect(controller.state.providerFlowStatus).toBe('submitted');
+            expect(handlers.getSessionStatus).toHaveBeenCalled();
+            expect(messages.flat()).toStrictEqual(
+              expect.arrayContaining([
+                expect.stringContaining('Failed to emit trace'),
+              ]),
+            );
+          },
+        );
+      } finally {
+        traceLogger.log = originalLog;
+        traceLogger.enabled = wasEnabled;
+      }
+    });
+
+    it('logs a rejected trace promise and keeps the launch outcome', async () => {
+      const trace = vi.fn(async () => {
+        throw new Error('async sentry down');
+      });
+      const messages: unknown[] = [];
+      const originalLog = traceLogger.log;
+      const wasEnabled = traceLogger.enabled;
+      traceLogger.enabled = true;
+      traceLogger.log = (...args: unknown[]): void => {
+        messages.push(args);
+      };
+
+      try {
+        await withController(
+          {
+            options: {
+              state: { sessionStatus: sessionStatus('pending') },
+              trace,
+            },
+          },
+          async ({ controller, launcher }) => {
+            launcher.launch.mockResolvedValue({ status: 'Incomplete' });
+
+            expect(await controller.launchProviderFlow({})).toBe('abandoned');
+            await flushPromises();
+            expect(controller.state.providerFlowStatus).toBe('abandoned');
+            expect(messages.flat()).toStrictEqual(
+              expect.arrayContaining([
+                expect.stringContaining('Failed to emit trace'),
+              ]),
+            );
+          },
+        );
+      } finally {
+        traceLogger.log = originalLog;
+        traceLogger.enabled = wasEnabled;
+      }
     });
 
     it('records failure when the provider launcher throws', async () => {
@@ -2340,11 +2803,13 @@ describe('KycController', () => {
         mockWrapEncryptionKey.mockClear();
         mockAssertAttestedServerPublicKey.mockClear();
 
-        await controller.deleteEncryptedStorage();
+        await controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN });
 
         const createParams = handlers.createDeletion.mock.calls[0][0] as {
           sessionClientPublicKey: string;
+          aal2Token: string;
         };
+        expect(createParams.aal2Token).toBe(AAL2_TOKEN);
         expect(typeof createParams.sessionClientPublicKey).toBe('string');
         expect(createParams.sessionClientPublicKey).not.toHaveLength(0);
         expect(handlers.fetchIdosEnclaveJwks).not.toHaveBeenCalled();
@@ -2387,7 +2852,17 @@ describe('KycController', () => {
         expect(handlers.completeDeletion).toHaveBeenCalledWith({
           deletionId: 'deletion-1',
           wrappedUkycCapabilityToken: { data: 'enc', nonce: 'nonce' },
+          aal2Token: AAL2_TOKEN,
         });
+      });
+    });
+
+    it('does not prepare a deletion when aal2Token is missing', async () => {
+      await withController(async ({ controller, handlers }) => {
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: '' }),
+        ).rejects.toThrow(/aal2Token is required/u);
+        expect(handlers.createDeletion).not.toHaveBeenCalled();
       });
     });
 
@@ -2395,9 +2870,9 @@ describe('KycController', () => {
       await withController(async ({ controller, handlers }) => {
         handlers.createDeletion.mockRejectedValue(new Error('prepare failed'));
 
-        await expect(controller.deleteEncryptedStorage()).rejects.toThrow(
-          'prepare failed',
-        );
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
+        ).rejects.toThrow('prepare failed');
         expect(handlers.completeDeletion).not.toHaveBeenCalled();
       });
     });
@@ -2409,13 +2884,13 @@ describe('KycController', () => {
       await withController(async ({ controller, handlers }) => {
         handlers.fetchIdosRelayJwks.mockRejectedValueOnce(fetchError);
 
-        await expect(controller.deleteEncryptedStorage()).rejects.toMatchObject(
-          {
-            message:
-              'KycController.#verifyCapabilityTokenSchema: Unable to fetch JWKS needed to verify wrapping keys.',
-            cause: fetchError,
-          },
-        );
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
+        ).rejects.toMatchObject({
+          message:
+            'KycController.#verifyCapabilityTokenSchema: Unable to fetch JWKS needed to verify wrapping keys.',
+          cause: fetchError,
+        });
         expect(handlers.completeDeletion).not.toHaveBeenCalled();
       });
     });
@@ -2428,13 +2903,13 @@ describe('KycController', () => {
         throw verificationError;
       });
       await withController(async ({ controller, handlers }) => {
-        await expect(controller.deleteEncryptedStorage()).rejects.toMatchObject(
-          {
-            message:
-              'KycController.#verifyCapabilityTokenSchema: Failed to verify the wrapping keys.',
-            cause: verificationError,
-          },
-        );
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
+        ).rejects.toMatchObject({
+          message:
+            'KycController.#verifyCapabilityTokenSchema: Failed to verify the wrapping keys.',
+          cause: verificationError,
+        });
         expect(handlers.completeDeletion).not.toHaveBeenCalled();
       });
     });
@@ -2794,11 +3269,11 @@ function withController<ReturnValue>(
     handlers.performSetStorage,
   );
 
-  mockVerifyJwtChain.mockReturnValue({
+  mockVerifyJwtChain.mockResolvedValue({
     sessionServerPublicKeyX: 'spk-x',
     nonce: 'n',
   });
-  mockWrapEncryptionKey.mockReturnValue({
+  mockWrapEncryptionKey.mockResolvedValue({
     data: 'enc',
     nonce: 'nonce',
   });

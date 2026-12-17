@@ -42,6 +42,12 @@
     },
     {
       "path": "../sentinel-api-service"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

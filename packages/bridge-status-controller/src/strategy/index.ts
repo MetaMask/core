@@ -8,23 +8,29 @@ import {
   isNonEvmChainId,
   isStellarTrade,
   isTronTrade,
+  isXrplTrade,
   StellarTradeData,
   Trade,
   TronTradeData,
   TxData,
+  XrplTradeData,
 } from '@metamask/bridge-controller';
 
+import { Operation } from '../types.js';
 import { submitBatchSellHandler } from './batch-sell-strategy.js';
 import { submitBatchHandler } from './batch-strategy.js';
+import { submitDepositHandler } from './deposit-strategy.js';
 import { submitEvmHandler as defaultSubmitHandler } from './evm-strategy.js';
 import { submitIntentHandler } from './intent-strategy.js';
 import { submitNonEvmHandler } from './non-evm-strategy.js';
 import type { SubmitStrategyParams, SubmitStepResult } from './types.js';
+import { submitWithdrawHandler } from './withdraw-strategy.js';
 
 const validateParams = <
   TxDataType extends
     | BitcoinTradeData
     | StellarTradeData
+    | XrplTradeData
     | TronTradeData
     | string
     | TxData,
@@ -47,6 +53,8 @@ const validateParams = <
       return txs.every(isBitcoinTrade);
     case ChainId.STELLAR:
       return txs.every((tx) => typeof tx === 'string' || isStellarTrade(tx));
+    case ChainId.XRPL:
+      return txs.every(isXrplTrade);
     case ChainId.TRON:
       return txs.every(isTronTrade);
     default:
@@ -75,6 +83,25 @@ const executeSubmitStrategy = (
     isStxEnabled,
     isDelegatedAccount,
   } = params;
+
+  // Deposit after swap
+  if (params.operation === Operation.DEPOSIT && params.historyKey) {
+    if (!validateParams<Trade>(params)) {
+      throw new Error(
+        'Failed to submit deposit transaction: invalid parameters',
+      );
+    }
+    return submitDepositHandler(params);
+  }
+
+  if (params.operation === Operation.WITHDRAW) {
+    if (!validateParams<Trade>(params)) {
+      throw new Error(
+        'Failed to submit withdraw transaction: invalid parameters',
+      );
+    }
+    return submitWithdrawHandler(params);
+  }
 
   // Non-EVM transactions
   if (isNonEvmChainId(quoteResponse.quote.srcChainId)) {

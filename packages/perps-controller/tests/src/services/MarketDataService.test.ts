@@ -2,8 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
 import type { CandlePeriod } from '../../../src/constants/chartConfig.js';
+import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
+import { AggregatedPerpsProvider } from '../../../src/providers/AggregatedPerpsProvider.js';
 import { MarketDataService } from '../../../src/services/MarketDataService.js';
-import type { ServiceContext } from '../../../src/services/ServiceContext.js';
+import type {
+  GlobalSnapshotContext,
+  ServiceContext,
+} from '../../../src/services/ServiceContext.js';
 import type {
   PerpsProvider,
   Position,
@@ -18,11 +23,18 @@ import type {
   AssetRoute,
   PerpsPlatformDependencies,
   PerpsMarketData,
+  PerpsGlobalSnapshotResult,
+  PerpsProviderType,
   PerpsTerminalMarketService,
   TerminalAssetMetadata,
 } from '../../../src/types/index.js';
 import type { CandleData } from '../../../src/types/perps-types.js';
 import { resetPerpsRestCacheForTests } from '../../../src/utils/coalescePerpsRestRequest.js';
+import {
+  getPerpsWatchlistReferences,
+  groupMarketsByMarketKey,
+  resolveSavedPerpsMarkets,
+} from '../../../src/utils/marketUtils.js';
 import { quantizeBuilderFeeTenthsBps } from '../../../src/utils/subscriptionFeeWaiver.js';
 /* eslint-disable */
 import {
@@ -36,6 +48,20 @@ import {
 } from '../../helpers/serviceMocks.js';
 
 vi.mock('uuid', () => ({ v4: () => 'mock-trace-id' }));
+
+/**
+ * Direct rows come back tagged with the venue that served them.
+ *
+ * @param rows - Untagged venue rows.
+ * @param providerId - The direct provider.
+ * @returns The rows with `providerId` set.
+ */
+function withVenue(
+  rows: PerpsMarketData[],
+  providerId: PerpsProviderType,
+): PerpsMarketData[] {
+  return rows.map((row) => ({ ...row, providerId }));
+}
 
 describe('MarketDataService', () => {
   let mockProvider: Mocked<PerpsProvider>;
@@ -337,6 +363,29 @@ describe('MarketDataService', () => {
       vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     });
 
+    it.each(['getOrderFills', 'getFunding'] as const)(
+      'does not share lenient %s results with a strict read for the same account',
+      async (method) => {
+        const error = new Error('venue unavailable');
+        mockProvider[method].mockImplementation(async (params) => {
+          if (params?.throwOnUnavailable) {
+            throw error;
+          }
+          return [];
+        });
+        const options = { provider: mockProvider, context: mockContext };
+        const lenient = marketDataService[method](options);
+
+        await expect(
+          marketDataService[method]({
+            ...options,
+            params: { throwOnUnavailable: true },
+          }),
+        ).rejects.toBe(error);
+        expect(await lenient).toStrictEqual([]);
+      },
+    );
+
     it('dedupes concurrent getOrderFills calls with identical params', async () => {
       let resolveFetch: (value: OrderFill[]) => void = () => undefined;
       mockProvider.getOrderFills.mockImplementation(
@@ -489,6 +538,35 @@ describe('MarketDataService', () => {
       expect(mockDeps.tracer.trace).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Perps Get Account State' }),
       );
+    });
+
+    it('does not commit a response from a previous venue', async () => {
+      const staleAccountState: AccountState = {
+        spendableBalance: '10000',
+        withdrawableBalance: '10000',
+        totalBalance: '15000',
+        marginUsed: '5000',
+        unrealizedPnl: '1000',
+        returnOnEquity: '0.2',
+        providerId: 'hyperliquid',
+      };
+      mockProvider.getAccountState.mockResolvedValue(staleAccountState);
+      const context: ServiceContext = {
+        ...mockContext,
+        accountDataContext: {
+          isCurrent: (accountState) => accountState.providerId === 'lighter',
+        },
+      };
+
+      const result = await marketDataService.getAccountState({
+        provider: mockProvider,
+        context,
+      });
+
+      // The caller still receives the response, but it must not overwrite the
+      // current venue's snapshot.
+      expect(result).toEqual(staleAccountState);
+      expect(mockContext.stateManager?.update).not.toHaveBeenCalled();
     });
 
     it('throws error when account state is null', async () => {
@@ -754,6 +832,57 @@ describe('MarketDataService', () => {
 
       expect(result).toEqual({ status: 'none' });
       expect(mockProvider.previewPositionModify).toHaveBeenCalledWith(params);
+    });
+  });
+
+  describe('estimateCrossLiquidation', () => {
+    const params = {
+      symbol: 'BTC',
+      direction: 'long' as const,
+      size: '0.1',
+      entryPrice: '50000',
+      leverage: 10,
+    };
+
+    it('delegates to the provider', async () => {
+      mockProvider.estimateCrossLiquidation = vi
+        .fn()
+        .mockResolvedValue({ status: 'price', price: '45000' });
+
+      expect(
+        await marketDataService.estimateCrossLiquidation({
+          provider: mockProvider,
+          params,
+        }),
+      ).toStrictEqual({ status: 'price', price: '45000' });
+      expect(mockProvider.estimateCrossLiquidation).toHaveBeenCalledWith(
+        params,
+      );
+    });
+
+    it('is unavailable for a provider without the estimate', async () => {
+      delete mockProvider.estimateCrossLiquidation;
+
+      expect(
+        await marketDataService.estimateCrossLiquidation({
+          provider: mockProvider,
+          params,
+        }),
+      ).toStrictEqual({ status: 'unavailable', reason: 'provider' });
+    });
+
+    it('logs and resolves unavailable when the provider rejects', async () => {
+      mockProvider.estimateCrossLiquidation = vi
+        .fn()
+        .mockRejectedValue(new Error('venue down'));
+
+      expect(
+        await marketDataService.estimateCrossLiquidation({
+          provider: mockProvider,
+          params,
+        }),
+      ).toStrictEqual({ status: 'unavailable', reason: 'provider' });
+      expect(mockDeps.logger.error).toHaveBeenCalled();
     });
   });
 
@@ -1291,6 +1420,29 @@ describe('MarketDataService', () => {
       );
     });
 
+    it('forwards providerId to the provider', async () => {
+      mockProvider.fetchHistoricalCandles = vi
+        .fn()
+        .mockResolvedValue(mockCandleData);
+
+      await marketDataService.fetchHistoricalCandles({
+        provider: mockProvider,
+        symbol: 'BTC',
+        interval: '1h' as CandlePeriod,
+        limit: 100,
+        providerId: 'lighter',
+        context: mockContext,
+      });
+
+      expect(mockProvider.fetchHistoricalCandles).toHaveBeenCalledWith({
+        symbol: 'BTC',
+        interval: '1h',
+        limit: 100,
+        endTime: undefined,
+        providerId: 'lighter',
+      });
+    });
+
     it('throws error when provider lacks clientService support', async () => {
       const providerWithoutClient = { ...mockProvider };
 
@@ -1415,8 +1567,8 @@ describe('MarketDataService', () => {
       });
     });
 
-    describe('getMarkets with useTerminalApi', () => {
-      it('uses terminal API when flag is enabled and returns data', async () => {
+    describe('getMarkets with the Terminal API', () => {
+      it('uses terminal API  and returns data', async () => {
         mockTerminalService.fetchMarkets.mockResolvedValue({
           markets: terminalMarkets,
           metadata: terminalMetadata,
@@ -1424,7 +1576,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1444,7 +1595,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1467,30 +1617,13 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
         expect(result).toEqual(providerMarkets);
       });
 
-      it('uses provider when useTerminalApi is false', async () => {
-        const providerMarkets: MarketInfo[] = [
-          { name: 'BTC', szDecimals: 5, maxLeverage: 50, marginTableId: 0 },
-        ];
-        mockProvider.getMarkets.mockResolvedValue(providerMarkets);
-
-        const result = await serviceWithTerminal.getMarkets({
-          provider: mockProvider,
-          params: { useTerminalApi: false },
-          context: mockContext,
-        });
-
-        expect(result).toEqual(providerMarkets);
-        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-      });
-
-      it('ignores useTerminalApi when the active provider is not HyperLiquid-backed', async () => {
+      it('ignores the Terminal API when the active provider is not HyperLiquid-backed', async () => {
         const providerMarkets: MarketInfo[] = [
           {
             name: 'ETH',
@@ -1508,7 +1641,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: lighterProvider as unknown as typeof mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1542,7 +1674,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: aggregatedProvider as unknown as typeof mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1563,7 +1694,7 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true, symbols: ['DOGE'] },
+          params: { symbols: ['DOGE'] },
           context: mockContext,
         });
 
@@ -1589,7 +1720,7 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true, dex: 'xyz' },
+          params: { dex: 'xyz' },
           context: mockContext,
         });
 
@@ -1606,7 +1737,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -1631,14 +1761,16 @@ describe('MarketDataService', () => {
         isMarketAllowed?: (symbol: string) => boolean;
       } = {}): ServiceContext => ({
         ...mockContext,
-        globalSnapshot: {
-          request: {
-            provider: 'hyperliquid',
-            network: 'mainnet',
-            enabledDexes: ['main', 'xyz'],
+        globalSnapshots: {
+          hyperliquid: {
+            request: {
+              provider: 'hyperliquid',
+              network: 'mainnet',
+              enabledDexes: ['main', 'xyz'],
+            },
+            isCurrent,
+            isMarketAllowed,
           },
-          isCurrent,
-          isMarketAllowed,
         },
       });
 
@@ -1658,7 +1790,6 @@ describe('MarketDataService', () => {
       it('reads the snapshot cache and does not call /v1', async () => {
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -1671,7 +1802,6 @@ describe('MarketDataService', () => {
       it('applies the allowlist to the snapshot', async () => {
         const allowed = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
           isMarketAllowed: (symbol) => symbol === 'BTC',
         });
@@ -1680,35 +1810,32 @@ describe('MarketDataService', () => {
         expect(mockProvider.getMarkets).not.toHaveBeenCalled();
       });
 
-      it.each([undefined, false, true])(
-        'discovers markets outside snapshot DEXes with skipFilters and useTerminalApi=%s',
-        async (useTerminalApi) => {
-          const providerMarkets: MarketInfo[] = [
-            ...snapshotInfos,
-            {
-              name: 'flx:TSLA',
-              szDecimals: 2,
-              maxLeverage: 10,
-              marginTableId: 1,
-            },
-          ];
-          mockProvider.getMarkets.mockResolvedValue(providerMarkets);
-          const params = { skipFilters: true, useTerminalApi };
+      it('discovers markets outside snapshot DEXes with skipFilters', async () => {
+        const providerMarkets: MarketInfo[] = [
+          ...snapshotInfos,
+          {
+            name: 'flx:TSLA',
+            szDecimals: 2,
+            maxLeverage: 10,
+            marginTableId: 1,
+          },
+        ];
+        mockProvider.getMarkets.mockResolvedValue(providerMarkets);
+        const params = { skipFilters: true };
 
-          const result = await serviceWithTerminal.getMarkets({
-            provider: mockProvider,
-            params,
-            context: snapshotContext(),
-            isMarketAllowed: (symbol) => symbol === 'BTC',
-          });
+        const result = await serviceWithTerminal.getMarkets({
+          provider: mockProvider,
+          params,
+          context: snapshotContext(),
+          isMarketAllowed: (symbol) => symbol === 'BTC',
+        });
 
-          expect(result).toEqual(providerMarkets);
-          expect(mockProvider.getMarkets).toHaveBeenCalledTimes(1);
-          expect(mockProvider.getMarkets).toHaveBeenCalledWith(params);
-          expect(fetchGlobalSnapshot).not.toHaveBeenCalled();
-          expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-        },
-      );
+        expect(result).toEqual(providerMarkets);
+        expect(mockProvider.getMarkets).toHaveBeenCalledTimes(1);
+        expect(mockProvider.getMarkets).toHaveBeenCalledWith(params);
+        expect(fetchGlobalSnapshot).not.toHaveBeenCalled();
+        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
+      });
 
       it('applies dex and symbol filters to the snapshot list', async () => {
         const byDex = await serviceWithTerminal.getMarkets({
@@ -1748,7 +1875,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -1768,24 +1894,12 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
         expect(result).toEqual(providerMarkets);
         expect(fetchGlobalSnapshot).not.toHaveBeenCalled();
         expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-      });
-
-      it('reads the snapshot when useTerminalApi is omitted', async () => {
-        const result = await serviceWithTerminal.getMarkets({
-          provider: mockProvider,
-          context: snapshotContext(),
-        });
-
-        expect(result).toEqual(snapshotInfos);
-        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
-        expect(mockProvider.getMarkets).not.toHaveBeenCalled();
       });
 
       it('uses the legacy /v1 list when a snapshot service is injected without a URL', async () => {
@@ -1797,7 +1911,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -1872,7 +1985,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext(),
         });
 
@@ -1909,7 +2021,6 @@ describe('MarketDataService', () => {
 
         const pending = serviceWithTerminal.getMarkets({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: snapshotContext({ isCurrent }),
         });
         await providerCalled;
@@ -1921,7 +2032,7 @@ describe('MarketDataService', () => {
       });
     });
 
-    describe('getMarketDataWithPrices with useTerminalApi', () => {
+    describe('getMarketDataWithPrices with the Terminal API', () => {
       const providerMarketData: PerpsMarketData[] = [
         {
           symbol: 'BTC',
@@ -1953,14 +2064,16 @@ describe('MarketDataService', () => {
         isMarketAllowed?: (symbol: string) => boolean;
       } = {}): ServiceContext => ({
         ...mockContext,
-        globalSnapshot: {
-          request: {
-            provider: 'hyperliquid',
-            network: 'mainnet',
-            enabledDexes,
+        globalSnapshots: {
+          hyperliquid: {
+            request: {
+              provider: 'hyperliquid',
+              network: 'mainnet',
+              enabledDexes,
+            },
+            isCurrent,
+            isMarketAllowed,
           },
-          isCurrent,
-          isMarketAllowed,
         },
       });
 
@@ -1984,11 +2097,10 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: false },
           context: createGlobalSnapshotContext({ isCurrent }),
         });
 
-        expect(result).toStrictEqual(snapshotMarkets);
+        expect(result).toStrictEqual(withVenue(snapshotMarkets, 'hyperliquid'));
         expect(mockTerminalService.fetchGlobalSnapshot).toHaveBeenCalledTimes(
           1,
         );
@@ -2010,7 +2122,9 @@ describe('MarketDataService', () => {
           context: createGlobalSnapshotContext(),
         });
 
-        expect(result).toStrictEqual(providerMarketData);
+        expect(result).toStrictEqual(
+          withVenue(providerMarketData, 'hyperliquid'),
+        );
         expect(mockProvider.getMarketDataWithPrices).toHaveBeenCalledTimes(1);
         expect(mockTerminalService.logError).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -2035,11 +2149,12 @@ describe('MarketDataService', () => {
 
           const result = await serviceWithTerminal.getMarketDataWithPrices({
             provider: mockProvider,
-            params: { useTerminalApi: true },
             context: createGlobalSnapshotContext(),
           });
 
-          expect(result).toStrictEqual(providerMarketData);
+          expect(result).toStrictEqual(
+            withVenue(providerMarketData, 'hyperliquid'),
+          );
           expect(mockProvider.getMarketDataWithPrices).toHaveBeenCalledTimes(1);
           expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
         },
@@ -2107,7 +2222,6 @@ describe('MarketDataService', () => {
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
           params: {
-            useTerminalApi: true,
             categories: ['all'],
             excludeSymbols: ['ETH'],
             limit: 1,
@@ -2118,7 +2232,9 @@ describe('MarketDataService', () => {
           }),
         });
 
-        expect(result).toStrictEqual([providerMarketData[0]]);
+        expect(result).toStrictEqual(
+          withVenue([providerMarketData[0]], 'hyperliquid'),
+        );
         expect(mockProvider.getMarketDataWithPrices).not.toHaveBeenCalled();
       });
 
@@ -2133,7 +2249,6 @@ describe('MarketDataService', () => {
         await expect(
           serviceWithTerminal.getMarketDataWithPrices({
             provider: mockProvider,
-            params: { useTerminalApi: true },
             context: createGlobalSnapshotContext(),
           }),
         ).rejects.toThrow('provider failed');
@@ -2171,7 +2286,7 @@ describe('MarketDataService', () => {
         expect(mockProvider.getMarketDataWithPrices).toHaveBeenCalledTimes(1);
       });
 
-      it('enriches provider data with terminal metadata when flag is enabled', async () => {
+      it('enriches provider data with terminal metadata ', async () => {
         mockTerminalService.fetchMarkets.mockResolvedValue({
           markets: terminalMarkets,
           metadata: terminalMetadata,
@@ -2182,7 +2297,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -2231,7 +2345,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -2250,28 +2363,12 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
         expect(result[0]?.name).toBe('BTC');
         expect(result[0]?.keywords).toBeUndefined();
         expect(mockTerminalService.logError).toHaveBeenCalled();
-      });
-
-      it('returns provider data unchanged when flag is disabled', async () => {
-        mockProvider.getMarketDataWithPrices.mockResolvedValue(
-          providerMarketData,
-        );
-
-        const result = await serviceWithTerminal.getMarketDataWithPrices({
-          provider: mockProvider,
-          params: { useTerminalApi: false },
-          context: mockContext,
-        });
-
-        expect(result[0]?.name).toBe('BTC');
-        expect(mockTerminalService.fetchMarkets).not.toHaveBeenCalled();
       });
 
       it('does not enrich aggregated market data with HyperLiquid-only Terminal metadata', async () => {
@@ -2298,7 +2395,6 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: aggregatedProvider as unknown as typeof mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
@@ -2323,12 +2419,686 @@ describe('MarketDataService', () => {
 
         const result = await serviceWithTerminal.getMarketDataWithPrices({
           provider: mockProvider,
-          params: { useTerminalApi: true },
           context: mockContext,
         });
 
         expect(result[0]?.listedAt).toBe(listedAtMs);
         expect(result[1]?.listedAt).toBeUndefined();
+      });
+      describe('per-provider snapshots', () => {
+        const lighterRows: PerpsMarketData[] = [
+          {
+            symbol: 'BTC',
+            name: 'BTC',
+            maxLeverage: '20x',
+            price: '$50010.00',
+            change24h: '+$10.00',
+            change24hPercent: '+0.02%',
+            volume: '$1000',
+            openInterest: '$2000',
+            numericValues: {
+              price: 50010,
+              change24hPercent: 0.02,
+              volume: 1000,
+              openInterest: 2000,
+            },
+          },
+          {
+            symbol: 'NVDA',
+            name: 'NVDA',
+            maxLeverage: '10x',
+            price: '$120.00',
+            change24h: '$0.00',
+            change24hPercent: '+0.00%',
+            volume: '$3000',
+          },
+        ];
+        const lighterSnapshotBtc: PerpsMarketData = {
+          id: 'btc-lighter-testnet',
+          symbol: 'BTC',
+          name: 'Bitcoin',
+          description: 'Digital gold',
+          iconUrl: 'https://icons.test/BTC.svg',
+          maxLeverage: '3x',
+          price: '$1.00',
+          change24h: '+$0.50',
+          change24hPercent: '+50.00%',
+          volume: '$777',
+          openInterest: '$888',
+          numericValues: {
+            price: 1,
+            change24hPercent: 50,
+            volume: 777,
+            openInterest: 888,
+          },
+          fundingRate: 0.5,
+          marketType: 'crypto',
+          categories: ['crypto'],
+          keywords: ['btc'],
+          tags: ['layer-1'],
+          listedAt: 1_700_000_000_000,
+          marketKey: 'BTC-USD',
+          trend: [[1_700_000_000_000, '1']],
+          dataSource: 'terminal-global-snapshot-mark',
+          sourceExpiresAt: Date.now() + 30_000,
+        };
+        const lighterContext = (
+          isCurrent: () => boolean = () => true,
+        ): GlobalSnapshotContext => ({
+          request: {
+            provider: 'lighter',
+            network: 'testnet',
+            enabledDexes: ['main'],
+          },
+          isCurrent,
+          isMarketAllowed: () => true,
+        });
+        const hyperLiquidContext = (
+          isCurrent: () => boolean = () => true,
+        ): GlobalSnapshotContext => ({
+          request: {
+            provider: 'hyperliquid',
+            network: 'testnet',
+            enabledDexes: ['main'],
+          },
+          isCurrent,
+          isMarketAllowed: () => true,
+        });
+        const hyperLiquidSnapshotRows: PerpsMarketData[] = [
+          {
+            ...(providerMarketData[0] as PerpsMarketData),
+            name: 'Bitcoin',
+            marketKey: 'BTC-USD',
+            dataSource: 'terminal-global-snapshot-mark',
+          },
+        ];
+        const snapshotResult = (
+          markets: PerpsMarketData[],
+        ): PerpsGlobalSnapshotResult => ({
+          markets,
+          marketInfos: [],
+          expiresAt: Date.now() + 30_000,
+        });
+        const expectedLighterBtc: PerpsMarketData = {
+          ...(lighterRows[0] as PerpsMarketData),
+          name: 'Bitcoin',
+          description: 'Digital gold',
+          iconUrl: 'https://icons.test/BTC.svg',
+          volume: '$777',
+          openInterest: '$888',
+          // Sort values follow the displayed snapshot volume and open
+          // interest; price and change stay with the venue.
+          numericValues: {
+            price: 50010,
+            change24hPercent: 0.02,
+            volume: 777,
+            openInterest: 888,
+          },
+          marketType: 'crypto',
+          categories: ['crypto'],
+          keywords: ['btc'],
+          tags: ['layer-1'],
+          listedAt: 1_700_000_000_000,
+          marketKey: 'BTC-USD',
+        };
+        // An expired snapshot keeps the identity and display fields but not
+        // its volume or open interest.
+        const expectedLighterBtcIdentity: PerpsMarketData = {
+          ...expectedLighterBtc,
+          volume: '$1000',
+          openInterest: '$2000',
+          numericValues: {
+            price: 50010,
+            change24hPercent: 0.02,
+            volume: 1000,
+            openInterest: 2000,
+          },
+        };
+
+        let lighterProvider: Mocked<PerpsProvider>;
+        let fetchGlobalSnapshot: Mock<
+          NonNullable<PerpsTerminalMarketService['fetchGlobalSnapshot']>
+        >;
+
+        beforeEach(() => {
+          fetchGlobalSnapshot =
+            vi.fn<
+              NonNullable<PerpsTerminalMarketService['fetchGlobalSnapshot']>
+            >();
+          mockTerminalService.fetchGlobalSnapshot = fetchGlobalSnapshot;
+          lighterProvider = {
+            ...mockProvider,
+            protocolId: 'lighter',
+            getMarkets: vi.fn<PerpsProvider['getMarkets']>(),
+            getMarketDataWithPrices: vi
+              .fn<PerpsProvider['getMarketDataWithPrices']>()
+              .mockResolvedValue(lighterRows),
+          };
+          mockProvider.getMarketDataWithPrices.mockResolvedValue(
+            providerMarketData,
+          );
+          fetchGlobalSnapshot.mockImplementation(async (request) =>
+            snapshotResult(
+              request.provider === 'lighter'
+                ? [lighterSnapshotBtc]
+                : hyperLiquidSnapshotRows,
+            ),
+          );
+        });
+
+        const createAggregatedProvider = (): AggregatedPerpsProvider =>
+          new AggregatedPerpsProvider({
+            providers: new Map<PerpsProviderType, PerpsProvider>([
+              ['hyperliquid', mockProvider],
+              ['lighter', lighterProvider],
+            ]),
+            defaultProvider: 'hyperliquid',
+            infrastructure: mockDeps,
+          });
+
+        it('adds Lighter snapshot metadata to Lighter rows and keeps venue prices and leverage', async () => {
+          const result = await serviceWithTerminal.getMarketDataWithPrices({
+            provider: lighterProvider,
+            context: {
+              ...mockContext,
+              globalSnapshots: { lighter: lighterContext() },
+            },
+          });
+
+          expect(result).toStrictEqual(
+            withVenue([expectedLighterBtc, lighterRows[1]], 'lighter'),
+          );
+          expect(fetchGlobalSnapshot).toHaveBeenCalledWith(
+            lighterContext().request,
+          );
+        });
+
+        it('keeps the venue open interest when the snapshot row has none', async () => {
+          const { openInterest: _openInterest, ...snapshotWithoutOi } =
+            lighterSnapshotBtc;
+          fetchGlobalSnapshot.mockResolvedValue(
+            snapshotResult([
+              { ...snapshotWithoutOi, numericValues: { volume: 777 } },
+            ]),
+          );
+
+          const [btc] = await serviceWithTerminal.getMarketDataWithPrices({
+            provider: lighterProvider,
+            context: {
+              ...mockContext,
+              globalSnapshots: { lighter: lighterContext() },
+            },
+          });
+
+          expect(btc?.openInterest).toBe('$2000');
+          expect(btc?.numericValues).toStrictEqual({
+            price: 50010,
+            change24hPercent: 0.02,
+            volume: 777,
+            openInterest: 2000,
+          });
+        });
+
+        it('tags untagged direct Lighter rows so saved references keep their venue', async () => {
+          fetchGlobalSnapshot.mockResolvedValue(
+            snapshotResult([{ ...lighterSnapshotBtc, priceScale: 1 }]),
+          );
+
+          const rows = await serviceWithTerminal.getMarketDataWithPrices({
+            provider: lighterProvider,
+            context: {
+              ...mockContext,
+              globalSnapshots: { lighter: lighterContext() },
+            },
+          });
+          const [keyed, unkeyed] = groupMarketsByMarketKey(rows, 'lighter');
+          const hyperLiquidNvda: PerpsMarketData = {
+            ...(lighterRows[1] as PerpsMarketData),
+            providerId: 'hyperliquid',
+          };
+
+          expect(rows.map((row) => row.providerId)).toStrictEqual([
+            'lighter',
+            'lighter',
+          ]);
+          // A keyed row matches the bare symbol Lighter saved before keying.
+          expect(
+            getPerpsWatchlistReferences(
+              keyed.symbol,
+              keyed.marketKey,
+              keyed.venues,
+              'lighter',
+            ),
+          ).toStrictEqual(['market-key:BTC-USD', 'BTC']);
+          // An unkeyed row never saves a bare symbol HyperLiquid also lists.
+          const [nvdaReference] = getPerpsWatchlistReferences(
+            unkeyed.symbol,
+            unkeyed.marketKey,
+            unkeyed.venues,
+          );
+          expect(nvdaReference).toBe('venue:lighter:NVDA');
+          expect(
+            resolveSavedPerpsMarkets(
+              [nvdaReference],
+              [hyperLiquidNvda, ...rows],
+              'hyperliquid',
+            ),
+          ).toStrictEqual([rows[1]]);
+        });
+
+        it('keeps Lighter rows unchanged when the Lighter snapshot is rejected', async () => {
+          fetchGlobalSnapshot.mockRejectedValue(
+            new Error('Terminal global snapshot failed schema validation'),
+          );
+
+          const result = await serviceWithTerminal.getMarketDataWithPrices({
+            provider: lighterProvider,
+            context: {
+              ...mockContext,
+              globalSnapshots: { lighter: lighterContext() },
+            },
+          });
+
+          expect(result).toStrictEqual(withVenue(lighterRows, 'lighter'));
+          expect(mockTerminalService.logError).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message: 'Terminal global snapshot failed schema validation',
+            }),
+            'getMarketDataWithPrices.globalSnapshot',
+          );
+        });
+
+        it('rejects Lighter rows read across a context change', async () => {
+          let current = true;
+          lighterProvider.getMarketDataWithPrices.mockImplementation(
+            async () => {
+              current = false;
+              return lighterRows;
+            },
+          );
+
+          await expect(
+            serviceWithTerminal.getMarketDataWithPrices({
+              provider: lighterProvider,
+              context: {
+                ...mockContext,
+                globalSnapshots: { lighter: lighterContext(() => current) },
+              },
+            }),
+          ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+        });
+
+        it('reads each venue from its own snapshot in aggregated mode', async () => {
+          const result = await serviceWithTerminal.getMarketDataWithPrices({
+            provider: createAggregatedProvider(),
+            context: {
+              ...mockContext,
+              globalSnapshots: {
+                hyperliquid: hyperLiquidContext(),
+                lighter: lighterContext(),
+              },
+            },
+          });
+
+          expect(result).toStrictEqual([
+            { ...hyperLiquidSnapshotRows[0], providerId: 'hyperliquid' },
+            { ...expectedLighterBtc, providerId: 'lighter' },
+            { ...lighterRows[1], providerId: 'lighter' },
+          ]);
+          expect(mockProvider.getMarketDataWithPrices).not.toHaveBeenCalled();
+          expect(fetchGlobalSnapshot).toHaveBeenCalledTimes(2);
+        });
+
+        it.each([false, true])(
+          'keeps market identity when snapshots expire during the sibling read or fallback (Lighter snapshot also expired: %s)',
+          async (lighterExpires) => {
+            vi.useFakeTimers();
+            let finishLighter: (rows: PerpsMarketData[]) => void = () =>
+              undefined;
+            let finishHyperLiquid: (rows: PerpsMarketData[]) => void = () =>
+              undefined;
+            lighterProvider.getMarketDataWithPrices.mockReturnValueOnce(
+              new Promise((resolve) => {
+                finishLighter = resolve;
+              }),
+            );
+            mockProvider.getMarketDataWithPrices.mockReturnValueOnce(
+              new Promise((resolve) => {
+                finishHyperLiquid = resolve;
+              }),
+            );
+            const start = Date.now();
+            // Snapshot volume and open interest differ from the live rows, so
+            // the expected rows show which source each value came from.
+            const hyperLiquidSnapshotBtc: PerpsMarketData = {
+              ...(hyperLiquidSnapshotRows[0] as PerpsMarketData),
+              volume: '$999',
+              openInterest: '$555',
+              priceScale: 1,
+            };
+            fetchGlobalSnapshot.mockImplementation(async ({ provider }) =>
+              provider === 'hyperliquid'
+                ? {
+                    ...snapshotResult([hyperLiquidSnapshotBtc]),
+                    expiresAt: start + 1,
+                  }
+                : {
+                    ...snapshotResult([
+                      { ...lighterSnapshotBtc, priceScale: 1 },
+                    ]),
+                    expiresAt: start + 2,
+                  },
+            );
+
+            try {
+              const pending = serviceWithTerminal.getMarketDataWithPrices({
+                provider: createAggregatedProvider(),
+                context: {
+                  ...mockContext,
+                  globalSnapshots: {
+                    hyperliquid: hyperLiquidContext(),
+                    lighter: lighterContext(),
+                  },
+                },
+              });
+              await vi.advanceTimersByTimeAsync(0);
+              expect(
+                mockProvider.getMarketDataWithPrices,
+              ).not.toHaveBeenCalled();
+
+              vi.setSystemTime(start + 1);
+              finishLighter(lighterRows);
+              await vi.advanceTimersByTimeAsync(0);
+              expect(
+                mockProvider.getMarketDataWithPrices,
+              ).toHaveBeenCalledTimes(1);
+              if (lighterExpires) {
+                vi.setSystemTime(start + 2);
+              }
+              finishHyperLiquid(providerMarketData);
+
+              // Expired snapshots are replaced by live rows that keep the
+              // snapshot's identity and display fields, with live volume and
+              // open interest.
+              const result = await pending;
+              expect(result).toStrictEqual([
+                {
+                  ...providerMarketData[0],
+                  name: 'Bitcoin',
+                  marketKey: 'BTC-USD',
+                  priceScale: 1,
+                  providerId: 'hyperliquid',
+                },
+                { ...providerMarketData[1], providerId: 'hyperliquid' },
+                {
+                  ...(lighterExpires
+                    ? expectedLighterBtcIdentity
+                    : expectedLighterBtc),
+                  priceScale: 1,
+                  providerId: 'lighter',
+                },
+                { ...lighterRows[1], providerId: 'lighter' },
+              ]);
+              const btc = groupMarketsByMarketKey(result, 'hyperliquid').find(
+                (group) => group.marketKey === 'BTC-USD',
+              );
+              expect(
+                btc?.venues.map((venue) => venue.providerId),
+              ).toStrictEqual(['hyperliquid', 'lighter']);
+              expect(
+                lighterProvider.getMarketDataWithPrices,
+              ).toHaveBeenCalledTimes(1);
+            } finally {
+              finishLighter(lighterRows);
+              finishHyperLiquid(providerMarketData);
+              vi.useRealTimers();
+            }
+          },
+        );
+
+        it.each([
+          [
+            'malformed',
+            new Error('Terminal global snapshot failed schema validation'),
+          ],
+          [
+            'missing',
+            new Error('Terminal global snapshot returned 404: Not Found'),
+          ],
+        ])(
+          'falls back for Lighter alone when its snapshot is %s in aggregated mode',
+          async (_name, lighterError) => {
+            fetchGlobalSnapshot.mockImplementation(async (request) => {
+              if (request.provider === 'lighter') {
+                throw lighterError;
+              }
+              return snapshotResult(hyperLiquidSnapshotRows);
+            });
+
+            const result = await serviceWithTerminal.getMarketDataWithPrices({
+              provider: createAggregatedProvider(),
+              context: {
+                ...mockContext,
+                globalSnapshots: {
+                  hyperliquid: hyperLiquidContext(),
+                  lighter: lighterContext(),
+                },
+              },
+            });
+
+            expect(result).toStrictEqual([
+              { ...hyperLiquidSnapshotRows[0], providerId: 'hyperliquid' },
+              ...lighterRows.map((row) => ({ ...row, providerId: 'lighter' })),
+            ]);
+            expect(mockProvider.getMarketDataWithPrices).not.toHaveBeenCalled();
+            expect(mockTerminalService.logError).toHaveBeenCalledTimes(1);
+            expect(mockTerminalService.logError).toHaveBeenCalledWith(
+              lighterError,
+              'getMarketDataWithPrices.globalSnapshot',
+            );
+          },
+        );
+
+        it('rejects aggregated rows when a venue context changes during the fan-out', async () => {
+          let current = true;
+          lighterProvider.getMarketDataWithPrices.mockImplementation(
+            async () => {
+              current = false;
+              return lighterRows;
+            },
+          );
+
+          await expect(
+            serviceWithTerminal.getMarketDataWithPrices({
+              provider: createAggregatedProvider(),
+              context: {
+                ...mockContext,
+                globalSnapshots: {
+                  hyperliquid: hyperLiquidContext(() => current),
+                  lighter: lighterContext(() => current),
+                },
+              },
+            }),
+          ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+        });
+
+        it('keeps Lighter trading rules from the provider when a Lighter snapshot is configured', async () => {
+          if (mockDeps.terminalApi) {
+            mockDeps.terminalApi.globalSnapshotUrl =
+              'https://terminal.test/v4/perpetuals';
+          }
+          const lighterMarkets: MarketInfo[] = [
+            { name: 'BTC', szDecimals: 5, maxLeverage: 20, marginTableId: 0 },
+          ];
+          lighterProvider.getMarkets.mockResolvedValue(lighterMarkets);
+          fetchGlobalSnapshot.mockResolvedValue({
+            ...snapshotResult([lighterSnapshotBtc]),
+            marketInfos: [
+              {
+                name: 'BTC',
+                szDecimals: 1,
+                maxLeverage: 5,
+                marginTableId: 0,
+                marketKey: 'BTC-USD',
+                priceScale: 1,
+              },
+            ],
+          });
+
+          const result = await serviceWithTerminal.getMarkets({
+            provider: lighterProvider,
+            context: {
+              ...mockContext,
+              globalSnapshots: { lighter: lighterContext() },
+            },
+          });
+
+          expect(result).toStrictEqual([
+            { ...lighterMarkets[0], marketKey: 'BTC-USD', priceScale: 1 },
+          ]);
+        });
+
+        it('joins each venue its own snapshot identity in aggregated getMarkets when both list one symbol', async () => {
+          if (mockDeps.terminalApi) {
+            mockDeps.terminalApi.globalSnapshotUrl =
+              'https://terminal.test/v4/perpetuals';
+          }
+          const hyperLiquidBtc: MarketInfo = {
+            name: 'BTC',
+            szDecimals: 5,
+            maxLeverage: 40,
+            marginTableId: 0,
+          };
+          const lighterBtc: MarketInfo = {
+            name: 'BTC',
+            szDecimals: 4,
+            maxLeverage: 20,
+            marginTableId: 0,
+          };
+          mockProvider.getMarkets.mockResolvedValue([hyperLiquidBtc]);
+          lighterProvider.getMarkets.mockResolvedValue([lighterBtc]);
+          fetchGlobalSnapshot.mockImplementation(async (request) => ({
+            ...snapshotResult([]),
+            marketInfos: [
+              {
+                name: 'BTC',
+                szDecimals: 1,
+                maxLeverage: 3,
+                marginTableId: 0,
+                ...(request.provider === 'lighter'
+                  ? { marketKey: 'BTC-LIGHTER', priceScale: 0.5 }
+                  : { marketKey: 'BTC-USD', priceScale: 1 }),
+              },
+            ],
+          }));
+
+          const result = await serviceWithTerminal.getMarkets({
+            provider: createAggregatedProvider(),
+            context: {
+              ...mockContext,
+              globalSnapshots: {
+                hyperliquid: hyperLiquidContext(),
+                lighter: lighterContext(),
+              },
+            },
+          });
+
+          expect(result).toStrictEqual(
+            expect.arrayContaining([
+              {
+                ...hyperLiquidBtc,
+                providerId: 'hyperliquid',
+                marketKey: 'BTC-USD',
+                priceScale: 1,
+              },
+              {
+                ...lighterBtc,
+                providerId: 'lighter',
+                marketKey: 'BTC-LIGHTER',
+                priceScale: 0.5,
+              },
+            ]),
+          );
+          expect(result).toHaveLength(2);
+        });
+
+        it('reads the snapshot from the deprecated globalSnapshot context', async () => {
+          const result = await serviceWithTerminal.getMarketDataWithPrices({
+            provider: lighterProvider,
+            context: { ...mockContext, globalSnapshot: lighterContext() },
+          });
+
+          expect(result).toStrictEqual(
+            withVenue([expectedLighterBtc, lighterRows[1]], 'lighter'),
+          );
+        });
+
+        it.each(['getMarketDataWithPrices', 'getMarkets'] as const)(
+          'keeps the snapshot identity when it expires while the Lighter provider read is pending in %s',
+          async (method) => {
+            const lighterMarkets: MarketInfo[] = [
+              { name: 'BTC', szDecimals: 5, maxLeverage: 20, marginTableId: 0 },
+            ];
+            let resolveProvider: () => void = () => undefined;
+            const providerReady = new Promise<void>((resolve) => {
+              resolveProvider = resolve;
+            });
+            lighterProvider.getMarketDataWithPrices.mockImplementation(
+              async () => {
+                await providerReady;
+                return lighterRows;
+              },
+            );
+            lighterProvider.getMarkets.mockImplementation(async () => {
+              await providerReady;
+              return lighterMarkets;
+            });
+
+            const now = Date.now();
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+            const expiresAt = now + 1;
+            try {
+              fetchGlobalSnapshot.mockResolvedValue({
+                markets: [lighterSnapshotBtc],
+                marketInfos: [
+                  { ...lighterMarkets[0], marketKey: 'BTC-USD', priceScale: 1 },
+                ],
+                expiresAt,
+              });
+              const pending = serviceWithTerminal[method]({
+                provider: lighterProvider,
+                context: {
+                  ...mockContext,
+                  globalSnapshots: { lighter: lighterContext() },
+                },
+              });
+              await Promise.resolve();
+              expect(fetchGlobalSnapshot).toHaveBeenCalledTimes(1);
+              clock.mockReturnValue(expiresAt);
+              resolveProvider();
+
+              // The expired snapshot still supplies the marketKey so the venue
+              // keeps pairing; prices, volume and open interest stay live.
+              await expect(pending).resolves.toStrictEqual(
+                method === 'getMarkets'
+                  ? [
+                      {
+                        ...lighterMarkets[0],
+                        marketKey: 'BTC-USD',
+                        priceScale: 1,
+                      },
+                    ]
+                  : withVenue(
+                      [expectedLighterBtcIdentity, lighterRows[1]],
+                      'lighter',
+                    ),
+              );
+            } finally {
+              resolveProvider();
+              clock.mockRestore();
+            }
+          },
+        );
       });
     });
   });

@@ -1,8 +1,8 @@
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import { Json } from '@metamask/type-utils';
 import {
   assertIsJsonRpcFailure,
   assertIsJsonRpcSuccess,
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
 } from '@metamask/utils';
@@ -220,7 +220,6 @@ describe('createMethodMiddleware', () => {
 
     const middleware = createMethodMiddleware({
       handlers: { noDeps: noDepsHandler },
-      hooks: {},
     });
     const engine = new JsonRpcEngine();
     engine.push(middleware);
@@ -247,7 +246,6 @@ describe('createMethodMiddleware', () => {
 
     const middleware = createMethodMiddleware({
       handlers: { reportOrigin: originHandler },
-      hooks: {},
     });
     const engine = new JsonRpcEngine();
     engine.push(middleware);
@@ -274,7 +272,6 @@ describe('createMethodMiddleware', () => {
     expect(() =>
       createMethodMiddleware({
         handlers: { callAction: actionHandler },
-        hooks: {},
       }),
     ).toThrow('A messenger is required when a handler declares actionNames.');
   });
@@ -311,7 +308,6 @@ describe('createMethodMiddleware', () => {
     const middleware = createMethodMiddleware({
       handlers: { callAction: messengerHandler },
       messenger: rootMessenger,
-      hooks: {},
     });
     const engine = new JsonRpcEngine();
     engine.push(middleware);

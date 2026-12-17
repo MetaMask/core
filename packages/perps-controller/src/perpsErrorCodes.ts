@@ -12,16 +12,28 @@ export const PERPS_ERROR_CODES = {
   CLIENT_REINITIALIZING: 'CLIENT_REINITIALIZING',
   PROVIDER_NOT_AVAILABLE: 'PROVIDER_NOT_AVAILABLE',
   PROVIDER_NOT_FOUND: 'PROVIDER_NOT_FOUND',
+  // With multiple registered venues a write must name the venue it is for
+  PROVIDER_ROUTE_REQUIRED: 'PROVIDER_ROUTE_REQUIRED',
   PROVIDER_LIFECYCLE_STALE: 'PROVIDER_LIFECYCLE_STALE',
+  // Some venues or discovery targets could not complete a batch.
+  BATCH_INCOMPLETE: 'BATCH_INCOMPLETE',
   TOKEN_NOT_SUPPORTED: 'TOKEN_NOT_SUPPORTED',
   BRIDGE_CONTRACT_NOT_FOUND: 'BRIDGE_CONTRACT_NOT_FOUND',
   WITHDRAW_FAILED: 'WITHDRAW_FAILED',
   POSITIONS_FAILED: 'POSITIONS_FAILED',
   ACCOUNT_STATE_FAILED: 'ACCOUNT_STATE_FAILED',
+  ORDERS_FAILED: 'ORDERS_FAILED', // An orders read failed; the order list is unknown, not empty
+  HISTORY_INVALID_REQUEST: 'HISTORY_INVALID_REQUEST', // Another account or an inverted range; retrying will not help
+  HISTORY_TRUNCATED: 'HISTORY_TRUNCATED', // A venue stopped before the beginning of the requested range
+  HISTORY_FAILED: 'HISTORY_FAILED', // A history read failed; the list is unknown, not empty
+  HISTORY_UNSUPPORTED: 'HISTORY_UNSUPPORTED', // The venue cannot serve history for this account
+  ORDERS_STREAM_PAUSED: 'ORDERS_STREAM_PAUSED', // Orders stream onError: waiting for a usable trading key, not a failure. It resumes once trading is set up; the order list is unknown, not empty
   MARKETS_FAILED: 'MARKETS_FAILED',
+  MARKET_NOT_FOUND: 'MARKET_NOT_FOUND', // getMarketMeta: the provider lists no market with that symbol
   UNKNOWN_ERROR: 'UNKNOWN_ERROR',
   // Provider-agnostic order errors
   ORDER_LEVERAGE_REDUCTION_FAILED: 'ORDER_LEVERAGE_REDUCTION_FAILED',
+  ORDER_NO_LONGER_OPEN: 'ORDER_NO_LONGER_OPEN', // A cancel found no resting order: never placed, already cancelled, or filled; not proof of a fill or successful cancellation
   // HyperLiquid-specific order errors
   IOC_CANCEL: 'IOC_CANCEL', // Order could not immediately match (insufficient liquidity)
   // Connection errors
@@ -35,6 +47,8 @@ export const PERPS_ERROR_CODES = {
   WITHDRAW_INSUFFICIENT_BALANCE: 'WITHDRAW_INSUFFICIENT_BALANCE',
   // Validation errors - deposit
   DEPOSIT_ASSET_ID_REQUIRED: 'DEPOSIT_ASSET_ID_REQUIRED',
+  DEPOSIT_AMOUNT_INVALID: 'DEPOSIT_AMOUNT_INVALID',
+  DEPOSIT_INVALID_CALLDATA: 'DEPOSIT_INVALID_CALLDATA',
   DEPOSIT_AMOUNT_REQUIRED: 'DEPOSIT_AMOUNT_REQUIRED',
   DEPOSIT_AMOUNT_POSITIVE: 'DEPOSIT_AMOUNT_POSITIVE',
   DEPOSIT_MINIMUM_AMOUNT: 'DEPOSIT_MINIMUM_AMOUNT',
@@ -72,6 +86,7 @@ export const PERPS_ERROR_CODES = {
   ORDER_STRATEGY_MARKET_UNSUPPORTED: 'ORDER_STRATEGY_MARKET_UNSUPPORTED', // The provider cannot run a strategy placement on this market
   ORDER_STRATEGY_ROUTE_UNAVAILABLE: 'ORDER_STRATEGY_ROUTE_UNAVAILABLE', // The requested strategy provider route does not match the active direct provider
   ORDER_STRATEGY_HANDLE_UNKNOWN: 'ORDER_STRATEGY_HANDLE_UNKNOWN', // Strategy cancel handle is invalid or this provider session does not hold it
+  ORDER_STRATEGY_CANCEL_UNSUPPORTED: 'ORDER_STRATEGY_CANCEL_UNSUPPORTED', // The venue cannot cancel this strategy as part of a batch
   ORDER_EDIT_STRATEGY_UNSUPPORTED: 'ORDER_EDIT_STRATEGY_UNSUPPORTED', // editOrder cannot modify a strategy placement; cancel by its handle and place again
   ORDER_STRATEGY_CANCEL_INCOMPLETE: 'ORDER_STRATEGY_CANCEL_INCOMPLETE', // Part of a strategy placement is still resting after a cancel; the handle stays valid for a retry
   ORDER_TWAP_DURATION_REQUIRED: 'ORDER_TWAP_DURATION_REQUIRED', // TWAP placed without twapDuration
@@ -82,6 +97,8 @@ export const PERPS_ERROR_CODES = {
   ORDER_SCALE_COUNT_INVALID: 'ORDER_SCALE_COUNT_INVALID', // scaleNumOrders missing, non-integer, or outside the supported ladder size
   ORDER_SCALE_SIZE_TOO_SMALL: 'ORDER_SCALE_SIZE_TOO_SMALL', // Total size cannot give every ladder rung a non-zero slice
   ORDER_SCALE_NOTIONAL_TOO_SMALL: 'ORDER_SCALE_NOTIONAL_TOO_SMALL', // Ladder notional split across the rungs leaves each below the venue's per-order minimum
+  ORDER_SCALE_SIZE_CONSERVATION_FAILED: 'ORDER_SCALE_SIZE_CONSERVATION_FAILED', // Internal: a ladder split lost a grid unit or left the size grid; not caused by input
+  ORDER_SCALE_EXPOSURE_EXCEEDS_INTENT: 'ORDER_SCALE_EXPOSURE_EXCEEDS_INTENT', // Internal: a sized ladder exceeds the requested size or USD amount; not caused by input
   ORDER_TWAP_NOTIONAL_TOO_SMALL: 'ORDER_TWAP_NOTIONAL_TOO_SMALL', // TWAP total below the venue's documented minimum TWAP order size
   ORDER_CHASE_INTERVAL_INVALID: 'ORDER_CHASE_INTERVAL_INVALID', // chaseIntervalMs below the minimum poll interval
   ORDER_CHASE_DURATION_INVALID: 'ORDER_CHASE_DURATION_INVALID', // chaseMaxDurationMs shorter than one poll interval, or chaseMaxRepricings non-positive
@@ -89,6 +106,9 @@ export const PERPS_ERROR_CODES = {
   ORDER_CHASE_ABANDONED: 'ORDER_CHASE_ABANDONED', // The provider was torn down while the chase was being placed; its order rests but no strategy runs
   ORDER_CHASE_LIMIT_REACHED: 'ORDER_CHASE_LIMIT_REACHED', // The venue's cap on simultaneously active chase orders is already in use
   ORDER_CHASE_TOUCH_UNAVAILABLE: 'ORDER_CHASE_TOUCH_UNAVAILABLE', // The order book returned no price on the side the chase must rest at
+  // HyperLiquid post-only rejections
+  ORDER_POST_ONLY_WOULD_CROSS: 'ORDER_POST_ONLY_WOULD_CROSS', // A post-only order was refused because its price would cross the spread. When it replaced a resting order via editOrder, HyperLiquid has already cancelled the original.
+  ORDER_POST_ONLY_WINDOW: 'ORDER_POST_ONLY_WINDOW', // HyperLiquid accepts only post-only orders for a while after a network upgrade
   // HyperLiquid client/service errors
   EXCHANGE_CLIENT_NOT_AVAILABLE: 'EXCHANGE_CLIENT_NOT_AVAILABLE',
   INFO_CLIENT_NOT_AVAILABLE: 'INFO_CLIENT_NOT_AVAILABLE',
@@ -99,11 +119,35 @@ export const PERPS_ERROR_CODES = {
   // HyperLiquid agent signing, an agent that is unavailable or that the venue
   // rejected. Retryable.
   KEYRING_LOCKED: 'KEYRING_LOCKED',
+  // The wallet failed to sign before anything reached the venue. A locked
+  // keyring is KEYRING_LOCKED.
+  SIGNING_HARDWARE_NOT_CONNECTED: 'SIGNING_HARDWARE_NOT_CONNECTED', // Hardware wallet disconnected, locked or unreachable; reconnect and retry
+  SIGNING_REJECTED: 'SIGNING_REJECTED', // The user rejected or cancelled the signature (device, QR, snap or wallet)
+  SIGNING_BLIND_SIGNING_DISABLED: 'SIGNING_BLIND_SIGNING_DISABLED', // The hardware wallet app needs blind signing enabled
+  SIGNING_ACCOUNT_UNSUPPORTED: 'SIGNING_ACCOUNT_UNSUPPORTED', // The selected account's keyring cannot sign typed data
+  SIGNING_FAILED: 'SIGNING_FAILED', // The wallet failed to sign for an unrecognised reason
   INVALID_ADDRESS_FORMAT: 'INVALID_ADDRESS_FORMAT',
   // Wallet has no account on the exchange yet (HyperLiquid creates accounts
   // server-side on the first USDC credit). Actionable: the user must fund the
   // account before any order can be placed.
   EXCHANGE_ACCOUNT_NOT_FOUND: 'EXCHANGE_ACCOUNT_NOT_FOUND',
+  // The venue refused the action because the account's tier has hit its
+  // trading cap (Lighter 52002): closes and reductions still work.
+  ACCOUNT_TIER_CAP_REACHED: 'ACCOUNT_TIER_CAP_REACHED',
+  // The venue refused an order's MetaMask integrator fee because the
+  // account has not approved this collector yet, or the approval expired
+  // (Lighter 21149). Retryable after the approval lands; the same order
+  // can be signed without the fee.
+  INTEGRATOR_APPROVAL_REQUIRED: 'INTEGRATOR_APPROVAL_REQUIRED',
+  // The account already approved the venue's maximum number of integrators
+  // (Lighter 21145): the user must revoke one before MetaMask's collector
+  // can be approved.
+  INTEGRATOR_APPROVAL_SLOTS_FULL: 'INTEGRATOR_APPROVAL_SLOTS_FULL',
+  // The venue refused the MetaMask integrator fee itself (Lighter 21150 /
+  // 21152 / 21520 — above the approved or platform maximum, or the account
+  // is on a fee-free tier). The tier snapshot is stale or wrong; refresh
+  // it before the next fee-bearing order.
+  INTEGRATOR_FEE_REJECTED: 'INTEGRATOR_FEE_REJECTED',
   // HyperLiquid exchange rejects agent-signed writes for multi-sig accounts
   // without a multi-sig wrapper, or when the action nonce is stale/reused.
   EXCHANGE_MULTI_SIG_REQUIRED: 'EXCHANGE_MULTI_SIG_REQUIRED',
@@ -113,11 +157,13 @@ export const PERPS_ERROR_CODES = {
   SWAP_FAILED: 'SWAP_FAILED',
   SPOT_PAIR_NOT_FOUND: 'SPOT_PAIR_NOT_FOUND',
   PRICE_UNAVAILABLE: 'PRICE_UNAVAILABLE',
+  LIQUIDATION_PRICE_UNAVAILABLE: 'LIQUIDATION_PRICE_UNAVAILABLE',
   // Market/collateral errors
   UNSUPPORTED_COLLATERAL: 'UNSUPPORTED_COLLATERAL', // DEX collateral token is not USDC (TAT-3304)
   // Batch operation errors
   BATCH_CANCEL_FAILED: 'BATCH_CANCEL_FAILED',
   BATCH_CLOSE_FAILED: 'BATCH_CLOSE_FAILED',
+  BATCH_SUBMISSION_UNCONFIRMED: 'BATCH_SUBMISSION_UNCONFIRMED',
   // Position/margin errors
   INSUFFICIENT_MARGIN: 'INSUFFICIENT_MARGIN',
   INSUFFICIENT_BALANCE: 'INSUFFICIENT_BALANCE',
@@ -127,6 +173,7 @@ export const PERPS_ERROR_CODES = {
   MARGIN_ADJUSTMENT_FAILED: 'MARGIN_ADJUSTMENT_FAILED',
   TPSL_UPDATE_FAILED: 'TPSL_UPDATE_FAILED',
   TPSL_PROTECTION_LOST: 'TPSL_PROTECTION_LOST',
+  TPSL_LEG_REPLACE_UNSUPPORTED: 'TPSL_LEG_REPLACE_UNSUPPORTED', // The provider cannot replace one position TP/SL leg on its own
   // Order execution errors
   ORDER_REJECTED: 'ORDER_REJECTED',
   SLIPPAGE_EXCEEDED: 'SLIPPAGE_EXCEEDED',

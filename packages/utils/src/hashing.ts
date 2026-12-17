@@ -1,8 +1,8 @@
-import { sha256 as nobleSha256 } from '@noble/hashes/sha256';
 import {
+  sha256 as nobleSha256,
   sha512 as nobleSha512,
   sha384 as nobleSha384,
-} from '@noble/hashes/sha512';
+} from '@noble/hashes/sha2.js';
 
 /**
  * Check whether a byte array is backed by an `ArrayBuffer` rather than a

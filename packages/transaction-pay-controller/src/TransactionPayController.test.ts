@@ -1,7 +1,8 @@
 /* eslint-disable no-new */
 
+import type { Hex } from '@metamask/byte-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -13,6 +14,8 @@ import {
   TransactionPayClientId,
   TransactionPayStrategy,
 } from './constants.js';
+import { QuoteRefresher } from './helpers/QuoteRefresher.js';
+import { resumePayTransactions } from './helpers/resume-pay-transactions.js';
 import { TransactionPayController } from './index.js';
 import { deriveFiatAssetForFiatPayment } from './strategy/fiat/utils.js';
 import type {
@@ -20,6 +23,7 @@ import type {
   TransactionPayControllerOptions,
   TransactionPaySourceAmount,
   TransactionPaymentToken,
+  TransactionPayRequiredToken,
   UpdateTransactionDataCallback,
 } from './types.js';
 import { getStrategyOrder } from './utils/feature-flags.js';
@@ -34,6 +38,8 @@ import {
 vi.mock(import('./actions/update-fiat-payment.js'));
 vi.mock(import('./actions/update-payment-token.js'));
 vi.mock(import('./strategy/fiat/utils.js'));
+vi.mock(import('./helpers/QuoteRefresher.js'));
+vi.mock(import('./helpers/resume-pay-transactions.js'));
 vi.mock(import('./utils/source-amounts.js'));
 vi.mock(import('./utils/quotes.js'));
 vi.mock(import('./utils/transaction.js'));
@@ -43,11 +49,27 @@ const TRANSACTION_ID_MOCK = '123-456';
 const TRANSACTION_META_MOCK = { id: TRANSACTION_ID_MOCK } as TransactionMeta;
 const TOKEN_ADDRESS_MOCK = '0xabc' as Hex;
 const CHAIN_ID_MOCK = '0x1' as Hex;
-const PAYMENT_TOKEN_MOCK = {
-  address: TOKEN_ADDRESS_MOCK,
+const ASSET_ID_MOCK = `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}` as const;
+const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
+  assetId: ASSET_ID_MOCK,
+  balanceFiat: '0',
+  balanceHuman: '0',
   balanceRaw: '0',
-  chainId: CHAIN_ID_MOCK,
-} as TransactionPaymentToken;
+  balanceUsd: '0',
+  decimals: 6,
+  symbol: 'USDC',
+};
+const NON_EVM_PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
+  assetId:
+    'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  balanceFiat: '0',
+  balanceHuman: '0',
+  balanceRaw: '0',
+  balanceUsd: '0',
+  decimals: 6,
+  symbol: 'USDC',
+};
+
 describe('TransactionPayController', () => {
   const updateFiatPaymentMock = vi.mocked(updateFiatPayment);
   const updatePaymentTokenMock = vi.mocked(updatePaymentToken);
@@ -62,6 +84,8 @@ describe('TransactionPayController', () => {
   );
   const subscribeAssetChangesMock = vi.mocked(subscribeAssetChanges);
   const getStrategyOrderMock = vi.mocked(getStrategyOrder);
+  const QuoteRefresherMock = vi.mocked(QuoteRefresher);
+  const resumePayTransactionsMock = vi.mocked(resumePayTransactions);
   let messenger: TransactionPayControllerMessenger;
   let getKeyringControllerStateMock: Mock;
 
@@ -101,6 +125,7 @@ describe('TransactionPayController', () => {
 
     getStrategyOrderMock.mockReturnValue([TransactionPayStrategy.Relay]);
     updateQuotesMock.mockResolvedValue(true);
+    resumePayTransactionsMock.mockResolvedValue(undefined);
   });
 
   describe('constructor', () => {
@@ -116,21 +141,72 @@ describe('TransactionPayController', () => {
       const getControllerState = subscribeAssetChangesMock.mock.calls[0][1];
       expect(getControllerState()).toBe(controller.state);
     });
+
+    it('wires QuoteRefresher with getBalance when provided', () => {
+      const getBalance = vi.fn();
+      createController({ getBalance });
+
+      expect(QuoteRefresherMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          getBalance,
+        }),
+      );
+    });
+
+    it('wires QuoteRefresher without getBalance when it is absent', () => {
+      createController();
+
+      expect(QuoteRefresherMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          getBalance: undefined,
+        }),
+      );
+    });
+
+    it('schedules resume', () => {
+      createController();
+
+      expect(resumePayTransactionsMock).toHaveBeenCalledWith(messenger);
+    });
+
+    it('does not throw when scheduled resume rejects', () => {
+      resumePayTransactionsMock.mockRejectedValue(new Error('resume failed'));
+
+      expect(() => createController()).not.toThrow();
+    });
   });
 
   describe('updatePaymentToken', () => {
     it('calls util', () => {
       createController().updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       expect(updatePaymentTokenMock).toHaveBeenCalledWith(
         {
           transactionId: TRANSACTION_ID_MOCK,
-          tokenAddress: TOKEN_ADDRESS_MOCK,
-          chainId: CHAIN_ID_MOCK,
+          assetId: ASSET_ID_MOCK,
+        },
+        {
+          messenger,
+          updateTransactionData: expect.any(Function),
+        },
+      );
+    });
+
+    it('calls util with a non-EVM asset via messenger action handler', () => {
+      createController();
+
+      messenger.call('TransactionPayController:updatePaymentToken', {
+        transactionId: TRANSACTION_ID_MOCK,
+        assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+      });
+
+      expect(updatePaymentTokenMock).toHaveBeenCalledWith(
+        {
+          transactionId: TRANSACTION_ID_MOCK,
+          assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
         },
         {
           messenger,
@@ -220,6 +296,36 @@ describe('TransactionPayController', () => {
         controller.state.transactionData[TRANSACTION_ID_MOCK]
           .isHyperliquidSource,
       ).toBe(true);
+    });
+
+    it('updates isTrueExactOutput in state', () => {
+      const controller = createController();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
+        config.isTrueExactOutput = true;
+      });
+
+      expect(
+        controller.state.transactionData[TRANSACTION_ID_MOCK].isTrueExactOutput,
+      ).toBe(true);
+    });
+
+    it('triggers a quotes update without a source amounts update when only isTrueExactOutput changes', () => {
+      const controller = createController();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, () => {
+        // no-op, just initializes
+      });
+
+      updateSourceAmountsMock.mockClear();
+      updateQuotesMock.mockClear();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
+        config.isTrueExactOutput = true;
+      });
+
+      expect(updateSourceAmountsMock).not.toHaveBeenCalled();
+      expect(updateQuotesMock).toHaveBeenCalledTimes(1);
     });
 
     it('updates paymentOverride in state', () => {
@@ -325,20 +431,18 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = {
-          address: TOKEN_ADDRESS_MOCK,
+          assetId: ASSET_ID_MOCK,
           balanceFiat: '1',
           balanceHuman: '1',
           balanceRaw: '1',
           balanceUsd: '1',
-          chainId: CHAIN_ID_MOCK,
           decimals: 6,
           symbol: 'USDC',
         };
@@ -368,20 +472,18 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = {
-          address: TOKEN_ADDRESS_MOCK,
+          assetId: ASSET_ID_MOCK,
           balanceFiat: '1',
           balanceHuman: '1',
           balanceRaw: '1',
           balanceUsd: '1',
-          chainId: CHAIN_ID_MOCK,
           decimals: 6,
           symbol: 'USDC',
         };
@@ -411,20 +513,18 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = {
-          address: TOKEN_ADDRESS_MOCK,
+          assetId: ASSET_ID_MOCK,
           balanceFiat: '1',
           balanceHuman: '1',
           balanceRaw: '1',
           balanceUsd: '1',
-          chainId: CHAIN_ID_MOCK,
           decimals: 6,
           symbol: 'USDC',
         };
@@ -824,20 +924,18 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = {
-          address: TOKEN_ADDRESS_MOCK,
+          assetId: ASSET_ID_MOCK,
           balanceFiat: '1',
           balanceHuman: '1',
           balanceRaw: '1',
           balanceUsd: '1',
-          chainId: CHAIN_ID_MOCK,
           decimals: 6,
           symbol: 'USDC',
         };
@@ -859,25 +957,181 @@ describe('TransactionPayController', () => {
       );
     });
 
+    it('routes a batch with a nested Lighter withdraw as a Lighter withdraw', () => {
+      createController();
+
+      messenger.call('TransactionPayController:getStrategy', {
+        id: TRANSACTION_ID_MOCK,
+        type: 'batch',
+        nestedTransactions: [{ type: 'perpsLighterWithdraw' }],
+      } as TransactionMeta);
+
+      expect(getStrategyOrderMock).toHaveBeenCalledWith(
+        messenger,
+        undefined,
+        undefined,
+        'perpsLighterWithdraw',
+        undefined,
+      );
+    });
+
+    it('passes no payment token route args into feature flag fallback for a non-EVM payment token', async () => {
+      const controller = createController();
+
+      controller.updatePaymentToken({
+        transactionId: TRANSACTION_ID_MOCK,
+        assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+      });
+
+      const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.paymentToken = NON_EVM_PAYMENT_TOKEN_MOCK;
+      });
+
+      messenger.call(
+        'TransactionPayController:getStrategy',
+        TRANSACTION_META_MOCK,
+      );
+
+      expect(getStrategyOrderMock).toHaveBeenCalledWith(
+        messenger,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
+    });
+
+    it('keeps the strategy order when isTrueExactOutput is set', async () => {
+      getStrategyOrderMock.mockReturnValue([
+        TransactionPayStrategy.Server,
+        TransactionPayStrategy.Relay,
+      ]);
+
+      const controller = createController();
+
+      controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
+        config.isTrueExactOutput = true;
+      });
+
+      const { getStrategies } = updateQuotesMock.mock.calls[0][0];
+
+      expect(getStrategies(TRANSACTION_META_MOCK)).toStrictEqual([
+        TransactionPayStrategy.Server,
+        TransactionPayStrategy.Relay,
+      ]);
+    });
+
+    it.each([
+      'lighter:mainnet/perps:usdc',
+      'hyperliq:mainnet/perps:usdc',
+    ] as const)(
+      'returns the server strategy for a post-quote transfer to the %s balance',
+      (assetId) => {
+        const controller = createController();
+
+        controller.updatePaymentToken({
+          transactionId: TRANSACTION_ID_MOCK,
+          assetId,
+        });
+
+        const { updateTransactionData } =
+          updatePaymentTokenMock.mock.calls[0][1];
+
+        updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+          data.isPostQuote = true;
+          data.paymentToken = {
+            ...NON_EVM_PAYMENT_TOKEN_MOCK,
+            assetId,
+          };
+        });
+
+        expect(
+          messenger.call(
+            'TransactionPayController:getStrategy',
+            TRANSACTION_META_MOCK,
+          ),
+        ).toBe(TransactionPayStrategy.Server);
+        expect(getStrategyOrderMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      'lighter:mainnet/perps:usdc',
+      'hyperliq:mainnet/perps:usdc',
+    ] as const)(
+      'returns the server strategy for a payment from the %s balance',
+      (assetId) => {
+        const controller = createController();
+
+        controller.updatePaymentToken({
+          transactionId: TRANSACTION_ID_MOCK,
+          assetId,
+        });
+
+        const { updateTransactionData } =
+          updatePaymentTokenMock.mock.calls[0][1];
+
+        updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+          data.paymentToken = { ...NON_EVM_PAYMENT_TOKEN_MOCK, assetId };
+        });
+
+        expect(
+          messenger.call(
+            'TransactionPayController:getStrategy',
+            TRANSACTION_META_MOCK,
+          ),
+        ).toBe(TransactionPayStrategy.Server);
+        expect(getStrategyOrderMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('returns the server strategy for a non-EVM required token', () => {
+      const controller = createController();
+
+      controller.updatePaymentToken({
+        transactionId: TRANSACTION_ID_MOCK,
+        assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+      });
+
+      const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.tokens = [
+          {
+            assetId:
+              'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501' as CaipAssetType,
+          } as TransactionPayRequiredToken,
+        ];
+      });
+
+      expect(
+        messenger.call(
+          'TransactionPayController:getStrategy',
+          TRANSACTION_META_MOCK,
+        ),
+      ).toBe(TransactionPayStrategy.Server);
+      expect(getStrategyOrderMock).not.toHaveBeenCalled();
+    });
+
     it('passes fiat payment method ID into getStrategyOrder', async () => {
       const controller = createController();
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = {
-          address: TOKEN_ADDRESS_MOCK,
+          assetId: ASSET_ID_MOCK,
           balanceFiat: '1',
           balanceHuman: '1',
           balanceRaw: '1',
           balanceUsd: '1',
-          chainId: CHAIN_ID_MOCK,
           decimals: 6,
           symbol: 'USDC',
         };
@@ -907,8 +1161,7 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
@@ -934,8 +1187,7 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
@@ -972,8 +1224,7 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
@@ -995,8 +1246,7 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
@@ -1017,13 +1267,62 @@ describe('TransactionPayController', () => {
       expect(updateQuotesMock).not.toHaveBeenCalled();
     });
 
+    it('updates source amounts and quotes when switching from a non-EVM to an EVM payment token', () => {
+      const controller = createController();
+
+      controller.updatePaymentToken({
+        transactionId: TRANSACTION_ID_MOCK,
+        assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+      });
+
+      const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.paymentToken = NON_EVM_PAYMENT_TOKEN_MOCK;
+      });
+
+      updateSourceAmountsMock.mockClear();
+      updateQuotesMock.mockClear();
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.paymentToken = PAYMENT_TOKEN_MOCK;
+      });
+
+      expect(updateSourceAmountsMock).toHaveBeenCalledTimes(1);
+      expect(updateQuotesMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('updates source amounts and quotes when the non-EVM account override changes', () => {
+      const controller = createController();
+
+      controller.updatePaymentToken({
+        transactionId: TRANSACTION_ID_MOCK,
+        assetId: NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+      });
+
+      const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.paymentToken = NON_EVM_PAYMENT_TOKEN_MOCK;
+      });
+
+      updateSourceAmountsMock.mockClear();
+      updateQuotesMock.mockClear();
+
+      updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
+        data.accountOverride = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
+      });
+
+      expect(updateSourceAmountsMock).toHaveBeenCalledTimes(1);
+      expect(updateQuotesMock).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores payment token balance change when not max amount', () => {
       const controller = createController();
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
@@ -1048,8 +1347,7 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
@@ -1078,8 +1376,7 @@ describe('TransactionPayController', () => {
 
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
 
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
@@ -1118,8 +1415,7 @@ describe('TransactionPayController', () => {
       const controller = createController();
       controller.updatePaymentToken({
         transactionId: TRANSACTION_ID_MOCK,
-        tokenAddress: TOKEN_ADDRESS_MOCK,
-        chainId: CHAIN_ID_MOCK,
+        assetId: ASSET_ID_MOCK,
       });
       return {
         controller,

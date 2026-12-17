@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
-import { isTronChainId } from '@metamask/bridge-controller';
+import { isTronChainId, isXrplChainId } from '@metamask/bridge-controller';
 import type {
   BitcoinTradeData,
   StellarTradeData,
   TronTradeData,
   TxData,
+  XrplTradeData,
 } from '@metamask/bridge-controller';
 
 import { handleNonEvmTx } from '../utils/snaps.js';
@@ -21,7 +22,12 @@ import type { SubmitStrategyParams, SubmitStepResult } from './types.js';
  */
 const handleTronApproval = async (
   args: SubmitStrategyParams<
-    TronTradeData | BitcoinTradeData | StellarTradeData | string | TxData
+    | TronTradeData
+    | BitcoinTradeData
+    | StellarTradeData
+    | XrplTradeData
+    | string
+    | TxData
   >,
 ) => {
   const {
@@ -42,7 +48,6 @@ const handleTronApproval = async (
         );
         return txMeta.id;
       }
-      return;
     },
   );
 
@@ -51,7 +56,6 @@ const handleTronApproval = async (
     await handleApprovalDelay(quoteResponse.quote.srcChainId);
     return approvalTxId;
   }
-  return;
 };
 
 /**
@@ -67,12 +71,20 @@ const handleTronApproval = async (
  */
 export async function* submitNonEvmHandler(
   args: SubmitStrategyParams<
-    BitcoinTradeData | StellarTradeData | TronTradeData | string | TxData
+    | BitcoinTradeData
+    | StellarTradeData
+    | XrplTradeData
+    | TronTradeData
+    | string
+    | TxData
   >,
 ): AsyncGenerator<SubmitStepResult, void, void> {
   const {
     quoteResponses: [quoteResponse],
     isBridgeTx,
+    next,
+    messenger,
+    selectedAccount,
   } = args;
 
   const approvalTxId = await handleTronApproval(args);
@@ -80,10 +92,10 @@ export async function* submitNonEvmHandler(
   // TODO bridge-status should update history with actionId if approvalTxId is present
 
   const tradeMeta = await handleNonEvmTx(
-    args.messenger,
+    messenger,
     quoteResponse.trade,
     quoteResponse,
-    args.selectedAccount,
+    selectedAccount,
   );
 
   yield {
@@ -91,31 +103,58 @@ export async function* submitNonEvmHandler(
     payload: { tradeMeta },
   };
 
-  yield {
-    type: SubmitStep.AddHistoryItem,
-    payload: {
-      historyKey: tradeMeta.id,
-      approvalTxId,
-      bridgeTxMeta: {
-        id: tradeMeta.id,
-        hash: tradeMeta.hash,
+  let historyKey: string | undefined;
+
+  // If historyKey is provided, update the existing history item
+  // Otherwise, add a new history item
+  if (args.historyKey) {
+    historyKey = args.historyKey;
+    yield {
+      type: SubmitStep.UpdateHistoryItem,
+      payload: {
+        historyKey,
+        historyItemOverrides: {
+          txMetaId: tradeMeta.id,
+          approvalTxId,
+          quote: quoteResponse.quote,
+          next,
+        },
       },
-      quoteResponse,
-    },
-  };
+    };
+  } else {
+    historyKey = tradeMeta.id;
+    yield {
+      type: SubmitStep.AddHistoryItem,
+      payload: {
+        historyKey,
+        approvalTxId,
+        bridgeTxMeta: {
+          id: tradeMeta.id,
+          hash: tradeMeta.hash,
+        },
+        quoteResponse,
+        next,
+      },
+    };
+  }
 
   yield {
     type: SubmitStep.StartPolling,
     payload: {
-      historyKey: tradeMeta.id,
+      historyKey,
     },
   };
 
-  if (!isTronChainId(quoteResponse.quote.srcChainId) && !isBridgeTx) {
+  if (
+    !isTronChainId(quoteResponse.quote.srcChainId) &&
+    !isXrplChainId(quoteResponse.quote.srcChainId) &&
+    !isBridgeTx &&
+    !next
+  ) {
     yield {
       type: SubmitStep.PublishCompletedEvent,
       payload: {
-        historyKey: tradeMeta.id,
+        historyKey,
       },
     };
   }

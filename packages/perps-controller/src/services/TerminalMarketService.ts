@@ -1,7 +1,9 @@
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import type { Infer } from '@metamask/superstruct';
 import {
   array,
   boolean,
+  define,
   enums,
   is,
   nullable,
@@ -9,17 +11,21 @@ import {
   object,
   optional,
   string,
-  tuple,
   type,
   union,
 } from '@metamask/superstruct';
-import { bytesToHex, sha256, stringToBytes } from '@metamask/utils';
+import { sha256 } from '@metamask/utils';
 
-import { canonicalizeHyperLiquidDexes } from '../constants/hyperLiquidConfig.js';
+import {
+  HYPERLIQUID_VENUE_MARGIN_MODES,
+  isUnrestrictedMarginMode,
+} from '../constants/hyperLiquidConfig.js';
 import {
   PERPS_CONSTANTS,
   TERMINAL_API_CONFIG,
 } from '../constants/perpsConfig.js';
+import { buildMarketNumericValues } from '../internal/marketNumericValues.js';
+import { hasErrorInCauseChain } from '../services/causeChain.js';
 import type {
   MarketInfo,
   PerpsGlobalSnapshotRequest,
@@ -29,9 +35,16 @@ import type {
   TerminalAssetMetadata,
 } from '../types/index.js';
 import { MarketCategory } from '../types/index.js';
-import { ensureError } from '../utils/errorUtils.js';
+import {
+  ensureError,
+  isAbortError,
+  isDeviceNetworkError,
+} from '../utils/errorUtils.js';
 import { formatChange } from '../utils/marketDataTransform.js';
-import { clonePerpsMarketData } from '../utils/marketUtils.js';
+import {
+  clonePerpsMarketData,
+  getSnapshotMarketIdentity,
+} from '../utils/marketUtils.js';
 
 const VALID_MARKET_TYPES = new Set<string>(Object.values(MarketCategory));
 const GLOBAL_SNAPSHOT_SCHEMA_VERSION = 4;
@@ -44,7 +57,54 @@ const DECIMAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 const NON_NEGATIVE_DECIMAL_PATTERN = /^(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 const DEX_PATTERN = /^(?:main|[a-z0-9][a-z0-9-]*)$/u;
 
-const GlobalSnapshotMarketStruct = type({
+/**
+ * Abort reasons this service passes to `controller.abort` when its fetch
+ * timeout elapses. `logError` classifies them as timeouts: both Terminal
+ * endpoints are best-effort metadata reads whose callers fall back to
+ * provider data, so a slow Terminal API is not an error-level failure.
+ */
+const MARKET_FETCH_TIMEOUT_REASON = 'Terminal API fetch timed out';
+const SNAPSHOT_FETCH_TIMEOUT_REASON = 'Terminal global snapshot timed out';
+
+/**
+ * The classes `logError` uses to group device-side network failures of the
+ * Terminal fetches away from real API failures.
+ */
+type TerminalNetworkErrorClass = 'network_unreachable' | 'timeout' | 'abort';
+
+/**
+ * Whether an error is one of this service's own fetch timeouts, anywhere in
+ * its `cause` chain.
+ *
+ * @param error - The caught error.
+ * @returns True when the error is a Terminal fetch timeout.
+ */
+function isTerminalFetchTimeout(error: unknown): boolean {
+  return hasErrorInCauseChain(
+    error,
+    (current) =>
+      current.message === MARKET_FETCH_TIMEOUT_REASON ||
+      current.message === SNAPSHOT_FETCH_TIMEOUT_REASON,
+  );
+}
+
+const isTrend = (value: unknown): value is [number, string][] =>
+  Array.isArray(value) &&
+  value.every(
+    (point) =>
+      Array.isArray(point) &&
+      point.length === 2 &&
+      typeof point[0] === 'number' &&
+      !Number.isNaN(point[0]) &&
+      typeof point[1] === 'string',
+  );
+
+// `array(tuple([number(), string()]))` makes superstruct create generators and
+// copy its path/branch arrays for every point of every market, which dominated
+// validation time on Hermes. One `define` checks the whole trend in one pass.
+const TrendStruct = define<[number, string][]>('Trend', isTrend);
+
+export const GlobalSnapshotMarketStruct = type({
   id: string(),
   symbol: string(),
   network: string(),
@@ -72,9 +132,12 @@ const GlobalSnapshotMarketStruct = type({
   keywords: nullable(array(string())),
   tags: nullable(array(string())),
   listedAt: nullable(number()),
-  trend: array(tuple([number(), string()])),
+  trend: TrendStruct,
   onlyIsolated: optional(nullable(boolean())),
-  marginMode: optional(nullable(enums(['strictIsolated', 'noCross']))),
+  marginMode: optional(nullable(enums(HYPERLIQUID_VENUE_MARGIN_MODES))),
+  marketKey: optional(nullable(string())),
+  priceScale: optional(nullable(number())),
+  venueMarketId: optional(nullable(string())),
 });
 
 const GlobalSnapshotStruct = type({
@@ -156,6 +219,16 @@ export class TerminalMarketService {
 
   #globalSnapshotGeneration = 0;
 
+  /**
+   * Network-class reports already sent for a `${method}:${errorClass}` key.
+   * One entry per service instance (a fresh instance starts a new session),
+   * so a single offline install cannot flood a group.
+   */
+  readonly #reportedNetworkErrors = new Set<string>();
+
+  /** When a Terminal fetch last succeeded, for the report context. */
+  #lastSuccessfulFetchAt: number | undefined;
+
   constructor(deps: PerpsPlatformDependencies) {
     this.#deps = deps;
   }
@@ -189,7 +262,7 @@ export class TerminalMarketService {
     const url = marketDataUrl;
     const controller = new AbortController();
     const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal API fetch timed out')),
+      () => controller.abort(new Error(MARKET_FETCH_TIMEOUT_REASON)),
       TERMINAL_API_CONFIG.FetchTimeoutMs,
     );
 
@@ -221,6 +294,7 @@ export class TerminalMarketService {
     const metadata = this.#extractMetadata(items);
 
     this.#cache = { markets, metadata, timestamp: Date.now() };
+    this.#lastSuccessfulFetchAt = Date.now();
     return { markets, metadata };
   }
 
@@ -291,7 +365,7 @@ export class TerminalMarketService {
   ): Promise<PerpsGlobalSnapshotResult> {
     const controller = new AbortController();
     const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal global snapshot timed out')),
+      () => controller.abort(new Error(SNAPSHOT_FETCH_TIMEOUT_REASON)),
       TERMINAL_API_CONFIG.FetchTimeoutMs,
     );
 
@@ -333,7 +407,13 @@ export class TerminalMarketService {
       if (!is(body, GlobalSnapshotStruct)) {
         throw new Error('Terminal global snapshot failed schema validation');
       }
-      return this.#validateAndMapGlobalSnapshot(body, identity, Date.now());
+      const result = await this.#validateAndMapGlobalSnapshot(
+        body,
+        identity,
+        Date.now(),
+      );
+      this.#lastSuccessfulFetchAt = Date.now();
+      return result;
     } finally {
       clearTimeout(timeoutId);
     }
@@ -354,7 +434,10 @@ export class TerminalMarketService {
       throw new Error('Terminal global snapshot identity mismatch');
     }
 
-    const responseDexes = this.#normalizeDexes(snapshot.enabledDexes);
+    const responseDexes = this.#normalizeDexes(
+      snapshot.enabledDexes,
+      identity.provider,
+    );
     if (
       responseDexes.length !== identity.enabledDexes.length ||
       responseDexes.some((dex, index) => dex !== identity.enabledDexes[index])
@@ -409,7 +492,9 @@ export class TerminalMarketService {
         representedDexes.add(market.dex);
         return market;
       })
-      .map((market) => this.#mapSnapshotMarket(market, expiresAt));
+      .map((market) =>
+        this.#mapSnapshotMarket(market, identity.provider, expiresAt),
+      );
     const markets = mapped.map((market) => market.marketData);
     const marketInfos = mapped.map((market) => market.marketInfo);
     if (identity.enabledDexes.some((dex) => !representedDexes.has(dex))) {
@@ -425,7 +510,7 @@ export class TerminalMarketService {
   #validateRequestedIdentity(
     request: PerpsGlobalSnapshotRequest,
   ): PerpsGlobalSnapshotRequest {
-    if (request.provider !== 'hyperliquid') {
+    if (request.provider !== 'hyperliquid' && request.provider !== 'lighter') {
       throw new Error('Terminal global snapshot provider is unsupported');
     }
     if (request.network !== 'mainnet' && request.network !== 'testnet') {
@@ -434,7 +519,10 @@ export class TerminalMarketService {
     return {
       provider: request.provider,
       network: request.network,
-      enabledDexes: this.#normalizeDexes(request.enabledDexes),
+      enabledDexes: this.#normalizeDexes(
+        request.enabledDexes,
+        request.provider,
+      ),
     };
   }
 
@@ -450,7 +538,10 @@ export class TerminalMarketService {
     return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${query.toString()}`;
   }
 
-  #normalizeDexes(dexes: string[]): string[] {
+  #normalizeDexes(
+    dexes: string[],
+    provider: PerpsGlobalSnapshotRequest['provider'],
+  ): string[] {
     if (!Array.isArray(dexes) || dexes.length === 0) {
       throw new Error('Terminal global snapshot requires at least one DEX');
     }
@@ -463,10 +554,16 @@ export class TerminalMarketService {
     if (new Set(normalized).size !== normalized.length) {
       throw new Error('Terminal global snapshot contains duplicate DEXes');
     }
-    if (!normalized.includes('main')) {
-      throw new Error('Terminal global snapshot requires the main DEX');
+    if (provider === 'lighter') {
+      // Lighter has one order-book venue and no HIP-3 style DEXes.
+      if (normalized.length !== 1 || normalized[0] !== 'main') {
+        throw new Error('Terminal global snapshot Lighter DEX must be main');
+      }
+      return normalized;
     }
-    return canonicalizeHyperLiquidDexes(normalized);
+    // Lexical order, as terminal-backend canonicalizes the set for its
+    // fingerprint. `main` is optional: a venue set may list only HIP-3 DEXes.
+    return [...normalized].sort();
   }
 
   async #createFingerprint(
@@ -500,9 +597,9 @@ export class TerminalMarketService {
     if (!identity.enabledDexes.includes(market.dex)) {
       throw invalid('dex');
     }
-    // `provider` is the venue (Hyperliquid), including HIP-3 markets whose
-    // DEX lives in `dex`. Terminal v3 emits `provider: "hyperliquid"` for
-    // both `main` and `xyz` rows; HIP-3 identity is `dex`, not `provider`.
+    // `provider` is the venue, including HyperLiquid HIP-3 markets whose
+    // DEX lives in `dex`: HyperLiquid rows are `provider: "hyperliquid"` for
+    // both `main` and `xyz`; HIP-3 identity is `dex`, not `provider`.
     if (market.provider !== identity.provider) {
       throw invalid('provider');
     }
@@ -563,18 +660,35 @@ export class TerminalMarketService {
     }
     const price = Number(market.markPrice);
     const change24h = Number(market.change24h);
-    const previousPrice = price - change24h;
-    if (price <= 0 || previousPrice <= 0 || !Number.isFinite(previousPrice)) {
-      throw invalid('mark/change coherence');
+    const { changePercent24h } = market;
+    if (price <= 0) {
+      throw invalid('markPrice');
     }
-    const derivedPercent = (change24h / previousPrice) * 100;
-    if (
-      !Number.isFinite(derivedPercent) ||
-      !Number.isFinite(market.changePercent24h) ||
-      Math.abs(market.changePercent24h - derivedPercent) >
-        GLOBAL_SNAPSHOT_PERCENT_TOLERANCE
-    ) {
-      throw invalid('changePercent24h coherence');
+    if (identity.provider === 'lighter') {
+      // Lighter measures daily change from its last trade. The snapshot has
+      // the mark price but omits the last trade price and rounds the delta.
+      if (
+        !Number.isFinite(changePercent24h) ||
+        changePercent24h <= -100 ||
+        (change24h !== 0 &&
+          Math.sign(change24h) !== Math.sign(changePercent24h))
+      ) {
+        throw invalid('changePercent24h coherence');
+      }
+    } else {
+      const previousPrice = price - change24h;
+      if (previousPrice <= 0 || !Number.isFinite(previousPrice)) {
+        throw invalid('mark/change coherence');
+      }
+      const derivedPercent = (change24h / previousPrice) * 100;
+      if (
+        !Number.isFinite(derivedPercent) ||
+        !Number.isFinite(changePercent24h) ||
+        Math.abs(changePercent24h - derivedPercent) >
+          GLOBAL_SNAPSHOT_PERCENT_TOLERANCE
+      ) {
+        throw invalid('changePercent24h coherence');
+      }
     }
     this.#validateRollingPair(
       market.change5m,
@@ -605,10 +719,21 @@ export class TerminalMarketService {
       ['description', market.description],
       ['iconUrl', market.iconUrl],
       ['category', market.category],
+      ['marketKey', market.marketKey],
     ] as const) {
       if (value?.length === 0) {
         throw invalid(field);
       }
+    }
+    if (
+      market.priceScale !== undefined &&
+      market.priceScale !== null &&
+      (!Number.isFinite(market.priceScale) || market.priceScale <= 0)
+    ) {
+      throw invalid('priceScale');
+    }
+    if (market.venueMarketId === '') {
+      throw invalid('venueMarketId');
     }
     let previousTrendTimestamp = -1;
     for (const [timestamp, trendPrice] of market.trend) {
@@ -629,6 +754,7 @@ export class TerminalMarketService {
 
   #mapSnapshotMarket(
     market: GlobalSnapshotMarket,
+    provider: PerpsGlobalSnapshotRequest['provider'],
     sourceExpiresAt: number,
   ): { marketData: PerpsMarketData; marketInfo: MarketInfo } {
     const formatters = this.#deps.marketDataFormatters;
@@ -638,8 +764,13 @@ export class TerminalMarketService {
     const change24h = Number(market.change24h);
     const volume = Number(market.volume24h);
     const openInterest = Number(market.openInterest);
+    const identity = getSnapshotMarketIdentity(market);
     const isHip3 = market.dex !== 'main';
-    const marketType = this.#marketTypeFor(market.dex, market.category);
+    const marketType = this.#marketTypeFor(
+      provider,
+      market.dex,
+      market.category,
+    );
     const change5m = this.#mapRollingWindow(
       market.change5m,
       market.changePercent5m,
@@ -654,6 +785,7 @@ export class TerminalMarketService {
     return {
       marketData: {
         id: market.id,
+        providerId: provider,
         symbol: market.symbol,
         name: market.name ?? market.symbol,
         ...(market.description !== null && {
@@ -671,6 +803,12 @@ export class TerminalMarketService {
         changePercent1h: change1h.percent,
         volume: formatters.formatVolume(volume),
         openInterest: formatters.formatVolume(openInterest),
+        numericValues: buildMarketNumericValues({
+          price,
+          change24hPercent: market.changePercent24h,
+          volume,
+          openInterest,
+        }),
         fundingRate: Number(market.funding),
         marketSource: isHip3 ? market.dex : undefined,
         marketType,
@@ -680,6 +818,8 @@ export class TerminalMarketService {
         ...(market.tags && { tags: market.tags }),
         ...(market.category && { categories: [market.category] }),
         ...(market.listedAt !== null && { listedAt: market.listedAt }),
+        ...(market.iconUrl !== null && { iconUrl: market.iconUrl }),
+        ...identity,
         trend: market.trend,
         dataSource: 'terminal-global-snapshot-mark',
         sourceExpiresAt,
@@ -690,8 +830,12 @@ export class TerminalMarketService {
         szDecimals: market.szDecimals,
         maxLeverage: market.maxLeverage,
         marginTableId: 0,
+        ...identity,
         ...(market.onlyIsolated === true && { onlyIsolated: true as const }),
-        ...(market.marginMode && { marginMode: market.marginMode }),
+        // `normal` is no restriction, so it stays out of `marginMode`.
+        ...(!isUnrestrictedMarginMode(market.marginMode) && {
+          marginMode: market.marginMode,
+        }),
       },
     };
   }
@@ -728,10 +872,13 @@ export class TerminalMarketService {
   }
 
   #marketTypeFor(
+    provider: PerpsGlobalSnapshotRequest['provider'],
     dex: string,
     category: string | null,
   ): TerminalAssetMetadata['marketType'] | undefined {
-    if (dex === 'main') {
+    // Only HyperLiquid's main DEX is crypto-only. Lighter lists stocks, FX
+    // and commodities on its single DEX, so its category decides.
+    if (provider === 'hyperliquid' && dex === 'main') {
       return MarketCategory.CryptoCurrency;
     }
     if (category === 'stocks') {
@@ -904,13 +1051,27 @@ export class TerminalMarketService {
   /**
    * Log a Terminal API error to Sentry without surfacing it to the user.
    *
+   * Device-side network failures (the browser's fetch rejections, offline
+   * and DNS-class errors, connection resets), expected aborts and this
+   * service's own fetch timeouts stay visible in Sentry but are reported at
+   * `warning` severity in a dedicated fingerprint group per method and
+   * error class, so they group separately from real API failures and one
+   * offline install cannot flood them: each class is reported at most once
+   * per service instance. Both Terminal endpoints are best-effort metadata
+   * reads whose callers fall back to provider data. Every network-class
+   * failure also keeps a debug line.
+   *
+   * Real API failures (non-2xx responses, schema validation problems)
+   * report as they did before, at error severity with the default grouping.
+   *
    * @param error - The caught error.
    * @param method - The calling method name for context.
    */
   logError(error: unknown, method: string): void {
-    this.#deps.logger.error(
-      ensureError(error, `TerminalMarketService.${method}`),
-      {
+    const ensuredError = ensureError(error, `TerminalMarketService.${method}`);
+    const errorClass = this.#classifyNetworkError(error);
+    if (errorClass === undefined) {
+      this.#deps.logger.error(ensuredError, {
         tags: { feature: PERPS_CONSTANTS.FeatureName, source: 'terminal-api' },
         context: {
           name: `TerminalMarketService.${method}`,
@@ -921,7 +1082,82 @@ export class TerminalMarketService {
                 this.#deps.terminalApiUrl),
           },
         },
-      },
+      });
+      return;
+    }
+
+    const rateLimitKey = `${method}:${errorClass}`;
+    const isFirstReport = !this.#reportedNetworkErrors.has(rateLimitKey);
+    if (isFirstReport) {
+      this.#reportedNetworkErrors.add(rateLimitKey);
+    }
+    this.#deps.debugLogger.log(
+      `[Perps terminal network error] TerminalMarketService.${method} (${errorClass})${
+        isFirstReport ? '' : ', not re-reported'
+      }: ${ensuredError.message}`,
     );
+    if (!isFirstReport) {
+      return;
+    }
+
+    const online = this.#getNavigatorOnline();
+    const lastSuccessfulFetchAt = this.#lastSuccessfulFetchAt;
+    this.#deps.logger.error(ensuredError, {
+      level: 'warning',
+      fingerprint: ['perps', 'terminal-api', method, errorClass],
+      tags: {
+        feature: PERPS_CONSTANTS.FeatureName,
+        source: 'terminal-api',
+        terminal_error_class: errorClass,
+      },
+      context: {
+        name: `TerminalMarketService.${method}`,
+        data: {
+          url: method.includes('globalSnapshot')
+            ? this.#deps.terminalApi?.globalSnapshotUrl
+            : (this.#deps.terminalApi?.marketDataUrl ??
+              this.#deps.terminalApiUrl),
+          ...(online !== undefined && { online }),
+          ...(lastSuccessfulFetchAt !== undefined && {
+            msSinceLastSuccessfulFetch: Math.max(
+              0,
+              Date.now() - lastSuccessfulFetchAt,
+            ),
+          }),
+        },
+      },
+    });
+  }
+
+  /**
+   * Classify a caught error as a device-side network failure of the
+   * Terminal fetches, or undefined when it is a real failure.
+   *
+   * @param error - The caught error.
+   * @returns The network error class, or undefined for real failures.
+   */
+  #classifyNetworkError(error: unknown): TerminalNetworkErrorClass | undefined {
+    if (isTerminalFetchTimeout(error)) {
+      return 'timeout';
+    }
+    if (isAbortError(error)) {
+      return 'abort';
+    }
+    if (isDeviceNetworkError(error)) {
+      return 'network_unreachable';
+    }
+    return undefined;
+  }
+
+  /**
+   * Read the browser's connectivity flag when the runtime exposes it.
+   *
+   * @returns `navigator.onLine`, or undefined outside browsers.
+   */
+  #getNavigatorOnline(): boolean | undefined {
+    if (typeof navigator === 'undefined') {
+      return undefined;
+    }
+    return typeof navigator.onLine === 'boolean' ? navigator.onLine : undefined;
   }
 }

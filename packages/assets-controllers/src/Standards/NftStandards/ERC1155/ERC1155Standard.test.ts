@@ -1,3 +1,4 @@
+import { Contract } from '@ethersproject/contracts';
 import { Web3Provider } from '@ethersproject/providers';
 import HttpProvider from '@metamask/ethjs-provider-http';
 import nock from 'nock';
@@ -330,6 +331,54 @@ describe('ERC1155Standard', () => {
         'contract.transferSingle is not a function',
       );
     });
+
+    it('should resolve when contract.transferSingle invokes callback without error', async () => {
+      const operator = ERC1155_ADDRESS;
+      const from = '0x1234567890123456789012345678901234567890';
+      const to = '0x0987654321098765432109876543210987654321';
+      const id = SAMPLE_TOKEN_ID;
+      const value = '1';
+
+      const transferSingleMock = vi.fn(
+        (
+          _operator: string,
+          _from: string,
+          _to: string,
+          _id: string,
+          _value: string,
+          callback: (error: Error | null, result?: void) => void,
+        ) => {
+          callback(null, undefined);
+        },
+      );
+
+      Object.defineProperty(Contract.prototype, 'transferSingle', {
+        value: transferSingleMock,
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        const result = await erc1155Standard.transferSingle(
+          operator,
+          from,
+          to,
+          id,
+          value,
+        );
+        expect(result).toBeUndefined();
+        expect(transferSingleMock).toHaveBeenCalledWith(
+          operator,
+          from,
+          to,
+          id,
+          value,
+          expect.any(Function),
+        );
+      } finally {
+        Reflect.deleteProperty(Contract.prototype, 'transferSingle');
+      }
+    });
   });
 
   describe('getDetails optional parameters', () => {
@@ -416,5 +465,67 @@ describe('ERC1155Standard', () => {
       // Restore original methods
       vi.restoreAllMocks();
     });
+  });
+
+  describe('getDetails with a data URL tokenURI', () => {
+    const metadata = {
+      name: 'Data NFT',
+      image: 'https://example.com/image.png',
+    };
+
+    it.each([
+      [
+        'base64 JSON',
+        `data:application/json;base64,${btoa(JSON.stringify(metadata))}`,
+        'https://example.com/image.png',
+      ],
+      [
+        'percent-encoded JSON',
+        `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(metadata))}`,
+        'https://example.com/image.png',
+      ],
+      ['malformed base64', 'data:application/json;base64,!!!', undefined],
+      ['a non-JSON media type', 'data:text/html,hello', undefined],
+      [
+        'JSON with a non-string image',
+        `data:application/json,${encodeURIComponent('{"image":42}')}`,
+        undefined,
+      ],
+      [
+        'JSON with an IPFS image',
+        `data:application/json,${encodeURIComponent(
+          JSON.stringify({
+            image:
+              'ipfs://bafybeidxfmwycgzcp4v2togflpqh2gnibuexjy4m4qqwxp7nh3jx5zlh4y',
+          }),
+        )}`,
+        'https://bafybeidxfmwycgzcp4v2togflpqh2gnibuexjy4m4qqwxp7nh3jx5zlh4y.ipfs.ipfs.example.com',
+      ],
+    ])(
+      'resolves the image for %s without fetching',
+      async (_description, tokenURI, expectedImage) => {
+        const fetchSpy = vi.spyOn(globalThis, 'fetch');
+        vi.spyOn(
+          erc1155Standard,
+          'contractSupportsBase1155Interface',
+        ).mockResolvedValue(true);
+        vi.spyOn(erc1155Standard, 'getAssetSymbol').mockResolvedValue('DATA');
+        vi.spyOn(erc1155Standard, 'getAssetName').mockResolvedValue('Data');
+        vi.spyOn(erc1155Standard, 'getTokenURI').mockResolvedValue(tokenURI);
+
+        const details = await erc1155Standard.getDetails(
+          '0x0000000000000000000000000000000000000001',
+          'https://ipfs.example.com',
+          '1',
+        );
+
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(details).toMatchObject({
+          standard: 'ERC1155',
+          tokenURI,
+          image: expectedImage,
+        });
+      },
+    );
   });
 });

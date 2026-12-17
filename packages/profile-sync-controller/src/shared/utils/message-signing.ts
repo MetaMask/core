@@ -1,16 +1,16 @@
-import type { HardenedBIP32Node } from '@metamask/key-tree';
-import { SLIP10Node } from '@metamask/key-tree';
 import {
-  assert,
   bytesToHex,
   concatBytes,
   createDataView,
   hexToBytes,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import type { HardenedBIP32Node } from '@metamask/key-tree';
+import { SLIP10Node } from '@metamask/key-tree';
+import { assert } from '@metamask/type-utils';
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { sha256 } from '@noble/hashes/sha2';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 
 /**
  * Native SIP-6 message-signing helpers for AuthenticationController /
@@ -100,7 +100,7 @@ export async function deriveSip6PrivateKey({
 
   const { privateKey } = await SLIP10Node.fromSeed({
     derivationPath: [
-      seed,
+      seed as Uint8Array<ArrayBuffer>,
       `bip32:${SIP_6_MAGIC_VALUE}`,
       ...computedDerivationPath,
     ],
@@ -162,7 +162,7 @@ export async function signMessageWithMessageSigningKey(
   salt = '',
 ): Promise<string> {
   const privateKey = await deriveMessageSigningPrivateKey(seed, salt);
-  const digest = sha256(message);
+  const digest = sha256(stringToBytes(message));
   const signature = secp256k1.sign(digest, privateKey);
   return `0x${signature.toCompactHex()}`;
 }

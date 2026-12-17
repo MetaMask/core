@@ -466,51 +466,6 @@ describe('extractSignatureAddresses', () => {
     expect(addressesOf(data)).toStrictEqual([ADDR_A]);
   });
 
-  it('agrees with eth-sig-util encodeData / eip712Hash on leading-20-byte addresses', () => {
-    const types = {
-      EIP712Domain: DOMAIN_TYPE,
-      Mail: [{ name: 'to', type: 'address' }],
-    };
-    const domain = {
-      name: 't',
-      version: '1',
-      chainId: 1,
-      verifyingContract: ADDR_C,
-    };
-    const oversized = (BigInt(ADDR_A) * 256n + 0x42n).toString(10);
-    const canonical = build('Mail', { Mail: types.Mail }, { to: ADDR_A });
-    const shifted = build('Mail', { Mail: types.Mail }, { to: oversized });
-
-    expect(
-      TypedDataUtils.encodeData(
-        'Mail',
-        { to: oversized },
-        types,
-        SignTypedDataVersion.V4,
-      ),
-    ).toStrictEqual(
-      TypedDataUtils.encodeData(
-        'Mail',
-        { to: ADDR_A },
-        types,
-        SignTypedDataVersion.V4,
-      ),
-    );
-    expect(
-      TypedDataUtils.eip712Hash(
-        { types, primaryType: 'Mail', domain, message: { to: oversized } },
-        SignTypedDataVersion.V4,
-      ),
-    ).toStrictEqual(
-      TypedDataUtils.eip712Hash(
-        { types, primaryType: 'Mail', domain, message: { to: ADDR_A } },
-        SignTypedDataVersion.V4,
-      ),
-    );
-    expect(addressesOf(shifted)).toStrictEqual([ADDR_A]);
-    expect(addressesOf(canonical)).toStrictEqual([ADDR_A]);
-  });
-
   it('agrees with eth-sig-util on odd-length 0x-hex (isStrictHexString is true)', () => {
     // Odd-length 0x-hex is still isStrictHexString in @metamask/utils, so the
     // signer hexToBytes-pads the nibble and takes 20 bytes — same as we do.

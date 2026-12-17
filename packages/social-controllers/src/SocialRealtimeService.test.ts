@@ -55,6 +55,16 @@ describe('SocialRealtimeService', () => {
     },
   };
 
+  let subscriptionCount = 0;
+
+  const mockSubscription = (unsubscribe: Mock): WebSocketSubscription => {
+    subscriptionCount += 1;
+    return {
+      subscriptionId: `sub-${subscriptionCount}`,
+      unsubscribe,
+    } as unknown as WebSocketSubscription;
+  };
+
   const createService = (
     enabled = true,
     scopes: ('all' | 'trending')[] = ['trending'],
@@ -71,11 +81,7 @@ describe('SocialRealtimeService', () => {
           return false;
         }
 
-        if (action === 'BackendWebSocketService:getSubscriptionsByChannel') {
-          return [];
-        }
-
-        return Promise.resolve({ unsubscribe });
+        return Promise.resolve(mockSubscription(unsubscribe));
       },
     );
     const messenger = {
@@ -200,7 +206,73 @@ describe('SocialRealtimeService', () => {
     );
   });
 
-  it('drops malformed items without rejecting valid items in a batch', async () => {
+  it('normalizes raw hydrated position events', async () => {
+    const { call, service } = createService();
+    const listener = vi.fn();
+    service.addListener(listener);
+    const rawEvent = {
+      ...event,
+      data: {
+        itemId: 'position-raw',
+        timestamp: 100,
+        cardLatestTradeAt: 101,
+        actor: {
+          type: 'user',
+          address: '0x123',
+          name: 'Trader',
+          images: { raw: null, xs: null, sm: 'small-avatar' },
+          profile: { id: 'profile-1', metadata: {} },
+        },
+        metadata: {
+          tokenChain: 'base',
+          tokenSymbol: 'TKN',
+          tokenName: 'Token',
+          tokenAddress: '0xtoken',
+          positionAmount: 1,
+          positionStats: {
+            boughtUSD: 10,
+            soldUSD: 0,
+            realizedGainsUSD: 0,
+            holdingsCostBasisUSD: 10,
+            receivedCostBasisUSD: 0,
+            holdingReceivedCostBasisUSD: 0,
+            isOpen: true,
+          },
+          trades: [],
+        },
+        metrics: {
+          reactions: [],
+          userReaction: null,
+          commentCount: 0,
+          replyCount: 0,
+        },
+      },
+    };
+
+    await service.setActive(true);
+    getFeedCallback(call)({
+      channel: SOCIAL_FEED_CHANNELS.trending,
+      data: rawEvent,
+    });
+
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: 'event-1',
+        data: expect.objectContaining({
+          positionId: 'position-raw',
+          chain: 'base',
+          lastTradeAt: 101,
+          actor: expect.objectContaining({
+            profileId: 'profile-1',
+            imageUrl: 'small-avatar',
+          }),
+        }),
+      }),
+      'trending',
+    );
+  });
+
+  it('drops a malformed item without dropping the rest of its batch', async () => {
     const { call, service } = createService();
     const listener = vi.fn();
     service.addListener(listener);
@@ -208,14 +280,23 @@ describe('SocialRealtimeService', () => {
     await service.setActive(true);
     getFeedCallback(call)({
       channel: SOCIAL_FEED_CHANNELS.trending,
-      data: [event, { ...event, eventId: 'invalid', data: null }],
+      data: [
+        // A hydrated card whose `metadata` is missing everything the mapping
+        // reads, so normalizing it throws.
+        { ...event, eventId: 'event-malformed', data: { metadata: {} } },
+        event,
+      ],
     });
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(event, 'trending');
   });
 
-  it('ignores non-object feed events', async () => {
+  it.each([
+    ['a non-object entry', null],
+    ['an entry of another kind', { ...event, kind: 'feed-item-removed' }],
+    ['an entry with no payload', { ...event, data: null }],
+  ])('ignores %s', async (_description, entry) => {
     const { call, service } = createService();
     const listener = vi.fn();
     service.addListener(listener);
@@ -223,36 +304,11 @@ describe('SocialRealtimeService', () => {
     await service.setActive(true);
     getFeedCallback(call)({
       channel: SOCIAL_FEED_CHANNELS.trending,
-      data: null,
+      data: entry,
     });
 
     expect(listener).not.toHaveBeenCalled();
   });
-
-  it.each([
-    ['version', { version: 2 }],
-    ['kind', { kind: 'other' }],
-    ['eventId', { eventId: 1 }],
-    ['feedItemId', { feedItemId: 1 }],
-    ['revision', { revision: '1' }],
-    ['occurredAt', { occurredAt: 1 }],
-    ['data', { data: null }],
-  ])(
-    'ignores feed events with an invalid %s field',
-    async (_field, invalid) => {
-      const { call, service } = createService();
-      const listener = vi.fn();
-      service.addListener(listener);
-
-      await service.setActive(true);
-      getFeedCallback(call)({
-        channel: SOCIAL_FEED_CHANNELS.trending,
-        data: { ...event, ...invalid },
-      });
-
-      expect(listener).not.toHaveBeenCalled();
-    },
-  );
 
   it('ignores notifications for other channels', async () => {
     const { call, service } = createService();
@@ -313,6 +369,64 @@ describe('SocialRealtimeService', () => {
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the active subscription when the scopes do not change', async () => {
+    const { call, service, unsubscribe } = createService(true, [
+      'all',
+      'trending',
+    ]);
+    const listener = vi.fn();
+    service.addListener(listener);
+
+    await service.setActive(true);
+    await service.setScopes(['trending', 'all']);
+    getFeedCallback(call)({
+      channel: SOCIAL_FEED_CHANNELS.all,
+      data: event,
+    });
+
+    expect(
+      call.mock.calls.filter(
+        ([action]) => action === 'BackendWebSocketService:subscribe',
+      ),
+    ).toHaveLength(1);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(listener).toHaveBeenCalledWith(event, 'all');
+  });
+
+  it('keeps a replacement that reuses the existing subscription id', async () => {
+    const { call, service, unsubscribe } = createService(true, ['all']);
+    const listener = vi.fn();
+    service.addListener(listener);
+    call.mockResolvedValue({ subscriptionId: 'sub-1', unsubscribe });
+
+    const activation = service.setActive(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    const scopeUpdate = service.setScopes(['all']);
+    await activation;
+    await scopeUpdate;
+    const subscribeCalls = call.mock.calls.filter(
+      ([action]) => action === 'BackendWebSocketService:subscribe',
+    );
+    const [, [, replacementOptions]] = subscribeCalls as [
+      unknown,
+      [
+        string,
+        {
+          callback: (notification: { channel: string; data: unknown }) => void;
+        },
+      ],
+    ];
+    replacementOptions.callback({
+      channel: SOCIAL_FEED_CHANNELS.all,
+      data: event,
+    });
+
+    expect(subscribeCalls).toHaveLength(2);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(listener).toHaveBeenCalledWith(event, 'all');
+  });
+
   it('forwards overlapping events once during scope replacement', async () => {
     const { call, service } = createService(true, ['trending']);
     const listener = vi.fn();
@@ -368,10 +482,11 @@ describe('SocialRealtimeService', () => {
 
       if (action === 'BackendWebSocketService:subscribe') {
         subscribeCount += 1;
-        return Promise.resolve({
-          unsubscribe:
+        return Promise.resolve(
+          mockSubscription(
             subscribeCount === 1 ? existingUnsubscribe : replacementUnsubscribe,
-        });
+          ),
+        );
       }
 
       return Promise.resolve();
@@ -430,12 +545,13 @@ describe('SocialRealtimeService', () => {
 
       if (action === 'BackendWebSocketService:subscribe') {
         subscribeCount += 1;
-        return Promise.resolve({
-          unsubscribe:
+        return Promise.resolve(
+          mockSubscription(
             subscribeCount === 1
               ? existingUnsubscribe
               : vi.fn().mockResolvedValue(undefined),
-        });
+          ),
+        );
       }
 
       return Promise.resolve();
@@ -477,7 +593,7 @@ describe('SocialRealtimeService', () => {
       if (action === 'BackendWebSocketService:subscribe') {
         subscribeCount += 1;
         return subscribeCount === 1
-          ? Promise.resolve({ unsubscribe: existingUnsubscribe })
+          ? Promise.resolve(mockSubscription(existingUnsubscribe))
           : replacementPromise;
       }
 
@@ -489,9 +605,7 @@ describe('SocialRealtimeService', () => {
     await Promise.resolve();
     await Promise.resolve();
     await service.setActive(false);
-    resolveReplacement({
-      unsubscribe: replacementUnsubscribe,
-    } as unknown as WebSocketSubscription);
+    resolveReplacement(mockSubscription(replacementUnsubscribe));
 
     await expect(scopeUpdate).rejects.toThrow('Unsubscribe failed');
     expect(replacementUnsubscribe).toHaveBeenCalledTimes(1);
@@ -522,7 +636,7 @@ describe('SocialRealtimeService', () => {
       if (action === 'BackendWebSocketService:subscribe') {
         subscribeCount += 1;
         return subscribeCount === 1
-          ? Promise.resolve({ unsubscribe: existingUnsubscribe })
+          ? Promise.resolve(mockSubscription(existingUnsubscribe))
           : replacementPromise;
       }
 
@@ -566,10 +680,11 @@ describe('SocialRealtimeService', () => {
 
       if (action === 'BackendWebSocketService:subscribe') {
         subscribeCount += 1;
-        return Promise.resolve({
-          unsubscribe:
+        return Promise.resolve(
+          mockSubscription(
             subscribeCount === 1 ? existingUnsubscribe : replacementUnsubscribe,
-        });
+          ),
+        );
       }
 
       return Promise.resolve();
@@ -616,7 +731,7 @@ describe('SocialRealtimeService', () => {
       if (action === 'BackendWebSocketService:subscribe') {
         subscribeCount += 1;
         return subscribeCount === 1
-          ? Promise.resolve({ unsubscribe: vi.fn() })
+          ? Promise.resolve(mockSubscription(vi.fn()))
           : replacementPromise;
       }
 
@@ -654,10 +769,11 @@ describe('SocialRealtimeService', () => {
 
       if (action === 'BackendWebSocketService:subscribe') {
         subscribeCount += 1;
-        return Promise.resolve({
-          unsubscribe:
+        return Promise.resolve(
+          mockSubscription(
             subscribeCount === 1 ? existingUnsubscribe : replacementUnsubscribe,
-        });
+          ),
+        );
       }
 
       return Promise.resolve();
@@ -692,7 +808,7 @@ describe('SocialRealtimeService', () => {
         if (subscribeCount === 2) {
           return Promise.reject(error);
         }
-        return Promise.resolve({ unsubscribe: existingUnsubscribe });
+        return Promise.resolve(mockSubscription(existingUnsubscribe));
       }
 
       return Promise.resolve();
@@ -729,7 +845,7 @@ describe('SocialRealtimeService', () => {
     await Promise.resolve();
     await Promise.resolve();
     const scopeUpdate = service.setScopes(['all']);
-    resolveSubscription({ unsubscribe } as unknown as WebSocketSubscription);
+    resolveSubscription(mockSubscription(unsubscribe));
 
     await activation;
     await scopeUpdate;
@@ -768,7 +884,7 @@ describe('SocialRealtimeService', () => {
         if (subscribeCount === 2) {
           return firstReplacement;
         }
-        return Promise.resolve({ unsubscribe });
+        return Promise.resolve(mockSubscription(unsubscribe));
       }
 
       return Promise.resolve();
@@ -827,10 +943,6 @@ describe('SocialRealtimeService', () => {
   it('creates an owned subscription when the feed channel already has one', async () => {
     const { call, service, unsubscribe } = createService();
     const listener = vi.fn();
-    const existingUnsubscribe = vi.fn().mockResolvedValue(undefined);
-    const existingSubscription = {
-      unsubscribe: existingUnsubscribe,
-    } as unknown as WebSocketSubscription;
     call.mockImplementation((action: string, _options?: unknown): unknown => {
       if (action === 'BackendWebSocketService:connect') {
         return Promise.resolve();
@@ -840,11 +952,7 @@ describe('SocialRealtimeService', () => {
         return true;
       }
 
-      if (action === 'BackendWebSocketService:getSubscriptionsByChannel') {
-        return [existingSubscription];
-      }
-
-      return Promise.resolve({ unsubscribe });
+      return Promise.resolve(mockSubscription(unsubscribe));
     });
 
     service.addListener(listener);
@@ -862,7 +970,6 @@ describe('SocialRealtimeService', () => {
       }),
     );
     expect(listener).toHaveBeenCalledWith(event, 'trending');
-    expect(existingUnsubscribe).not.toHaveBeenCalled();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
@@ -877,11 +984,7 @@ describe('SocialRealtimeService', () => {
         return true;
       }
 
-      if (action === 'BackendWebSocketService:getSubscriptionsByChannel') {
-        return [];
-      }
-
-      return Promise.resolve({ unsubscribe });
+      return Promise.resolve(mockSubscription(unsubscribe));
     });
 
     await service.setActive(true);
@@ -926,7 +1029,7 @@ describe('SocialRealtimeService', () => {
         return false;
       }
 
-      return Promise.resolve({ unsubscribe });
+      return Promise.resolve(mockSubscription(unsubscribe));
     });
 
     await service.setActive(true);
@@ -974,10 +1077,6 @@ describe('SocialRealtimeService', () => {
         return false;
       }
 
-      if (action === 'BackendWebSocketService:getSubscriptionsByChannel') {
-        return [];
-      }
-
       return subscriptionPromise;
     });
 
@@ -985,7 +1084,7 @@ describe('SocialRealtimeService', () => {
     await Promise.resolve();
     await Promise.resolve();
     await service.setActive(false);
-    resolveSubscription({ unsubscribe } as unknown as WebSocketSubscription);
+    resolveSubscription(mockSubscription(unsubscribe));
     await activation;
 
     expect(unsubscribe).toHaveBeenCalledTimes(1);
@@ -1014,10 +1113,6 @@ describe('SocialRealtimeService', () => {
         return false;
       }
 
-      if (action === 'BackendWebSocketService:getSubscriptionsByChannel') {
-        return [];
-      }
-
       return subscriptionPromise;
     });
 
@@ -1025,7 +1120,7 @@ describe('SocialRealtimeService', () => {
     await Promise.resolve();
     await Promise.resolve();
     await service.setActive(false);
-    resolveSubscription({ unsubscribe } as unknown as WebSocketSubscription);
+    resolveSubscription(mockSubscription(unsubscribe));
     await Promise.resolve();
 
     const reactivation = service.setActive(true);
@@ -1048,7 +1143,7 @@ describe('SocialRealtimeService', () => {
         return Promise.reject(error);
       }
 
-      return Promise.resolve({ unsubscribe: vi.fn() });
+      return Promise.resolve(mockSubscription(vi.fn()));
     });
 
     await expect(service.setActive(true)).rejects.toBe(error);
@@ -1112,7 +1207,7 @@ describe('SocialRealtimeService', () => {
       if (action === 'BackendWebSocketService:connect') {
         return Promise.reject(new Error('WebSocket unavailable'));
       }
-      return Promise.resolve({ unsubscribe: vi.fn() });
+      return Promise.resolve(mockSubscription(vi.fn()));
     });
 
     connectionStateHandler()?.({ state: WebSocketState.DISCONNECTED });

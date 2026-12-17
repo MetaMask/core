@@ -1,10 +1,8 @@
-import {
-  hasProperty,
-  isValidHexAddress,
-  numberToHex,
-  parseCaipAccountId,
-} from '@metamask/utils';
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import { numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
+import { isValidHexAddress, parseCaipAccountId } from '@metamask/utils';
+import type { CaipAccountId } from '@metamask/utils';
 
 import {
   getChainId,
@@ -24,6 +22,7 @@ import {
   getSelectedEvmAccountDetailsFromMessenger,
   getSelectedEvmAccountFromMessenger,
 } from '../utils/accountUtils.js';
+import { attachErrorLogData, getErrorLogData } from '../utils/errorContext.js';
 import {
   isAccountSignerReady,
   isMainAccountSignerReady,
@@ -113,19 +112,29 @@ export class HyperLiquidWalletService {
       return declared;
     }
 
+    const keyringType = this.getSelectedKeyringType();
+
+    return Boolean(keyringType && HARDWARE_KEYRING_TYPES.has(keyringType));
+  }
+
+  /**
+   * The keyring type of the selected EVM account, such as `HD Key Tree` or
+   * `Ledger Hardware`.
+   *
+   * @returns The keyring type, or undefined when the account has none.
+   */
+  public getSelectedKeyringType(): string | undefined {
     const selectedEvmAccount = getSelectedEvmAccountDetailsFromMessenger(
       this.#messenger,
     );
     if (!selectedEvmAccount || !hasProperty(selectedEvmAccount, 'metadata')) {
-      return false;
+      return undefined;
     }
 
     const metadata = selectedEvmAccount.metadata as
       | { keyring?: { type?: string } }
       | undefined;
-    const keyringType = metadata?.keyring?.type;
-
-    return Boolean(keyringType && HARDWARE_KEYRING_TYPES.has(keyringType));
+    return metadata?.keyring?.type;
   }
 
   /**
@@ -170,11 +179,14 @@ export class HyperLiquidWalletService {
    * signer when one is set, else through the keyring.
    *
    * @param mainAddress - The selected main account.
+   * @param keyringType - That account's keyring type, read together with the
+   * address, to record on a failure.
    * @param params - The typed data the SDK asked the wallet to sign.
    * @returns The signature.
    */
   async #signWithMainAccount(
     mainAddress: Hex,
+    keyringType: string | undefined,
     params: PerpsTypedDataPayload,
   ): Promise<Hex> {
     this.#deps.debugLogger.log('HyperLiquidWalletService: Signing typed data', {
@@ -183,6 +195,30 @@ export class HyperLiquidWalletService {
       domain: params.domain,
     });
 
+    try {
+      return await this.#requestMainAccountSignature(mainAddress, params);
+    } catch (error) {
+      // Optional log data: a host error that cannot take it (frozen, sealed)
+      // is rethrown unchanged rather than replaced by the attempt.
+      if (keyringType && error instanceof Error && Object.isExtensible(error)) {
+        attachErrorLogData(error, { ...getErrorLogData(error), keyringType });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Request a main-account signature: through the injected account signer
+   * when one is set, else through the keyring.
+   *
+   * @param mainAddress - The selected main account.
+   * @param params - The typed data the SDK asked the wallet to sign.
+   * @returns The signature.
+   */
+  async #requestMainAccountSignature(
+    mainAddress: Hex,
+    params: PerpsTypedDataPayload,
+  ): Promise<Hex> {
     const { accountSigner } = this.#deps;
     if (accountSigner) {
       return await this.#callAccountSigner(
@@ -249,12 +285,20 @@ export class HyperLiquidWalletService {
       address: this.#getSelectedMainAddress(),
       signTypedData: async (params: PerpsTypedDataPayload): Promise<Hex> => {
         const mainAddress = this.#getSelectedMainAddress();
+        // Read with the address: the selection can change while the agent
+        // resolves or the signature is pending, and a failure must name the
+        // keyring that was asked to sign.
+        const keyringType = this.getSelectedKeyringType();
         const agentSigner =
           resolveAgent && isL1Action(params)
             ? await resolveAgent(mainAddress)
             : null;
         if (!agentSigner) {
-          return await this.#signWithMainAccount(mainAddress, params);
+          return await this.#signWithMainAccount(
+            mainAddress,
+            keyringType,
+            params,
+          );
         }
         this.#deps.debugLogger.log(
           'HyperLiquidWalletService: Signing L1 action with agent',
@@ -280,6 +324,23 @@ export class HyperLiquidWalletService {
             ),
         }),
     };
+  }
+
+  /**
+   * Resolve the wallet an account stream requests before replaying cache data.
+   *
+   * @param accountId - Explicit account, or the selected wallet when omitted.
+   * @returns The validated EVM address.
+   */
+  public getAccountStreamAddress(accountId?: CaipAccountId): Hex {
+    if (accountId !== undefined) {
+      return this.getUserAddress(accountId);
+    }
+    const address = this.#getSelectedMainAddress();
+    if (!isValidHexAddress(address)) {
+      throw new Error(PERPS_ERROR_CODES.INVALID_ADDRESS_FORMAT);
+    }
+    return address;
   }
 
   /**

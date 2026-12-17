@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64 } from '@metamask/utils';
+import { base64ToBytes, bytesToBase64 } from '@metamask/byte-utils';
 
 /**
  * Shared base64url encoding helpers used by frame crypto and UKYC modules.
@@ -29,7 +29,7 @@ export function toBase64Url(bytes: Uint8Array): string {
  * @param value - The base64url string.
  * @returns The decoded bytes.
  */
-export function base64UrlToBytes(value: string): Uint8Array {
+export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   return base64ToBytes(
     value
       .replace(/-/gu, '+')

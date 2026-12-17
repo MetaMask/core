@@ -30,7 +30,7 @@ import type {
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
-import { assert } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
 import { debounce } from 'lodash-es';
 import log from 'loglevel';
 
@@ -54,7 +54,7 @@ import {
   updateOnChainNotifications,
 } from './services/api-notifications.js';
 import { getFeatureAnnouncementNotifications } from './services/feature-announcements.js';
-import { createPerpOrderNotification } from './services/perp-notifications.js';
+import type { PerpNotificationsServiceCreatePerpOrderNotificationAction } from './services/perp-notifications-method-action-types.js';
 import type {
   INotification,
   MarkAsReadNotificationsParam,
@@ -370,7 +370,9 @@ type AllowedActions =
   // Analytics Controller Requests
   | AnalyticsControllerGetStateAction
   // Push Notifications Controller Requests
-  | NotificationServicesPushControllerMethodActions;
+  | NotificationServicesPushControllerMethodActions
+  // Perp Notifications Service Requests
+  | PerpNotificationsServiceCreatePerpOrderNotificationAction;
 
 // Events
 export type NotificationServicesControllerStateChangeEvent =
@@ -1674,7 +1676,15 @@ export class NotificationServicesController extends BaseController<
   ): Promise<void> {
     try {
       const { bearerToken } = await this.#getBearerToken();
-      await createPerpOrderNotification(bearerToken, input);
+      try {
+        await this.messenger.call(
+          'PerpNotificationsService:createPerpOrderNotification',
+          bearerToken,
+          input,
+        );
+      } catch (error) {
+        console.error('Failed to create perp order notification', error);
+      }
     } catch {
       // Do Nothing
     }
@@ -1690,7 +1700,7 @@ export class NotificationServicesController extends BaseController<
    * rejected. Only the fields in the update are checked: a marketing channel
    * already on in storage doesn't block updates to other preferences. Turning
    * consent off turns marketing channels off on its own (see
-   * `MarketingConsentController`).
+   * `MarketingConsentSyncService`).
    *
    * Read preferences from `AuthenticatedUserStorageService:getNotificationPreferences`
    * (e.g. through `@metamask/react-data-query`), whose cache keeps UIs up to

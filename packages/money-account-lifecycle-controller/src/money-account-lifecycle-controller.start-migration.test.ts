@@ -1,12 +1,12 @@
+import type { Hex } from '@metamask/byte-utils';
+import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
   DerivedIdentitiesResponse,
   DerivedIdentity,
-  IntentEntry,
 } from '@metamask/chomp-api-service';
 import type { MoneyAccount } from '@metamask/money-account-controller';
 import { createDeferredPromise } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import {
   MONEY_ACCOUNT_ADDRESS,
@@ -16,26 +16,30 @@ import {
   MFA_ACCOUNT_ADDRESS,
   MFA_MONEY_ACCOUNT,
   MIGRATING_IDENTITY,
+  SUCCESSOR_ADDRESS,
   getLifecycle,
   withController,
 } from '../tests/helpers.js';
+import type { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
 
 describe('MoneyAccountLifecycleController', () => {
   describe('startMigration', () => {
-    it('creates the MPC Money Account and stops at the unimplemented migration once the pre-checks pass', async () => {
+    it('creates the MPC Money Account and links it as the successor of the money account once the checks pass', async () => {
       await withController(async ({ rootMessenger, mocks }) => {
-        await expect(
-          rootMessenger.call('MoneyAccountLifecycleController:startMigration'),
-        ).rejects.toThrow(
-          `Migrating Money Account ${MONEY_ACCOUNT_ADDRESS} to ${MFA_ACCOUNT_ADDRESS} is not implemented yet`,
-        );
+        expect(
+          await rootMessenger.call(
+            'MoneyAccountLifecycleController:startMigration',
+          ),
+        ).toBeUndefined();
 
-        expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(1);
+        expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(3);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(1);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledWith(
+          MFA_ACCOUNT_ADDRESS,
+          MONEY_ACCOUNT_ADDRESS,
+        );
         expect(mocks.createMoneyAccount).toHaveBeenCalledTimes(1);
         expect(mocks.createMoneyAccount).toHaveBeenCalledWith({ type: 'mpc' });
-        expect(mocks.getIntentsByAddress).toHaveBeenCalledWith(
-          MFA_ACCOUNT_ADDRESS.toLowerCase(),
-        );
         expect(mocks.getMoneyAccount).toHaveBeenCalledWith({
           type: 'mnemonic',
         });
@@ -48,7 +52,7 @@ describe('MoneyAccountLifecycleController', () => {
         {
           options: {
             state: {
-              moneyAccounts: {
+              moneyAccountLifecycles: {
                 [MONEY_ACCOUNT_KEY]: { type: 'sfa', identity: SFA_IDENTITY },
               },
             },
@@ -60,7 +64,7 @@ describe('MoneyAccountLifecycleController', () => {
           });
 
           await expect(controller.startMigration()).rejects.toThrow(
-            'A Money Account identity is already migrating',
+            `Money Account ${MONEY_ACCOUNT_ADDRESS} is migrating to ${SUCCESSOR_ADDRESS}, which is not the MPC Money Account of this wallet`,
           );
 
           expect(getLifecycle(controller)).toStrictEqual({
@@ -72,7 +76,6 @@ describe('MoneyAccountLifecycleController', () => {
     });
 
     it.each<{ description: string; identities: DerivedIdentity[] }>([
-      { description: 'the money account', identities: [MIGRATING_IDENTITY] },
       {
         description: 'another identity with a MIGRATING status',
         identities: [
@@ -110,24 +113,28 @@ describe('MoneyAccountLifecycleController', () => {
       },
     );
 
-    it.each([
-      { type: 'notInIdentity', identities: [] },
-      { type: 'mfa', identities: [MFA_IDENTITY] },
-    ] as const)(
-      'does not migrate a money account that is $type',
-      async ({ type, identities }) => {
-        await withController(async ({ controller, mocks }) => {
-          mocks.getDerivedIdentities.mockResolvedValue({
-            identities: [...identities],
-          });
+    it('does not migrate a money account that is not in an identity', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities.mockResolvedValue({ identities: [] });
 
-          await expect(controller.startMigration()).rejects.toThrow(
-            `Money Account ${MONEY_ACCOUNT_ADDRESS} cannot be migrated while it is '${type}'`,
-          );
-          expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+        await expect(controller.startMigration()).rejects.toThrow(
+          `Money Account ${MONEY_ACCOUNT_ADDRESS} cannot be migrated while it is 'notInIdentity'`,
+        );
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does nothing for a money account that has already migrated when no afterDone migrator is registered', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [MFA_IDENTITY],
         });
-      },
-    );
+
+        expect(await controller.startMigration()).toBeUndefined();
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+        expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+      });
+    });
 
     it.each<{ description: string; identity: DerivedIdentity }>([
       {
@@ -227,7 +234,8 @@ describe('MoneyAccountLifecycleController', () => {
     it.each([
       'getDerivedIdentities',
       'createMoneyAccount',
-      'getIntentsByAddress',
+      'upgradeSuccessorAccount',
+      'registerMigrationIntents',
     ] as const)(
       'throws the error from %s unchanged, and allows a retry',
       async (mockName) => {
@@ -236,12 +244,645 @@ describe('MoneyAccountLifecycleController', () => {
           mocks[mockName].mockRejectedValueOnce(error);
 
           await expect(controller.startMigration()).rejects.toThrow(error);
-          await expect(controller.startMigration()).rejects.toThrow(
-            'is not implemented yet',
-          );
+          expect(await controller.startMigration()).toBeUndefined();
         });
       },
     );
+
+    it('records the migrating lifecycle once the successor is linked', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [MIGRATING_IDENTITY] });
+
+        await controller.startMigration();
+
+        expect(getLifecycle(controller)).toStrictEqual({
+          type: 'migrating',
+          identity: MIGRATING_IDENTITY,
+        });
+      });
+    });
+
+    it('resolves once the successor is linked even when refetching identities fails', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockRejectedValueOnce(new Error('CHOMP is down'));
+
+        expect(await controller.startMigration()).toBeUndefined();
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('throws without registering the migration intents or refetching identities when the wallet locks while linking the successor', async () => {
+      await withController(async ({ controller, gates, mocks }) => {
+        mocks.upgradeSuccessorAccount.mockImplementationOnce(async () => {
+          gates.isUnlocked = false;
+        });
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          'Money Account migration is not available',
+        );
+        expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
+        expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it.each<{
+      description: string;
+      interrupt: (payload: {
+        controller: MoneyAccountLifecycleController;
+        gates: { isUnlocked: boolean };
+      }) => void;
+      error: string;
+    }>([
+      {
+        description: 'the wallet locks',
+        interrupt: ({ gates }): void => {
+          gates.isUnlocked = false;
+        },
+        error: 'Money Account migration is not available',
+      },
+      {
+        description: 'the state is cleared',
+        interrupt: ({ controller }): void => controller.clearState(),
+        error:
+          'Money Account migration was interrupted because the state was cleared',
+      },
+    ])(
+      'does not register the migration intents when $description while linking the successor',
+      async ({ interrupt, error }) => {
+        await withController(async ({ controller, gates, mocks }) => {
+          mocks.upgradeSuccessorAccount.mockImplementationOnce(async () => {
+            interrupt({ controller, gates });
+          });
+
+          await expect(controller.startMigration()).rejects.toThrow(error);
+          expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
+        });
+      },
+    );
+
+    it('records the migrating lifecycle before throwing when upgrading the successor fails after linking it', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [MIGRATING_IDENTITY] });
+        const error = new Error('eip-7702-authorization failed');
+        mocks.upgradeSuccessorAccount.mockRejectedValueOnce(error);
+
+        await expect(controller.startMigration()).rejects.toThrow(error);
+        expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
+        expect(getLifecycle(controller)).toStrictEqual({
+          type: 'migrating',
+          identity: MIGRATING_IDENTITY,
+        });
+      });
+    });
+
+    it('resumes the migration on a retry when upgrading the successor failed after linking it', async () => {
+      const linkedIdentity: DerivedIdentity = {
+        ...MIGRATING_IDENTITY,
+        migration: {
+          ...MIGRATING_IDENTITY.migration,
+          to: MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+        },
+      };
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValue({ identities: [linkedIdentity] });
+        mocks.upgradeSuccessorAccount.mockRejectedValueOnce(
+          new Error('eip-7702-authorization failed'),
+        );
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          'eip-7702-authorization failed',
+        );
+        expect(await controller.startMigration()).toBeUndefined();
+
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(2);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenNthCalledWith(
+          2,
+          MFA_ACCOUNT_ADDRESS,
+          MONEY_ACCOUNT_ADDRESS,
+        );
+        expect(mocks.registerMigrationIntents).toHaveBeenCalledTimes(1);
+        expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('registers the migration intents of the money account once the successor is linked', async () => {
+      await withController(async ({ controller, mocks }) => {
+        await controller.startMigration();
+
+        expect(mocks.registerMigrationIntents).toHaveBeenCalledTimes(1);
+        expect(mocks.registerMigrationIntents).toHaveBeenCalledWith(
+          MONEY_ACCOUNT_ADDRESS,
+          MFA_ACCOUNT_ADDRESS,
+        );
+        expect(
+          mocks.registerMigrationIntents.mock.invocationCallOrder[0],
+        ).toBeGreaterThan(
+          mocks.upgradeSuccessorAccount.mock.invocationCallOrder[0],
+        );
+      });
+    });
+
+    it('throws without starting the funds transfer or refetching identities when the wallet locks while registering the migration intents', async () => {
+      await withController(async ({ controller, gates, mocks }) => {
+        mocks.registerMigrationIntents.mockImplementationOnce(async () => {
+          gates.isUnlocked = false;
+        });
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          'Money Account migration is not available',
+        );
+        expect(mocks.startFundsTransfer).not.toHaveBeenCalled();
+        expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('records the migrating lifecycle before throwing when registering the migration intents fails', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [MIGRATING_IDENTITY] });
+        const error = new Error('Failed to register the migration intents');
+        mocks.registerMigrationIntents.mockRejectedValueOnce(error);
+
+        await expect(controller.startMigration()).rejects.toThrow(error);
+        expect(mocks.startFundsTransfer).not.toHaveBeenCalled();
+        expect(getLifecycle(controller)).toStrictEqual({
+          type: 'migrating',
+          identity: MIGRATING_IDENTITY,
+        });
+      });
+    });
+
+    it('starts the funds transfer of the money account once the migration intents are registered', async () => {
+      await withController(async ({ controller, mocks }) => {
+        await controller.startMigration();
+
+        expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(1);
+        expect(mocks.startFundsTransfer).toHaveBeenCalledWith(
+          MONEY_ACCOUNT_ADDRESS,
+        );
+        expect(
+          mocks.startFundsTransfer.mock.invocationCallOrder[0],
+        ).toBeGreaterThan(
+          mocks.registerMigrationIntents.mock.invocationCallOrder[0],
+        );
+      });
+    });
+
+    it('records the migrating lifecycle before throwing when starting the funds transfer fails', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [MIGRATING_IDENTITY] });
+        const error = new Error('MIGRATION_STEPS_INCOMPLETE');
+        mocks.startFundsTransfer.mockRejectedValueOnce(error);
+
+        await expect(controller.startMigration()).rejects.toThrow(error);
+        expect(getLifecycle(controller)).toStrictEqual({
+          type: 'migrating',
+          identity: MIGRATING_IDENTITY,
+        });
+      });
+    });
+
+    describe('when CHOMP refuses to start the funds transfer', () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it.each(['MIGRATION_STEPS_INCOMPLETE', 'MIGRATION_TRANSFER_CONFLICT'])(
+        'retries once after two seconds when CHOMP answers %s',
+        async (code) => {
+          vi.useFakeTimers();
+          await withController(async ({ controller, mocks }) => {
+            mocks.startFundsTransfer.mockRejectedValueOnce(
+              new ChompApiError(409, 'Conflict', code),
+            );
+
+            const migration = controller.startMigration();
+            await vi.advanceTimersByTimeAsync(1999);
+            expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(1);
+
+            expect(await migration).toBeUndefined();
+            expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(2);
+            expect(mocks.startFundsTransfer).toHaveBeenNthCalledWith(
+              2,
+              MONEY_ACCOUNT_ADDRESS,
+            );
+          });
+        },
+      );
+
+      it('throws the error of the retry when it fails too', async () => {
+        vi.useFakeTimers();
+        await withController(async ({ controller, mocks }) => {
+          const retryError = new ChompApiError(
+            409,
+            'Still incomplete',
+            'MIGRATION_STEPS_INCOMPLETE',
+          );
+          mocks.startFundsTransfer
+            .mockRejectedValueOnce(
+              new ChompApiError(
+                409,
+                'Incomplete',
+                'MIGRATION_STEPS_INCOMPLETE',
+              ),
+            )
+            .mockRejectedValueOnce(retryError);
+
+          const migration = controller
+            .startMigration()
+            .catch((error: unknown) => error);
+          await vi.advanceTimersByTimeAsync(2000);
+
+          expect(await migration).toBe(retryError);
+          expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it.each([
+        {
+          description: 'another CHOMP error code',
+          error: new ChompApiError(409, 'No migration', 'NO_ACTIVE_MIGRATION'),
+        },
+        {
+          description: 'a CHOMP error without a code',
+          error: new ChompApiError(500, 'Server error'),
+        },
+        {
+          description: 'an error that is not from CHOMP',
+          error: new Error('Failed'),
+        },
+      ])('does not retry on $description', async ({ error }) => {
+        await withController(async ({ controller, mocks }) => {
+          mocks.startFundsTransfer.mockRejectedValueOnce(error);
+
+          await expect(controller.startMigration()).rejects.toThrow(error);
+          expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('throws without retrying or refetching identities when the wallet locks while waiting to retry', async () => {
+        vi.useFakeTimers();
+        await withController(async ({ controller, gates, mocks }) => {
+          mocks.startFundsTransfer.mockImplementationOnce(async () => {
+            gates.isUnlocked = false;
+            throw new ChompApiError(
+              409,
+              'Incomplete',
+              'MIGRATION_STEPS_INCOMPLETE',
+            );
+          });
+
+          const migration = controller
+            .startMigration()
+            .catch((error: unknown) => error);
+          await vi.advanceTimersByTimeAsync(2000);
+
+          expect(await migration).toStrictEqual(
+            new Error('Money Account migration is not available'),
+          );
+          expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(1);
+          expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(2);
+        });
+      });
+    });
+
+    describe('when the money account is already migrating', () => {
+      const RESUMABLE_IDENTITY: DerivedIdentity = {
+        ...MIGRATING_IDENTITY,
+        migration: {
+          ...MIGRATING_IDENTITY.migration,
+          to: MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+        },
+      };
+
+      it('resumes the migration to the MPC Money Account of this wallet', async () => {
+        await withController(
+          { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+          async ({ controller, mocks }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [RESUMABLE_IDENTITY],
+            });
+
+            expect(await controller.startMigration()).toBeUndefined();
+
+            expect(mocks.createMoneyAccount).toHaveBeenCalledWith({
+              type: 'mpc',
+            });
+            expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledWith(
+              MFA_ACCOUNT_ADDRESS,
+              MONEY_ACCOUNT_ADDRESS,
+            );
+            expect(mocks.registerMigrationIntents).toHaveBeenCalledWith(
+              MONEY_ACCOUNT_ADDRESS,
+              MFA_ACCOUNT_ADDRESS,
+            );
+            expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(2);
+          },
+        );
+      });
+
+      it('resumes a migration whose funds transfer has already started', async () => {
+        const transferringIdentity: DerivedIdentity = {
+          ...RESUMABLE_IDENTITY,
+          migration: {
+            ...MIGRATING_IDENTITY.migration,
+            to: MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+            steps: MIGRATING_IDENTITY.migration.steps.map(({ step }) => ({
+              step,
+              completed: true,
+            })),
+            transfer: { requestId: 'transfer-request-id', status: 'PENDING' },
+          },
+        };
+        await withController(
+          { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+          async ({ controller, mocks }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [transferringIdentity],
+            });
+
+            expect(await controller.startMigration()).toBeUndefined();
+
+            expect(mocks.startFundsTransfer).toHaveBeenCalledWith(
+              MONEY_ACCOUNT_ADDRESS,
+            );
+            expect(getLifecycle(controller)).toStrictEqual({
+              type: 'migrating',
+              identity: transferringIdentity,
+            });
+          },
+        );
+      });
+
+      it('restores the MPC Money Account of this wallet to resume the migration when it is missing, as after a reinstall', async () => {
+        await withController(
+          { mpcAccountAddress: undefined },
+          async ({ controller, mocks }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [RESUMABLE_IDENTITY],
+            });
+
+            expect(await controller.startMigration()).toBeUndefined();
+
+            expect(mocks.createMoneyAccount).toHaveBeenCalledWith({
+              type: 'mpc',
+            });
+            expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledWith(
+              MFA_ACCOUNT_ADDRESS,
+              MONEY_ACCOUNT_ADDRESS,
+            );
+            expect(mocks.registerMigrationIntents).toHaveBeenCalledWith(
+              MONEY_ACCOUNT_ADDRESS,
+              MFA_ACCOUNT_ADDRESS,
+            );
+          },
+        );
+      });
+
+      it('does not resume a migration to another address than the MPC Money Account of this wallet', async () => {
+        await withController(
+          { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+          async ({ controller, mocks }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [RESUMABLE_IDENTITY],
+            });
+            mocks.createMoneyAccount.mockResolvedValue({
+              ...MFA_MONEY_ACCOUNT,
+              address: '0x00000000000000000000000000000000000000ee',
+            });
+
+            await expect(controller.startMigration()).rejects.toThrow(
+              `Money Account ${MONEY_ACCOUNT_ADDRESS} is migrating to ${MFA_ACCOUNT_ADDRESS.toLowerCase()}, which is not the MPC Money Account of this wallet`,
+            );
+            expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+            expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
+          },
+        );
+      });
+
+      it('does not resume when the wallet locks while restoring the MPC Money Account', async () => {
+        await withController(
+          { mpcAccountAddress: undefined },
+          async ({ controller, gates, mocks }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [RESUMABLE_IDENTITY],
+            });
+            mocks.createMoneyAccount.mockImplementationOnce(async () => {
+              gates.isUnlocked = false;
+              return MFA_MONEY_ACCOUNT;
+            });
+
+            await expect(controller.startMigration()).rejects.toThrow(
+              'Money Account migration is not available',
+            );
+            expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+          },
+        );
+      });
+
+      it('does not resume when CHOMP reports no migration from the money account', async () => {
+        await withController(
+          { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+          async ({ controller, mocks }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [{ ...RESUMABLE_IDENTITY, migration: null }],
+            });
+
+            await expect(controller.startMigration()).rejects.toThrow(
+              `The migration of Money Account ${MONEY_ACCOUNT_ADDRESS} cannot be resumed`,
+            );
+            expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+          },
+        );
+      });
+
+      it('does not resume while another identity is migrating too', async () => {
+        await withController(
+          { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+          async ({ controller, mocks }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [
+                RESUMABLE_IDENTITY,
+                {
+                  ...MIGRATING_IDENTITY,
+                  currentAddress: '0x00000000000000000000000000000000000000ee',
+                },
+              ],
+            });
+
+            await expect(controller.startMigration()).rejects.toThrow(
+              'A Money Account identity is already migrating',
+            );
+            expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+          },
+        );
+      });
+    });
+
+    it('rechecks the identities after creating the MPC Money Account', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [MIGRATING_IDENTITY] });
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          'A Money Account identity is already migrating',
+        );
+        expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not link the successor when the money account has migrated by the time the MPC Money Account is created', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({ identities: [MFA_IDENTITY] });
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          `Money Account ${MONEY_ACCOUNT_ADDRESS} cannot be migrated while it is 'mfa'`,
+        );
+        expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+      });
+    });
+
+    it('checks the MFA address against the identities fetched after creating the MPC Money Account', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockResolvedValueOnce({
+            identities: [
+              SFA_IDENTITY,
+              {
+                ...MFA_IDENTITY,
+                currentAddress: MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+                previousAddresses: [],
+              },
+            ],
+          });
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          `MFA account ${MFA_ACCOUNT_ADDRESS} is already part of a Money Account identity`,
+        );
+        expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not link the successor when the wallet locks while creating the MPC Money Account', async () => {
+      await withController(async ({ controller, gates, mocks }) => {
+        mocks.createMoneyAccount.mockImplementationOnce(async () => {
+          gates.isUnlocked = false;
+          return MFA_MONEY_ACCOUNT;
+        });
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          'Money Account migration is not available',
+        );
+        expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+      });
+    });
+
+    it('waits for a money account upgrade in flight to settle, then migrates', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, resolve } = createDeferredPromise<void>();
+        mocks.upgradeAccount.mockReturnValueOnce(promise);
+
+        const upgrade = controller.upgradeMoneyAccount();
+        const migration = controller.startMigration();
+        await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+
+        resolve();
+        await upgrade;
+        await migration;
+
+        expect(mocks.createMoneyAccount).toHaveBeenCalledTimes(1);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledWith(
+          MFA_ACCOUNT_ADDRESS,
+          MONEY_ACCOUNT_ADDRESS,
+        );
+      });
+    });
+
+    it('migrates when the money account upgrade in flight fails', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, reject } = createDeferredPromise<void>();
+        mocks.upgradeAccount.mockReturnValueOnce(promise);
+
+        const upgrade = controller.upgradeMoneyAccount();
+        const migration = controller.startMigration();
+        reject(new Error('Upgrade failed'));
+
+        await expect(upgrade).rejects.toThrow('Upgrade failed');
+        expect(await migration).toBeUndefined();
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not start a money account upgrade while waiting for one in flight', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, resolve } = createDeferredPromise<void>();
+        mocks.upgradeAccount.mockReturnValueOnce(promise);
+
+        const upgrade = controller.upgradeMoneyAccount();
+        const migration = controller.startMigration();
+        expect(await controller.upgradeMoneyAccount()).toBeUndefined();
+        resolve();
+        await upgrade;
+        await migration;
+
+        expect(mocks.upgradeAccount).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not migrate when the state is cleared while waiting for a money account upgrade', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, resolve } = createDeferredPromise<void>();
+        mocks.upgradeAccount.mockReturnValueOnce(promise);
+
+        const upgrade = controller.upgradeMoneyAccount();
+        const migration = controller.startMigration();
+        controller.clearState();
+        resolve();
+        await upgrade;
+
+        await expect(migration).rejects.toThrow(
+          'Money Account migration was interrupted because the state was cleared',
+        );
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not upgrade the money account while a migration is in flight', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, resolve } = createDeferredPromise<MoneyAccount>();
+        mocks.createMoneyAccount.mockReturnValueOnce(promise);
+
+        const migration = controller.startMigration();
+        expect(await controller.upgradeMoneyAccount()).toBeUndefined();
+        resolve(MFA_MONEY_ACCOUNT);
+        await migration;
+
+        expect(mocks.upgradeAccount).not.toHaveBeenCalled();
+      });
+    });
 
     it('does not fall back to earlier identities when a fetch that supersedes its own fails', async () => {
       await withController(async ({ controller, mocks, init, refetch }) => {
@@ -295,45 +936,38 @@ describe('MoneyAccountLifecycleController', () => {
       },
     );
 
-    it('does not migrate to an MFA address that already has intents', async () => {
-      await withController(async ({ controller, mocks }) => {
-        mocks.getIntentsByAddress.mockResolvedValue([
-          {
-            account: MFA_ACCOUNT_ADDRESS,
-            delegationHash: `0x${'ab'.repeat(32)}`,
-            chainId: '0x1',
-            status: 'active',
-            metadata: {
-              allowance: '0x1',
-              tokenAddress: '0x0000000000000000000000000000000000000001',
-              tokenSymbol: 'mUSD',
-              type: 'cash-deposit',
-            },
-          } satisfies IntentEntry,
-        ]);
-
-        await expect(controller.startMigration()).rejects.toThrow(
-          `MFA account ${MFA_ACCOUNT_ADDRESS} already has CHOMP intents`,
-        );
-      });
-    });
-
-    it('does not start a migration while another is in flight, and allows one once it settles', async () => {
-      await withController(async ({ controller, mocks }) => {
+    it('joins a migration in flight instead of starting another, and starts a new one once it settles', async () => {
+      await withController(async ({ controller, rootMessenger, mocks }) => {
         const { promise, resolve } = createDeferredPromise<MoneyAccount>();
         mocks.createMoneyAccount.mockReturnValueOnce(promise);
 
         const first = controller.startMigration();
-        await expect(controller.startMigration()).rejects.toThrow(
-          'A Money Account migration is already in progress',
+        const second = rootMessenger.call(
+          'MoneyAccountLifecycleController:startMigration',
         );
         resolve(MFA_MONEY_ACCOUNT);
-        await expect(first).rejects.toThrow('is not implemented yet');
 
-        await expect(controller.startMigration()).rejects.toThrow(
-          'is not implemented yet',
-        );
+        expect(await first).toBeUndefined();
+        expect(await second).toBeUndefined();
+        expect(mocks.createMoneyAccount).toHaveBeenCalledTimes(1);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(1);
+
+        expect(await controller.startMigration()).toBeUndefined();
         expect(mocks.createMoneyAccount).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('rejects a call that joined a migration in flight with the error of that migration', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const error = new Error('Linking failed');
+        mocks.upgradeSuccessorAccount.mockRejectedValueOnce(error);
+
+        const first = controller.startMigration();
+        const second = controller.startMigration();
+
+        await expect(first).rejects.toThrow(error);
+        await expect(second).rejects.toThrow(error);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(1);
       });
     });
   });

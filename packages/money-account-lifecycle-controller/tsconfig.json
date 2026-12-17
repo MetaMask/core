@@ -24,6 +24,18 @@
     },
     {
       "path": "../money-account-upgrade-controller"
+    },
+    {
+      "path": "../money-account-utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../error-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

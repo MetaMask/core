@@ -46,6 +46,7 @@ import {
 import type { BackupAndSyncAnalyticsEventPayload } from './backup-and-sync/analytics/index.js';
 import { BackupAndSyncService } from './backup-and-sync/service/index.js';
 import { isAccountGroupNameUnique } from './group.js';
+import * as logger from './logger.js';
 import { getAccountWalletNameFromKeyringType } from './rules/keyring.js';
 import { makeLocalMnemonicWallet } from './state/tests/helpers.js';
 import type { AccountTreeControllerState } from './types.js';
@@ -332,6 +333,7 @@ function setup({
     };
     // eslint-disable-next-line @typescript-eslint/naming-convention
     MultichainAccountService: {
+      getMultichainAccountWallets: Mock;
       removeMultichainAccountWallet: Mock;
     };
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -366,6 +368,17 @@ function setup({
     },
     MultichainAccountService: {
       removeMultichainAccountWallet: vi.fn().mockResolvedValue(undefined),
+      // Default: wallets are ready, and groups have no record yet (fall back to
+      // 'uninitialized'). Individual tests can override via mockReturnValue.
+      getMultichainAccountWallets: vi.fn().mockImplementation(() =>
+        mocks.KeyringController.keyrings
+          .filter((keyring) => keyring.type === KeyringTypes.hd)
+          .map((keyring) => ({
+            entropySource: keyring.metadata.id,
+            status: 'ready',
+            getMultichainAccountGroup: vi.fn().mockReturnValue(undefined),
+          })),
+      ),
     },
     AccountsController: {
       accounts,
@@ -391,6 +404,11 @@ function setup({
       }),
     },
   };
+
+  messenger.registerActionHandler(
+    'MultichainAccountService:getMultichainAccountWallets',
+    mocks.MultichainAccountService.getMultichainAccountWallets,
+  );
 
   if (accounts) {
     mocks.AccountsController.listMultichainAccounts.mockImplementation(
@@ -542,42 +560,42 @@ describe('AccountTreeController', () => {
       expect(controller.isInitialized()).toBe(false);
     });
 
-    it('returns true after init', () => {
+    it('returns true after init', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(controller.isInitialized()).toBe(true);
     });
 
-    it('returns false after clearState until init is called again', () => {
+    it('returns false after clearState until init is called again', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
       controller.clearState();
 
       expect(controller.isInitialized()).toBe(false);
     });
 
-    it('returns true after reinit', () => {
+    it('returns true after reinit', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
-      controller.reinit();
+      await controller.ensureReady();
+      await controller.refresh();
 
       expect(controller.isInitialized()).toBe(true);
     });
 
-    it('is exposed via AccountTreeController:isInitialized', () => {
+    it('is exposed via AccountTreeController:isInitialized', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -585,7 +603,7 @@ describe('AccountTreeController', () => {
 
       expect(messenger.call('AccountTreeController:isInitialized')).toBe(false);
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(messenger.call('AccountTreeController:isInitialized')).toBe(true);
     });
@@ -606,7 +624,7 @@ describe('AccountTreeController', () => {
 
     it('throws if the wallet does not exist', async () => {
       const { controller } = setup();
-      controller.init();
+      await controller.ensureReady();
 
       await expect(
         controller.removeAccountWallet('entropy:missing-wallet'),
@@ -618,7 +636,7 @@ describe('AccountTreeController', () => {
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
-      controller.init();
+      await controller.ensureReady();
 
       await expect(
         controller.removeAccountWallet(
@@ -636,7 +654,7 @@ describe('AccountTreeController', () => {
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
-      controller.init();
+      await controller.ensureReady();
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
       );
@@ -666,7 +684,7 @@ describe('AccountTreeController', () => {
         accounts: [MOCK_HARDWARE_ACCOUNT_1, secondHardwareAccount],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      controller.init();
+      await controller.ensureReady();
       const walletId = toAccountWalletId(
         AccountWalletType.Keyring,
         KeyringTypes.ledger,
@@ -708,7 +726,7 @@ describe('AccountTreeController', () => {
             SnapControllerGetSnap['handler']
           >,
       );
-      controller.init();
+      await controller.ensureReady();
       const walletId = toAccountWalletId(
         AccountWalletType.Snap,
         MOCK_SNAP_2.id,
@@ -737,7 +755,7 @@ describe('AccountTreeController', () => {
         accounts: [MOCK_HARDWARE_ACCOUNT_1, secondHardwareAccount],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      controller.init();
+      await controller.ensureReady();
       const walletId = toAccountWalletId(
         AccountWalletType.Keyring,
         KeyringTypes.ledger,
@@ -780,7 +798,7 @@ describe('AccountTreeController', () => {
         accounts: [MOCK_HARDWARE_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      controller.init();
+      await controller.ensureReady();
       const walletId = toAccountWalletId(
         AccountWalletType.Keyring,
         KeyringTypes.ledger,
@@ -809,7 +827,7 @@ describe('AccountTreeController', () => {
 
     it('is exposed through the controller messenger', async () => {
       const { accountTreeControllerMessenger, controller } = setup();
-      controller.init();
+      await controller.ensureReady();
 
       await expect(
         accountTreeControllerMessenger.call(
@@ -820,8 +838,23 @@ describe('AccountTreeController', () => {
     });
   });
 
-  describe('init', () => {
-    it('groups accounts by entropy source, then snapId, then wallet type', () => {
+  describe('ensureReady', () => {
+    it('logs initialization only when building and logs explicit refreshes separately', async () => {
+      const { controller } = setup();
+      using log = vi.spyOn(logger, 'projectLogger');
+
+      await controller.ensureReady();
+      expect(log).toHaveBeenNthCalledWith(1, 'Initializing...');
+
+      log.mockClear();
+      await controller.ensureReady();
+      expect(log).not.toHaveBeenCalled();
+
+      await controller.refresh();
+      expect(log).toHaveBeenNthCalledWith(1, 'Refreshing...');
+    });
+
+    it('groups accounts by entropy source, then snapId, then wallet type', async () => {
       const { controller, messenger } = setup({
         accounts: [
           MOCK_HD_ACCOUNT_1,
@@ -842,7 +875,7 @@ describe('AccountTreeController', () => {
           >,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -890,6 +923,7 @@ describe('AccountTreeController', () => {
                 [expectedWalletId1Group]: {
                   id: expectedWalletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [MOCK_HD_ACCOUNT_1.id],
                   metadata: {
                     name: 'Account 1',
@@ -917,6 +951,7 @@ describe('AccountTreeController', () => {
                 [expectedWalletId2Group1]: {
                   id: expectedWalletId2Group1,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [MOCK_HD_ACCOUNT_2.id],
                   metadata: {
                     name: 'Account 1', // Updated: per-wallet numbering (wallet 2, account 1)
@@ -931,6 +966,7 @@ describe('AccountTreeController', () => {
                 [expectedWalletId2Group2]: {
                   id: expectedWalletId2Group2,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [MOCK_SNAP_ACCOUNT_1.id],
                   metadata: {
                     name: 'Account 2', // Updated: per-wallet sequential numbering (wallet 2, account 2)
@@ -1088,7 +1124,7 @@ describe('AccountTreeController', () => {
       } as AccountTreeControllerState);
     });
 
-    it('handles Snap accounts with entropy source', () => {
+    it('handles Snap accounts with entropy source', async () => {
       const mockSnapAccountWithEntropy: Bip44Account<InternalAccount> = {
         ...MOCK_SNAP_ACCOUNT_2,
         options: {
@@ -1120,7 +1156,7 @@ describe('AccountTreeController', () => {
           }) as ReturnType<SnapControllerGetSnap['handler']>,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -1136,7 +1172,7 @@ describe('AccountTreeController', () => {
       ).toContain(mockSnapAccountWithEntropy.id);
     });
 
-    it('fallback to Snap ID if Snap cannot be found', () => {
+    it('fallback to Snap ID if Snap cannot be found', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_SNAP_ACCOUNT_1],
         keyrings: [],
@@ -1144,7 +1180,7 @@ describe('AccountTreeController', () => {
 
       messenger.registerActionHandler('SnapController:getSnap', () => null); // Snap won't be found.
 
-      controller.init();
+      await controller.ensureReady();
 
       // Since no entropy sources will be found, it will be categorized as a
       // "Keyring" wallet
@@ -1159,7 +1195,7 @@ describe('AccountTreeController', () => {
       ).toBe('Snap Wallet');
     });
 
-    it('fallback to HD keyring category if entropy sources cannot be found', () => {
+    it('fallback to HD keyring category if entropy sources cannot be found', async () => {
       // Create entropy wallets that will both get "Wallet" as base name, then get numbered
       const mockHdAccount1: InternalAccount = {
         ...MOCK_HD_ACCOUNT_1,
@@ -1175,7 +1211,7 @@ describe('AccountTreeController', () => {
         keyrings: [],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Since no entropy sources will be found, it will be categorized as a
       // "Keyring" wallet
@@ -1197,7 +1233,7 @@ describe('AccountTreeController', () => {
       ).toBe('HD Wallet');
     });
 
-    it('re-select a new group when tree is re-initialized and current selected group no longer exists', () => {
+    it('re-select a new group when tree is re-initialized and current selected group no longer exists', async () => {
       const { controller, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -1207,7 +1243,7 @@ describe('AccountTreeController', () => {
         () => MOCK_HD_ACCOUNT_1,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const defaultAccountGroupId = toMultichainAccountGroupId(
         toMultichainAccountWalletId(MOCK_HD_ACCOUNT_1.options.entropy.id),
@@ -1224,7 +1260,7 @@ describe('AccountTreeController', () => {
         () => MOCK_HD_ACCOUNT_2,
       );
 
-      controller.reinit();
+      await controller.refresh();
 
       const newDefaultAccountGroupId = toMultichainAccountGroupId(
         toMultichainAccountWalletId(MOCK_HD_ACCOUNT_2.options.entropy.id),
@@ -1236,7 +1272,7 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('is a no-op if init is called twice', () => {
+    it('is a no-op if init is called twice', async () => {
       const { controller, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -1244,10 +1280,10 @@ describe('AccountTreeController', () => {
 
       // Reset mock call counts after construction: the constructor calls
       // #initTreeContext which seeds the fast-index Maps from persisted state,
-      // incrementing the call counters before we even call init().
+      // incrementing the call counters before we even call ensureReady().
       vi.clearAllMocks();
 
-      controller.init();
+      await controller.ensureReady();
       expect(
         mocks.AccountsController.listMultichainAccounts,
       ).toHaveBeenCalledTimes(1);
@@ -1257,7 +1293,7 @@ describe('AccountTreeController', () => {
 
       // Calling init again is a no-op, so we're not fetching the list of accounts
       // a second time.
-      controller.init();
+      await controller.ensureReady();
       expect(
         mocks.AccountsController.listMultichainAccounts,
       ).toHaveBeenCalledTimes(1);
@@ -1266,7 +1302,7 @@ describe('AccountTreeController', () => {
       ).toHaveBeenCalledTimes(1);
     });
 
-    it('is re-fetching the list of accounts during re-init', () => {
+    it('is re-fetching the list of accounts during re-init', async () => {
       const { controller, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -1274,10 +1310,10 @@ describe('AccountTreeController', () => {
 
       // Reset mock call counts after construction: the constructor calls
       // #initTreeContext which seeds the fast-index Maps from persisted state,
-      // incrementing the call counters before we even call init().
+      // incrementing the call counters before we even call ensureReady().
       vi.clearAllMocks();
 
-      controller.init();
+      await controller.ensureReady();
       expect(
         mocks.AccountsController.listMultichainAccounts,
       ).toHaveBeenCalledTimes(1);
@@ -1294,7 +1330,7 @@ describe('AccountTreeController', () => {
       // the new account list.
       mocks.AccountsController.accounts = [MOCK_HD_ACCOUNT_2];
 
-      controller.reinit();
+      await controller.refresh();
       expect(
         mocks.AccountsController.listMultichainAccounts,
       ).toHaveBeenCalledTimes(2);
@@ -1310,7 +1346,7 @@ describe('AccountTreeController', () => {
       expect(initialTree).not.toStrictEqual(updatedTree);
     });
 
-    it('sorts out-of-order accounts to create group in the proper order', () => {
+    it('sorts out-of-order accounts to create group in the proper order', async () => {
       const { controller, mocks } = setup({
         keyrings: [MOCK_HD_KEYRING_1],
       });
@@ -1341,7 +1377,7 @@ describe('AccountTreeController', () => {
         mockAccountWith(0, now),
       ]);
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -1355,16 +1391,164 @@ describe('AccountTreeController', () => {
       expect(groupIds[1]).toBe(toMultichainAccountGroupId(walletId, 1));
       expect(groupIds[2]).toBe(toMultichainAccountGroupId(walletId, 2));
     });
+
+    it('does not expose the wallet before the controller is initialized', () => {
+      const { controller } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      expect(
+        controller.getAccountWalletObject(MOCK_PREPOPULATED_WALLET_ID),
+      ).toBeUndefined();
+    });
+
+    it('reads wallet status from the service when it is already initialized', async () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [
+          {
+            entropySource: MOCK_HD_KEYRING_1.metadata.id,
+            status: 'in-progress:alignment',
+            getMultichainAccountGroup: vi.fn().mockReturnValue(undefined),
+          },
+        ],
+      );
+
+      await controller.ensureReady();
+
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(controller.state.accountTree.wallets[walletId]?.status).toBe(
+        'in-progress:alignment',
+      );
+    });
+
+    it('falls back to uninitialized for wallet when the service has no record yet', async () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [],
+      );
+
+      await controller.ensureReady();
+
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(controller.state.accountTree.wallets[walletId]?.status).toBe(
+        'uninitialized',
+      );
+    });
+
+    it.each(['aligned', 'misaligned'] as const)(
+      'recovers uninitialized wallet and group statuses when the service initializes a %s group',
+      async (status) => {
+        const { controller, mocks, messenger } = setup({
+          accounts: [MOCK_HD_ACCOUNT_1],
+          keyrings: [MOCK_HD_KEYRING_1],
+        });
+        mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+          [],
+        );
+        await controller.ensureReady();
+        expect(
+          controller.state.accountTree.wallets[MOCK_PREPOPULATED_WALLET_ID],
+        ).toMatchObject({
+          status: 'uninitialized',
+          groups: { [MOCK_PREPOPULATED_GROUP_ID]: { status: 'uninitialized' } },
+        });
+
+        messenger.publish(
+          'MultichainAccountService:groupStatusChange',
+          MOCK_PREPOPULATED_GROUP_ID,
+          status,
+        );
+        messenger.publish(
+          'MultichainAccountService:walletStatusChange',
+          MOCK_PREPOPULATED_WALLET_ID,
+          'ready',
+        );
+
+        expect(
+          controller.state.accountTree.wallets[MOCK_PREPOPULATED_WALLET_ID],
+        ).toMatchObject({
+          status: 'ready',
+          groups: { [MOCK_PREPOPULATED_GROUP_ID]: { status } },
+        });
+      },
+    );
+
+    it('reads group status from the service when it is already initialized', async () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      // Simulate the service having already initialized and the group being aligned.
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [
+          {
+            entropySource: MOCK_HD_KEYRING_1.metadata.id,
+            status: 'ready',
+            getMultichainAccountGroup: vi
+              .fn()
+              .mockReturnValue({ status: 'aligned' }),
+          },
+        ],
+      );
+
+      await controller.ensureReady();
+
+      const groupId = MOCK_PREPOPULATED_GROUP_ID;
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'aligned' });
+    });
+
+    it('falls back to uninitialized when the service has no record for the group yet', async () => {
+      const { controller } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      // Default setup returns undefined for getMultichainAccountGroup — fallback should apply.
+      await controller.ensureReady();
+
+      const groupId = MOCK_PREPOPULATED_GROUP_ID;
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'uninitialized' });
+    });
+
+    it('rejects when MultichainAccountService:getMultichainAccountWallets is not registered', async () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      messenger.unregisterActionHandler(
+        'MultichainAccountService:getMultichainAccountWallets',
+      );
+
+      await expect(controller.ensureReady()).rejects.toThrow(
+        'A handler for MultichainAccountService:getMultichainAccountWallets has not been registered',
+      );
+    });
   });
 
   describe('getAccountGroupObject', () => {
-    it('returns a valid account group object', () => {
+    it('returns a valid account group object', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -1376,13 +1560,13 @@ describe('AccountTreeController', () => {
       expect(controller.getAccountGroupObject(groupId)).toBeDefined();
     });
 
-    it('returns undefined if group id is not found', () => {
+    it('returns undefined if group id is not found', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toAccountWalletId(
         AccountWalletType.Entropy,
@@ -1394,13 +1578,13 @@ describe('AccountTreeController', () => {
   });
 
   describe('getAccountContext', () => {
-    it('returns account context for a valid account', () => {
+    it('returns account context for a valid account', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const context = controller.getAccountContext(MOCK_HD_ACCOUNT_1.id);
 
@@ -1417,26 +1601,26 @@ describe('AccountTreeController', () => {
       expect(context?.sortOrder).toBeDefined();
     });
 
-    it('returns undefined for an unknown account', () => {
+    it('returns undefined for an unknown account', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const context = controller.getAccountContext('unknown-account-id');
 
       expect(context).toBeUndefined();
     });
 
-    it('returns correct context for different account types', () => {
+    it('returns correct context for different account types', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_SNAP_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const hdContext = controller.getAccountContext(MOCK_HD_ACCOUNT_1.id);
       const snapContext = controller.getAccountContext(MOCK_SNAP_ACCOUNT_1.id);
@@ -1452,14 +1636,14 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('populates reverse mappings from persisted tree state without calling init()', () => {
+    it('populates reverse mappings from persisted tree state without calling ensureReady()', () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
         state: MOCK_PREPOPULATED_STATE,
       });
 
-      // init() is NOT called — reverse mappings must be populated from the persisted tree.
+      // ensureReady() is NOT called — reverse mappings must be populated from the persisted tree.
       const context = controller.getAccountContext(MOCK_HD_ACCOUNT_1.id);
       expect(context).toBeDefined();
       expect(context?.walletId).toBe(MOCK_PREPOPULATED_WALLET_ID);
@@ -1474,14 +1658,113 @@ describe('AccountTreeController', () => {
     });
   });
 
+  describe('getAccountContextByAddress', () => {
+    it('resolves a checksummed EVM address against a lowercase account address', async () => {
+      const address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+      const account = { ...MOCK_HD_ACCOUNT_1, address: address.toLowerCase() };
+      const { controller } = setup({
+        accounts: [account],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      await controller.ensureReady();
+
+      const context = controller.getAccountContext(account.id);
+      expect(context).toBeDefined();
+      expect(controller.getAccountContextByAddress(address)).toBe(context);
+    });
+
+    it('looks up an address through the messenger without querying AccountsController', async () => {
+      const { controller, messenger, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      await controller.ensureReady();
+      mocks.AccountsController.listMultichainAccounts.mockClear();
+      mocks.AccountsController.getAccounts.mockClear();
+      mocks.AccountsController.getAccount.mockClear();
+
+      expect(
+        messenger.call(
+          'AccountTreeController:getAccountContextByAddress',
+          MOCK_HD_ACCOUNT_1.address,
+        ),
+      ).toBe(controller.getAccountContext(MOCK_HD_ACCOUNT_1.id));
+      expect(
+        mocks.AccountsController.listMultichainAccounts,
+      ).not.toHaveBeenCalled();
+      expect(mocks.AccountsController.getAccounts).not.toHaveBeenCalled();
+      expect(mocks.AccountsController.getAccount).not.toHaveBeenCalled();
+    });
+
+    it('indexes only accounts in the persisted tree before init and rebuilds the index on reinit', async () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
+        keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
+        state: MOCK_PREPOPULATED_STATE,
+      });
+
+      expect(controller.getAccountContextByAddress('0x123')).toBe(
+        controller.getAccountContext(MOCK_HD_ACCOUNT_1.id),
+      );
+      expect(controller.getAccountContextByAddress('0x456')).toBeUndefined();
+
+      mocks.AccountsController.accounts = [MOCK_HD_ACCOUNT_2];
+      await controller.refresh();
+
+      expect(controller.getAccountContextByAddress('0x123')).toBeUndefined();
+      expect(controller.getAccountContextByAddress('0x456')).toBe(
+        controller.getAccountContext(MOCK_HD_ACCOUNT_2.id),
+      );
+
+      controller.clearState();
+      expect(controller.getAccountContextByAddress('0x456')).toBeUndefined();
+    });
+
+    it('matches non-EVM addresses exactly', async () => {
+      const { controller } = setup({
+        accounts: [MOCK_TRX_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      await controller.ensureReady();
+
+      expect(
+        controller.getAccountContextByAddress(MOCK_TRX_ACCOUNT_1.address),
+      ).toBe(controller.getAccountContext(MOCK_TRX_ACCOUNT_1.id));
+      expect(controller.getAccountContextByAddress('tron11')).toBeUndefined();
+    });
+
+    it('updates the index when accounts are added and removed', async () => {
+      const account = MOCK_HD_ACCOUNT_2;
+      const { controller, messenger, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
+      });
+      await controller.ensureReady();
+
+      mocks.AccountsController.accounts.push(account);
+      messenger.publish('AccountsController:accountsAdded', [account]);
+      const context = controller.getAccountContext(account.id);
+      expect(context).toBeDefined();
+      expect(controller.getAccountContextByAddress(account.address)).toBe(
+        context,
+      );
+
+      mocks.AccountsController.accounts = [MOCK_HD_ACCOUNT_1];
+      messenger.publish('AccountsController:accountsRemoved', [account.id]);
+      expect(
+        controller.getAccountContextByAddress(account.address),
+      ).toBeUndefined();
+    });
+  });
+
   describe('getAccountsFromSelectAccountGroup', () => {
-    it('selects account without a selector', () => {
+    it('selects account without a selector', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(controller.getAccountsFromSelectedAccountGroup()).toStrictEqual([
         MOCK_HD_ACCOUNT_1,
@@ -1502,7 +1785,7 @@ describe('AccountTreeController', () => {
       ]);
     });
 
-    it('selects account with a selector', () => {
+    it('selects account with a selector', async () => {
       const mockSolAccount1: Bip44Account<InternalAccount> = {
         ...MOCK_SNAP_ACCOUNT_1,
         options: {
@@ -1518,7 +1801,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(
         controller.getAccountsFromSelectedAccountGroup({
@@ -1533,25 +1816,25 @@ describe('AccountTreeController', () => {
       ).toStrictEqual([MOCK_HD_ACCOUNT_2]);
     });
 
-    it('returns no account if no group is selected', () => {
+    it('returns no account if no group is selected', async () => {
       const { controller } = setup({
         accounts: [],
         keyrings: [],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(controller.getAccountsFromSelectedAccountGroup()).toHaveLength(0);
     });
 
-    it('returns accounts from persisted state without calling init()', () => {
+    it('returns accounts from persisted state without calling ensureReady()', () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
         state: MOCK_PREPOPULATED_STATE,
       });
 
-      // init() is NOT called — accounts must be served from the persisted state.
+      // ensureReady() is NOT called — accounts must be served from the persisted state.
       expect(controller.getAccountsFromSelectedAccountGroup()).toStrictEqual([
         MOCK_HD_ACCOUNT_1,
       ]);
@@ -1559,10 +1842,10 @@ describe('AccountTreeController', () => {
   });
 
   describe('getAccountFromSelectedAccountGroup', () => {
-    const evmAndNonEvmGroupSetup = (): {
+    const evmAndNonEvmGroupSetup = async (): Promise<{
       controller: AccountTreeController;
       mockSolAccount1: Bip44Account<InternalAccount>;
-    } => {
+    }> => {
       const mockSolAccount1: Bip44Account<InternalAccount> = {
         ...MOCK_SNAP_ACCOUNT_1,
         options: {
@@ -1578,13 +1861,13 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       return { controller, mockSolAccount1 };
     };
 
-    it('returns the EVM account when the selected group has both EVM and non-EVM accounts', () => {
-      const { controller } = evmAndNonEvmGroupSetup();
+    it('returns the EVM account when the selected group has both EVM and non-EVM accounts', async () => {
+      const { controller } = await evmAndNonEvmGroupSetup();
 
       expect(controller.getAccountFromSelectedAccountGroup()).toStrictEqual(
         MOCK_HD_ACCOUNT_2,
@@ -1609,6 +1892,7 @@ describe('AccountTreeController', () => {
                   id: nonEvmGroupId,
                   type: AccountGroupType.MultichainAccount,
                   accounts: [MOCK_TRX_ACCOUNT_1.id],
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Tron Group',
                     entropy: { groupIndex: 0 },
@@ -1638,13 +1922,13 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('returns undefined when no group is selected', () => {
+    it('returns undefined when no group is selected', async () => {
       const { controller } = setup({
         accounts: [],
         keyrings: [],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(controller.getAccountFromSelectedAccountGroup()).toBeUndefined();
     });
@@ -1666,6 +1950,7 @@ describe('AccountTreeController', () => {
                 [emptyGroupId]: {
                   id: emptyGroupId,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [],
                   metadata: {
                     name: 'Empty Group',
@@ -1694,42 +1979,42 @@ describe('AccountTreeController', () => {
       expect(controller.getAccountFromSelectedAccountGroup()).toBeUndefined();
     });
 
-    it('returns the account from persisted state without calling init()', () => {
+    it('returns the account from persisted state without calling ensureReady()', () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
         state: MOCK_PREPOPULATED_STATE,
       });
 
-      // init() is NOT called — the account must be resolved from persisted state.
+      // ensureReady() is NOT called — the account must be resolved from persisted state.
       expect(controller.getAccountFromSelectedAccountGroup()).toStrictEqual(
         MOCK_HD_ACCOUNT_1,
       );
     });
 
-    it('returns the account matching the given CAIP-2 chain ID (non-EVM)', () => {
-      const { controller, mockSolAccount1 } = evmAndNonEvmGroupSetup();
+    it('returns the account matching the given CAIP-2 chain ID (non-EVM)', async () => {
+      const { controller, mockSolAccount1 } = await evmAndNonEvmGroupSetup();
 
       expect(
         controller.getAccountFromSelectedAccountGroup(SolScope.Mainnet),
       ).toStrictEqual(mockSolAccount1);
     });
 
-    it('returns the account matching the given CAIP-2 chain ID (EVM)', () => {
-      const { controller } = evmAndNonEvmGroupSetup();
+    it('returns the account matching the given CAIP-2 chain ID (EVM)', async () => {
+      const { controller } = await evmAndNonEvmGroupSetup();
 
       expect(
         controller.getAccountFromSelectedAccountGroup(EthScope.Mainnet),
       ).toStrictEqual(MOCK_HD_ACCOUNT_2);
     });
 
-    it('returns undefined when no group is selected and a chain ID is provided', () => {
+    it('returns undefined when no group is selected and a chain ID is provided', async () => {
       const { controller } = setup({
         accounts: [],
         keyrings: [],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(
         controller.getAccountFromSelectedAccountGroup(SolScope.Mainnet),
@@ -1749,8 +2034,8 @@ describe('AccountTreeController', () => {
       ).toBeUndefined();
     });
 
-    it('throws when the chain ID is not a valid CAIP-2 chain ID', () => {
-      const { controller } = evmAndNonEvmGroupSetup();
+    it('throws when the chain ID is not a valid CAIP-2 chain ID', async () => {
+      const { controller } = await evmAndNonEvmGroupSetup();
 
       expect(() =>
         controller.getAccountFromSelectedAccountGroup(
@@ -1761,7 +2046,7 @@ describe('AccountTreeController', () => {
   });
 
   describe('on AccountsController:accountsRemoved', () => {
-    it('removes an account from the tree', () => {
+    it('removes an account from the tree', async () => {
       // 2 accounts that share the same entropy source (thus, same wallet).
       const mockHdAccount1: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
@@ -1792,7 +2077,7 @@ describe('AccountTreeController', () => {
       });
 
       // Create entropy wallets that will both get "Wallet" as base name, then get numbered
-      controller.init();
+      await controller.ensureReady();
 
       messenger.publish('AccountsController:accountsRemoved', [
         mockHdAccount1.id,
@@ -1816,6 +2101,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group]: {
                   id: walletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1',
                     entropy: {
@@ -1862,7 +2148,7 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('prunes an empty group if it holds no accounts', () => {
+    it('prunes an empty group if it holds no accounts', async () => {
       const mockHdAccount1: Bip44Account<InternalAccount> = MOCK_HD_ACCOUNT_1;
       const mockHdAccount2 = {
         ...MOCK_HD_ACCOUNT_2,
@@ -1880,7 +2166,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.publish('AccountsController:accountsRemoved', [
         mockHdAccount1.id,
@@ -1907,6 +2193,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group2]: {
                   id: walletId1Group2,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 2',
                     entropy: {
@@ -1953,7 +2240,7 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('prunes an empty wallet if it holds no groups', () => {
+    it('prunes an empty wallet if it holds no groups', async () => {
       const mockHdAccount1: Bip44Account<InternalAccount> = MOCK_HD_ACCOUNT_1;
 
       const { controller, messenger } = setup({
@@ -1961,7 +2248,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.publish('AccountsController:accountsRemoved', [
         mockHdAccount1.id,
@@ -1980,7 +2267,7 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('prunes custom wallet metadata when wallet is removed', () => {
+    it('prunes custom wallet metadata when wallet is removed', async () => {
       const mockHdAccount1: Bip44Account<InternalAccount> = MOCK_HD_ACCOUNT_1;
 
       const { controller, messenger } = setup({
@@ -1988,7 +2275,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -2039,7 +2326,7 @@ describe('AccountTreeController', () => {
   });
 
   describe('account ordering by type', () => {
-    it('orders accounts in group according to ACCOUNT_TYPE_TO_SORT_ORDER regardless of insertion order', () => {
+    it('orders accounts in group according to ACCOUNT_TYPE_TO_SORT_ORDER regardless of insertion order', async () => {
       const evmAccount = MOCK_HD_ACCOUNT_1;
 
       const solAccount = {
@@ -2063,7 +2350,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Publish in shuffled order: SOL, TRON, EVM
       messenger.publish('AccountsController:accountsAdded', [solAccount]);
@@ -2089,7 +2376,7 @@ describe('AccountTreeController', () => {
   });
 
   describe('on AccountsController:accountsAdded', () => {
-    it('adds an account to the tree', () => {
+    it('adds an account to the tree', async () => {
       // 2 accounts that share the same entropy source (thus, same wallet).
       const mockHdAccount1: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
@@ -2120,7 +2407,7 @@ describe('AccountTreeController', () => {
       });
 
       // Create entropy wallets that will both get "Wallet" as base name, then get numbered
-      controller.init();
+      await controller.ensureReady();
 
       messenger.publish('AccountsController:accountsAdded', [mockHdAccount2]);
 
@@ -2142,6 +2429,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group]: {
                   id: walletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1',
                     entropy: {
@@ -2188,7 +2476,7 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('adds a watch-only account to a watch-only wallet', () => {
+    it('adds a watch-only account to a watch-only wallet', async () => {
       const mockWatchOnlyAccount: InternalAccount = {
         id: 'mock-watch-only-id-1',
         address: '0xABC',
@@ -2210,7 +2498,7 @@ describe('AccountTreeController', () => {
         keyrings: [],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toAccountWalletId(
         AccountWalletType.Keyring,
@@ -2231,7 +2519,7 @@ describe('AccountTreeController', () => {
       expect(group?.metadata.name).toBe('Watch-only Account 1');
     });
 
-    it('adds a new wallet to the tree', () => {
+    it('adds a new wallet to the tree', async () => {
       // 2 accounts that share the same entropy source (thus, same wallet).
       const mockHdAccount1: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
@@ -2262,7 +2550,7 @@ describe('AccountTreeController', () => {
       });
 
       // Create entropy wallets that will both get "Wallet" as base name, then get numbered
-      controller.init();
+      await controller.ensureReady();
 
       mocks.KeyringController.keyrings = [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2];
       mocks.AccountsController.accounts = [mockHdAccount1, mockHdAccount2];
@@ -2293,6 +2581,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group]: {
                   id: walletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1',
                     entropy: {
@@ -2321,6 +2610,7 @@ describe('AccountTreeController', () => {
                 [walletId2Group]: {
                   id: walletId2Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1', // Updated: per-wallet naming (different wallet)
                     entropy: {
@@ -2392,12 +2682,12 @@ describe('AccountTreeController', () => {
       expect(controller.state.accountTree.wallets).toStrictEqual({});
     });
 
-    it('does not update state if all accounts are already known', () => {
+    it('does not update state if all accounts are already known', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      controller.init();
+      await controller.ensureReady();
 
       const stateBefore = controller.state;
       messenger.publish('AccountsController:accountsAdded', [
@@ -2409,12 +2699,12 @@ describe('AccountTreeController', () => {
   });
 
   describe('on MultichainAccountService:walletStatusUpdate', () => {
-    it('updates the wallet status accordingly', () => {
+    it('updates the wallet status accordingly', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -2444,13 +2734,64 @@ describe('AccountTreeController', () => {
     });
   });
 
+  describe('on MultichainAccountService:groupStatusChange', () => {
+    it('updates the group status when the event is published', async () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      await controller.ensureReady();
+
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      const groupId = MOCK_PREPOPULATED_GROUP_ID;
+
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'uninitialized' });
+
+      messenger.publish(
+        'MultichainAccountService:groupStatusChange',
+        groupId,
+        'misaligned',
+      );
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'misaligned' });
+
+      messenger.publish(
+        'MultichainAccountService:groupStatusChange',
+        groupId,
+        'aligned',
+      );
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'aligned' });
+    });
+
+    it('does nothing when the group ID is unknown', async () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      await controller.ensureReady();
+
+      expect(() =>
+        messenger.publish(
+          'MultichainAccountService:groupStatusChange',
+          'unknown-group-id' as ReturnType<typeof toMultichainAccountGroupId>,
+          'aligned',
+        ),
+      ).not.toThrow();
+    });
+  });
+
   describe('getAccountWalletObject', () => {
-    it('gets a wallet using its ID', () => {
+    it('gets a wallet using its ID', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toAccountWalletId(
         AccountWalletType.Entropy,
@@ -2460,12 +2801,12 @@ describe('AccountTreeController', () => {
       expect(wallet).toBeDefined();
     });
 
-    it('gets undefined is wallet ID if not matching any wallet', () => {
+    it('gets undefined is wallet ID if not matching any wallet', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
-      controller.init();
+      await controller.ensureReady();
 
       const badGroupId: AccountWalletId = 'entropy:unknown';
 
@@ -2475,12 +2816,12 @@ describe('AccountTreeController', () => {
   });
 
   describe('getAccountWalletObjects', () => {
-    it('gets all wallets', () => {
+    it('gets all wallets', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
-      controller.init();
+      await controller.ensureReady();
 
       const wallets = controller.getAccountWalletObjects();
       expect(wallets).toHaveLength(2);
@@ -2488,24 +2829,24 @@ describe('AccountTreeController', () => {
   });
 
   describe('selectedAccountGroup bidirectional synchronization', () => {
-    it('initializes selectedAccountGroup based on currently selected account', () => {
+    it('initializes selectedAccountGroup based on currently selected account', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(controller.getSelectedAccountGroup()).not.toBe('');
     });
 
-    it('updates selectedAccountGroup when AccountsController selected account changes', () => {
+    it('updates selectedAccountGroup when AccountsController selected account changes', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
       const initialGroup = controller.getSelectedAccountGroup();
 
       messenger.publish(
@@ -2517,7 +2858,7 @@ describe('AccountTreeController', () => {
       expect(newGroup).not.toBe(initialGroup);
     });
 
-    it('updates AccountsController selected account (with EVM account) when selectedAccountGroup changes', () => {
+    it('updates AccountsController selected account (with EVM account) when selectedAccountGroup changes', async () => {
       const { controller, accountTreeControllerMessenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
@@ -2528,7 +2869,7 @@ describe('AccountTreeController', () => {
         'call',
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId2 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -2546,7 +2887,7 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('updates AccountsController selected account (with non-EVM account) when selectedAccountGroup changes', () => {
+    it('updates AccountsController selected account (with non-EVM account) when selectedAccountGroup changes', async () => {
       const nonEvmAccount2 = {
         ...MOCK_SNAP_ACCOUNT_1,
         options: {
@@ -2571,7 +2912,7 @@ describe('AccountTreeController', () => {
         'call',
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId2 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -2589,7 +2930,7 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('is idempotent - setting same selectedAccountGroup should not trigger AccountsController update', () => {
+    it('is idempotent - setting same selectedAccountGroup should not trigger AccountsController update', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -2597,7 +2938,7 @@ describe('AccountTreeController', () => {
 
       const setSelectedAccountSpy = vi.spyOn(messenger, 'call');
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -2624,13 +2965,13 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(expectedGroupId);
     });
 
-    it('is idempotent - receiving selectedAccountChange for account in same group should not update state', () => {
+    it('is idempotent - receiving selectedAccountChange for account in same group should not update state', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -2653,13 +2994,13 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(expectedGroupId1);
     });
 
-    it('throws error when trying to select non-existent group', () => {
+    it('throws error when trying to select non-existent group', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(() => {
         controller.setSelectedAccountGroup(
@@ -2668,13 +3009,13 @@ describe('AccountTreeController', () => {
       }).toThrow('No accounts found in group');
     });
 
-    it('handles AccountsController selectedAccountChange for account not in tree gracefully', () => {
+    it('handles AccountsController selectedAccountChange for account not in tree gracefully', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
       const initialGroup = controller.getSelectedAccountGroup();
 
       const unknownAccount: InternalAccount = {
@@ -2690,7 +3031,7 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(initialGroup);
     });
 
-    it('falls back to first wallet first group when AccountsController returns EMPTY_ACCOUNT', () => {
+    it('falls back to first wallet first group when AccountsController returns EMPTY_ACCOUNT', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
@@ -2701,7 +3042,7 @@ describe('AccountTreeController', () => {
         EMPTY_ACCOUNT_MOCK,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       // Should fall back to first wallet's first group
       const expectedWalletId1 = toMultichainAccountWalletId(
@@ -2715,7 +3056,7 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(expectedGroupId1);
     });
 
-    it('falls back to first wallet first group when selected account is not in tree', () => {
+    it('falls back to first wallet first group when selected account is not in tree', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
@@ -2731,7 +3072,7 @@ describe('AccountTreeController', () => {
         unknownAccount,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       // Should fall back to first wallet's first group
       const expectedWalletId1 = toMultichainAccountWalletId(
@@ -2745,7 +3086,7 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(expectedGroupId1);
     });
 
-    it('returns empty string when no wallets exist and getSelectedMultichainAccount returns EMPTY_ACCOUNT', () => {
+    it('returns empty string when no wallets exist and getSelectedMultichainAccount returns EMPTY_ACCOUNT', async () => {
       const { controller } = setup({
         accounts: [],
         keyrings: [],
@@ -2756,19 +3097,19 @@ describe('AccountTreeController', () => {
         EMPTY_ACCOUNT_MOCK,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       // Should return empty string when no wallets exist
       expect(controller.getSelectedAccountGroup()).toBe('');
     });
 
-    it('sets lastSelected timestamp on group when setSelectedAccountGroup is called', () => {
+    it('sets lastSelected timestamp on group when setSelectedAccountGroup is called', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId2 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -2797,13 +3138,13 @@ describe('AccountTreeController', () => {
       ).toBeLessThanOrEqual(afterTimestamp);
     });
 
-    it('sets lastSelected timestamp on group when selectedAccountChange event fires', () => {
+    it('sets lastSelected timestamp on group when selectedAccountChange event fires', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId2 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -2835,7 +3176,7 @@ describe('AccountTreeController', () => {
       ).toBeLessThanOrEqual(afterTimestamp);
     });
 
-    it('restores lastSelected from persisted state on init', () => {
+    it('restores lastSelected from persisted state on init', async () => {
       const walletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
       );
@@ -2858,7 +3199,7 @@ describe('AccountTreeController', () => {
         },
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const group =
         controller.state.accountTree.wallets[walletId1].groups[groupId1];
@@ -2868,13 +3209,13 @@ describe('AccountTreeController', () => {
       ).toBe(persistedTimestamp);
     });
 
-    it('defaults lastSelected to 0 when no persisted value exists on init', () => {
+    it('defaults lastSelected to 0 when no persisted value exists on init', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -2892,13 +3233,13 @@ describe('AccountTreeController', () => {
       ).toBe(0);
     });
 
-    it('getDefaultAccountGroupId returns group with highest lastSelected when selected group is removed', () => {
+    it('getDefaultAccountGroupId returns group with highest lastSelected when selected group is removed', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -2928,7 +3269,7 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(groupId1);
     });
 
-    it('getDefaultAccountGroupId skips groups with lower lastSelected than the current candidate', () => {
+    it('getDefaultAccountGroupId skips groups with lower lastSelected than the current candidate', async () => {
       // This test covers the false branch of: !candidate || lastSelected > candidate.lastSelected
       // We need 3 groups where: group3 (currently selected) is removed,
       // group1 (first in iteration) has HIGHER lastSelected than group2 (second in iteration).
@@ -2961,7 +3302,7 @@ describe('AccountTreeController', () => {
         ],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -2999,7 +3340,7 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(groupId1);
     });
 
-    it('getDefaultAccountGroupId selects group with strictly higher lastSelected over first group', () => {
+    it('getDefaultAccountGroupId selects group with strictly higher lastSelected over first group', async () => {
       // This test covers the true branch of: lastSelected > candidate.lastSelected
       // We need 3 groups where: G3 (selected) is removed,
       // G1 (first in iteration) has LOWER lastSelected than G2 (second in iteration).
@@ -3032,7 +3373,7 @@ describe('AccountTreeController', () => {
         ],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3069,7 +3410,7 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(groupId2);
     });
 
-    it('getDefaultAccountGroupId prefers EVM group over non-EVM group when lastSelected timestamps are equal', () => {
+    it('getDefaultAccountGroupId prefers EVM group over non-EVM group when lastSelected timestamps are equal', async () => {
       // This test covers:
       //   - The EVM tiebreaker branch (else if with equal timestamps)
       //   - #groupHasEvmAccount returning false for non-EVM group
@@ -3150,7 +3491,7 @@ describe('AccountTreeController', () => {
         ],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const trxWalletId = toMultichainAccountWalletId(trxKeyringId);
       const trxGroupId = toMultichainAccountGroupId(trxWalletId, 0);
@@ -3186,13 +3527,13 @@ describe('AccountTreeController', () => {
   });
 
   describe('setSelectedAccountGroupByAccountId', () => {
-    it('sets the selected account group for a known account', () => {
+    it('sets the selected account group for a known account', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId2 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -3207,13 +3548,13 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(expectedGroupId2);
     });
 
-    it('updates AccountsController selected account when called', () => {
+    it('updates AccountsController selected account when called', async () => {
       const { controller, accountTreeControllerMessenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const setSelectedAccountSpy = vi.spyOn(
         accountTreeControllerMessenger,
@@ -3228,13 +3569,13 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('throws when account ID is not in the tree', () => {
+    it('throws when account ID is not in the tree', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(() => {
         controller.setSelectedAccountGroupByAccountId(
@@ -3256,13 +3597,13 @@ describe('AccountTreeController', () => {
   });
 
   describe('account removal and memory management', () => {
-    it('cleans up reverse mapping and does not change selectedAccountGroup when removing from non-selected group', () => {
+    it('cleans up reverse mapping and does not change selectedAccountGroup when removing from non-selected group', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Select the first group explicitly
       const expectedWalletId1 = toMultichainAccountWalletId(
@@ -3292,13 +3633,13 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(initialSelectedGroup);
     });
 
-    it('updates selectedAccountGroup when last account in selected group is removed and other groups exist', () => {
+    it('updates selectedAccountGroup when last account in selected group is removed and other groups exist', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Select the first group
       const expectedWalletId1 = toMultichainAccountWalletId(
@@ -3327,13 +3668,13 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe(expectedGroupId2);
     });
 
-    it('sets selectedAccountGroup to empty when no non-empty groups exist', () => {
+    it('sets selectedAccountGroup to empty when no non-empty groups exist', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Remove the only account - tests findFirstNonEmptyGroup returning empty string
       messenger.publish('AccountsController:accountsRemoved', [
@@ -3344,13 +3685,13 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).toBe('');
     });
 
-    it('handles removal gracefully when account is not found in reverse mapping', () => {
+    it('handles removal gracefully when account is not found in reverse mapping', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
       const initialState = { ...controller.state };
 
       // Try to remove an account that was never added
@@ -3363,13 +3704,13 @@ describe('AccountTreeController', () => {
       expect(controller.state).toStrictEqual(initialState);
     });
 
-    it('handles edge cases gracefully in account removal', () => {
+    it('handles edge cases gracefully in account removal', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(() => {
         messenger.publish('AccountsController:accountsRemoved', [
@@ -3380,12 +3721,12 @@ describe('AccountTreeController', () => {
       expect(controller.getSelectedAccountGroup()).not.toBe('');
     });
 
-    it('does not update state if no accounts are known', () => {
+    it('does not update state if no accounts are known', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      controller.init();
+      await controller.ensureReady();
 
       const stateBefore = controller.state;
       messenger.publish('AccountsController:accountsRemoved', ['unknown-id']);
@@ -3395,13 +3736,13 @@ describe('AccountTreeController', () => {
   });
 
   describe('Persistence - Custom Names', () => {
-    it('persists custom account group names across init calls', () => {
+    it('persists custom account group names across init calls', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3415,7 +3756,7 @@ describe('AccountTreeController', () => {
       controller.setAccountGroupName(expectedGroupId1, customName);
 
       // Re-init to test persistence
-      controller.reinit();
+      await controller.refresh();
 
       const wallet = controller.state.accountTree.wallets[expectedWalletId1];
       const group = wallet?.groups[expectedGroupId1];
@@ -3440,13 +3781,13 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('persists custom account wallet names across init calls', () => {
+    it('persists custom account wallet names across init calls', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId1 = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3455,7 +3796,7 @@ describe('AccountTreeController', () => {
       const customName = 'My Primary Wallet';
       controller.setAccountWalletName(expectedWalletId1, customName);
 
-      controller.reinit();
+      await controller.refresh();
 
       const wallet = controller.state.accountTree.wallets[expectedWalletId1];
       expect(wallet?.metadata.name).toBe(customName);
@@ -3470,13 +3811,13 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('custom names take priority over default rule-generated names', () => {
+    it('custom names take priority over default rule-generated names', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3510,13 +3851,13 @@ describe('AccountTreeController', () => {
       expect(groupAfterCustom?.metadata.name).not.toBe(defaultGroupName);
     });
 
-    it('updates lastUpdatedAt when setting custom names', () => {
+    it('updates lastUpdatedAt when setting custom names', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3552,13 +3893,13 @@ describe('AccountTreeController', () => {
   });
 
   describe('Persistence - Pinning and Hiding', () => {
-    it('persists account group pinned state across init calls', () => {
+    it('persists account group pinned state across init calls', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3572,7 +3913,7 @@ describe('AccountTreeController', () => {
       controller.setAccountGroupPinned(expectedGroupId, true);
 
       // Re-init to test persistence
-      controller.reinit();
+      await controller.refresh();
 
       // Verify pinned state persists
       expect(
@@ -3594,13 +3935,13 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('persists account group hidden state across init calls', () => {
+    it('persists account group hidden state across init calls', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3614,7 +3955,7 @@ describe('AccountTreeController', () => {
       controller.setAccountGroupHidden(expectedGroupId, true);
 
       // Re-init to test persistence
-      controller.reinit();
+      await controller.refresh();
 
       // Verify hidden state persists
       expect(
@@ -3636,13 +3977,13 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('updates lastUpdatedAt when setting pinned/hidden state', () => {
+    it('updates lastUpdatedAt when setting pinned/hidden state', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -3719,13 +4060,13 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('throws error when setting metadata for non-existent groups/wallets', () => {
+    it('throws error when setting metadata for non-existent groups/wallets', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const nonExistentGroupId = 'non-existent-group-id' as AccountGroupId;
       const nonExistentWalletId = 'non-existent-wallet-id' as AccountWalletId;
@@ -3757,13 +4098,13 @@ describe('AccountTreeController', () => {
       ).toBeUndefined();
     });
 
-    it('allows setting the same name for the same group', () => {
+    it('allows setting the same name for the same group', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallets = controller.getAccountWalletObjects();
       const groups = Object.values(wallets[0].groups);
@@ -3780,13 +4121,13 @@ describe('AccountTreeController', () => {
       }).not.toThrow();
     });
 
-    it('allows duplicate names across different wallets', () => {
+    it('allows duplicate names across different wallets', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallets = controller.getAccountWalletObjects();
 
@@ -3814,13 +4155,13 @@ describe('AccountTreeController', () => {
       }).not.toThrow();
     });
 
-    it('ensures unique names when generating default names', () => {
+    it('ensures unique names when generating default names', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallets = controller.getAccountWalletObjects();
       const groups = Object.values(wallets[0].groups);
@@ -3833,13 +4174,13 @@ describe('AccountTreeController', () => {
       expect(names.every((name) => name.length > 0)).toBe(true);
     });
 
-    it('allows duplicate names with different spacing across different wallets', () => {
+    it('allows duplicate names with different spacing across different wallets', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallets = controller.getAccountWalletObjects();
       expect(wallets).toHaveLength(2);
@@ -3866,7 +4207,7 @@ describe('AccountTreeController', () => {
       }).not.toThrow();
     });
 
-    it('prevents duplicate names within the same wallet', () => {
+    it('prevents duplicate names within the same wallet', async () => {
       // Create two accounts with the same entropy source to ensure they're in the same wallet
       const mockAccount1: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
@@ -3901,7 +4242,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallets = controller.getAccountWalletObjects();
       expect(wallets).toHaveLength(1);
@@ -3924,13 +4265,13 @@ describe('AccountTreeController', () => {
       }).toThrow('Account group name already exists');
     });
 
-    it('throws error for non-existent group ID', () => {
+    it('throws error for non-existent group ID', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Test the isAccountGroupNameUnique function directly with a non-existent group ID
       expect(() => {
@@ -3944,7 +4285,7 @@ describe('AccountTreeController', () => {
   });
 
   describe('Fallback Naming', () => {
-    it('uses consistent default naming regardless of account import time', () => {
+    it('uses consistent default naming regardless of account import time', async () => {
       const mockAccount1: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
         options: {
@@ -3982,7 +4323,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -4008,7 +4349,7 @@ describe('AccountTreeController', () => {
       expect(group2?.metadata.name).toBe('Account 1'); // Updated: reflects actual naming logic
     });
 
-    it('uses fallback naming when rule-based naming returns empty string', () => {
+    it('uses fallback naming when rule-based naming returns empty string', async () => {
       // Create accounts with empty names to trigger fallback naming
       const mockAccountWithEmptyName1: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
@@ -4040,7 +4381,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -4065,7 +4406,7 @@ describe('AccountTreeController', () => {
       expect(group2?.metadata.name).toBe('Account 2');
     });
 
-    it('handles adding new accounts to existing groups correctly', () => {
+    it('handles adding new accounts to existing groups correctly', async () => {
       // Create an existing account
       const existingAccount: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
@@ -4109,7 +4450,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Add the new account to the existing group
       mocks.AccountsController.accounts = [existingAccount, newAccount];
@@ -4133,7 +4474,7 @@ describe('AccountTreeController', () => {
       expect(group?.accounts).toContain(newAccount.id);
     });
 
-    it('uses default naming when rule-based naming returns empty', () => {
+    it('uses default naming when rule-based naming returns empty', async () => {
       // Create an account with empty name to trigger fallback to default naming
       const mockAccountWithEmptyName: Bip44Account<InternalAccount> = {
         ...MOCK_HD_ACCOUNT_1,
@@ -4150,7 +4491,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const expectedWalletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -4198,13 +4539,13 @@ describe('AccountTreeController', () => {
         },
       };
 
-      it('also considers chain-specific names like "Solana Account 2" to be used as group names', () => {
+      it('also considers chain-specific names like "Solana Account 2" to be used as group names', async () => {
         const { controller } = setup({
           accounts: [mockSolAccount],
           keyrings: [MOCK_HD_KEYRING_1],
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const expectedWalletId = toMultichainAccountWalletId(
           MOCK_HD_KEYRING_1.metadata.id,
@@ -4218,13 +4559,13 @@ describe('AccountTreeController', () => {
         expect(group?.metadata.name).toBe(mockSolAccount.metadata.name);
       });
 
-      it('uses EVM account names over any other names', () => {
+      it('uses EVM account names over any other names', async () => {
         const { controller } = setup({
           accounts: [mockSolAccount, mockEvmAccount, mockBtcAccount],
           keyrings: [MOCK_HD_KEYRING_1],
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const expectedWalletId = toMultichainAccountWalletId(
           MOCK_HD_KEYRING_1.metadata.id,
@@ -4239,13 +4580,13 @@ describe('AccountTreeController', () => {
         expect(group?.metadata.name).toBe(mockEvmAccount.metadata.name);
       });
 
-      it('uses the first non-EVM account name when there is no EVM account', () => {
+      it('uses the first non-EVM account name when there is no EVM account', async () => {
         const { controller } = setup({
           accounts: [mockSolAccount, mockBtcAccount],
           keyrings: [MOCK_HD_KEYRING_1],
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const expectedWalletId = toMultichainAccountWalletId(
           MOCK_HD_KEYRING_1.metadata.id,
@@ -4262,7 +4603,7 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('ensures consistent per-wallet numbering for multiple SRPs', () => {
+    it('ensures consistent per-wallet numbering for multiple SRPs', async () => {
       // This test reproduces a bug scenario where multiple SRPs
       // showed incorrect numbering like "Account 2, 2, 3, 4..."
 
@@ -4327,7 +4668,7 @@ describe('AccountTreeController', () => {
         keyrings: [srp1Keyring, srp2Keyring],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const { state } = controller;
 
@@ -4376,7 +4717,7 @@ describe('AccountTreeController', () => {
       expect(wallet2Groups[0].metadata.name).toBe('Account 1');
     });
 
-    it('handles account naming correctly after app restart', () => {
+    it('handles account naming correctly after app restart', async () => {
       // This test verifies that account names remain consistent after restart
       // and don't change from "Account 1" to "Account 2" etc.
 
@@ -4420,7 +4761,7 @@ describe('AccountTreeController', () => {
       });
 
       // First init - accounts get named
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -4435,7 +4776,7 @@ describe('AccountTreeController', () => {
       expect(wallet1.groups[group2Id].metadata.name).toBe('Account 2'); // groupIndex 1 → Account 2
 
       // Simulate app restart by re-initializing
-      controller.reinit();
+      await controller.refresh();
 
       // Names should remain the same (consistent entropy.groupIndex)
       const state2 = controller.state;
@@ -4481,7 +4822,7 @@ describe('AccountTreeController', () => {
       expect(uniqueNames.size).toBe(3); // All names should be unique
     });
 
-    it('prevents alphabetical sorting duplicates for hardware wallet accounts', () => {
+    it('prevents alphabetical sorting duplicates for hardware wallet accounts', async () => {
       // Create account 0xbbb -> Account 1
       // Create account 0xaaa -> Should get Account 2 (not duplicate Account 1 from alphabetical sorting)
 
@@ -4511,7 +4852,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toAccountWalletId(
         AccountWalletType.Keyring,
@@ -4549,7 +4890,7 @@ describe('AccountTreeController', () => {
       expect(group1.metadata.name).not.toBe(group2.metadata.name);
     });
 
-    it('handles naming conflicts when user renames entropy groups', () => {
+    it('handles naming conflicts when user renames entropy groups', async () => {
       // This test covers the following conflict scenario:
       // 1. Create multichain account -> "Account 1"
       // 2. User renames it to "Account 2"
@@ -4593,7 +4934,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -4614,7 +4955,7 @@ describe('AccountTreeController', () => {
       controller.setAccountGroupName(group1Id, 'Custom Name');
 
       // Step 3: Re-initialize (simulate app restart)
-      controller.reinit();
+      await controller.refresh();
 
       // Step 4: Verify the second group gets its proper name without conflict
       const state2 = controller.state;
@@ -4767,7 +5108,7 @@ describe('AccountTreeController', () => {
       mockHdAccount2.options.entropy.groupIndex,
     );
 
-    it('uses computed name (from older accounts)', () => {
+    it('uses computed name (from older accounts)', async () => {
       const mockEvmAccountName1 = 'My super EVM account';
 
       const mockEvmAccount1 = {
@@ -4793,7 +5134,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallet = controller.state.accountTree.wallets[expectedWalletId];
       const group1 = wallet?.groups[expectedGroupId1];
@@ -4805,7 +5146,7 @@ describe('AccountTreeController', () => {
       expect(group2?.metadata.name).toBe('Account 2');
     });
 
-    it('ignores non-EVM existing account name', () => {
+    it('ignores non-EVM existing account name', async () => {
       const mockSolAccountName1 = 'Solana account';
 
       const mockEvmAccount1 = mockHdAccount1;
@@ -4816,7 +5157,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallet = controller.state.accountTree.wallets[expectedWalletId];
       const group1 = wallet?.groups[expectedGroupId1];
@@ -4827,7 +5168,7 @@ describe('AccountTreeController', () => {
       expect(group1?.metadata.name).toBe('Account 1');
     });
 
-    it('automatically resolve conflicting names if any', () => {
+    it('automatically resolve conflicting names if any', async () => {
       const mockSameAccountName = 'Same account';
 
       const mockEvmAccount1 = {
@@ -4856,7 +5197,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const wallet = controller.state.accountTree.wallets[expectedWalletId];
       const group1 = wallet?.groups[expectedGroupId1];
@@ -4875,7 +5216,7 @@ describe('AccountTreeController', () => {
       MOCK_HD_ACCOUNT_2.options.entropy.groupIndex,
     );
 
-    it('gets a multichain account with AccountTreeController:getSelectedAccountGroup', () => {
+    it('gets a multichain account with AccountTreeController:getSelectedAccountGroup', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'getSelectedAccountGroup',
@@ -4886,13 +5227,13 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.call('AccountTreeController:getSelectedAccountGroup');
       expect(spy).toHaveBeenCalled();
     });
 
-    it('gets a multichain account with AccountTreeController:setSelectedAccountGroup', () => {
+    it('gets a multichain account with AccountTreeController:setSelectedAccountGroup', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'setSelectedAccountGroup',
@@ -4903,13 +5244,13 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.call('AccountTreeController:setSelectedAccountGroup', groupId);
       expect(spy).toHaveBeenCalledWith(groupId);
     });
 
-    it('gets a multichain account with AccountTreeController:getAccountsFromSelectedAccountGroup', () => {
+    it('gets a multichain account with AccountTreeController:getAccountsFromSelectedAccountGroup', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'getAccountsFromSelectedAccountGroup',
@@ -4920,7 +5261,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.call(
         'AccountTreeController:getAccountsFromSelectedAccountGroup',
@@ -4928,7 +5269,7 @@ describe('AccountTreeController', () => {
       expect(spy).toHaveBeenCalled();
     });
 
-    it('calls getAccountFromSelectedAccountGroup via AccountTreeController:getAccountFromSelectedAccountGroup', () => {
+    it('calls getAccountFromSelectedAccountGroup via AccountTreeController:getAccountFromSelectedAccountGroup', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'getAccountFromSelectedAccountGroup',
@@ -4939,7 +5280,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.call(
         'AccountTreeController:getAccountFromSelectedAccountGroup',
@@ -4947,7 +5288,7 @@ describe('AccountTreeController', () => {
       expect(spy).toHaveBeenCalled();
     });
 
-    it('calls getAccountFromSelectedAccountGroup with a chain ID via the messenger action', () => {
+    it('calls getAccountFromSelectedAccountGroup with a chain ID via the messenger action', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'getAccountFromSelectedAccountGroup',
@@ -4958,7 +5299,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.call(
         'AccountTreeController:getAccountFromSelectedAccountGroup',
@@ -4967,7 +5308,7 @@ describe('AccountTreeController', () => {
       expect(spy).toHaveBeenCalledWith(EthScope.Mainnet);
     });
 
-    it('gets account context with AccountTreeController:getAccountContext', () => {
+    it('gets account context with AccountTreeController:getAccountContext', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'getAccountContext',
@@ -4978,7 +5319,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.call(
         'AccountTreeController:getAccountContext',
@@ -4987,7 +5328,7 @@ describe('AccountTreeController', () => {
       expect(spy).toHaveBeenCalledWith(MOCK_HD_ACCOUNT_1.id);
     });
 
-    it('gets a multichain account with AccountTreeController:setAccountWalletName', () => {
+    it('gets a multichain account with AccountTreeController:setAccountWalletName', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'setAccountWalletName',
@@ -4998,7 +5339,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const name = 'Test';
 
@@ -5010,7 +5351,7 @@ describe('AccountTreeController', () => {
       expect(spy).toHaveBeenCalledWith(walletId, name);
     });
 
-    it('gets a multichain account with AccountTreeController:setAccountGroupName', () => {
+    it('gets a multichain account with AccountTreeController:setAccountGroupName', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'setAccountGroupName',
@@ -5021,7 +5362,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const name = 'Test';
 
@@ -5033,7 +5374,7 @@ describe('AccountTreeController', () => {
       expect(spy).toHaveBeenCalledWith(groupId, name);
     });
 
-    it('gets a multichain account with AccountTreeController:setAccountGroupPinned', () => {
+    it('gets a multichain account with AccountTreeController:setAccountGroupPinned', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'setAccountGroupPinned',
@@ -5044,7 +5385,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const pinned = true;
 
@@ -5056,7 +5397,7 @@ describe('AccountTreeController', () => {
       expect(spy).toHaveBeenCalledWith(groupId, pinned);
     });
 
-    it('gets a multichain account with AccountTreeController:setAccountGroupHidden', () => {
+    it('gets a multichain account with AccountTreeController:setAccountGroupHidden', async () => {
       const spy = vi.spyOn(
         AccountTreeController.prototype,
         'setAccountGroupHidden',
@@ -5067,7 +5408,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const hidden = false;
 
@@ -5087,7 +5428,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.registerActionHandler(
         'KeyringController:withKeyringV2Unsafe',
@@ -5117,7 +5458,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const mockSnapshot = {} as Parameters<
         AccountTreeController['importState']
@@ -5128,7 +5469,7 @@ describe('AccountTreeController', () => {
   });
 
   describe('Event Emissions', () => {
-    it('does NOT emit accountTreeChange when tree is initialized', () => {
+    it('does NOT emit accountTreeChange when tree is initialized', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5140,12 +5481,12 @@ describe('AccountTreeController', () => {
         accountTreeChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(accountTreeChangeListener).not.toHaveBeenCalled();
     });
 
-    it('emits accountTreeChange when account is added', () => {
+    it('emits accountTreeChange when account is added', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5157,7 +5498,7 @@ describe('AccountTreeController', () => {
         accountTreeChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       messenger.publish('AccountsController:accountsAdded', [
@@ -5170,7 +5511,7 @@ describe('AccountTreeController', () => {
       expect(accountTreeChangeListener).toHaveBeenCalledTimes(1);
     });
 
-    it('emits accountTreeChange when account is removed', () => {
+    it('emits accountTreeChange when account is removed', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5182,7 +5523,7 @@ describe('AccountTreeController', () => {
         accountTreeChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       messenger.publish('AccountsController:accountsRemoved', [
@@ -5195,7 +5536,7 @@ describe('AccountTreeController', () => {
       expect(accountTreeChangeListener).toHaveBeenCalledTimes(1);
     });
 
-    it('emits selectedAccountGroupChange when account removal causes empty group and auto-selection', () => {
+    it('emits selectedAccountGroupChange when account removal causes empty group and auto-selection', async () => {
       // Set up with two accounts in different groups to ensure group change on removal
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_SNAP_ACCOUNT_1],
@@ -5208,7 +5549,7 @@ describe('AccountTreeController', () => {
         selectedAccountGroupChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       // Set selected group to be the group we're about to empty
       const walletId = toMultichainAccountWalletId(
@@ -5233,7 +5574,7 @@ describe('AccountTreeController', () => {
       expect(selectedAccountGroupChangeListener).toHaveBeenCalledTimes(1);
     });
 
-    it('emits selectedAccountGroupChange when tree is initialized', () => {
+    it('emits selectedAccountGroupChange when tree is initialized', async () => {
       const { controller, messenger, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5249,7 +5590,7 @@ describe('AccountTreeController', () => {
         selectedAccountGroupChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const defaultAccountGroupId = toMultichainAccountGroupId(
         toMultichainAccountWalletId(MOCK_HD_ACCOUNT_1.options.entropy.id),
@@ -5262,7 +5603,7 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('emits selectedAccountGroupChange when tree is re-initialized and current selected group no longer exists', () => {
+    it('emits selectedAccountGroupChange when tree is re-initialized and current selected group no longer exists', async () => {
       const { controller, messenger, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5272,7 +5613,7 @@ describe('AccountTreeController', () => {
         () => MOCK_HD_ACCOUNT_1,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const defaultAccountGroupId = toMultichainAccountGroupId(
         toMultichainAccountWalletId(MOCK_HD_ACCOUNT_1.options.entropy.id),
@@ -5295,7 +5636,7 @@ describe('AccountTreeController', () => {
         () => MOCK_HD_ACCOUNT_2,
       );
 
-      controller.reinit();
+      await controller.refresh();
 
       const oldDefaultAccountGroupId = defaultAccountGroupId;
       const newDefaultAccountGroupId = toMultichainAccountGroupId(
@@ -5312,7 +5653,7 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('always emits selectedAccountGroupChange on init even if the selected group did not change', () => {
+    it('always emits selectedAccountGroupChange on init even if the selected group did not change', async () => {
       const { controller, messenger, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5322,7 +5663,7 @@ describe('AccountTreeController', () => {
         () => MOCK_HD_ACCOUNT_1,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const defaultAccountGroupId = toMultichainAccountGroupId(
         toMultichainAccountWalletId(MOCK_HD_ACCOUNT_1.options.entropy.id),
@@ -5340,7 +5681,7 @@ describe('AccountTreeController', () => {
       );
 
       // Re-init with the same accounts — the selected group still exists and has not changed.
-      controller.reinit();
+      await controller.refresh();
 
       expect(controller.state.selectedAccountGroup).toStrictEqual(
         defaultAccountGroupId,
@@ -5354,7 +5695,7 @@ describe('AccountTreeController', () => {
       expect(selectedAccountGroupChangeListener).toHaveBeenCalledTimes(1);
     });
 
-    it('emits selectedAccountGroupChange when setSelectedAccountGroup is called', () => {
+    it('emits selectedAccountGroupChange when setSelectedAccountGroup is called', async () => {
       // Use different keyring types to ensure different groups
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_SNAP_ACCOUNT_1],
@@ -5367,7 +5708,7 @@ describe('AccountTreeController', () => {
         selectedAccountGroupChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const initialSelectedGroup = controller.state.selectedAccountGroup;
       const walletId = toMultichainAccountWalletId(
@@ -5386,7 +5727,7 @@ describe('AccountTreeController', () => {
       expect(selectedAccountGroupChangeListener).toHaveBeenCalledTimes(1);
     });
 
-    it('emits selectedAccountGroupChange when selected account changes via AccountsController', () => {
+    it('emits selectedAccountGroupChange when selected account changes via AccountsController', async () => {
       // Use different keyring types to ensure different groups
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_SNAP_ACCOUNT_1],
@@ -5399,7 +5740,7 @@ describe('AccountTreeController', () => {
         selectedAccountGroupChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const initialSelectedGroup = controller.state.selectedAccountGroup;
 
@@ -5419,7 +5760,7 @@ describe('AccountTreeController', () => {
       expect(selectedAccountGroupChangeListener).toHaveBeenCalledTimes(1);
     });
 
-    it('does NOT emit selectedAccountGroupChange when the same account group is already selected', () => {
+    it('does NOT emit selectedAccountGroupChange when the same account group is already selected', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5431,7 +5772,7 @@ describe('AccountTreeController', () => {
         selectedAccountGroupChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       vi.clearAllMocks();
 
@@ -5444,7 +5785,7 @@ describe('AccountTreeController', () => {
       expect(selectedAccountGroupChangeListener).not.toHaveBeenCalled();
     });
 
-    it('does NOT emit selectedAccountGroupChange when setSelectedAccountGroup is called with same group', () => {
+    it('does NOT emit selectedAccountGroupChange when setSelectedAccountGroup is called with same group', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5456,7 +5797,7 @@ describe('AccountTreeController', () => {
         selectedAccountGroupChangeListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -5470,7 +5811,7 @@ describe('AccountTreeController', () => {
       expect(selectedAccountGroupChangeListener).not.toHaveBeenCalled();
     });
 
-    it('does NOT emit accountGroupCreated or accountGroupUpdated during init', () => {
+    it('does NOT emit accountGroupCreated or accountGroupUpdated during init', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5487,13 +5828,13 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(createdListener).not.toHaveBeenCalled();
       expect(updatedListener).not.toHaveBeenCalled();
     });
 
-    it('emits accountGroupCreated when a new group is added post-init', () => {
+    it('emits accountGroupCreated when a new group is added post-init', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
@@ -5510,7 +5851,7 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       messenger.publish('AccountsController:accountsAdded', [
@@ -5532,7 +5873,7 @@ describe('AccountTreeController', () => {
       expect(updatedListener).not.toHaveBeenCalled();
     });
 
-    it('emits accountGroupUpdated when an account is added to an existing group', () => {
+    it('emits accountGroupUpdated when an account is added to an existing group', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5549,7 +5890,7 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       messenger.publish('AccountsController:accountsAdded', [
@@ -5571,7 +5912,7 @@ describe('AccountTreeController', () => {
       expect(createdListener).not.toHaveBeenCalled();
     });
 
-    it('emits accountGroupUpdated when an account is removed but the group remains', () => {
+    it('emits accountGroupUpdated when an account is removed but the group remains', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_TRX_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5583,7 +5924,7 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       messenger.publish('AccountsController:accountsRemoved', [
@@ -5604,7 +5945,7 @@ describe('AccountTreeController', () => {
       expect(updatedListener).toHaveBeenCalledWith(expectedGroup);
     });
 
-    it('does NOT emit accountGroupUpdated when a removed account causes the group to be pruned', () => {
+    it('does NOT emit accountGroupUpdated when a removed account causes the group to be pruned', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_SNAP_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
@@ -5616,7 +5957,7 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       messenger.publish('AccountsController:accountsRemoved', [
@@ -5626,7 +5967,7 @@ describe('AccountTreeController', () => {
       expect(updatedListener).not.toHaveBeenCalled();
     });
 
-    it('emits accountGroupRemoved when the last account of a group is removed', () => {
+    it('emits accountGroupRemoved when the last account of a group is removed', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_SNAP_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1, MOCK_HD_KEYRING_2],
@@ -5638,7 +5979,7 @@ describe('AccountTreeController', () => {
         removedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       const removedWalletId = toMultichainAccountWalletId(
@@ -5657,7 +5998,7 @@ describe('AccountTreeController', () => {
       expect(removedListener).toHaveBeenCalledWith(removedGroupId);
     });
 
-    it('does NOT emit accountGroupRemoved when the group still has accounts', () => {
+    it('does NOT emit accountGroupRemoved when the group still has accounts', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1, MOCK_TRX_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5669,7 +6010,7 @@ describe('AccountTreeController', () => {
         removedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       messenger.publish('AccountsController:accountsRemoved', [
@@ -5679,7 +6020,7 @@ describe('AccountTreeController', () => {
       expect(removedListener).not.toHaveBeenCalled();
     });
 
-    it('emits accountGroupUpdated when setAccountGroupName is called', () => {
+    it('emits accountGroupUpdated when setAccountGroupName is called', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5691,7 +6032,7 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       const walletId = toMultichainAccountWalletId(
@@ -5712,7 +6053,7 @@ describe('AccountTreeController', () => {
       expect(expectedGroup.metadata.name).toBe('Renamed Group');
     });
 
-    it('emits accountGroupUpdated when setAccountGroupPinned is called', () => {
+    it('emits accountGroupUpdated when setAccountGroupPinned is called', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5724,7 +6065,7 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       const walletId = toMultichainAccountWalletId(
@@ -5745,7 +6086,7 @@ describe('AccountTreeController', () => {
       expect(expectedGroup.metadata.pinned).toBe(true);
     });
 
-    it('emits accountGroupUpdated when setAccountGroupHidden is called', () => {
+    it('emits accountGroupUpdated when setAccountGroupHidden is called', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5757,7 +6098,7 @@ describe('AccountTreeController', () => {
         updatedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
       const walletId = toMultichainAccountWalletId(
@@ -5778,7 +6119,7 @@ describe('AccountTreeController', () => {
       expect(expectedGroup.metadata.hidden).toBe(true);
     });
 
-    it('emits initialized after init() completes', () => {
+    it('emits initialized after ensureReady() completes', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5790,13 +6131,13 @@ describe('AccountTreeController', () => {
         initializedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(initializedListener).toHaveBeenCalledTimes(1);
       expect(initializedListener).toHaveBeenCalledWith(controller.state);
     });
 
-    it('emits initialized again after reinit()', () => {
+    it('emits initialized again after refresh()', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5808,22 +6149,43 @@ describe('AccountTreeController', () => {
         initializedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
       vi.clearAllMocks();
 
-      controller.reinit();
+      await controller.refresh();
 
       expect(initializedListener).toHaveBeenCalledTimes(1);
       expect(initializedListener).toHaveBeenCalledWith(controller.state);
     });
 
-    it('does NOT emit initialized during clearState()', () => {
+    it('only emits initialized from ensureReady when a build is needed', async () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      const initializedListener = vi.fn();
+      messenger.subscribe(
+        'AccountTreeController:initialized',
+        initializedListener,
+      );
+
+      await messenger.call('AccountTreeController:ensureReady');
+      await messenger.call('AccountTreeController:ensureReady');
+      expect(initializedListener).toHaveBeenCalledTimes(1);
+
+      controller.clearState();
+      await messenger.call('AccountTreeController:ensureReady');
+      expect(initializedListener).toHaveBeenCalledTimes(2);
+      expect(controller.isInitialized()).toBe(true);
+    });
+
+    it('does NOT emit initialized during clearState()', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const initializedListener = vi.fn();
       messenger.subscribe(
@@ -5836,13 +6198,13 @@ describe('AccountTreeController', () => {
       expect(initializedListener).not.toHaveBeenCalled();
     });
 
-    it('emits uninitialized after clearState()', () => {
+    it('emits uninitialized after clearState()', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const uninitializedListener = vi.fn();
       messenger.subscribe(
@@ -5855,7 +6217,7 @@ describe('AccountTreeController', () => {
       expect(uninitializedListener).toHaveBeenCalledTimes(1);
     });
 
-    it('does NOT emit uninitialized during init()', () => {
+    it('does NOT emit uninitialized during ensureReady()', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
@@ -5867,7 +6229,7 @@ describe('AccountTreeController', () => {
         uninitializedListener,
       );
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(uninitializedListener).not.toHaveBeenCalled();
     });
@@ -5886,7 +6248,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       await controller.syncWithUserStorage();
 
@@ -5904,7 +6266,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       await expect(controller.syncWithUserStorage()).rejects.toThrow(
         syncError.message,
@@ -5926,7 +6288,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       await controller.syncWithUserStorageAtLeastOnce();
 
@@ -5944,7 +6306,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       await expect(controller.syncWithUserStorageAtLeastOnce()).rejects.toThrow(
         syncError.message,
@@ -5954,7 +6316,7 @@ describe('AccountTreeController', () => {
   });
 
   describe('UserStorageController:stateChange subscription', () => {
-    it('calls BackupAndSyncService.handleUserStorageStateChange', () => {
+    it('calls BackupAndSyncService.handleUserStorageStateChange', async () => {
       const handleUserStorageStateChangeSpy = vi.spyOn(
         BackupAndSyncService.prototype,
         'handleUserStorageStateChange',
@@ -5964,7 +6326,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.publish(
         'UserStorageController:stateChange',
@@ -5985,13 +6347,13 @@ describe('AccountTreeController', () => {
   });
 
   describe('clearPersistedMetadataAndSyncingState', () => {
-    it('clears all persisted metadata and syncing state', () => {
+    it('clears all persisted metadata and syncing state', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Set some metadata first
       controller.setAccountGroupName(
@@ -6016,13 +6378,13 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('clears in-memory reverse-lookup Maps', () => {
+    it('clears in-memory reverse-lookup Maps', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       expect(controller.getAccountContext(MOCK_HD_ACCOUNT_1.id)).toBeDefined();
       expect(
@@ -6039,13 +6401,13 @@ describe('AccountTreeController', () => {
       ).toBeUndefined();
     });
 
-    it('publishes selectedAccountGroupChange event with empty group ID', () => {
+    it('publishes selectedAccountGroupChange event with empty group ID', async () => {
       const { controller, messenger } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const previousGroupId = controller.state.selectedAccountGroup;
       const mockListener = vi.fn();
@@ -6076,7 +6438,7 @@ describe('AccountTreeController', () => {
         },
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Verify config is initialized - controller should be defined and working
       expect(controller).toBeDefined();
@@ -6088,13 +6450,13 @@ describe('AccountTreeController', () => {
       expect(mockAnalyticsCallback).toHaveBeenCalled();
     });
 
-    it('initializes backup and sync config with default values when no config provided', () => {
+    it('initializes backup and sync config with default values when no config provided', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Verify controller works without config (tests default config initialization)
       expect(controller).toBeDefined();
@@ -6182,13 +6544,13 @@ describe('AccountTreeController', () => {
       `);
     });
 
-    it('handles automatic conflict resolution with suffix when autoHandleConflict is true', () => {
+    it('handles automatic conflict resolution with suffix when autoHandleConflict is true', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -6222,7 +6584,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_2],
       });
 
-      controller2.init();
+      await controller2.ensureReady();
 
       const wallet2Id = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_2.metadata.id,
@@ -6238,13 +6600,13 @@ describe('AccountTreeController', () => {
       ).toBe('Test Name');
     });
 
-    it('validates autoHandleConflict parameter implementation', () => {
+    it('validates autoHandleConflict parameter implementation', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -6272,13 +6634,13 @@ describe('AccountTreeController', () => {
       // when real conflict scenarios will be available in the test environment
     });
 
-    it('tests autoHandleConflict functionality', () => {
+    it('tests autoHandleConflict functionality', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -6346,13 +6708,13 @@ describe('AccountTreeController', () => {
       expect(uniqueGroupObject?.metadata.name).toBe('Unique Name');
     });
 
-    it('throws error when group ID not found in tree', () => {
+    it('throws error when group ID not found in tree', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Try to set name for a non-existent group ID
       expect(() => {
@@ -6363,13 +6725,13 @@ describe('AccountTreeController', () => {
       }).toThrow('Account group not found in tree');
     });
 
-    it('handles autoHandleConflict with real conflict scenario', () => {
+    it('handles autoHandleConflict with real conflict scenario', async () => {
       const { controller } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -6445,7 +6807,7 @@ describe('AccountTreeController', () => {
       return controller.state.accountTree.wallets[mockWalletId].groups[groupId];
     };
 
-    it('names all accounts properly even if they are not ordered naturally', () => {
+    it('names all accounts properly even if they are not ordered naturally', async () => {
       const mockHdAccount1 = MOCK_HD_ACCOUNT_1;
       const mockHdAccount2 = {
         ...MOCK_HD_ACCOUNT_1,
@@ -6465,14 +6827,14 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // Then, we insert a second account (index 1), but we re-order it so it appears
       // before the first account (index 0).
       mocks.AccountsController.accounts = [mockHdAccount2, mockHdAccount1];
 
       // Re-init the controller should still give proper naming.
-      controller.reinit();
+      await controller.refresh();
 
       [mockHdAccount1, mockHdAccount2].forEach((mockAccount, index) => {
         const walletId = toMultichainAccountWalletId(
@@ -6490,10 +6852,10 @@ describe('AccountTreeController', () => {
       });
     });
 
-    it('names non-HD keyrings accounts properly', () => {
+    it('names non-HD keyrings accounts properly', async () => {
       const { controller, messenger } = setup();
 
-      controller.init();
+      await controller.ensureReady();
 
       // Add all 3 accounts.
       [mockAccount1, mockAccount2, mockAccount3].forEach(
@@ -6539,12 +6901,12 @@ describe('AccountTreeController', () => {
       expect(mockGroup2.metadata.name).toBe('Ledger Account 2');
     });
 
-    it('ignores bad account group name pattern and fallback to natural indexing', () => {
+    it('ignores bad account group name pattern and fallback to natural indexing', async () => {
       const { controller, messenger } = setup({
         accounts: [mockAccount1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const mockGroup1 = getAccountGroupFromAccount(controller, mockAccount1);
       expect(mockGroup1).toBeDefined();
@@ -6573,12 +6935,12 @@ describe('AccountTreeController', () => {
       [' ', '\t '],
     ])(
       'ignores case (case-insensitive) and spaces when extracting highest index: "$0" -> "$1"',
-      (toReplace, replaced) => {
+      async (toReplace, replaced) => {
         const { controller, messenger } = setup({
           accounts: [mockAccount1],
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const mockGroup1 = getAccountGroupFromAccount(controller, mockAccount1);
         expect(mockGroup1).toBeDefined();
@@ -6604,12 +6966,12 @@ describe('AccountTreeController', () => {
 
     it.each([' ', '  ', '\t', ' \t'])(
       'extract name indexes and ignore multiple spaces: "%s"',
-      (space) => {
+      async (space) => {
         const { controller, messenger } = setup({
           accounts: [mockAccount1],
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const mockGroup1 = getAccountGroupFromAccount(controller, mockAccount1);
         expect(mockGroup1).toBeDefined();
@@ -6633,12 +6995,12 @@ describe('AccountTreeController', () => {
       },
     );
 
-    it('uses natural indexing for pre-existing accounts', () => {
+    it('uses natural indexing for pre-existing accounts', async () => {
       const { controller } = setup({
         accounts: [mockAccount1, mockAccount2, mockAccount3],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       // After initializing the controller, all accounts should be named appropriately.
       [mockAccount1, mockAccount2, mockAccount3].forEach(
@@ -6650,10 +7012,10 @@ describe('AccountTreeController', () => {
       );
     });
 
-    it('fallbacks to natural indexing if group names are not using our default name pattern', () => {
+    it('fallbacks to natural indexing if group names are not using our default name pattern', async () => {
       const { controller, messenger } = setup();
 
-      controller.init();
+      await controller.ensureReady();
 
       [mockAccount1, mockAccount2, mockAccount3].forEach((mockAccount) =>
         messenger.publish('AccountsController:accountsAdded', [mockAccount]),
@@ -6688,7 +7050,7 @@ describe('AccountTreeController', () => {
     };
 
     describe('basic functionality', () => {
-      it('initializes without callbacks and use default metadata values', () => {
+      it('initializes without callbacks and use default metadata values', async () => {
         const { controller } = setup({
           accounts: [mockAccount1],
           config: {
@@ -6701,7 +7063,7 @@ describe('AccountTreeController', () => {
           },
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const wallets = Object.values(controller.state.accountTree.wallets);
         expect(wallets).toHaveLength(1);
@@ -6731,7 +7093,7 @@ describe('AccountTreeController', () => {
         });
       });
 
-      it('handles only pinned callback provided', () => {
+      it('handles only pinned callback provided', async () => {
         const mockCallbacks = {
           isPinnedAccount: vi.fn().mockReturnValue(true),
         };
@@ -6748,7 +7110,7 @@ describe('AccountTreeController', () => {
           },
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const wallets = Object.values(controller.state.accountTree.wallets);
         expect(wallets).toHaveLength(1);
@@ -6781,7 +7143,7 @@ describe('AccountTreeController', () => {
         });
       });
 
-      it('handles only hidden callback provided', () => {
+      it('handles only hidden callback provided', async () => {
         const mockCallbacks = {
           isHiddenAccount: vi.fn().mockReturnValue(true),
         };
@@ -6798,7 +7160,7 @@ describe('AccountTreeController', () => {
           },
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const wallets = Object.values(controller.state.accountTree.wallets);
         expect(wallets).toHaveLength(1);
@@ -6831,7 +7193,7 @@ describe('AccountTreeController', () => {
         });
       });
 
-      it('prefers persisted metadata over callbacks', () => {
+      it('prefers persisted metadata over callbacks', async () => {
         const mockIsHiddenAccount = vi.fn().mockReturnValue(true);
         const mockIsPinnedAccount = vi.fn().mockReturnValue(true);
 
@@ -6873,7 +7235,7 @@ describe('AccountTreeController', () => {
           },
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         // Verify callbacks were NOT called because persisted metadata takes precedence
         expect(mockIsHiddenAccount).not.toHaveBeenCalled();
@@ -6886,7 +7248,7 @@ describe('AccountTreeController', () => {
         expect(groups[0].metadata.hidden).toBe(false); // Persisted value used
       });
 
-      it('uses persisted metadata when no callbacks are provided', () => {
+      it('uses persisted metadata when no callbacks are provided', async () => {
         const walletId = toMultichainAccountWalletId(
           mockAccount1.options.entropy.id,
         );
@@ -6922,7 +7284,7 @@ describe('AccountTreeController', () => {
           },
         });
 
-        controller.init();
+        await controller.ensureReady();
 
         const wallets = Object.values(controller.state.accountTree.wallets);
         const groups = Object.values(wallets[0].groups);
@@ -6940,7 +7302,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       const walletId = toMultichainAccountWalletId(
         MOCK_HD_KEYRING_1.metadata.id,
@@ -7031,7 +7393,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       mocks.KeyringController.getState.mockReturnValue({
         isUnlocked: false,
@@ -7056,7 +7418,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       mocks.KeyringController.verifyPassword.mockRejectedValue(
         new Error('Invalid password'),
@@ -7076,7 +7438,7 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      controller.init();
+      await controller.ensureReady();
 
       messenger.registerActionHandler(
         'KeyringController:withKeyringV2Unsafe',

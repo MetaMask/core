@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 
@@ -98,7 +98,10 @@ class MockHttpTransport {
 }
 
 class MockWebSocketTransport {
-  readonly socket = { addEventListener: (): void => undefined };
+  readonly socket = {
+    addEventListener: (): void => undefined,
+    send: (): void => undefined,
+  };
 
   async ready(): Promise<void> {
     // Connected at once.
@@ -542,8 +545,16 @@ describe('PerpsController agent signing with a real HyperLiquid provider', () =>
     expect(result).toStrictEqual({
       ready: false,
       error: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorCode: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorDetails: {
+        code: PERPS_ERROR_CODES.KEYRING_LOCKED,
+        provider: 'hyperliquid',
+      },
     });
-    expect(mockVenue.networks).toStrictEqual([]);
+    // No trading wallet is prepared while the keyring is locked, but the
+    // controller's confirmed-balance refresh still performs its read-only
+    // account snapshot for the registered venue.
+    expect(mockVenue.networks).toStrictEqual(['mainnet']);
     expect(mockVenue.writes).toStrictEqual([]);
     expectHostSaw(call, {
       agentRequests: [],
@@ -684,6 +695,11 @@ describe('PerpsController agent signing with a real HyperLiquid provider', () =>
       success: false,
       orderId: '1',
       error: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorCode: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorDetails: {
+        code: PERPS_ERROR_CODES.KEYRING_LOCKED,
+        provider: 'hyperliquid',
+      },
     });
     expect(placed).toStrictEqual(PLACED_ORDER);
     expect(signedWrites()).toStrictEqual([
@@ -713,6 +729,11 @@ describe('PerpsController agent signing with a real HyperLiquid provider', () =>
       success: false,
       orderId: '1',
       error: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorCode: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorDetails: {
+        code: PERPS_ERROR_CODES.KEYRING_LOCKED,
+        provider: 'hyperliquid',
+      },
     });
     // The binding is gone, so the host's getAgentSigner answers.
     expect(placed).toStrictEqual(PLACED_ORDER);
@@ -775,6 +796,11 @@ describe('PerpsController agent signing with a real HyperLiquid provider', () =>
         success: false,
         orderId: '1',
         error: PERPS_ERROR_CODES.KEYRING_LOCKED,
+        errorCode: PERPS_ERROR_CODES.KEYRING_LOCKED,
+        errorDetails: {
+          code: PERPS_ERROR_CODES.KEYRING_LOCKED,
+          provider: 'hyperliquid',
+        },
       });
       // The binding is gone, so the host's getAgentSigner answers.
       expect(placed).toStrictEqual(PLACED_ORDER);
@@ -800,8 +826,16 @@ describe('PerpsController agent signing with a real HyperLiquid provider', () =>
     expect(result).toStrictEqual({
       ready: false,
       error: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorCode: PERPS_ERROR_CODES.KEYRING_LOCKED,
+      errorDetails: {
+        code: PERPS_ERROR_CODES.KEYRING_LOCKED,
+        provider: 'hyperliquid',
+      },
     });
-    expect(mockVenue.networks).toStrictEqual([]);
+    // No trading wallet is prepared while the keyring is locked, but the
+    // controller's confirmed-balance refresh still performs its read-only
+    // account snapshot for the registered venue.
+    expect(mockVenue.networks).toStrictEqual(['mainnet']);
     expect(mockVenue.writes).toStrictEqual([]);
     expect(accountSigner.signTypedData).not.toHaveBeenCalled();
     expectHostSaw(call, { agentRequests: [] });

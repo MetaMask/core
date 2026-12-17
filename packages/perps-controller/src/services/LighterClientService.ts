@@ -10,9 +10,12 @@
  * - GET  /api/v1/orderBookDetails     market stats
  * - GET  /api/v1/account              account (+positions) by index
  * - GET  /api/v1/accountsByL1Address  account discovery
+ * - GET  /api/v1/accountLimits        account tier + fee rates (auth token header)
+ * - GET  /api/v1/systemConfig         venue-wide config (integrator fee caps)
  * - GET  /api/v1/apikeys              registered venue keys
  * - GET  /api/v1/nextNonce            per-key nonce
  * - GET  /api/v1/accountActiveOrders  open orders (auth token header)
+ * - POST /api/v1/changeAccountTier    account tier move (auth token header)
  * - POST /api/v1/sendTx               submit signed L2 transaction
  */
 
@@ -35,14 +38,22 @@ import {
   LIGHTER_MAX_CLIENT_ORDER_INDEX,
   LIGHTER_MAX_ORDER_ID,
   LIGHTER_CLIENT_ORDER_LOOKUP_LIMIT,
+  LIGHTER_RATE_LIMIT_BASE_COOLDOWN_MS,
+  LIGHTER_RATE_LIMIT_MAX_COOLDOWN_MS,
+  LIGHTER_REST_BUDGET_WINDOW_MS,
+  LIGHTER_REST_REQUESTS_PER_MINUTE,
 } from '../constants/lighterConfig.js';
 import {
   getLighterHttpEndpoint,
   LIGHTER_DATA_INTEGRITY_PREFIX,
   LIGHTER_HTTP_TIMEOUT_MS,
+  LIGHTER_HISTORY_DEFAULT_LIMIT,
+  LIGHTER_RECENT_TRADES_MAX_LIMIT,
+  isLighterVenueOrderId,
 } from '../constants/lighterConfig.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
 import type {
+  LighterAccountLimitsResponse,
   LighterAccountResponse,
   LighterAccountsByL1AddressResponse,
   LighterActiveOrdersResponse,
@@ -50,12 +61,14 @@ import type {
   LighterApiKeysResponse,
   LighterNetwork,
   LighterNextNonceResponse,
+  LighterSystemConfig,
   LighterTxLookupResponse,
   LighterOrderBookMeta,
   LighterOrderBookOrdersResponse,
   LighterOrderBookDetailsResponse,
   LighterOrderBooksResponse,
   LighterCandlesResponse,
+  LighterRecentTradesResponse,
   LighterDepositHistoryResponse,
   LighterInactiveOrdersResponse,
   LighterPnlResponse,
@@ -67,6 +80,8 @@ import type {
   LighterTransferHistoryResponse,
   LighterWithdrawHistoryResponse,
 } from '../types/lighter-types.js';
+import { getLighterChangeAccountTierValue } from '../utils/lighterAccountTier.js';
+import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
 import { parseLighterLosslessJson } from '../utils/lighterLosslessJson.js';
 
 /**
@@ -142,7 +157,9 @@ const BaseResponseStruct = type({
 const PositionStruct = type({
   marketId: NonNegativeIntegerStruct,
   symbol: string(),
-  initialMarginFraction: NonNegativeDecimalStringStruct,
+  // Size-only reads can close a sound position when another row has no
+  // usable margin fraction. Consumers that need leverage validate the value.
+  initialMarginFraction: optional(string()),
   openOrderCount: NonNegativeIntegerStruct,
   pendingOrderCount: optional(NonNegativeIntegerStruct),
   positionTiedOrderCount: optional(NonNegativeIntegerStruct),
@@ -156,6 +173,15 @@ const PositionStruct = type({
   liquidationPrice: NonNegativeDecimalStringStruct,
   marginMode: optional(SafeIntegerStruct),
 });
+const ApprovedIntegratorStruct = type({
+  accountIndex: NonNegativeIntegerStruct,
+  name: optional(string()),
+  maxPerpsTakerFee: optional(NonNegativeIntegerStruct),
+  maxPerpsMakerFee: optional(NonNegativeIntegerStruct),
+  maxSpotTakerFee: optional(NonNegativeIntegerStruct),
+  maxSpotMakerFee: optional(NonNegativeIntegerStruct),
+  approvalExpiry: optional(NonNegativeIntegerStruct),
+});
 const AccountStruct = type({
   code: SafeIntegerStruct,
   accountType: SafeIntegerStruct,
@@ -168,6 +194,9 @@ const AccountStruct = type({
   collateral: NonNegativeDecimalStringStruct,
   availableBalance: NonNegativeDecimalStringStruct,
   positions: optional(array(PositionStruct)),
+  // Integrators the account approved. The venue omits the field until one
+  // is approved; fee attribution consumers treat absence as none.
+  approvedIntegrators: optional(array(ApprovedIntegratorStruct)),
 });
 // The address-discovery endpoint is an identity lookup, not a financial read:
 // live responses can carry sparse balance fields (for example an empty
@@ -296,31 +325,61 @@ const OrderStruct = refine(
     );
   },
 );
-const TradeStruct = type({
+// Venue order ids (the ask/bid ids of a trade row) are unsigned integers
+// that captured mainnet rows carry beyond the safe-integer range, where
+// the JSON number is rounded; the paired decimal-string form is then the
+// only exact identity. The numeric fields stay non-negative finite; the
+// refine below enforces the exactness contract.
+const NonNegativeFiniteStruct = define<number>(
+  'non-negative finite number',
+  (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
+);
+const TradeStruct = refine(
+  type({
+    tradeIdStr: optional(string()),
+    bidIdStr: optional(string()),
+    askIdStr: optional(string()),
+    tradeId: NonNegativeIntegerStruct,
+    txHash: string(),
+    type: string(),
+    marketId: NonNegativeIntegerStruct,
+    size: PositiveDecimalStringStruct,
+    price: PositiveDecimalStringStruct,
+    usdAmount: PositiveDecimalStringStruct,
+    askId: NonNegativeFiniteStruct,
+    bidId: NonNegativeFiniteStruct,
+    askAccountId: NonNegativeIntegerStruct,
+    bidAccountId: NonNegativeIntegerStruct,
+    isMakerAsk: boolean(),
+    timestamp: NonNegativeIntegerStruct,
+    askAccountPnl: optional(SignedDecimalStringStruct),
+    bidAccountPnl: optional(SignedDecimalStringStruct),
+    takerFee: optional(NonNegativeFinancialNumberStruct),
+    makerFee: optional(NonNegativeFinancialNumberStruct),
+    // Signed: the venue reports the side's position size before the trade
+    // with its sign (negative for shorts), captured on live mainnet rows.
+    takerPositionSizeBefore: SignedDecimalStringStruct,
+    makerPositionSizeBefore: SignedDecimalStringStruct,
+    takerPositionSignChanged: optional(boolean()),
+    makerPositionSignChanged: optional(boolean()),
+  }),
+  'exact venue order identities in a trade row',
+  (row) =>
+    isLighterVenueOrderId(row.askId, row.askIdStr) &&
+    isLighterVenueOrderId(row.bidId, row.bidIdStr),
+);
+
+// Public trade tape: only the fields the feed reads, so a change to the
+// venue's account-specific fields cannot break it.
+const PublicTradeStruct = type({
   tradeIdStr: optional(string()),
-  bidIdStr: optional(string()),
-  askIdStr: optional(string()),
   tradeId: NonNegativeIntegerStruct,
   txHash: string(),
-  type: string(),
   marketId: NonNegativeIntegerStruct,
   size: PositiveDecimalStringStruct,
   price: PositiveDecimalStringStruct,
-  usdAmount: PositiveDecimalStringStruct,
-  askId: NonNegativeIntegerStruct,
-  bidId: NonNegativeIntegerStruct,
-  askAccountId: NonNegativeIntegerStruct,
-  bidAccountId: NonNegativeIntegerStruct,
   isMakerAsk: boolean(),
   timestamp: NonNegativeIntegerStruct,
-  askAccountPnl: optional(SignedDecimalStringStruct),
-  bidAccountPnl: optional(SignedDecimalStringStruct),
-  takerFee: optional(NonNegativeFinancialNumberStruct),
-  makerFee: optional(NonNegativeFinancialNumberStruct),
-  takerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  makerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  takerPositionSignChanged: optional(boolean()),
-  makerPositionSignChanged: optional(boolean()),
 });
 
 const BookOrderStruct = type({
@@ -383,6 +442,31 @@ const ResponseStructs = {
     l1Address: string(),
     subAccounts: array(AccountSummaryStruct),
   }),
+  // Identity-shaped read: only the fields the tier and fee consumers use.
+  // The venue documents `user_tier`/`user_tier_name` and the fee ticks as
+  // required but also says "handle optional properties when decoding
+  // responses", so absence is unavailable, never zero.
+  accountLimits: type({
+    ...BaseResponseStruct.schema,
+    userTier: optional(string()),
+    userTierName: optional(string()),
+    currentMakerFeeTick: optional(NonNegativeIntegerStruct),
+    currentTakerFeeTick: optional(NonNegativeIntegerStruct),
+  }),
+  // The tier change's success payload is not documented beyond the base
+  // envelope; the request contract is `code` (200 = accepted), which
+  // `#request` enforces for every response. Extra fields are ignored.
+  changeAccountTier: BaseResponseStruct,
+  // Platform configuration the integrator fee reads its caps from. The
+  // caps are required venue behavior ("handle optional properties when
+  // decoding responses"), so absence is unavailable, never zero.
+  systemConfig: type({
+    ...BaseResponseStruct.schema,
+    maxIntegratorPerpsTakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorPerpsMakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorSpotTakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorSpotMakerFee: optional(NonNegativeIntegerStruct),
+  }),
   apiKeys: type({
     ...BaseResponseStruct.schema,
     apiKeys: array(
@@ -409,6 +493,10 @@ const ResponseStructs = {
   sendTransaction: type({
     ...BaseResponseStruct.schema,
     txHash: string(),
+  }),
+  sendTransactionBatch: type({
+    ...BaseResponseStruct.schema,
+    txHash: array(string()),
   }),
   activeOrders: type({
     ...BaseResponseStruct.schema,
@@ -472,8 +560,13 @@ const ResponseStructs = {
     nextCursor: optional(string()),
     trades: array(TradeStruct),
   }),
+  recentTrades: type({
+    ...BaseResponseStruct.schema,
+    trades: array(PublicTradeStruct),
+  }),
   fundings: type({
     ...BaseResponseStruct.schema,
+    nextCursor: optional(string()),
     positionFundings: array(
       type({
         timestamp: NonNegativeIntegerStruct,
@@ -573,12 +666,52 @@ export function convertKeysToCamelCase(
 export class LighterApiError extends Error {
   readonly code: number | undefined;
 
-  constructor(message: string, code?: number) {
+  /** The HTTP status of the response that carried the error, when any. */
+  readonly httpStatus: number | undefined;
+
+  constructor(message: string, code?: number, httpStatus?: number) {
     super(message);
     this.name = 'LighterApiError';
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
+
+/**
+ * Request priority. Trading calls never wait for the REST budget or a
+ * rate-limit cooldown: order submission, the nonce and receipt reads around
+ * it, and the book and exact-order reads that order and chase flows check for
+ * freshness. Every other read does.
+ */
+type LighterRequestPriority = 'read' | 'trading';
+
+/** REST health signals the provider folds into its health report. */
+export type LighterRequestHealth = {
+  /** Consecutive 5xx responses; reset by any response that is not 5xx, 429 or 405. */
+  consecutiveServerErrors: number;
+  /** Epoch ms when the current 429/405 cooldown ends, or null when none. */
+  cooldownUntil: number | null;
+};
+
+const RATE_LIMIT_STATUSES = new Set([405, 429]);
+
+/**
+ * Parse a Retry-After header (seconds or an HTTP date) into milliseconds.
+ *
+ * @param value - Header value.
+ * @returns Delay in milliseconds, or null when absent or invalid.
+ */
+const parseRetryAfterMs = (value: string | null): number | null => {
+  if (value === null || value.trim() === '') {
+    return null;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return seconds >= 0 ? seconds * 1000 : null;
+  }
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+};
 
 /**
  * REST client for the zkLighter API.
@@ -592,9 +725,90 @@ export class LighterClientService {
 
   #marketsCacheTime = 0;
 
-  constructor(deps: PerpsPlatformDependencies, config: { isTestnet: boolean }) {
+  readonly #onRequestHealthChange: (() => void) | undefined;
+
+  readonly #requestsPerMinute: number;
+
+  /** Start times of requests inside the current budget window. */
+  readonly #recentRequests: number[] = [];
+
+  #consecutiveServerErrors = 0;
+
+  #rateLimitStrikes = 0;
+
+  #cooldownUntil: number | null = null;
+
+  /** Write sections running now; the reads they issue skip the waits. */
+  #tradingSections = 0;
+
+  /** Ends the waits of reads held by the budget or a cooldown. */
+  readonly #heldRequestReleases = new Set<() => void>();
+
+  /** Bumped by `cancelHeldRequests`, so a released read knows to stop. */
+  #heldRequestGeneration = 0;
+
+  constructor(
+    deps: PerpsPlatformDependencies,
+    config: {
+      isTestnet: boolean;
+      /** Called when the 5xx streak or the rate-limit cooldown changes. */
+      onRequestHealthChange?: () => void;
+      /** REST budget per minute (defaults to the Standard-account limit). */
+      requestsPerMinute?: number;
+    },
+  ) {
     this.#deps = deps;
     this.#isTestnet = config.isTestnet;
+    this.#onRequestHealthChange = config.onRequestHealthChange;
+    this.#requestsPerMinute =
+      config.requestsPerMinute ?? LIGHTER_REST_REQUESTS_PER_MINUTE;
+  }
+
+  /**
+   * Current REST health: the 5xx streak and any active 429/405 cooldown.
+   *
+   * @returns REST health signals.
+   */
+  getRequestHealth(): LighterRequestHealth {
+    return {
+      consecutiveServerErrors: this.#consecutiveServerErrors,
+      cooldownUntil:
+        this.#cooldownUntil !== null && this.#cooldownUntil > Date.now()
+          ? this.#cooldownUntil
+          : null,
+    };
+  }
+
+  /**
+   * Run a venue write flow. Reads it issues skip the budget and cooldown
+   * waits like trading calls, so a held read never delays an order or the
+   * orders queued behind it. Reads from other callers made meanwhile skip
+   * them too.
+   *
+   * @param section - The write section.
+   * @returns The section's result.
+   */
+  async runTradingSection<Result>(
+    section: () => Promise<Result>,
+  ): Promise<Result> {
+    this.#tradingSections += 1;
+    try {
+      return await section();
+    } finally {
+      this.#tradingSections -= 1;
+    }
+  }
+
+  /**
+   * End every read held by the budget or a cooldown without sending it, for
+   * example when the provider disconnects. Held reads reject; later requests
+   * are unaffected.
+   */
+  cancelHeldRequests(): void {
+    this.#heldRequestGeneration += 1;
+    for (const release of [...this.#heldRequestReleases]) {
+      release();
+    }
   }
 
   get network(): LighterNetwork {
@@ -645,6 +859,8 @@ export class LighterClientService {
     return await this.#get<LighterOrderBookOrdersResponse>(
       `/api/v1/orderBookOrders?market_id=${marketId}&limit=250`,
       ResponseStructs.orderBookOrders,
+      undefined,
+      'trading',
     );
   }
 
@@ -691,6 +907,93 @@ export class LighterClientService {
   }
 
   /**
+   * Read an account's tier and current fee rates
+   * (`GET /api/v1/accountLimits`). The only endpoint reporting the account's
+   * fee tier; it refuses unauthenticated reads (venue code 20001), so the
+   * account's own auth token is required.
+   *
+   * @param accountIndex - The Lighter account index.
+   * @param authToken - Auth token minted by the signer (`_createAuthToken`).
+   * @returns Account limits payload.
+   */
+  async getAccountLimits(
+    accountIndex: number,
+    authToken: string,
+  ): Promise<LighterAccountLimitsResponse> {
+    return await this.#get<LighterAccountLimitsResponse>(
+      `/api/v1/accountLimits?account_index=${accountIndex}`,
+      ResponseStructs.accountLimits,
+      { authorization: authToken },
+    );
+  }
+
+  /**
+   * Move an account to another tier (`POST /api/v1/changeAccountTier`),
+   * form-encoded and authenticated with the account's own auth token.
+   *
+   * The endpoint also moves accounts DOWN, so the requested tier must carry
+   * a venue-confirmed `new_tier` value (see
+   * `getLighterChangeAccountTierValue`): a tier without one — Standard,
+   * Plus, Premium, an unknown classification — is refused locally and never
+   * dispatched. The auth token travels only in the request header; it is
+   * never logged.
+   *
+   * @param accountIndex - The Lighter account index.
+   * @param authToken - Auth token minted by the signer (`_createAuthToken`).
+   * @param newTier - The internal tier to request.
+   * @returns Resolves when the venue accepted the change.
+   */
+  async changeAccountTier(
+    accountIndex: number,
+    authToken: string,
+    newTier: PerpsAccountTier,
+  ): Promise<void> {
+    if (!Number.isSafeInteger(accountIndex) || accountIndex < 0) {
+      throw new Error('Invalid Lighter account index');
+    }
+    if (authToken.trim() === '') {
+      throw new Error('Missing Lighter account auth token');
+    }
+    const apiTier = getLighterChangeAccountTierValue(newTier);
+    if (apiTier === undefined) {
+      throw new Error(
+        `No confirmed Lighter new_tier value for ${newTier}; refusing to change the account tier`,
+      );
+    }
+    const body = new URLSearchParams({
+      account_index: String(accountIndex),
+      new_tier: apiTier,
+    });
+    await this.#request(
+      '/api/v1/changeAccountTier',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          authorization: authToken,
+        },
+        body: body.toString(),
+      },
+      ResponseStructs.changeAccountTier,
+    );
+  }
+
+  /**
+   * Read venue-wide configuration (`GET /api/v1/systemConfig`, public).
+   * The integrator fee caps live here; they bound what an
+   * `ApproveIntegrator` approval may request and what any order may
+   * charge.
+   *
+   * @returns System config payload.
+   */
+  async getSystemConfig(): Promise<LighterSystemConfig> {
+    return await this.#get<LighterSystemConfig>(
+      '/api/v1/systemConfig',
+      ResponseStructs.systemConfig,
+    );
+  }
+
+  /**
    * Fetch registered API keys for an account.
    *
    * @param accountIndex - The Lighter account index.
@@ -721,6 +1024,8 @@ export class LighterClientService {
     return await this.#get<LighterNextNonceResponse>(
       `/api/v1/nextNonce?account_index=${accountIndex}&api_key_index=${apiKeyIndex}`,
       ResponseStructs.nextNonce,
+      undefined,
+      'trading',
     );
   }
 
@@ -742,6 +1047,8 @@ export class LighterClientService {
       return await this.#get<LighterTxLookupResponse>(
         `/api/v1/tx?by=hash&value=${encodeURIComponent(txHash)}`,
         ResponseStructs.transaction,
+        undefined,
+        'trading',
       );
     } catch (error) {
       if (error instanceof LighterApiError && error.code === 21500) {
@@ -805,6 +1112,7 @@ export class LighterClientService {
       `/api/v1/accountOrders?account_index=${accountIndex}&client_order_indexes=${encodeURIComponent(clientOrderIds.join(','))}`,
       ResponseStructs.activeOrders,
       { authorization: authToken },
+      'trading',
     );
   }
 
@@ -847,6 +1155,7 @@ export class LighterClientService {
       { method: 'GET', headers: { authorization: authToken } },
       EditableOrdersStruct,
       true,
+      'trading',
     );
   }
 
@@ -971,20 +1280,75 @@ export class LighterClientService {
   }
 
   /**
+   * Fetch a market's most recent public trades (no auth), newest first.
+   *
+   * @param marketId - Numeric Lighter market id.
+   * @param limit - Number of trades, 1 to {@link LIGHTER_RECENT_TRADES_MAX_LIMIT}.
+   * @returns Recent trades payload.
+   */
+  async getRecentTrades(
+    marketId: number,
+    limit: number,
+  ): Promise<LighterRecentTradesResponse> {
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > LIGHTER_RECENT_TRADES_MAX_LIMIT
+    ) {
+      throw new Error('Invalid Lighter recent trades limit');
+    }
+    return await this.#get<LighterRecentTradesResponse>(
+      `/api/v1/recentTrades?market_id=${marketId}&limit=${limit}`,
+      ResponseStructs.recentTrades,
+    );
+  }
+
+  /**
    * Fetch user funding payment history (auth token required).
    *
    * @param accountIndex - The Lighter account index.
    * @param authToken - Auth token minted by the signer.
-   * @param limit - Max entries.
+   * @param query - Funding range and pagination options.
+   * @param query.limit - Max entries.
+   * @param query.cursor - Opaque next-page cursor from the previous response.
+   * @param query.startTimestamp - Inclusive range start (Unix seconds).
+   * @param query.endTimestamp - Inclusive range end (Unix seconds).
    * @returns Position fundings payload.
    */
   async getPositionFundings(
     accountIndex: number,
     authToken: string,
-    limit = 50,
+    query: {
+      limit?: number;
+      cursor?: string;
+      startTimestamp?: number;
+      endTimestamp?: number;
+    } = {},
   ): Promise<LighterPositionFundingsResponse> {
+    const {
+      limit = LIGHTER_HISTORY_DEFAULT_LIMIT,
+      cursor,
+      startTimestamp,
+      endTimestamp,
+    } = query;
+    const params = new URLSearchParams({
+      account_index: String(accountIndex),
+      market_id: '255',
+      limit: String(limit),
+      sort_by: 'timestamp',
+      side: 'all',
+    });
+    if (cursor !== undefined) {
+      params.set('cursor', cursor);
+    }
+    if (startTimestamp !== undefined) {
+      params.set('start_timestamp', String(startTimestamp));
+    }
+    if (endTimestamp !== undefined) {
+      params.set('end_timestamp', String(endTimestamp));
+    }
     return await this.#get<LighterPositionFundingsResponse>(
-      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all`,
+      `/api/v1/positionFunding?${params.toString()}`,
       ResponseStructs.fundings,
       { authorization: authToken },
     );
@@ -1058,20 +1422,141 @@ export class LighterClientService {
         body: body.toString(),
       },
       ResponseStructs.sendTransaction,
+      false,
+      'trading',
     );
     return response;
+  }
+
+  /**
+   * Submit one batch of signed transactions in nonce order.
+   * @param txTypes - Transaction type for each signed payload.
+   * @param txInfos - Signed wire payloads, unchanged from the signer.
+   * @returns Venue acceptance hashes in submission order.
+   */
+  async sendTxBatch(txTypes: number[], txInfos: string[]): Promise<string[]> {
+    if (txTypes.length !== txInfos.length) {
+      throw new Error(
+        'Lighter batch types and payloads must have equal lengths',
+      );
+    }
+    const response = await this.#request(
+      '/api/v1/sendTxBatch',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          tx_types: JSON.stringify(txTypes),
+          tx_infos: JSON.stringify(txInfos),
+        }).toString(),
+      },
+      ResponseStructs.sendTransactionBatch,
+      false,
+      'trading',
+    );
+    return response.txHash;
   }
 
   readonly #get = async <Result extends { code: number; message?: string }>(
     path: string,
     responseStruct: Struct<Result, unknown>,
     headers?: Record<string, string>,
+    priority: LighterRequestPriority = 'read',
   ): Promise<Result> => {
     return await this.#request<Result>(
       path,
       { method: 'GET', headers },
       responseStruct,
+      false,
+      priority,
     );
+  };
+
+  /**
+   * Take a slot in the REST budget. Reads wait for a free slot and for any
+   * rate-limit cooldown; trading calls go out at once but still count.
+   *
+   * @param priority - Request priority.
+   */
+  readonly #acquireRequestSlot = async (
+    priority: LighterRequestPriority,
+  ): Promise<void> => {
+    const generation = this.#heldRequestGeneration;
+    for (;;) {
+      const now = Date.now();
+      while (
+        this.#recentRequests.length > 0 &&
+        this.#recentRequests[0] <= now - LIGHTER_REST_BUDGET_WINDOW_MS
+      ) {
+        this.#recentRequests.shift();
+      }
+      const cooldownWait =
+        this.#cooldownUntil === null ? 0 : this.#cooldownUntil - now;
+      const budgetWait =
+        this.#recentRequests.length < this.#requestsPerMinute
+          ? 0
+          : this.#recentRequests[0] + LIGHTER_REST_BUDGET_WINDOW_MS - now;
+      const waitMs =
+        priority === 'trading' || this.#tradingSections > 0
+          ? 0
+          : Math.max(cooldownWait, budgetWait);
+      if (waitMs <= 0) {
+        this.#recentRequests.push(now);
+        return;
+      }
+      let release = (): void => undefined;
+      const waited = new Promise<void>((resolveWait) => {
+        const timer = setTimeout(resolveWait, waitMs);
+        release = (): void => {
+          clearTimeout(timer);
+          resolveWait();
+        };
+      });
+      this.#heldRequestReleases.add(release);
+      await waited;
+      this.#heldRequestReleases.delete(release);
+      if (this.#heldRequestGeneration !== generation) {
+        throw new LighterApiError('Lighter request cancelled while held');
+      }
+    }
+  };
+
+  /**
+   * Track the 5xx streak and 429/405 cooldowns from one response status.
+   *
+   * @param status - HTTP status.
+   * @param retryAfter - Retry-After header, read only for rate-limit statuses.
+   */
+  readonly #recordResponseStatus = (
+    status: number,
+    retryAfter: string | null,
+  ): void => {
+    const before = `${this.#consecutiveServerErrors}:${this.#cooldownUntil}`;
+    if (RATE_LIMIT_STATUSES.has(status)) {
+      this.#rateLimitStrikes += 1;
+      const delayMs = Math.min(
+        LIGHTER_RATE_LIMIT_MAX_COOLDOWN_MS,
+        parseRetryAfterMs(retryAfter) ??
+          LIGHTER_RATE_LIMIT_BASE_COOLDOWN_MS *
+            2 ** (this.#rateLimitStrikes - 1),
+      );
+      this.#cooldownUntil = Math.max(
+        this.#cooldownUntil ?? 0,
+        Date.now() + delayMs,
+      );
+      this.#deps.debugLogger?.log?.('[LighterClientService] rate limited', {
+        status,
+        strike: this.#rateLimitStrikes,
+        cooldownMs: this.#cooldownUntil - Date.now(),
+      });
+    } else {
+      this.#rateLimitStrikes = 0;
+      this.#consecutiveServerErrors =
+        status >= 500 ? this.#consecutiveServerErrors + 1 : 0;
+    }
+    if (`${this.#consecutiveServerErrors}:${this.#cooldownUntil}` !== before) {
+      this.#onRequestHealthChange?.();
+    }
   };
 
   readonly #request = async <Result extends { code: number; message?: string }>(
@@ -1079,7 +1564,9 @@ export class LighterClientService {
     init: { method: string; headers?: Record<string, string>; body?: string },
     responseStruct: Struct<Result, unknown>,
     lossless = false,
+    priority: LighterRequestPriority = 'read',
   ): Promise<Result> => {
+    await this.#acquireRequestSlot(priority);
     const url = `${this.baseUrl}${path}`;
     const controller = new AbortController();
     const timeout = setTimeout(
@@ -1094,21 +1581,42 @@ export class LighterClientService {
         body: init.body,
         signal: controller.signal,
       });
-
-      const payload: unknown = convertKeysToCamelCase(
-        lossless
-          ? parseLighterLosslessJson(await response.text())
-          : await response.json(),
-        lossless,
+      this.#recordResponseStatus(
+        response.status,
+        RATE_LIMIT_STATUSES.has(response.status)
+          ? response.headers.get('retry-after')
+          : null,
       );
+
+      let body: unknown;
+      try {
+        body = lossless
+          ? parseLighterLosslessJson(await response.text())
+          : await response.json();
+      } catch (parseError) {
+        // A rate-limit or gateway error page is not JSON: keep its HTTP
+        // status as the error code instead of a parser message.
+        if (!response.ok) {
+          throw new LighterApiError(
+            `Lighter API error (HTTP ${response.status})`,
+            response.status,
+            response.status,
+          );
+        }
+        throw parseError;
+      }
+      const payload: unknown = convertKeysToCamelCase(body, lossless);
       assert(payload, BaseResponseStruct);
 
       // Lighter returns HTTP 200 with an application-level error code, and
-      // 4xx/5xx with `{code, message}` bodies — treat both uniformly.
+      // 4xx/5xx with `{code, message}` bodies — treat both uniformly. The
+      // HTTP status is carried separately: an application code says nothing
+      // about the transport class the status does.
       if (!response.ok || payload.code !== 200) {
         throw new LighterApiError(
           payload.message ?? `Lighter API error (HTTP ${response.status})`,
           payload.code ?? response.status,
+          response.status,
         );
       }
       try {

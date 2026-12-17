@@ -132,6 +132,7 @@ export type NetworkEnablementControllerDisableNetworkAction = {
  * map. Missing snapshot values default to `false`. Intended for callers with
  * direct controller access (e.g. extension) to undo `#onAddNetwork` filter
  * switches when adding a network without changing the active selection.
+ * Networks not in the snapshot keep their current value if every network enabled in the snapshot is still enabled; otherwise they are disabled.
  *
  * @param enabledNetworkMap - Previously snapshotted enabledNetworkMap.
  */
@@ -166,11 +167,11 @@ export type NetworkEnablementControllerListPopularEvmNetworksAction = {
 };
 
 /**
- * Returns popular multichain (Bitcoin, Solana, Tron, Stellar) mainnet chain IDs in
- * CAIP-2 form, restricted to networks that exist in MultichainNetworkController
- * (multichainNetworkConfigurationsByChainId).
+ * Returns popular multichain (Bitcoin, Solana, Tron, Stellar, Ripple) mainnet
+ * chain IDs in CAIP-2 form, restricted to networks that exist in
+ * MultichainNetworkController (multichainNetworkConfigurationsByChainId).
  *
- * @returns CAIP-2 chain IDs for Bitcoin, Solana, Tron, and Stellar mainnets that are configured.
+ * @returns CAIP-2 chain IDs for Bitcoin, Solana, Tron, Stellar, and Ripple mainnets that are configured.
  */
 export type NetworkEnablementControllerListPopularMultichainNetworksAction = {
   type: `NetworkEnablementController:listPopularMultichainNetworks`;
@@ -182,7 +183,7 @@ export type NetworkEnablementControllerListPopularMultichainNetworksAction = {
  * networks that exist in NetworkController (networkConfigurationsByChainId) and
  * MultichainNetworkController (multichainNetworkConfigurationsByChainId). EVM
  * popular networks come from POPULAR_NETWORKS; multichain popular are Bitcoin,
- * Solana, Tron, and Stellar mainnets.
+ * Solana, Tron, Stellar, and Ripple mainnets.
  *
  * @returns CAIP-2 chain IDs for popular EVM networks and multichain mainnets that are configured.
  */

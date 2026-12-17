@@ -1,8 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkClient, Provider } from '@metamask/network-controller';
 import { NetworkClientType } from '@metamask/network-controller';
 import { RpcEndpointType } from '@metamask/network-controller';
 import type { NetworkConfiguration } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';

@@ -13,6 +13,14 @@ export type InterestOptions = {
 };
 
 /**
+ * Options for the `fetchInterestHistory` method.
+ */
+export type InterestHistoryOptions = {
+  /** Required chain ID for the interest-history endpoint. */
+  chainId: number;
+};
+
+/**
  * Options for the `fetchPositions` method.
  */
 export type FetchPositionsOptions = {
@@ -49,6 +57,32 @@ export type RateHistoryOptions = {
  * Options for the `fetchVaultRate` method.
  */
 export type VaultRateOptions = {
+  chainId?: number;
+};
+
+/** Options for the `fetchVaultComposition` method. */
+export type VaultCompositionOptions = {
+  /** Omit to use the API default (Monad, 143). */
+  chainId?: number;
+};
+
+/** Options for the `fetchApyHistory` method. */
+export type ApyHistoryOptions = {
+  /** Omit to use the API default (Monad, 143). */
+  chainId?: number;
+  /** When omitted, returns every configured vault on the chain. */
+  vaultAddress?: string;
+};
+
+/**
+ * Options for the `fetchVaultShareValuations` method.
+ */
+export type VaultShareValuationsOptions = {
+  /**
+   * Transaction hashes to value. At most 50 distinct hashes after lowercasing
+   * and de-duplication.
+   */
+  txHashes: string[];
   chainId?: number;
 };
 

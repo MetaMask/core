@@ -27,16 +27,22 @@
       "path": "../polling-controller"
     },
     {
-      "path": "../profile-sync-controller"
+      "path": "../remote-feature-flag-controller"
     },
     {
-      "path": "../remote-feature-flag-controller"
+      "path": "../sentinel-api-service"
     },
     {
       "path": "../transaction-controller"
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

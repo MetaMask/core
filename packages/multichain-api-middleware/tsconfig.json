@@ -9,10 +9,16 @@
       "path": "../accounts-controller"
     },
     {
+      "path": "../analytics-controller"
+    },
+    {
       "path": "../chain-agnostic-permission"
     },
     {
       "path": "../json-rpc-engine"
+    },
+    {
+      "path": "../messenger"
     },
     {
       "path": "../network-controller"
@@ -27,7 +33,16 @@
       "path": "../controller-utils"
     },
     {
+      "path": "../eip-5792-middleware"
+    },
+    {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

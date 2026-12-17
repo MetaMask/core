@@ -2,6 +2,7 @@ import type {
   DelegationResponse,
   DelegationMetadata,
 } from '@metamask/authenticated-user-storage';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   ChompApiServiceCreateIntentsAction,
   IntentEntry,
@@ -13,7 +14,6 @@ import type {
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -212,6 +212,8 @@ async function run(
     boringVaultAddress: MOCK_BORING_VAULT,
     delegateAddress: MOCK_DELEGATE,
     delegatorImplAddress: '0x2222222222222222222222222222222222222222',
+    allowedCalldataEnforcer: '0x1010101010101010101010101010101010101010',
+    allowedTargetsEnforcer: '0x2020202020202020202020202020202020202020',
     erc20TransferAmountEnforcer: MOCK_ERC20_ENFORCER,
     musdTokenAddress: MOCK_MUSD,
     premiumVault,

@@ -1,10 +1,11 @@
+import { remove0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type {
   SentinelSimulationResponse,
   SentinelSimulationResponseTransaction,
 } from '@metamask/sentinel-api-service';
-import { remove0x } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import type { Mocked } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,14 +31,18 @@ import {
 import type { UpdateGasRequest } from './gas.js';
 import {
   addGasBuffer,
+  estimateDappGasComparison,
   estimateGas,
   estimateGasBatch,
   getProvidedBatchGasLimits,
   updateGas,
   DEFAULT_GAS_MULTIPLIER,
+  DUMMY_AUTHORIZATION_SIGNATURE,
   MAX_GAS_BLOCK_PERCENT,
   EIP_2780_AUTHORIZATION_GAS,
   EIP7280_AUTHORIZATION_INTRINSIC_GAS,
+  EIP7702_AUTHORIZATION_INTRINSIC_GAS,
+  REPLACE_AUTHORIZATION_GAS,
   UPGRADE_AUTHORIZATION_GAS,
   simulateGasBatch,
 } from './gas.js';
@@ -346,6 +351,11 @@ describe('gas', () => {
     expect(UPGRADE_AUTHORIZATION_GAS).toBe(43006);
   });
 
+  it('uses the larger of the EIP-7702 and EIP-2780 intrinsic gas when replacing a delegation in the batch fallback', () => {
+    expect(EIP7702_AUTHORIZATION_INTRINSIC_GAS).toBe(25000);
+    expect(REPLACE_AUTHORIZATION_GAS).toBe(25000);
+  });
+
   describe('updateGas', () => {
     describe('sets gas', () => {
       afterEach(() => {
@@ -640,6 +650,172 @@ describe('gas', () => {
           data,
         });
       });
+
+      it('rethrows block lookup errors', async () => {
+        rpcRequestMock.mockRejectedValueOnce(new Error('Network error'));
+
+        await expect(updateGas(updateGasRequest)).rejects.toThrow(
+          'Network error',
+        );
+      });
+    });
+  });
+
+  describe('estimateDappGasComparison', () => {
+    it('returns isDappGasLimitTooLow true and buffered originalGasEstimate when dapp gas is below node estimate', async () => {
+      const dappGas = '0x5208';
+      const nodeEstimate = 207391;
+      const bufferedEstimate = Math.floor(
+        nodeEstimate * DEFAULT_GAS_MULTIPLIER,
+      );
+
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.txParams.gasLimit = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      mockQuery({
+        getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+        estimateGasResponse: toHex(nodeEstimate),
+      });
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toStrictEqual({
+        isDappGasLimitTooLow: true,
+        originalGasEstimate: toHex(bufferedEstimate),
+      });
+      expect(
+        rpcRequestMock.mock.calls.filter(
+          ([call]) => call.method === 'eth_estimateGas',
+        ),
+      ).toHaveLength(1);
+      expect(rpcRequestMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'eth_estimateGas',
+          params: [
+            expect.not.objectContaining({
+              gas: expect.anything(),
+              gasLimit: expect.anything(),
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('returns unbuffered originalGasEstimate when disableGasBuffer is true', async () => {
+      const dappGas = '0x5208';
+      const nodeEstimate = 207391;
+
+      updateGasRequest.txMeta.disableGasBuffer = true;
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      mockQuery({
+        getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+        estimateGasResponse: toHex(nodeEstimate),
+      });
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toStrictEqual({
+        isDappGasLimitTooLow: true,
+        originalGasEstimate: toHex(nodeEstimate),
+      });
+    });
+
+    it.each([
+      ['equal to', 21000, '0x5208'],
+      ['above', 20000, '0x5208'],
+    ])(
+      'returns isDappGasLimitTooLow false when dapp gas is %s node estimate',
+      async (_label, nodeEstimate, dappGas) => {
+        const bufferedEstimate = Math.floor(
+          nodeEstimate * DEFAULT_GAS_MULTIPLIER,
+        );
+
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        mockQuery({
+          getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+          estimateGasResponse: toHex(nodeEstimate),
+        });
+
+        const result = await estimateDappGasComparison(updateGasRequest);
+
+        expect(result).toStrictEqual({
+          isDappGasLimitTooLow: false,
+          originalGasEstimate: toHex(bufferedEstimate),
+        });
+      },
+    );
+
+    it('returns undefined when there is no dapp gas', async () => {
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+      expectEstimateGasNotCalled();
+    });
+
+    it('returns undefined when origin is ORIGIN_METAMASK', async () => {
+      const dappGas = '0x5208';
+
+      updateGasRequest.txMeta.origin = ORIGIN_METAMASK;
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+      expectEstimateGasNotCalled();
+    });
+
+    it('returns undefined when txParams.gas no longer matches dappSuggestedGasFees.gas', async () => {
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = '0x4be6f';
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: '0x5208' };
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+      expectEstimateGasNotCalled();
+    });
+
+    it('returns undefined when gas estimation fails', async () => {
+      const dappGas = '0x5208';
+
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      mockQuery({
+        getBlockByNumberResponse: {
+          gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK),
+          number: BLOCK_NUMBER_MOCK,
+        },
+        estimateGasError: { message: 'TestError', errorKey: 'TestKey' },
+      });
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+    });
+
+    it('returns undefined when block lookup rejects', async () => {
+      const dappGas = '0x5208';
+
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      rpcRequestMock.mockRejectedValueOnce(new Error('Network error'));
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
     });
   });
 
@@ -664,6 +840,34 @@ describe('gas', () => {
         gasRevert: undefined,
         isUpgradeWithData: false,
       });
+    });
+
+    it('preserves caller-supplied gas parameter in eth_estimateGas request', async () => {
+      mockQuery({
+        getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+        estimateGasResponse: toHex(GAS_MOCK),
+      });
+
+      await estimateGas({
+        networkClientId: NETWORK_CLIENT_ID_MOCK,
+        isSimulationEnabled: false,
+        messenger: MESSENGER_MOCK,
+        txParams: {
+          ...TRANSACTION_META_MOCK.txParams,
+          gas: '0x5208',
+        },
+      });
+
+      expect(rpcRequestMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'eth_estimateGas',
+          params: [
+            expect.objectContaining({
+              gas: '0x5208',
+            }),
+          ],
+        }),
+      );
     });
 
     it('returns simulationFails on error', async () => {
@@ -976,7 +1180,7 @@ describe('gas', () => {
       },
     );
 
-    it('preserves execution parameters while omitting unsigned authorizations in the node fallback', async () => {
+    it('preserves execution parameters and unsigned authorizations with placeholder signatures in the node fallback', async () => {
       const accessList = [
         {
           address: '0x0000000000000000000000000000000000000001',
@@ -1012,8 +1216,17 @@ describe('gas', () => {
           {
             ...TRANSACTION_META_MOCK.txParams,
             accessList,
-            authorizationList: undefined,
-            type: undefined,
+            authorizationList: [
+              {
+                ...AUTHORIZATION_LIST_MOCK[0],
+                chainId: CHAIN_ID_MOCK,
+                nonce: '0x1',
+                r: DUMMY_AUTHORIZATION_SIGNATURE,
+                s: DUMMY_AUTHORIZATION_SIGNATURE,
+                yParity: '0x1',
+              },
+            ],
+            type: TransactionEnvelopeType.setCode,
             value: '0x0',
           },
           'latest',
@@ -1161,8 +1374,27 @@ describe('gas', () => {
     }
 
     /**
-     * Get the expected node estimate request without unsigned authorizations
-     * and with the delegation of the sender overridden.
+     * Get an authorization with the placeholder values used in the node request.
+     *
+     * @param authorization - The unsigned authorization.
+     * @returns The authorization with placeholder values.
+     */
+    function withPlaceholderSignature(
+      authorization: AuthorizationList[number],
+    ): AuthorizationList[number] {
+      return {
+        ...authorization,
+        chainId: CHAIN_ID_MOCK,
+        nonce: '0x1',
+        r: DUMMY_AUTHORIZATION_SIGNATURE,
+        s: DUMMY_AUTHORIZATION_SIGNATURE,
+        yParity: '0x1',
+      };
+    }
+
+    /**
+     * Get the expected node estimate request with placeholder signatures for
+     * unsigned authorizations and with the delegation of the sender overridden.
      *
      * @param txParams - Overrides for the expected transaction parameters.
      * @returns The expected eth_estimateGas parameters.
@@ -1173,8 +1405,9 @@ describe('gas', () => {
       return [
         {
           ...TYPE_4_TX_PARAMS_MOCK,
-          authorizationList: undefined,
-          type: undefined,
+          authorizationList: AUTHORIZATION_LIST_MOCK.map(
+            withPlaceholderSignature,
+          ),
           ...txParams,
         },
         'latest',
@@ -1412,14 +1645,14 @@ describe('gas', () => {
           (): void => mockSimulationResponse({ gasLimit: '0x0' }),
         ],
       ])(
-        'uses node estimate with intrinsic and delegation gas if simulation %s',
+        'uses node estimate with placeholder signatures and delegation gas if simulation %s',
         async (_title, mockSimulation) => {
           mockSimulation();
 
           const result = await estimateType4Gas();
 
           expect(result.estimatedGas).toBe(
-            toHex(GAS_2_MOCK + 7816 + EIP_2780_AUTHORIZATION_GAS),
+            toHex(GAS_2_MOCK + EIP_2780_AUTHORIZATION_GAS),
           );
           expect(result.simulationFails).toBeUndefined();
           expect(simulateTransactionsMock).toHaveBeenCalledTimes(1);
@@ -1431,11 +1664,11 @@ describe('gas', () => {
     });
 
     describe('with unsigned authorizations and no simulation', () => {
-      it('uses node estimate without unsigned authorizations and adds intrinsic and delegation gas', async () => {
+      it('uses node estimate with placeholder signatures and adds delegation gas', async () => {
         const result = await estimateType4Gas({}, false);
 
         expect(result).toStrictEqual({
-          estimatedGas: toHex(GAS_2_MOCK + 7816 + EIP_2780_AUTHORIZATION_GAS),
+          estimatedGas: toHex(GAS_2_MOCK + EIP_2780_AUTHORIZATION_GAS),
           blockGasLimit: toHex(BLOCK_GAS_LIMIT_MOCK),
           simulationFails: undefined,
           gasRevert: undefined,
@@ -1456,25 +1689,26 @@ describe('gas', () => {
       });
 
       it.each([1, 2])(
-        'adds only intrinsic gas for %i unsigned authorizations if sender already delegated',
+        'uses only node estimate for %i unsigned authorizations if sender already delegated',
         async (count) => {
           mockNode({
             senderCode: `${DELEGATION_PREFIX}${'1'.repeat(40)}`,
           });
 
-          const result = await estimateType4Gas(
-            {
-              authorizationList: Array.from(
-                { length: count },
-                () => AUTHORIZATION_LIST_MOCK[0],
-              ),
-            },
-            false,
+          const authorizationList = Array.from(
+            { length: count },
+            () => AUTHORIZATION_LIST_MOCK[0],
           );
 
-          expect(result.estimatedGas).toBe(toHex(GAS_2_MOCK + count * 7816));
+          const result = await estimateType4Gas({ authorizationList }, false);
+
+          expect(result.estimatedGas).toBe(toHex(GAS_2_MOCK));
           expect(getEstimateGasParams()).toStrictEqual([
-            getExpectedNodeOverrideParams(),
+            getExpectedNodeOverrideParams({
+              authorizationList: authorizationList.map(
+                withPlaceholderSignature,
+              ),
+            }),
           ]);
         },
       );
@@ -1483,7 +1717,7 @@ describe('gas', () => {
         ['not delegated', '0x', EIP_2780_AUTHORIZATION_GAS],
         ['already delegated', `${DELEGATION_PREFIX}${'1'.repeat(40)}`, 0],
       ] as const)(
-        'preserves signed authorizations and adds intrinsic gas only for unsigned entries when %s',
+        'preserves signed authorizations and adds placeholder signatures to unsigned entries when %s',
         async (_title, senderCode, delegationGas) => {
           mockNode({ senderCode });
           const secondAddress = '0x456' as Hex;
@@ -1499,14 +1733,16 @@ describe('gas', () => {
             false,
           );
 
-          expect(result.estimatedGas).toBe(
-            toHex(GAS_2_MOCK + 2 * 7816 + delegationGas),
-          );
+          expect(result.estimatedGas).toBe(toHex(GAS_2_MOCK + delegationGas));
 
           expect(getEstimateGasParams()).toStrictEqual([
             [
               expect.objectContaining({
-                authorizationList: [SIGNED_AUTHORIZATION_MOCK],
+                authorizationList: [
+                  withPlaceholderSignature(AUTHORIZATION_LIST_MOCK[0]),
+                  withPlaceholderSignature({ address: secondAddress }),
+                  SIGNED_AUTHORIZATION_MOCK,
+                ],
                 type: TransactionEnvelopeType.setCode,
               }),
               'latest',
@@ -1813,7 +2049,7 @@ describe('gas', () => {
 
     it.each([
       ['first upgrade', undefined, 43006],
-      ['replacing an existing delegation', TO_MOCK, 7816],
+      ['replacing an existing delegation', TO_MOCK, 25000],
     ] as const)(
       'adds authorization gas to provided gas for %s when estimation fails',
       async (_title, delegationAddress, authorizationGas) => {

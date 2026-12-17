@@ -5,9 +5,9 @@ import type {
 } from '@metamask/base-controller';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine';
 import type { Messenger } from '@metamask/messenger';
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcRequest,
   JsonRpcParams,
   PendingJsonRpcResponse,

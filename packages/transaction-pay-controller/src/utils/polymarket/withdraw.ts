@@ -1,9 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 import {
   TransactionType,
   hasTransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import {
@@ -16,8 +16,8 @@ import type {
   QuoteRequest,
   TransactionPayControllerMessenger,
 } from '../../types.js';
+import type { QuoteSimulation } from '../simulation.js';
 import { getLiveTokenBalance } from '../token.js';
-import type { QuoteSimulation } from '../validation.js';
 import {
   encodeApprove,
   encodeUnwrap,

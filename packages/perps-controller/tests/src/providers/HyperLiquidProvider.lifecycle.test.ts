@@ -1,7 +1,8 @@
 /* eslint-disable */
 vi.mock('@nktkas/hyperliquid', () => ({}));
 
-import type { CaipAssetId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAssetId } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';
 
@@ -78,11 +79,7 @@ vi.mock('../../../src/utils/hyperLiquidValidation', () => ({
     chainId: 'eip155:42161',
     contractAddress: '0x1234567890123456789012345678901234567890',
   }),
-  createErrorResult: vi.fn((error, defaultResponse) => ({
-    ...defaultResponse,
-    success: false,
-    error: error instanceof Error ? error.message : String(error),
-  })),
+  createErrorResult: vi.fn(),
 }));
 
 // Mock adapter functions
@@ -351,6 +348,10 @@ const createTestProvider = (
     messenger: mockMessenger,
   });
 
+const actualValidation = await vi.importActual<
+  typeof import('../../../src/utils/hyperLiquidValidation.js')
+>('../../../src/utils/hyperLiquidValidation.js');
+
 describe('HyperLiquidProvider', () => {
   let provider: HyperLiquidProvider;
   let mockClientService: Mocked<HyperLiquidClientService>;
@@ -440,6 +441,9 @@ describe('HyperLiquidProvider', () => {
       getCachedPositions: vi.fn().mockReturnValue([]),
       getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
       getCachedPositionsForDex: vi.fn().mockReturnValue(null),
+      getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
+      getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
+      getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
       updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
       // Cache methods used by buildAssetMapping optimization
       setDexMetaCache: vi.fn(),
@@ -489,11 +493,7 @@ describe('HyperLiquidProvider', () => {
       contractAddress: '0x1234567890123456789012345678901234567890',
     });
     hyperLiquidValidation.createErrorResult.mockImplementation(
-      (error: unknown, defaultResponse: Record<string, unknown>) => ({
-        ...defaultResponse,
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      }),
+      actualValidation.createErrorResult,
     );
     const hyperLiquidAdapter = hyperLiquidAdapterModule as unknown as Record<
       string,
@@ -539,6 +539,53 @@ describe('HyperLiquidProvider', () => {
       expect(mockClientService.initialize).toHaveBeenCalled();
     });
 
+    describe('subscription restore after a reconnect', () => {
+      const initializeAndGetRestore = async (): Promise<
+        () => Promise<void>
+      > => {
+        await provider.initialize();
+        const restore = mockClientService.setOnReconnectCallback.mock
+          .lastCall?.[0] as (() => Promise<void>) | undefined;
+        expect(restore).toBeTypeOf('function');
+        return restore as () => Promise<void>;
+      };
+
+      it('resets the stream channels once subscriptions are restored', async () => {
+        const restore = await initializeAndGetRestore();
+        Object.assign(mockSubscriptionService, {
+          restoreSubscriptions: vi.fn().mockResolvedValue(undefined),
+        });
+
+        await restore();
+
+        expect(
+          mockPlatformDependencies.streamManager.clearAllChannels,
+        ).toHaveBeenCalledOnce();
+      });
+
+      it('leaves the stream channels alone when a disconnect starts during the restore', async () => {
+        const restore = await initializeAndGetRestore();
+        let finishRestore: () => void = () => undefined;
+        Object.assign(mockSubscriptionService, {
+          restoreSubscriptions: vi.fn(
+            () =>
+              new Promise<void>((resolve) => {
+                finishRestore = resolve;
+              }),
+          ),
+        });
+
+        const restoring = restore();
+        await provider.disconnect();
+        finishRestore();
+        await restoring;
+
+        expect(
+          mockPlatformDependencies.streamManager.clearAllChannels,
+        ).not.toHaveBeenCalled();
+      });
+    });
+
     it('handles initialization errors', async () => {
       mockClientService.initialize.mockImplementationOnce(() => {
         throw new Error('Init failed');
@@ -546,8 +593,16 @@ describe('HyperLiquidProvider', () => {
 
       const result = await provider.initialize();
 
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Init failed');
+      expect(result).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+        errorCode: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+        errorDetails: {
+          code: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+          provider: 'hyperliquid',
+        },
+      });
+      expect(result.error).not.toContain('Init failed');
     });
 
     it('initializes with HIP-3 disabled when hip3Enabled is false', async () => {

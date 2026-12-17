@@ -1,6 +1,7 @@
 import { MockInternalProvider } from '@metamask/eth-json-rpc-provider';
 import EthQuery from '@metamask/eth-query';
-import { assert, JsonRpcParams } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
+import { JsonRpcParams } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 import BN from 'bn.js';
 import nock from 'nock';

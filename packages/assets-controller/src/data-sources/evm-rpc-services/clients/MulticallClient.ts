@@ -1,9 +1,9 @@
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import {
   createServicePolicy,
   encodeFunctionData,
 } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 
 import { ZERO_ADDRESS } from '../../../utils/constants.js';
 import type {
@@ -280,7 +280,6 @@ const MULTICALL3_ADDRESS_BY_CHAIN: Record<Hex, Hex> = {
   '0xa70e': '0xcA11bde05977b3631167028862bE2a173976CA11',
   '0x868b': '0xcA11bde05977b3631167028862bE2a173976CA11',
   '0xa0c71fd': '0xcA11bde05977b3631167028862bE2a173976CA11',
-  '0x13e31': '0xcA11bde05977b3631167028862bE2a173976CA11',
   '0xa1337': '0xcA11bde05977b3631167028862bE2a173976CA11',
   '0x1f2b': '0xcA11bde05977b3631167028862bE2a173976CA11',
   '0xf63': '0xcA11bde05977b3631167028862bE2a173976CA11',

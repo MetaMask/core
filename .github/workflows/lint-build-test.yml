@@ -52,6 +52,8 @@ jobs:
       merge-base: ${{ steps.fetch-merge-base.outputs.merge-base }}
       package-names: ${{ steps.packages.outputs.package-names }}
       changed-paths: ${{ steps.packages.outputs.changed-paths }}
+      shards: ${{ steps.shards.outputs.shards }}
+      shard-count: ${{ steps.shards.outputs.count }}
     steps:
       - name: Checkout and setup environment
         uses: MetaMask/action-checkout-and-setup@v3
@@ -89,7 +91,12 @@ jobs:
         id: packages
         if: matrix.node-version == needs.prepare-environment.outputs.latest-version
         run: |
-          if [[ -n "$MERGE_BASE" ]]; then
+          IS_RELEASE=false
+          if [[ -n "$MERGE_BASE" && "$(git show "$MERGE_BASE:package.json" | jq -r .version)" != "$(jq -r .version package.json)" ]]; then
+            IS_RELEASE=true
+          fi
+
+          if [[ -n "$MERGE_BASE" && "$IS_RELEASE" != "true" ]]; then
             OUTPUT=$(yarn get-changed-workspaces --merge-base "$MERGE_BASE" --head-ref "$HEAD_SHA")
             PACKAGES=$(echo "$OUTPUT" | jq -c '.names')
             if [[ $(echo "$OUTPUT" | jq '.hasRootChange') == "true" ]]; then
@@ -106,6 +113,22 @@ jobs:
         env:
           MERGE_BASE: ${{ steps.fetch-merge-base.outputs.merge-base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+      - name: Get test shards
+        id: shards
+        if: matrix.node-version == needs.prepare-environment.outputs.latest-version
+        run: |
+          # Full runs use all 30 shards. Otherwise use one shard per changed
+          # package, between 3 and 30.
+          if [[ "$CHANGED_PATHS" == "full" ]]; then
+            COUNT=30
+          else
+            PACKAGE_COUNT=$(jq 'length' <<< "$CHANGED_PATHS")
+            COUNT=$(( (PACKAGE_COUNT < 28 ? PACKAGE_COUNT : 28) + 2 ))
+          fi
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "shards=$(seq 1 "$COUNT" | jq -sc .)" >> "$GITHUB_OUTPUT"
+        env:
+          CHANGED_PATHS: ${{ steps.packages.outputs.changed-paths }}
 
   lint:
     name: Lint (${{ matrix.script }})
@@ -121,7 +144,6 @@ jobs:
           - constraints
           - lint:dependencies
           - lint:misc:check
-          - lint:teams
           - lint:tsc:check
           - lint:tsconfigs:all
           - messenger-action-types:check
@@ -257,34 +279,56 @@ jobs:
             exit 1
           fi
 
-  # The following `test-*` jobs are duplicated because a single job may only
-  # create a maximum of 256 matrix combinations, and we have more than 256 total
-  # test combinations across all Node.js versions.
-  test-22:
-    name: Test (22.x)
+  test:
+    name: Test
     runs-on: ubuntu-latest
-    if: >-
-      needs.prepare.outputs.package-names != '[]' && (
-        github.ref_name == 'main' ||
-        startsWith(github.head_ref, 'release/') ||
-        startsWith(github.base_ref, 'release/') ||
-        startsWith(github.event.merge_group.base_ref, 'refs/heads/release/')
-      )
-    needs: prepare
+    if: needs.prepare.outputs.changed-paths != '[]'
+    needs:
+      - prepare
+      - prepare-environment
     strategy:
       fail-fast: false
       matrix:
-        package-name: ${{ fromJson(needs.prepare.outputs.package-names) }}
+        node-version: ${{ fromJson(needs.prepare-environment.outputs.node-versions) }}
+        shard: ${{ fromJson(needs.prepare.outputs.shards) }}
     steps:
       - name: Checkout and setup environment
         uses: MetaMask/action-checkout-and-setup@v3
         with:
           is-high-risk-environment: false
           persist-credentials: false
-          node-version: 22.x
-      - run: yarn workspace "$PACKAGE_NAME" run test:coverage
+          node-version: ${{ matrix.node-version }}
+      - name: Test
+        run: |
+          ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/coverage --shard "$SHARD/$SHARD_COUNT" --passWithNoTests)
+
+          # Unless a root file changed, only run the changed packages and their
+          # dependants, using a temporary config that lists just those packages.
+          if [[ "$CHANGED_PATHS" != "full" ]]; then
+            mkdir -p .vitest
+            echo "import { createRootConfig } from '../scripts/lib/create-vitest-config.js'; export default await createRootConfig($CHANGED_PATHS);" > .vitest/vitest.config.changed.ts
+            ARGS+=(--config .vitest/vitest.config.changed.ts)
+          fi
+
+          yarn vitest "${ARGS[@]}"
         env:
-          PACKAGE_NAME: ${{ matrix.package-name }}
+          CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
+          VITEST_COVERAGE_ONLY_LOADED_FILES: true
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
+      - name: Extract coverage
+        run: yarn extract-coverage .vitest/coverage/coverage-final.json ".vitest/shard-coverage/coverage-$NODE_VERSION-$SHARD.json"
+        env:
+          NODE_VERSION: ${{ matrix.node-version }}
+          SHARD: ${{ matrix.shard }}
+      - name: Upload coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: shard-coverage-${{ matrix.node-version }}-${{ matrix.shard }}
+          path: .vitest/shard-coverage/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
       - name: Require clean working directory
         shell: bash
         run: |
@@ -293,31 +337,41 @@ jobs:
             exit 1
           fi
 
-  test-24:
-    name: Test (24.x)
+  test-unloaded:
+    name: Test (unloaded files)
     runs-on: ubuntu-latest
-    if: >-
-      needs.prepare.outputs.package-names != '[]' && (
-        github.ref_name == 'main' ||
-        startsWith(github.head_ref, 'release/') ||
-        startsWith(github.base_ref, 'release/') ||
-        startsWith(github.event.merge_group.base_ref, 'refs/heads/release/')
-      )
-    needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        package-name: ${{ fromJson(needs.prepare.outputs.package-names) }}
+    if: needs.prepare.outputs.changed-paths != '[]'
+    needs:
+      - prepare
+      - prepare-environment
     steps:
       - name: Checkout and setup environment
         uses: MetaMask/action-checkout-and-setup@v3
         with:
           is-high-risk-environment: false
           persist-credentials: false
-          node-version: 24.x
-      - run: yarn workspace "$PACKAGE_NAME" run test:coverage
+          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
+      - name: Report coverage of all files
+        run: |
+          ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/shard-coverage --passWithNoTests __no_tests__)
+
+          if [[ "$CHANGED_PATHS" != "full" ]]; then
+            mkdir -p .vitest
+            echo "import { createRootConfig } from '../scripts/lib/create-vitest-config.js'; export default await createRootConfig($CHANGED_PATHS);" > .vitest/vitest.config.changed.ts
+            ARGS+=(--config .vitest/vitest.config.changed.ts)
+          fi
+
+          yarn vitest "${ARGS[@]}"
         env:
-          PACKAGE_NAME: ${{ matrix.package-name }}
+          CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
+      - name: Upload coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: shard-coverage-unloaded
+          path: .vitest/shard-coverage/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
       - name: Require clean working directory
         shell: bash
         run: |
@@ -326,32 +380,32 @@ jobs:
             exit 1
           fi
 
-  test-26:
-    name: Test (26.x)
+  check-coverage:
+    name: Check coverage
     runs-on: ubuntu-latest
-    if: needs.prepare.outputs.package-names != '[]'
-    needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        package-name: ${{ fromJson(needs.prepare.outputs.package-names) }}
+    needs:
+      - prepare
+      - prepare-environment
+      - test
+      - test-unloaded
+    if: ${{ needs.test.result == 'success' && needs.test-unloaded.result == 'success' }}
     steps:
       - name: Checkout and setup environment
         uses: MetaMask/action-checkout-and-setup@v3
         with:
           is-high-risk-environment: false
           persist-credentials: false
-          node-version: 26.x
-      - run: yarn workspace "$PACKAGE_NAME" run test:coverage
+          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
+      - name: Download coverage
+        uses: actions/download-artifact@v8
+        with:
+          pattern: shard-coverage-*
+          path: .vitest/shard-coverage/
+          merge-multiple: true
+      - name: Merge and check coverage
+        run: yarn merge-coverage .vitest/shard-coverage
         env:
-          PACKAGE_NAME: ${{ matrix.package-name }}
-      - name: Require clean working directory
-        shell: bash
-        run: |
-          if ! git diff --exit-code; then
-            echo "Working tree dirty at end of job"
-            exit 1
-          fi
+          CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
 
   build-platform-api-docs:
     name: Build Platform API docs

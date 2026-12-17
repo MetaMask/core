@@ -1,9 +1,11 @@
-import { Failure, StructError } from '@metamask/superstruct';
+import type { Failure } from '@metamask/superstruct';
+import { StructError } from '@metamask/superstruct';
 import { KnownCaipNamespace } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import { mockBridgeQuotesErc20Erc20V2Migration } from '../../tests/mock-quotes-erc20-erc20-migration-v2.js';
 import { mockBridgeQuotesErc20Erc20V1 } from '../../tests/mock-quotes-erc20-erc20.js';
+import { ChainId } from '../types.js';
 import { mergeQuoteMetadata } from '../utils/quote-metadata/merge.js';
 import { toQuoteMetadataV1 } from '../utils/quote-metadata/to-quote-metadata-v1.js';
 import { formatStructErrors } from '../utils/struct-error.js';
@@ -157,7 +159,7 @@ describe('quote-response-v1 compatibility', () => {
             "At path: quote.bridges (number) -- Expected an array value, but received: undefined",
             "At path: quote.steps (number) -- Expected an array value, but received: undefined",
             "At path: estimatedProcessingTimeInSeconds (number) -- Expected a number, but received: undefined",
-            "At path: trade (number) -- Expected the value to satisfy a union of \`type | type | type | union | string\`, but received: undefined",
+            "At path: trade (number) -- Expected the value to satisfy a union of \`type | type | type | union | type | string\`, but received: undefined",
             "At path: trade (number) -- Expected an object, but received: undefined",
             "At path: trade (number) -- Expected the value to satisfy a union of \`type | type\`, but received: undefined",
             "At path: trade (number) -- Expected a string, but received: undefined"
@@ -184,6 +186,47 @@ describe('quote-response-v1 compatibility', () => {
       `);
     });
 
+    it('preserves the XRPL transaction and asset IDs across quote versions', () => {
+      const { quote, estimatedProcessingTimeInSeconds } =
+        mockBridgeQuotesErc20Erc20V2Migration[0];
+      const nativeAsset = {
+        assetId: 'xrpl:0/slip44:144',
+        decimals: 6,
+        name: 'XRP',
+        symbol: 'XRP',
+      } as const;
+      const issuedAssetId =
+        'xrpl:0/token:USD.rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh';
+      const trade = { txHex: '1200002280' };
+      const xrplQuote = toQuoteResponseV2({
+        estimatedProcessingTimeInSeconds,
+        trade,
+        quote: {
+          ...quote,
+          src: { ...quote.src, asset: nativeAsset },
+          dest: {
+            ...quote.dest,
+            asset: { ...quote.dest.asset, assetId: issuedAssetId },
+          },
+          feeData: { metabridge: [{ amount: '0', asset: nativeAsset }] },
+          steps: [],
+        },
+      });
+
+      const quoteV1 = toQuoteResponseV1(xrplQuote);
+      expect(quoteV1.trade).toStrictEqual(trade);
+      expect(quoteV1.quote.srcChainId).toBe(ChainId.XRPL);
+      expect(toQuoteResponseV2(quoteV1)).toMatchObject({
+        namespace: KnownCaipNamespace.Xrpl,
+        chainId: 'xrpl:0',
+        trade,
+        quote: {
+          src: { asset: { assetId: nativeAsset.assetId } },
+          dest: { asset: { assetId: issuedAssetId } },
+        },
+      });
+    });
+
     it('should return a valid QuoteResponseV1 with V2 input (no metadata)', () => {
       const quoteResponse = mockBridgeQuotesErc20Erc20V1[0];
       expect(quoteResponse.quote.minDestTokenAmount).toBe('13700000');
@@ -203,6 +246,7 @@ describe('quote-response-v1 compatibility', () => {
       expect(quoteResponseV2).toStrictEqual({
         ...expectedQuoteResponseV2,
         namespace: KnownCaipNamespace.Eip155,
+        isCoercedToV2: true,
         chainId: 'eip155:10',
       });
       expect(quoteResponseV2.quote.dest.minAmount).toMatchInlineSnapshot(
@@ -255,6 +299,7 @@ describe('quote-response-v1 compatibility', () => {
 
       expect(quoteResponseV2).toStrictEqual({
         ...expectedQuoteResponseV2,
+        isCoercedToV2: true,
         namespace: KnownCaipNamespace.Eip155,
         chainId: 'eip155:10',
         ...MOCK_QUOTE_METADATA,

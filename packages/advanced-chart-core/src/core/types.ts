@@ -50,6 +50,12 @@ export type ChartFeaturesConfig = {
   disabledFeatures?: string[];
   hidePaneSeparator?: boolean;
   showBuiltInLegend?: boolean;
+  /**
+   * Hides TradingView's per-pane toolbar (delete / maximize / move up/down)
+   * so users can't remove indicator panes outside the host UI. Defaults to
+   * `true`; set `false` to restore TradingView's default pane buttons.
+   */
+  hidePaneButtons?: boolean;
 };
 
 /**
@@ -77,7 +83,18 @@ export type LegendPlotCfg = {
 export type LegendIndicatorCfg = {
   plots: LegendPlotCfg[];
   isMA?: boolean;
-  useIndex?: boolean;
+  /**
+   * 'tv' (default): show the value exactly as TradingView formats it
+   * (displayedData / crosshair entityValues). 'compact': K/M/B abbreviation
+   * computed from the raw number (used for Volume).
+   */
+  valueFormat?: 'tv' | 'compact';
+  /**
+   * Optional color used for a plot whose value is negative. Applied to the
+   * plot whose tvTitle equals `negativeColorPlot`.
+   */
+  negativeColor?: string | null;
+  negativeColorPlot?: string;
   combineInOnePill?: boolean;
   title?: string;
   /** When true, legend pills render in the study's own sub-pane overlay. */
@@ -141,6 +158,14 @@ export type TVTimeRange = {
 
 export type TVWidgetEvent = 'mouse_down' | 'mouse_up' | 'panes_height_changed';
 
+/** TradingView `VisibilityType` used by `paneButtonsVisibility()`. */
+export type TVVisibilityType = 'alwaysOn' | 'visibleOnMouseOver' | 'alwaysOff';
+
+export type TVWatchedValue<TValue> = {
+  value(): TValue;
+  setValue(value: TValue): void;
+};
+
 export type TVChartingLibraryWidget = {
   onChartReady(callback: () => void): void;
   activeChart(): TVActiveChart;
@@ -149,6 +174,7 @@ export type TVChartingLibraryWidget = {
   resize(): void;
   remove(): void;
   resetCache?(): void;
+  paneButtonsVisibility?(): TVWatchedValue<TVVisibilityType>;
 };
 
 export type TVSubscription<TArgs extends unknown[] = []> = {
@@ -162,11 +188,30 @@ export type TVTimeScale = {
   width?(): number;
 };
 
+/** v30.1.0 `CrossHairMovedEventSourceValue` — value pre-formatted by TV. */
+export type TVCrosshairSourceValue = {
+  title: string;
+  value: string;
+};
+
+/** v30.1.0 `CrossHairMovedEventSource` — one entry per series/study. */
+export type TVCrosshairSource = {
+  isHovered: boolean;
+  title: string;
+  values: TVCrosshairSourceValue[];
+};
+
 export type TVCrosshairParams = {
   price?: number;
   time?: number;
   offsetX?: number;
   offsetY?: number;
+  /**
+   * Data-window values at the crosshair, keyed by entity id (study id, or
+   * `_seriesId` for the main series). Present in v30.1.0 even with
+   * `legend_widget` disabled.
+   */
+  entityValues?: Record<string, TVCrosshairSource>;
 };
 
 export type TVMainSeries = {
@@ -224,8 +269,10 @@ export type TVPane = {
 
 export type StudyId = string; // NOSONAR — intentional semantic alias for TradingView study entity IDs
 
+/** Subset of v30.1.0 `IStudyApi` that we call. */
 export type TVStudy = {
   onDataLoaded(): TVSubscription;
+  onStudyError?(): TVSubscription;
   applyOverrides?(overrides: Record<string, unknown>): void;
   paneIndex?(): number;
 };
@@ -236,15 +283,21 @@ export type TVExportSchemaField = {
   plotTitle?: string;
 };
 
+/** v30.1.0 `ExportedData`. Rows are Float64Array at runtime. */
 export type TVExportData = {
   schema: TVExportSchemaField[];
-  data: number[][];
+  data: ArrayLike<number>[];
+  /** Only populated when `includeDisplayedValues: true` is requested. */
   displayedData?: string[][];
 };
 
+/** Subset of v30.1.0 `ExportDataOptions` that we use. `from` is UNIX seconds. */
 export type TVExportDataOptions = {
+  from?: number;
   includeSeries?: boolean;
+  includeDisplayedValues?: boolean;
   includedStudies?: StudyId[];
+  includeOffsetStudyValues?: boolean;
 };
 
 export type TVActiveChart = {
@@ -271,12 +324,16 @@ export type TVActiveChart = {
     inputs: Record<string, unknown>,
     overrides: Record<string, unknown>,
     options?: { priceScale?: string },
-  ): Promise<StudyId>;
+  ): Promise<StudyId | null>;
   createShape(
     point: TVShapePoint,
     options: TVShapeCreateOptions,
   ): Promise<TVShapeId>;
   removeEntity(id: StudyId | TVShapeId): void;
+  /**
+   * NOTE: in v30.1.0 this THROWS ("There is no such study") for unknown or
+   * removed ids instead of returning null. Always call inside try/catch.
+   */
   getStudyById(id: StudyId): TVStudy | null;
   getShapeById?(id: TVShapeId): TVShape | null;
   getAllPanesHeight(): number[];

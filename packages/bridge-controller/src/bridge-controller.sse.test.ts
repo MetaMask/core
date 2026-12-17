@@ -75,9 +75,6 @@ type RootMessenger = Messenger<
 const BRIDGE_CONTROLLER_ALLOWED_EXTERNAL_ACTIONS = [
   'AccountsController:getAccountByAddress',
   'AuthenticationController:getBearerToken',
-  'CurrencyRateController:getState',
-  'TokenRatesController:getState',
-  'MultichainAssetsRatesController:getState',
   'SnapController:handleRequest',
   'NetworkController:findNetworkClientIdByChainId',
   'NetworkController:getNetworkClientById',
@@ -605,6 +602,36 @@ describe('BridgeController SSE', function () {
     );
   });
 
+  it('should skip appending L1 gas fees to native V2 quotes', async function () {
+    await withController(
+      async ({ controller: bridgeController, rootMessenger }) => {
+        mockFetchFn.mockImplementationOnce(async () => {
+          return mockSseEventSource(getMockBridgeQuotesNativeErc20V2());
+        });
+        await rootMessenger.call(
+          'BridgeController:updateBridgeQuoteRequestParams',
+          quoteRequest,
+          metricsContext,
+        );
+
+        vi.advanceTimersByTime(1000);
+        await advanceToNthTimerThenFlush();
+        vi.advanceTimersByTime(5000);
+        await flushPromises();
+
+        expect(getLayer1GasFeeMock).not.toHaveBeenCalled();
+        expect(bridgeController.state.quotes).toStrictEqual(
+          getMockBridgeQuotesNativeErc20V2().map((quote) => ({
+            ...quote,
+            isCoercedToV2: false,
+            resetApproval: undefined,
+            featureId: FeatureId.UNIFIED_SWAP_BRIDGE,
+          })),
+        );
+      },
+    );
+  });
+
   it.each([
     [
       'swapping',
@@ -774,6 +801,7 @@ describe('BridgeController SSE', function () {
             }).map((quote) => ({
               ...quote,
               featureId: FeatureId.UNIFIED_SWAP_BRIDGE,
+              isCoercedToV2: false,
               resetApproval: tradeData
                 ? {
                     ...quote.approval,
@@ -994,7 +1022,7 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
@@ -1100,7 +1128,7 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
@@ -1199,14 +1227,14 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
         });
         mockFetchFn.mockRejectedValueOnce('Network error');
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             [
               ...mockBridgeQuotesNativeErc20V1,
               ...mockBridgeQuotesNativeErc20V1,
@@ -1383,14 +1411,14 @@ describe('BridgeController SSE', function () {
           );
         });
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             mockBridgeQuotesNativeErc20EthV1,
             SECOND_FETCH_DELAY,
           );
         });
         mockFetchFn.mockRejectedValueOnce('Network error');
         mockFetchFn.mockImplementationOnce(async () => {
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             [
               ...mockBridgeQuotesNativeErc20V1,
               ...mockBridgeQuotesNativeErc20V1,
@@ -1400,7 +1428,7 @@ describe('BridgeController SSE', function () {
         });
         mockFetchFn.mockImplementationOnce(async () => {
           const { quote, ...rest } = mockBridgeQuotesNativeErc20V1[0];
-          return mockSseEventSourceWithMultipleDelays(
+          return await mockSseEventSourceWithMultipleDelays(
             [
               {
                 ...mockBridgeQuotesNativeErc20EthV1[1],
@@ -2022,5 +2050,126 @@ describe('BridgeController SSE', function () {
         mockComplete,
       );
     });
+  });
+
+  it.each([
+    { getShouldFetchFirstQuoteImmediately: undefined, fetchesBeforePoll: 0 },
+    {
+      getShouldFetchFirstQuoteImmediately: (): boolean => true,
+      fetchesBeforePoll: 1,
+    },
+  ])(
+    'fetches the first quote before the first poll only when getShouldFetchFirstQuoteImmediately returns true',
+    async ({ getShouldFetchFirstQuoteImmediately, fetchesBeforePoll }) => {
+      await withController(
+        { options: { getShouldFetchFirstQuoteImmediately } },
+        async ({ controller, fetchBridgeQuotesSpy }) => {
+          mockFetchFn.mockImplementation(async () =>
+            mockSseEventSource(mockBridgeQuotesNativeErc20V1),
+          );
+          await controller.updateBridgeQuoteRequestParams(
+            quoteRequest,
+            metricsContext,
+          );
+          await flushPromises();
+          expect(fetchBridgeQuotesSpy).toHaveBeenCalledTimes(fetchesBeforePoll);
+
+          vi.advanceTimersByTime(0);
+          await flushPromises();
+          expect(fetchBridgeQuotesSpy).toHaveBeenCalledTimes(1);
+        },
+      );
+    },
+  );
+
+  it('does not reuse a pending first fetch after resetState', async function () {
+    const getShouldFetchFirstQuoteImmediately = vi
+      .fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValue(false);
+    await withController(
+      { options: { getShouldFetchFirstQuoteImmediately } },
+      async ({ controller, fetchBridgeQuotesSpy }) => {
+        mockFetchFn.mockImplementation(async () =>
+          mockSseEventSource(mockBridgeQuotesNativeErc20V1),
+        );
+        await controller.updateBridgeQuoteRequestParams(
+          quoteRequest,
+          metricsContext,
+        );
+        controller.resetState();
+        await controller.updateBridgeQuoteRequestParams(
+          quoteRequest,
+          metricsContext,
+        );
+        vi.advanceTimersByTime(0);
+        await flushPromises();
+
+        expect(fetchBridgeQuotesSpy).toHaveBeenCalledTimes(2);
+      },
+    );
+  });
+
+  it.each([
+    { getShouldYieldAfterFirstQuote: undefined, quotesBeforeTick: 2 },
+    { getShouldYieldAfterFirstQuote: (): boolean => true, quotesBeforeTick: 1 },
+  ])(
+    'should yield one macrotask after the first quote only when getShouldYieldAfterFirstQuote returns true',
+    async ({ getShouldYieldAfterFirstQuote, quotesBeforeTick }) => {
+      await withController(
+        { options: { getShouldYieldAfterFirstQuote } },
+        async ({ controller: bridgeController }) => {
+          mockFetchFn.mockImplementationOnce(async () =>
+            mockSseEventSource(mockBridgeQuotesNativeErc20V1),
+          );
+          await bridgeController.updateBridgeQuoteRequestParams(
+            quoteRequest,
+            metricsContext,
+          );
+          vi.advanceTimersByTime(1000);
+          await advanceToNthTimerThenFlush();
+          vi.advanceTimersByTime(3000);
+          await flushPromises();
+
+          expect(bridgeController.state.quotes).toHaveLength(quotesBeforeTick);
+
+          vi.advanceTimersByTime(0);
+          await flushPromises();
+
+          expect(bridgeController.state.quotes).toHaveLength(2);
+        },
+      );
+    },
+  );
+
+  it('should not update state after the stream is aborted during the yield', async () => {
+    await withController(
+      { options: { getShouldYieldAfterFirstQuote: (): boolean => true } },
+      async ({ controller: bridgeController }) => {
+        mockFetchFn.mockImplementationOnce(async () =>
+          mockSseEventSourceWithComplete(mockBridgeQuotesNativeErc20V1, [], {
+            quoteCount: 2,
+            hasQuotes: true,
+          }),
+        );
+        await bridgeController.updateBridgeQuoteRequestParams(
+          quoteRequest,
+          metricsContext,
+        );
+        vi.advanceTimersByTime(1000);
+        await advanceToNthTimerThenFlush();
+        vi.advanceTimersByTime(3000);
+        await flushPromises();
+        bridgeController.stopPollingForQuotes();
+        vi.advanceTimersByTime(0);
+        await flushPromises();
+
+        expect(bridgeController.state.quotes).toHaveLength(1);
+        expect(bridgeController.state.quoteStreamComplete).toBeNull();
+        expect(bridgeController.state.quotesLoadingStatus).toBe(
+          RequestStatus.LOADING,
+        );
+      },
+    );
   });
 });

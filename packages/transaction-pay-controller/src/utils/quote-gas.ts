@@ -1,9 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type {
   BatchTransactionParams,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
@@ -145,6 +145,33 @@ export async function estimateSourceGas({
   };
 
   return originalTransaction ? gas : addPrependedGas(gas, request, transaction);
+}
+
+/**
+ * Get every source-chain transaction submitted for a quote, in submission
+ * order. Post-quote flows prepend the original transaction when it can be
+ * submitted alongside the quote transactions.
+ *
+ * @param options - Options bag.
+ * @param options.request - Quote request.
+ * @param options.transaction - Original transaction metadata.
+ * @param options.transactions - Quote transactions.
+ * @returns The source-chain transactions in submission order.
+ */
+export function getSourceTransactions({
+  request,
+  transaction,
+  transactions,
+}: {
+  request: QuoteRequest;
+  transaction: TransactionMeta;
+  transactions: QuoteGasTransaction[];
+}): QuoteGasTransaction[] {
+  const originalTransaction = getOriginalTransactionGas(request, transaction);
+
+  return originalTransaction
+    ? [originalTransaction, ...transactions]
+    : transactions;
 }
 
 async function estimateQuoteGasLimitsBatch(

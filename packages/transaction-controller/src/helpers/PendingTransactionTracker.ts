@@ -2,7 +2,7 @@ import type {
   BlockTracker,
   NetworkClientId,
 } from '@metamask/network-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 // This package purposefully relies on Node's EventEmitter module.
 // eslint-disable-next-line import-x/no-nodejs-modules
 import EventEmitter from 'events';

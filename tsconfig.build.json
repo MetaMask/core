@@ -125,6 +125,9 @@
       "path": "./packages/eth-block-tracker/tsconfig.build.json"
     },
     {
+      "path": "./packages/eth-json-rpc-infura/tsconfig.build.json"
+    },
+    {
       "path": "./packages/eth-json-rpc-middleware/tsconfig.build.json"
     },
     {
@@ -152,6 +155,9 @@
       "path": "./packages/json-rpc-middleware-stream/tsconfig.build.json"
     },
     {
+      "path": "./packages/key-tree/tsconfig.build.json"
+    },
+    {
       "path": "./packages/keyring-controller/tsconfig.build.json"
     },
     {
@@ -164,7 +170,7 @@
       "path": "./packages/logging-controller/tsconfig.build.json"
     },
     {
-      "path": "./packages/marketing-consent-controller/tsconfig.build.json"
+      "path": "./packages/marketing-consent-sync-service/tsconfig.build.json"
     },
     {
       "path": "./packages/message-manager/tsconfig.build.json"
@@ -329,9 +335,6 @@
       "path": "./packages/type-utils/tsconfig.build.json"
     },
     {
-      "path": "./packages/user-operation-controller/tsconfig.build.json"
-    },
-    {
       "path": "./packages/utils/tsconfig.build.json"
     },
     {
@@ -342,6 +345,9 @@
     },
     {
       "path": "./packages/watch-only-account-service/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/eth-sig-util/tsconfig.build.json"
     }
   ],
   "files": [],

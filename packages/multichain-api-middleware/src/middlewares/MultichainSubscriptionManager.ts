@@ -1,9 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { ExternalScopeString } from '@metamask/chain-agnostic-permission';
 import { toHex } from '@metamask/controller-utils';
-import createSubscriptionManager from '@metamask/eth-json-rpc-filters/subscriptionManager';
+import { createSubscriptionMiddleware } from '@metamask/eth-json-rpc-filters';
 import type { NetworkController } from '@metamask/network-controller';
 import SafeEventEmitter from '@metamask/safe-event-emitter';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 import { parseCaipChainId } from '@metamask/utils';
 
 import { MultichainApiNotifications } from '../handlers/types.js';
@@ -109,10 +110,11 @@ export class MultichainSubscriptionManager extends SafeEventEmitter {
       toHex(parseCaipChainId(subscriptionKey.scope as CaipChainId).reference),
     );
     const networkClient = this.#getNetworkClientById(networkClientId);
-    const subscriptionManager = createSubscriptionManager({
-      blockTracker: networkClient.blockTracker,
-      provider: networkClient.provider,
-    });
+    const subscriptionManager: SubscriptionManager =
+      createSubscriptionMiddleware({
+        blockTracker: networkClient.blockTracker,
+        provider: networkClient.provider,
+      });
 
     subscriptionManager.events.on(
       'notification',

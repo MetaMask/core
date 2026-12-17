@@ -1,9 +1,10 @@
 import type { EnforcerAddressesByName } from '@metamask/7715-permission-types';
 import { encodeSingle, decodeSingle } from '@metamask/abi-utils';
+import { bytesToHex, hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { decodeDelegations, hashDelegation } from '@metamask/delegation-core';
 import type { Delegation } from '@metamask/delegation-core';
-import { bytesToHex, getChecksumAddress, hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { getChecksumAddress } from '@metamask/utils';
 
 import {
   delegationContractsByChainId,

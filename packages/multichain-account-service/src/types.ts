@@ -1,6 +1,7 @@
 import type {
   Bip44Account,
   MultichainAccountGroup,
+  MultichainAccountGroupId,
   MultichainAccountWalletId,
   MultichainAccountWalletStatus,
 } from '@metamask/account-api';
@@ -61,13 +62,27 @@ export type MultichainAccountServiceWalletStatusChangeEvent = {
 };
 
 /**
+ * Whether a multichain account group has initialized and is aligned.
+ */
+export type MultichainAccountGroupStatus =
+  | 'uninitialized'
+  | 'aligned'
+  | 'misaligned';
+
+export type MultichainAccountServiceGroupStatusChangeEvent = {
+  type: `${typeof serviceName}:groupStatusChange`;
+  payload: [MultichainAccountGroupId, MultichainAccountGroupStatus];
+};
+
+/**
  * All events that {@link MultichainAccountService} publishes so that other modules
  * can subscribe to them.
  */
 export type MultichainAccountServiceEvents =
   | MultichainAccountServiceMultichainAccountGroupCreatedEvent
   | MultichainAccountServiceMultichainAccountGroupUpdatedEvent
-  | MultichainAccountServiceWalletStatusChangeEvent;
+  | MultichainAccountServiceWalletStatusChangeEvent
+  | MultichainAccountServiceGroupStatusChangeEvent;
 
 /**
  * All actions registered by other modules that {@link MultichainAccountService}

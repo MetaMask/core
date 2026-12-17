@@ -16,6 +16,7 @@ export {
   applySlippage,
   buildMoneyAccountDepositBatch,
   buildMoneyAccountDepositPlaceholderBatch,
+  buildMoneyAccountMultiVaultWithdrawBatch,
   buildMoneyAccountWithdrawBatch,
   buildMoneyAccountWithdrawPlaceholderBatch,
   getMoneyAccountDepositAssetAddress,
@@ -34,12 +35,23 @@ export type { MoneyAccountVaultConfig } from './vault-config.js';
 export type {
   BuildMoneyAccountDepositBatchOptions,
   BuildMoneyAccountDepositPlaceholderBatchOptions,
+  BuildMoneyAccountMultiVaultWithdrawBatchOptions,
   BuildMoneyAccountWithdrawBatchOptions,
   BuildMoneyAccountWithdrawPlaceholderBatchOptions,
   MoneyAccountDepositBatchResult,
   MoneyAccountDepositPlaceholderBatchResult,
+  MoneyAccountMultiVaultWithdrawBatchResult,
   MoneyAccountPlaceholderTxParams,
   MoneyAccountTxParams,
   MoneyAccountWithdrawBatchResult,
   MoneyAccountWithdrawPlaceholderBatchResult,
 } from './transactions.js';
+export type {
+  BindingMigrationCheckContext,
+  BindingMigrationCheckResult,
+  BindingMigrationContext,
+  BindingMigrationPhase,
+  BindingMigrationResult,
+  BindingMigrator,
+  BindingMigratorStatus,
+} from './binding-migration.js';

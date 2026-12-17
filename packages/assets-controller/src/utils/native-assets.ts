@@ -14,10 +14,10 @@ type ChainIdNetworkEntry = {
  * Seed native CAIP-19 asset IDs, keyed by CAIP-2 chain ID.
  *
  * Covers Price API v3/spot-prices EVM natives plus the Bitcoin, Solana,
- * Stellar and Tron natives this controller ingests. chainid.network only
- * fills extra `eip155` gaps, so without the non-EVM rows an account holding
- * nothing on those networks gets an empty list instead of BTC/SOL/XLM/TRX
- * at 0.
+ * Stellar, Tron and Ripple natives this controller ingests. chainid.network
+ * only fills extra `eip155` gaps, so without the non-EVM rows an account
+ * holding nothing on those networks gets an empty list instead of
+ * BTC/SOL/XLM/TRX/XRP at 0.
  *
  * Price API v3/spot-prices chains only for EVM — verify support before adding:
  * https://github.com/consensys-vertical-apps/va-mmcx-price-api/blob/main/src/constants/slip44.ts
@@ -41,6 +41,7 @@ export const NATIVE_ASSETS: Readonly<Record<ChainId, Caip19AssetId>> = {
   'eip155:137': 'eip155:137/slip44:966', // Polygon Mainnet - Native symbol: POL
   'eip155:143': 'eip155:143/slip44:268435779', // Monad Mainnet - Native symbol: MON
   'eip155:146': 'eip155:146/slip44:10007', // Sonic Mainnet - Native symbol: S
+  'eip155:166': 'eip155:166/slip44:11111166', // Nomina - Native symbol: NOM (no registered slip44; synthetic 11111<chainId>)
   'eip155:196': 'eip155:196/erc20:0x0000000000000000000000000000000000000000', // X Layer Mainnet - Native symbol: OKB
   'eip155:232': 'eip155:232/erc20:0x0000000000000000000000000000000000000000', // Lens Mainnet - Native symbol: GHO
   'eip155:250': 'eip155:250/slip44:1007', // Fantom Opera - Native symbol: FTM
@@ -50,6 +51,7 @@ export const NATIVE_ASSETS: Readonly<Record<ChainId, Caip19AssetId>> = {
   'eip155:324': 'eip155:324/slip44:60', // zkSync Era Mainnet (Ethereum L2) - Native symbol: ETH
   'eip155:336': 'eip155:336/slip44:809', // Shiden - Native symbol: SDN
   'eip155:361': 'eip155:361/slip44:589', // Theta Mainnet - Native symbol: TFUEL
+  'eip155:698': 'eip155:698/slip44:714', // Matchain - Native symbol: BNB
   'eip155:747': 'eip155:747/slip44:539', // Flow evm - Native symbol: Flow
   'eip155:988': 'eip155:988/erc20:0x0000000000000000000000000000000000000000', // Stable - Native symbol: USDT0
   'eip155:999': 'eip155:999/slip44:2457', // HyperEVM - Native symbol: HYPE
@@ -95,7 +97,6 @@ export const NATIVE_ASSETS: Readonly<Record<ChainId, Caip19AssetId>> = {
     'eip155:73115/erc20:0x0000000000000000000000000000000000000000', // ICB Network - Native symbol: ICBX
   'eip155:80094':
     'eip155:80094/erc20:0x0000000000000000000000000000000000000000', // Berachain - Native symbol: Bera
-  'eip155:81457': 'eip155:81457/slip44:60', // Blast Mainnet - Native symbol: ETH
   'eip155:88888':
     'eip155:88888/erc20:0x0000000000000000000000000000000000000000', // Chiliz Chain - Native symbol: CHZ
   'eip155:97741':
@@ -127,6 +128,7 @@ export const NATIVE_ASSETS: Readonly<Record<ChainId, Caip19AssetId>> = {
   'tron:728126428': 'tron:728126428/slip44:195', // Tron Mainnet - Native symbol: TRX
   'tron:3448148188': 'tron:3448148188/slip44:195', // Tron Nile - Native symbol: TRX
   'tron:2494104990': 'tron:2494104990/slip44:195', // Tron Shasta - Native symbol: TRX
+  'xrpl:0': 'xrpl:0/slip44:144', // Ripple Mainnet - Native symbol: XRP
 };
 
 const NATIVE_ASSET_IDS = new Set(

@@ -1,7 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkClientId, Provider } from '@metamask/network-controller';
 import { NetworkClientType } from '@metamask/network-controller';
 import { RpcEndpointType } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 import type { Mock } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

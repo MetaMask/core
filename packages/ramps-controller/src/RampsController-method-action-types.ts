@@ -81,6 +81,9 @@ export type RampsControllerSetUserRegionAction = {
  * @param options.autoSelected - When true, marks the provider as system-guessed
  * (soft selection). The UI will silently auto-switch on token conflict instead
  * of showing the "Token Not Available" modal. Defaults to false.
+ * @param options.userSelected - When true, also records the provider as the
+ * user's own pick ({@link RampsControllerState.userSelectedProviderId}).
+ * Defaults to false. Passing `null` as the provider always clears the pick.
  */
 export type RampsControllerSetSelectedProviderAction = {
   type: `RampsController:setSelectedProvider`;
@@ -121,6 +124,38 @@ export type RampsControllerSetSelectedProviderAction = {
 export type RampsControllerSetSelectedProviderForAssetAction = {
   type: `RampsController:setSelectedProviderForAsset`;
   handler: RampsController['setSelectedProviderForAsset'];
+};
+
+/**
+ * Selects the provider for the given asset and returns its id.
+ *
+ * Among the providers in `providers.data` that offer the asset (minus
+ * `excludeProviderIds`), the first match wins:
+ * 1. The user's own pick ({@link RampsControllerState.userSelectedProviderId}).
+ * 2. The first provider in `aheadOfHistory`.
+ * 3. The provider of the most recent completed buy, across all accounts,
+ * from controller orders plus `extraHistory`.
+ * 4. The first provider in API ranking order.
+ *
+ * With a `null` asset (no token chosen yet) every provider is a candidate
+ * and step 2 is skipped, since that list only applies to assets its
+ * providers offer.
+ *
+ * The selection is marked auto-selected unless it is the user's own pick.
+ * The user's pick is kept when another provider is chosen, so it comes back
+ * on the next asset it offers.
+ *
+ * @param assetId - CAIP-19 asset id the user is buying, or `null`.
+ * @param options - Optional inputs.
+ * @param options.aheadOfHistory - Provider ids that win over history.
+ * @param options.extraHistory - Completed buys from outside controller state.
+ * @param options.excludeProviderIds - Provider ids to leave out.
+ * @returns The selected provider id, or `null` when providers are not loaded
+ * or none offers the asset (the selection is left unchanged).
+ */
+export type RampsControllerSelectProviderForAssetAction = {
+  type: `RampsController:selectProviderForAsset`;
+  handler: RampsController['selectProviderForAsset'];
 };
 
 /**
@@ -170,12 +205,30 @@ export type RampsControllerGetTokensAction = {
 };
 
 /**
+ * Resolves an incoming CAIP-19 asset id to the canonical catalog spelling.
+ *
+ * Pure read: it never throws and never mutates state. Returns `undefined`
+ * when the id is structurally malformed (catalog-independent), when the
+ * token catalog is not yet loaded, or when the id does not resolve to a
+ * catalog token. Resolution covers exact matches, case-insensitive `eip155`
+ * ERC-20, and the native `slip44:.` placeholder (and `slip44` drift) per
+ * chain; the returned string is the catalog token's own `assetId`.
+ *
+ * @param assetId - The incoming CAIP-19 asset id, in any valid case form.
+ * @returns The canonical catalog asset id, or `undefined`.
+ */
+export type RampsControllerGetCanonicalAssetIdAction = {
+  type: `RampsController:getCanonicalAssetId`;
+  handler: RampsController['getCanonicalAssetId'];
+};
+
+/**
  * Sets the user's selected token by asset ID.
  * Looks up the token from the current tokens in state and automatically
  * fetches payment methods for that token.
  *
  * @param assetId - The asset identifier in CAIP-19 format (e.g., "eip155:1/erc20:0x..."), or undefined to clear.
- * @throws If region is not set, tokens are not loaded, or token is not found.
+ * @throws If the asset id is structurally malformed, region is not set, tokens are not loaded, or token is not found.
  */
 export type RampsControllerSetSelectedTokenAction = {
   type: `RampsController:setSelectedToken`;
@@ -360,6 +413,9 @@ export type RampsControllerGetQuoteWithFeesAction = {
  * Unchanged syncable payloads (including unchanged poll results) are ignored
  * so `lastUpdatedAt` is not bumped and User Storage is not rewritten.
  *
+ * When network access is denied, the order is still written locally and the
+ * remote push is deferred to the next full sync.
+ *
  * @param order - The RampsOrder to add or update.
  */
 export type RampsControllerAddOrderAction = {
@@ -369,6 +425,9 @@ export type RampsControllerAddOrderAction = {
 
 /**
  * Removes a V2 order from controller state by providerOrderId.
+ *
+ * When network access is denied, the order is still removed locally and the
+ * remote tombstone is deferred to the next full sync.
  *
  * @param providerOrderId - The provider order ID to remove.
  */
@@ -410,10 +469,22 @@ export type RampsControllerAddAutorampAction = {
  * {@link RampsController.resolveAutorampCustomerId} and injected into the
  * request (any caller-supplied `customer_id` is overwritten). The caller
  * supplies the fiat body. When that body names a source fiat and a
- * recipient wallet, the idempotency key is derived from that fiat
- * (`brl-musd-monad` or `usd-musd-monad`), the customer, the wallet, and
- * rejected or cancelled autoramp ids. A caller-supplied key is used only
- * when the body has no source fiat or recipient address.
+ * recipient wallet, the idempotency key is derived from the `(fiat,
+ * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
+ * the wallet, and rejected or cancelled autoramp ids for that same route. A
+ * caller-supplied key is used only when the body has no source fiat or
+ * recipient address. The key's destination comes from the body's
+ * `destination_currency`, or from {@link getDefaultAutorampDestination} when
+ * the body names none; the body itself is forwarded unchanged.
+ *
+ * When the create returns HTTP 409 (conflict), the method refetches the
+ * autoramp list and returns the open route stored for the same customer,
+ * wallet and `(fiat, destination)` route, or an open route whose stored fiat
+ * or destination is unknown. A rejected or cancelled row never resolves a
+ * 409. An open candidate whose stored fiat or destination is known and
+ * differs throws {@link AutorampDestinationConflictError}, preferring one on
+ * the requested fiat. When no candidate is found for the wallet after a 409,
+ * an error is thrown with a descriptive message.
  *
  * @param request - CreateAutoramp payload, including the source fiat.
  * @param options - Optional idempotency key forwarded when the body does
@@ -447,15 +518,29 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * The read uses the persisted KYC session. `refreshKyc` performs one
  * session-status GET when a session id is already stored and `finalStatus`
  * is not terminal. `refreshAutoramps` lists autoramps when KYC is approved,
- * unless this wallet already has a usable route. An approved session with no
+ * unless a stored route already confirms the requested route. A route whose
+ * fiat or destination is unknown does not confirm a requested fiat or
+ * destination, so it never skips a refresh. An approved session with no
  * usable autoramp returns `needs_wallet_registration` or
  * `needs_source_currency` only when
  * `GET /neobank/customers/{external_id}/external` reports
  * `status: 'Active'`. Any other customer status returns `not_ready`.
+ *
+ * A route the caller names with `sourceCurrency` and `destination` makes
+ * "usable" mean a route for that `(fiat, destination)`: a stored route for
+ * another fiat or token is not usable, while a stored route whose fiat or
+ * destination is unknown is. When an open route leaves a requested fiat or
+ * destination unknown, this lists autoramps so rows persisted before the
+ * cursor carried the route can learn it: once per wallet per session without
+ * `refreshAutoramps`, and on every call with it, since the refresh was asked
+ * for. A failed or still-unsettled fetch falls back to the stored answer, and
+ * an unrequested list is not fetched again for that wallet in this session.
+ *
  * It does not sign, post a self-hosted address, create an autoramp, or start
  * KYC polling.
  *
- * Overlapping calls share one run.
+ * Overlapping calls for the same wallet and route share one run; a call that
+ * names another route runs on its own, since the answer is route-specific.
  *
  * @param params - VBA onboarding parameters.
  * @param params.walletAddress - Monad Money Account wallet address.
@@ -463,8 +548,12 @@ export type RampsControllerRegisterMoneyAccountWalletAction = {
  * non-terminal persisted session. A failed GET keeps that session. Defaults
  * to false.
  * @param params.refreshAutoramps - When true, replace the autoramp cursor
- * from `GET /neobank/autoramps` unless a usable route is already stored.
- * Defaults to false.
+ * from `GET /neobank/autoramps` unless a stored route already confirms the
+ * requested route. Defaults to false.
+ * @param params.sourceCurrency - Fiat code the usable route must serve. When
+ * absent, any stored fiat matches.
+ * @param params.destination - Token and chain the usable route must fund.
+ * When absent, any stored destination matches.
  * @returns Independent KYC and autoramp facts for the current customer.
  */
 export type RampsControllerHydrateVbaOnboardingAction = {
@@ -615,6 +704,9 @@ export type RampsControllerGetFallbackBuyWidgetDataAction = {
  * Adds a minimal stub order to controller state; the existing order polling
  * will fetch the full order when the provider has created it.
  *
+ * When network access is denied, the stub is still written locally and its
+ * remote push is deferred to the next full sync.
+ *
  * @param params - Object containing order identifiers and wallet info.
  * @param params.orderId - Full order ID (e.g. "/providers/paypal/orders/abc123") or order code.
  * @param params.providerCode - Canonical provider code (e.g. "paypal", "transak").
@@ -730,6 +822,9 @@ export type RampsControllerTransakVerifyUserOtpAction = {
 /**
  * Logs the user out of Transak. Clears authentication state and user details
  * regardless of whether the API call succeeds or fails.
+ *
+ * When network access is denied, the local session is cleared and a message
+ * is returned without calling the Transak service.
  *
  * @returns A message indicating the logout result.
  */
@@ -970,6 +1065,41 @@ export type RampsControllerTransakGetActiveOrdersAction = {
 };
 
 /**
+ * Submits MiCA consent for the authenticated user.
+ *
+ * @param consentedAt - ISO 8601 timestamp of consent.
+ * @returns The submission response containing the status.
+ */
+export type RampsControllerTransakSubmitMicaConsentAction = {
+  type: `RampsController:transakSubmitMicaConsent`;
+  handler: RampsController['transakSubmitMicaConsent'];
+};
+
+/**
+ * Submits source of income details for the authenticated user.
+ *
+ * @param monthlyVolume - Expected monthly transaction volume.
+ * @param sourceOfFundsType - Source of funds (e.g., "salary", "business_income").
+ * @returns The submission response containing the status.
+ */
+export type RampsControllerTransakSubmitSourceOfIncomeAction = {
+  type: `RampsController:transakSubmitSourceOfIncome`;
+  handler: RampsController['transakSubmitSourceOfIncome'];
+};
+
+/**
+ * Submits additional nationality details for the authenticated user.
+ *
+ * @param employmentStatus - Employment status (e.g., "employed", "self_employed").
+ * @param countryOfCitizenship - ISO 3166-1 alpha-2 country code.
+ * @returns The submission response containing the status.
+ */
+export type RampsControllerTransakSubmitAdditionalDetailsNationalityAction = {
+  type: `RampsController:transakSubmitAdditionalDetailsNationality`;
+  handler: RampsController['transakSubmitAdditionalDetailsNationality'];
+};
+
+/**
  * Union of all RampsController action types.
  */
 export type RampsControllerMethodActions =
@@ -979,9 +1109,11 @@ export type RampsControllerMethodActions =
   | RampsControllerSetUserRegionAction
   | RampsControllerSetSelectedProviderAction
   | RampsControllerSetSelectedProviderForAssetAction
+  | RampsControllerSelectProviderForAssetAction
   | RampsControllerInitAction
   | RampsControllerGetCountriesAction
   | RampsControllerGetTokensAction
+  | RampsControllerGetCanonicalAssetIdAction
   | RampsControllerSetSelectedTokenAction
   | RampsControllerGetProvidersAction
   | RampsControllerGetPaymentMethodsAction
@@ -1036,4 +1168,7 @@ export type RampsControllerMethodActions =
   | RampsControllerTransakGetIdProofStatusAction
   | RampsControllerTransakCancelOrderAction
   | RampsControllerTransakCancelAllActiveOrdersAction
-  | RampsControllerTransakGetActiveOrdersAction;
+  | RampsControllerTransakGetActiveOrdersAction
+  | RampsControllerTransakSubmitMicaConsentAction
+  | RampsControllerTransakSubmitSourceOfIncomeAction
+  | RampsControllerTransakSubmitAdditionalDetailsNationalityAction;

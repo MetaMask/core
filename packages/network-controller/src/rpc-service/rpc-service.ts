@@ -8,10 +8,12 @@ import {
   createServicePolicy,
   handleWhen,
 } from '@metamask/controller-utils';
+import { getErrorMessage } from '@metamask/error-utils';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
-import { Duration, getErrorMessage, hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import { Duration } from '@metamask/utils';
 import type {
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
   JsonRpcResponse,

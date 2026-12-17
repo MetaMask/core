@@ -12,21 +12,27 @@ import type {
   UserStorageController,
 } from '@metamask/profile-sync-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { isCaipAssetType, parseCaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 import type { Draft } from 'immer';
 
 import type { AutorampTransactionSummary } from './autoramp-types.js';
 import type {
   AutorampAccount,
+  AutorampDestination,
   AutorampRemoteSnapshot,
   CreateAutorampRequest,
 } from './autorampAccount.js';
 import {
   applyAutorampRemoteStatus,
-  AutorampStatus,
+  AutorampDestinationConflictError,
+  autorampRouteMatches,
   createAutorampAccount,
+  getDefaultAutorampDestination,
+  isTerminalAutorampStatus,
   markAutorampNotified,
+  readAutorampDestination,
 } from './autorampAccount.js';
 import type {
   AutorampTransactionChange,
@@ -43,7 +49,7 @@ import type {
   NeoBankServiceGetAutorampAction,
   NeoBankServiceGetAutorampsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
-  NeoBankServiceGetCustomerByExternalIdAction,
+  NeoBankServiceGetCustomerAction,
   NeoBankServiceListAutorampTransactionsAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
@@ -73,6 +79,11 @@ import {
   normalizeRampsAssetId,
   providerServesAsset,
 } from './providerAvailability.js';
+import {
+  findFirstProviderById,
+  getPreviouslyUsedProviders,
+} from './providerHistory.js';
+import type { RampsProviderHistoryEntry } from './providerHistory.js';
 import type { RampsControllerMethodActions } from './RampsController-method-action-types.js';
 import type { RampsErrorCode } from './rampsErrorCodes.js';
 import { RAMPS_ERROR_CODES } from './rampsErrorCodes.js';
@@ -150,6 +161,9 @@ import type {
   TransakServiceCancelOrderAction,
   TransakServiceCancelAllActiveOrdersAction,
   TransakServiceGetActiveOrdersAction,
+  TransakServiceSubmitMicaConsentAction,
+  TransakServiceSubmitSourceOfIncomeAction,
+  TransakServiceSubmitAdditionalDetailsNationalityAction,
 } from './TransakService-method-action-types.js';
 import type {
   TransakAccessToken,
@@ -166,6 +180,9 @@ import type {
   TransakOrderPaymentMethod,
   PatchUserRequestBody,
   TransakOrder,
+  SubmitMicaConsentResponse,
+  SubmitSourceOfIncomeResponse,
+  SubmitAdditionalDetailsNationalityResponse,
 } from './TransakService.js';
 import type { TransakServiceActions } from './TransakService.js';
 import {
@@ -231,11 +248,14 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'TransakService:cancelOrder',
   'TransakService:cancelAllActiveOrders',
   'TransakService:getActiveOrders',
+  'TransakService:submitMicaConsent',
+  'TransakService:submitSourceOfIncome',
+  'TransakService:submitAdditionalDetailsNationality',
   'NeoBankService:getAutoramp',
   'NeoBankService:getAutoramps',
   'NeoBankService:createAutoramp',
   'NeoBankService:listAutorampTransactions',
-  'NeoBankService:getCustomerByExternalId',
+  'NeoBankService:getCustomer',
   'NeoBankService:getWalletRegistrationStatus',
   'NeoBankService:registerSelfHostedWallet',
   'NeoBankService:getCustomerAbilities',
@@ -530,31 +550,60 @@ function resolveVbaKycStatus(
 }
 
 /**
- * Idempotency key for a standing fiat to mUSD autoramp on Monad.
+ * Idempotency key for a standing fiat to destination autoramp.
  *
- * The source fiat, customer, and wallet keep retries of one create on the
- * same key (`brl-musd-monad` versus `usd-musd-monad`). Rejected or cancelled
- * route ids are appended, sorted, so a replacement create is a new key and
- * MoonPay does not replay the terminal route.
+ * The source fiat, destination token and chain, customer, and wallet keep
+ * retries of one create on the same key (`brl-musd-monad` and
+ * `usd-musd-monad` as before, `eur-usdc-monad` for EUR to USDC). Rejected or
+ * cancelled route ids for the same route are appended, sorted, so a
+ * replacement create is a new key and MoonPay does not replay the terminal
+ * route.
  *
  * @param sourceCurrencyCode - Fiat code from the create body. Trimmed and lowercased here.
+ * @param destination - Destination token and chain of the create.
  * @param customerId - MoonPay customer id.
- * @param walletAddress - Money Account address that receives mUSD.
- * @param terminalAutorampIds - Ids of rejected or cancelled routes for this wallet.
+ * @param walletAddress - Money Account address that receives the token.
+ * @param terminalAutorampIds - Ids of rejected or cancelled routes for this route.
  * @returns Idempotency-Key value.
  */
-function buildMusdAutorampIdempotencyKey(
+function buildAutorampIdempotencyKey(
   sourceCurrencyCode: string,
+  destination: AutorampDestination,
   customerId: string,
   walletAddress: string,
   terminalAutorampIds: readonly string[],
 ): string {
   const fiatPrefix = sourceCurrencyCode.trim().toLowerCase();
-  const base = `${fiatPrefix}-musd-monad:${customerId}:${walletAddress.trim().toLowerCase()}`;
+  const token = destination.token.trim().toLowerCase();
+  const chain = destination.blockchain.trim().toLowerCase();
+  const base = `${fiatPrefix}-${token}-${chain}:${customerId}:${walletAddress.trim().toLowerCase()}`;
   if (terminalAutorampIds.length === 0) {
     return base;
   }
   return `${base}:${[...terminalAutorampIds].sort().join(':')}`;
+}
+
+/**
+ * Identity of a hydration request for coalescing: the wallet and the requested
+ * route, normalized so the same request spelled differently shares one run.
+ * `refreshKyc` and `refreshAutoramps` stay out of the key on purpose, so a
+ * joined call still has them ignored.
+ *
+ * @param request - Wallet and route the hydration asked about.
+ * @returns Key for {@link RampsController} in-flight hydrations.
+ */
+function buildVbaHydrationKey(request: {
+  walletAddress: string;
+  sourceCurrency: string | undefined;
+  destination: AutorampDestination | undefined;
+}): string {
+  const { walletAddress, sourceCurrency, destination } = request;
+  return JSON.stringify([
+    walletAddress.trim().toLowerCase(),
+    sourceCurrency?.trim().toLowerCase() ?? '',
+    destination?.token.trim().toLowerCase() ?? '',
+    destination?.blockchain.trim().toLowerCase() ?? '',
+  ]);
 }
 
 /**
@@ -628,6 +677,8 @@ function isFullAutorampAccount(
  * Quotes are time-sensitive and should have a shorter cache duration.
  */
 const DEFAULT_QUOTES_TTL = 15000;
+
+const allowNetworkAccess = (): boolean => true;
 
 const CIRCUIT_BREAKER_OPEN_ERROR =
   'Execution prevented because the circuit breaker is open';
@@ -894,12 +945,19 @@ export type RampsControllerState = {
    */
   vbaCustomerAbilities: NeoBankCustomerAbilities | null;
   /**
-   * Whether the currently selected provider was auto-selected by the system
-   * (no order history, no Transak) rather than chosen by the user or derived
-   * from order history. When true, the UI should silently switch providers on
-   * token conflict instead of showing the "Token Not Available" modal.
+   * Whether the app chose the currently selected provider (from order
+   * history or API ranking) rather than the user. When true, the UI should
+   * silently switch providers on token conflict instead of showing the
+   * "Token Not Available" modal.
    */
   providerAutoSelected: boolean;
+  /**
+   * The provider the user chose themselves in this session, set only through
+   * `setSelectedProvider(provider, { userSelected: true })`. A system switch
+   * to another provider keeps it, so {@link RampsController.selectProviderForAsset}
+   * returns to it on the next token it offers. Not persisted.
+   */
+  userSelectedProviderId: string | null;
 };
 
 /**
@@ -990,6 +1048,12 @@ const rampsControllerMetadata = {
     includeInStateLogs: true,
     usedInUi: true,
   },
+  userSelectedProviderId: {
+    persist: false,
+    includeInDebugSnapshot: true,
+    includeInStateLogs: true,
+    usedInUi: true,
+  },
 } satisfies StateMetadata<RampsControllerState>;
 
 /**
@@ -1056,6 +1120,7 @@ export function getDefaultRampsControllerState(): RampsControllerState {
     vbaAutorampListFetchedAt: null,
     vbaCustomerAbilities: null,
     providerAutoSelected: false,
+    userSelectedProviderId: null,
   };
 }
 
@@ -1121,6 +1186,7 @@ function resetDependentResources(
     resetResource(state, key, defaultState[key]);
   }
   state.providerAutoSelected = false;
+  state.userSelectedProviderId = null;
 }
 
 // === MESSENGER ===
@@ -1180,11 +1246,14 @@ type AllowedActions =
   | TransakServiceCancelOrderAction
   | TransakServiceCancelAllActiveOrdersAction
   | TransakServiceGetActiveOrdersAction
+  | TransakServiceSubmitMicaConsentAction
+  | TransakServiceSubmitSourceOfIncomeAction
+  | TransakServiceSubmitAdditionalDetailsNationalityAction
   | NeoBankServiceGetAutorampAction
   | NeoBankServiceGetAutorampsAction
   | NeoBankServiceCreateAutorampAction
   | NeoBankServiceListAutorampTransactionsAction
-  | NeoBankServiceGetCustomerByExternalIdAction
+  | NeoBankServiceGetCustomerAction
   | NeoBankServiceGetWalletRegistrationStatusAction
   | NeoBankServiceRegisterSelfHostedWalletAction
   | NeoBankServiceGetCustomerAbilitiesAction
@@ -1280,6 +1349,15 @@ export type RampsControllerOptions = {
   requestCacheTTL?: number;
   /** Maximum number of entries in the request cache. Defaults to 250. */
   requestCacheMaxSize?: number;
+  /**
+   * Host check for whether this controller may be used to reach the network.
+   * Evaluated at the start of every gated method, so a denied call throws
+   * `NETWORK_ACCESS_DENIED` before any state write or request, even when a
+   * non-expired request-cache entry exists. Read already-fetched data from
+   * controller state to render while access is denied.
+   * Defaults to allowing network access.
+   */
+  isNetworkAccessAllowed?: () => boolean;
   /**
    * Optional callback for order-sync failures (full sync parse/fetch/merge and
    * incremental remote push/delete). Context never includes full order JSON.
@@ -1405,6 +1483,22 @@ type OrderPollingMetadata = {
   errorCount: number;
 };
 
+/**
+ * Options for {@link RampsController.selectProviderForAsset}.
+ */
+export type SelectProviderForAssetOptions = {
+  /**
+   * Provider ids that win over order history (but not over the user's own
+   * pick) when they offer the asset. The first one that offers it is chosen.
+   * Ignored for a `null` asset.
+   */
+  aheadOfHistory?: string[];
+  /** Completed buys from outside controller state, merged into history. */
+  extraHistory?: RampsProviderHistoryEntry[];
+  /** Provider ids to leave out, e.g. one that returned no payment methods. */
+  excludeProviderIds?: string[];
+};
+
 // === CONTROLLER DEFINITION ===
 
 const MESSENGER_EXPOSED_METHODS = [
@@ -1414,10 +1508,12 @@ const MESSENGER_EXPOSED_METHODS = [
   'setUserRegion',
   'setSelectedProvider',
   'setSelectedProviderForAsset',
+  'selectProviderForAsset',
   'init',
   'getCountries',
   'getTokens',
   'setSelectedToken',
+  'getCanonicalAssetId',
   'getProviders',
   'getPaymentMethods',
   'getPaymentMethodsForContext',
@@ -1471,6 +1567,9 @@ const MESSENGER_EXPOSED_METHODS = [
   'transakCancelOrder',
   'transakCancelAllActiveOrders',
   'transakGetActiveOrders',
+  'transakSubmitMicaConsent',
+  'transakSubmitSourceOfIncome',
+  'transakSubmitAdditionalDetailsNationality',
   'syncOrdersWithUserStorage',
 ] as const;
 
@@ -1561,6 +1660,8 @@ export class RampsController extends BaseController<
    */
   readonly #requestCacheMaxSize: number;
 
+  readonly #isNetworkAccessAllowed: () => boolean;
+
   readonly #onOrderSyncErroneousSituation?: (
     errorMessage: string,
     sentryContext?: Record<string, unknown>,
@@ -1598,7 +1699,32 @@ export class RampsController extends BaseController<
 
   #initPromise: Promise<void> | null = null;
 
-  #vbaOnboardingHydrationPromise: Promise<VbaOnboardingSnapshot> | null = null;
+  /**
+   * In-flight `hydrateVbaOnboarding` runs, keyed by wallet and requested route.
+   * Only calls that ask about the same route share a run: the run's
+   * `autorampStatus` depends on that route, so a joined call must not be
+   * answered with another route's result. The key leaves out `refreshKyc` and
+   * `refreshAutoramps`, which a joined call has always had ignored.
+   */
+  readonly #vbaOnboardingHydrations = new Map<
+    string,
+    Promise<VbaOnboardingSnapshot>
+  >();
+
+  /**
+   * Wallets this session already listed autoramps for, to learn the fiat and
+   * destination of their stored routes, so an unknown route does not cost a
+   * GET on every hydration. Keyed by wallet because hydration is per wallet,
+   * and cleared when the VBA state is cleared for another profile.
+   */
+  readonly #autorampRouteRefreshAttempted = new Set<string>();
+
+  /**
+   * In-flight autoramp list fetch and apply. Callers share it so two
+   * hydrations starting at once replace the cursor once, instead of each
+   * applying a list that can be missing a row the other just learned.
+   */
+  #autorampListReplace: Promise<void> | null = null;
 
   /**
    * In-flight `refreshAutorampTransactions` calls, keyed by autoramp id.
@@ -1720,6 +1846,20 @@ export class RampsController extends BaseController<
   }
 
   /**
+   * Throws before any request bookkeeping or state write when the host has
+   * revoked network access. Cache entries are not served while denied.
+   * Callers match on `errorKey`, never the message.
+   */
+  #assertNetworkAccessAllowed(): void {
+    if (!this.#isNetworkAccessAllowed()) {
+      throw Object.assign(
+        new Error('Ramps network access is not allowed by the host.'),
+        { errorKey: RAMPS_ERROR_CODES.NETWORK_ACCESS_DENIED },
+      );
+    }
+  }
+
+  /**
    * Constructs a new {@link RampsController}.
    *
    * @param args - The constructor arguments.
@@ -1728,6 +1868,7 @@ export class RampsController extends BaseController<
    * controller. Missing properties will be filled in with defaults.
    * @param args.requestCacheTTL - Time to live for cached requests in milliseconds.
    * @param args.requestCacheMaxSize - Maximum number of entries in the request cache.
+   * @param args.isNetworkAccessAllowed - Host check for network access. Defaults to allowing access.
    * @param args.onOrderSyncErroneousSituation - Optional order-sync error reporter.
    * @param args.trace - Optional performance tracing callback for order sync.
    * @param args.trackAutorampTransactionStatusChanged - Optional callback for a new autoramp transaction or a status change.
@@ -1737,6 +1878,7 @@ export class RampsController extends BaseController<
     state = {},
     requestCacheTTL = DEFAULT_REQUEST_CACHE_TTL,
     requestCacheMaxSize = DEFAULT_REQUEST_CACHE_MAX_SIZE,
+    isNetworkAccessAllowed = allowNetworkAccess,
     onOrderSyncErroneousSituation,
     trace,
     trackAutorampTransactionStatusChanged,
@@ -1755,6 +1897,7 @@ export class RampsController extends BaseController<
 
     this.#requestCacheTTL = requestCacheTTL;
     this.#requestCacheMaxSize = requestCacheMaxSize;
+    this.#isNetworkAccessAllowed = isNetworkAccessAllowed;
     this.#onOrderSyncErroneousSituation = onOrderSyncErroneousSituation;
     this.#trace = trace;
     this.#trackAutorampTransactionStatusChanged =
@@ -1829,6 +1972,10 @@ export class RampsController extends BaseController<
     fetcher: (signal: AbortSignal) => Promise<TResult>,
     options?: ExecuteRequestOptions,
   ): Promise<TResult> {
+    // Also guarded here so callers of the exposed
+    // `RampsController:executeRequest` action cannot bypass the host gate.
+    this.#assertNetworkAccessAllowed();
+
     // Get TTL for verifying cache expiration
     const ttl = options?.ttl ?? this.#requestCacheTTL;
 
@@ -2189,15 +2336,19 @@ export class RampsController extends BaseController<
    * @param options.autoSelected - When true, marks the provider as system-guessed
    *   (soft selection). The UI will silently auto-switch on token conflict instead
    *   of showing the "Token Not Available" modal. Defaults to false.
+   * @param options.userSelected - When true, also records the provider as the
+   *   user's own pick ({@link RampsControllerState.userSelectedProviderId}).
+   *   Defaults to false. Passing `null` as the provider always clears the pick.
    */
   setSelectedProvider(
     providerOrId: string | Provider | null,
-    options?: { autoSelected?: boolean },
+    options?: { autoSelected?: boolean; userSelected?: boolean },
   ): void {
     if (providerOrId === null) {
       this.update((state) => {
         state.providers.selected = null;
         state.providerAutoSelected = false;
+        state.userSelectedProviderId = null;
       });
       return;
     }
@@ -2206,22 +2357,18 @@ export class RampsController extends BaseController<
 
     // If a full Provider object is passed, store it directly (avoids
     // depending on state.providers.data being populated).
-    if (typeof providerOrId !== 'string') {
-      this.update((state) => {
-        state.providers.selected = providerOrId;
-        state.providerAutoSelected = options?.autoSelected ?? false;
-      });
-      return;
-    }
-
-    // ID string: look up from state
-    const providers = this.state.providers.data;
-    const provider = providers?.find((prov) => prov.id === providerOrId);
+    const provider =
+      typeof providerOrId === 'string'
+        ? this.state.providers.data?.find((prov) => prov.id === providerOrId)
+        : providerOrId;
 
     if (provider) {
       this.update((state) => {
         state.providers.selected = provider;
         state.providerAutoSelected = options?.autoSelected ?? false;
+        if (options?.userSelected) {
+          state.userSelectedProviderId = provider.id;
+        }
       });
     }
   }
@@ -2282,23 +2429,96 @@ export class RampsController extends BaseController<
       return false;
     }
 
-    const preferredIds = this.#getPreferredProviderIdsFromOrders().map(
-      normalizeHeadlessProviderId,
-    );
-    const preferred = preferredIds
-      .map((preferredId) =>
-        compatible.find(
-          (provider) =>
-            normalizeHeadlessProviderId(provider.id) === preferredId,
-        ),
-      )
-      .find((provider) => provider !== undefined);
+    const [preferred] = getPreviouslyUsedProviders({
+      providers: compatible,
+      orders: this.state.orders,
+    });
 
     this.setSelectedProvider(preferred ?? compatible[0], {
       autoSelected: true,
       ...options,
     });
     return true;
+  }
+
+  /**
+   * Selects the provider for the given asset and returns its id.
+   *
+   * Among the providers in `providers.data` that offer the asset (minus
+   * `excludeProviderIds`), the first match wins:
+   * 1. The user's own pick ({@link RampsControllerState.userSelectedProviderId}).
+   * 2. The first provider in `aheadOfHistory`.
+   * 3. The provider of the most recent completed buy, across all accounts,
+   *    from controller orders plus `extraHistory`.
+   * 4. The first provider in API ranking order.
+   *
+   * With a `null` asset (no token chosen yet) every provider is a candidate
+   * and step 2 is skipped, since that list only applies to assets its
+   * providers offer.
+   *
+   * The selection is marked auto-selected unless it is the user's own pick.
+   * The user's pick is kept when another provider is chosen, so it comes back
+   * on the next asset it offers.
+   *
+   * @param assetId - CAIP-19 asset id the user is buying, or `null`.
+   * @param options - Optional inputs.
+   * @param options.aheadOfHistory - Provider ids that win over history.
+   * @param options.extraHistory - Completed buys from outside controller state.
+   * @param options.excludeProviderIds - Provider ids to leave out.
+   * @returns The selected provider id, or `null` when providers are not loaded
+   *   or none offers the asset (the selection is left unchanged).
+   */
+  selectProviderForAsset(
+    assetId: string | null,
+    options?: SelectProviderForAssetOptions,
+  ): string | null {
+    const providers = this.state.providers.data;
+    if (!providers?.length) {
+      return null;
+    }
+
+    const excluded = new Set(
+      (options?.excludeProviderIds ?? []).map(normalizeHeadlessProviderId),
+    );
+    const candidates = providers.filter(
+      (provider) =>
+        !excluded.has(normalizeHeadlessProviderId(provider.id)) &&
+        (assetId === null || providerServesAsset(provider, assetId)),
+    );
+    if (candidates.length === 0) {
+      return null;
+    }
+
+    const { userSelectedProviderId } = this.state;
+    const userPick = userSelectedProviderId
+      ? findFirstProviderById(candidates, [userSelectedProviderId])
+      : undefined;
+    const aheadOfHistory =
+      assetId === null ? [] : (options?.aheadOfHistory ?? []);
+    const [previouslyUsed] = getPreviouslyUsedProviders({
+      providers: candidates,
+      orders: this.state.orders,
+      extraHistory: options?.extraHistory,
+    });
+    const chosen =
+      userPick ??
+      findFirstProviderById(candidates, aheadOfHistory) ??
+      previouslyUsed ??
+      candidates[0];
+    const autoSelected = chosen !== userPick;
+
+    // Compared by reference so a stale copy of the same provider is replaced
+    // once a fresh provider list has arrived.
+    if (
+      this.state.providers.selected !== chosen ||
+      this.state.providerAutoSelected !== autoSelected
+    ) {
+      this.update((state) => {
+        state.providers.selected = chosen;
+        state.providerAutoSelected = autoSelected;
+      });
+    }
+    return chosen.id;
   }
 
   /**
@@ -2315,6 +2535,7 @@ export class RampsController extends BaseController<
    * @returns Promise that resolves when initialization is complete.
    */
   async init(options?: ExecuteRequestOptions): Promise<void> {
+    this.#assertNetworkAccessAllowed();
     if (!options?.forceRefresh && this.#initPromise !== null) {
       return this.#initPromise;
     }
@@ -2404,6 +2625,7 @@ export class RampsController extends BaseController<
    * @returns An array of countries.
    */
   async getCountries(options?: ExecuteRequestOptions): Promise<Country[]> {
+    this.#assertNetworkAccessAllowed();
     const cacheKey = createCacheKey('getCountries', []);
 
     const countries = await this.executeRequest(
@@ -2440,6 +2662,7 @@ export class RampsController extends BaseController<
       provider?: string | string[];
     },
   ): Promise<TokensResponse> {
+    this.#assertNetworkAccessAllowed();
     const regionToUse = region ?? this.#requireRegion();
 
     const normalizedRegion = regionToUse.toLowerCase().trim();
@@ -2481,8 +2704,15 @@ export class RampsController extends BaseController<
 
   /**
    * Exact CAIP-19 match, then a case-insensitive match for `eip155` ERC-20
-   * only. Solana, Tron, and Bitcoin references stay exact: their case is
-   * part of the id. The returned token keeps the catalog's own `assetId`.
+   * only, then a native `slip44` match by chain. Solana, Tron, and Bitcoin
+   * references stay exact: their case is part of the id. The returned token
+   * keeps the catalog's own `assetId`, which is the canonical spelling.
+   *
+   * The native branch resolves a `slip44:.` placeholder (and any `slip44`
+   * reference drift, e.g. a numeric coin type that disagrees with the
+   * catalog) to the chain's native token. It works purely off the `assetId`
+   * string and never trusts a token's separate `chainId` field, so the two
+   * can never disagree on format.
    *
    * @param tokens - Region catalog from the top-tokens response.
    * @param assetId - Caller CAIP-19 id.
@@ -2495,15 +2725,65 @@ export class RampsController extends BaseController<
     const exact =
       tokens.allTokens.find((tok) => tok.assetId === assetId) ??
       tokens.topTokens.find((tok) => tok.assetId === assetId);
-    if (exact || !isEip155Erc20AssetId(assetId)) {
+    if (exact) {
       return exact;
     }
-    const target = assetId.toLowerCase();
-    const matchesEvm = (tok: RampsToken): boolean =>
-      isEip155Erc20AssetId(tok.assetId) && tok.assetId.toLowerCase() === target;
+
+    if (isEip155Erc20AssetId(assetId)) {
+      const target = assetId.toLowerCase();
+      const matchesEvm = (tok: RampsToken): boolean =>
+        isEip155Erc20AssetId(tok.assetId) &&
+        tok.assetId.toLowerCase() === target;
+      return (
+        tokens.allTokens.find(matchesEvm) ?? tokens.topTokens.find(matchesEvm)
+      );
+    }
+
+    // Native resolution. Guard the parse with `isCaipAssetType` so a
+    // structurally invalid id can never make `parseCaipAssetType` throw; this
+    // keeps `getCanonicalAssetId` a pure, non-throwing read regardless of how
+    // it is called.
+    if (!isCaipAssetType(assetId)) {
+      return undefined;
+    }
+    const { assetNamespace, chainId } = parseCaipAssetType(assetId);
+    if (assetNamespace !== 'slip44') {
+      return undefined;
+    }
+    // Match the chain's native token by its `${chain}/slip44:` prefix. The
+    // trailing `/` pins the chain, so `eip155:1/slip44:` never matches
+    // `eip155:11/...`. Assumes one native token per chain and takes the first.
+    const nativePrefix = `${chainId}/slip44:`;
+    const matchesNative = (tok: RampsToken): boolean =>
+      tok.assetId.startsWith(nativePrefix);
     return (
-      tokens.allTokens.find(matchesEvm) ?? tokens.topTokens.find(matchesEvm)
+      tokens.allTokens.find(matchesNative) ??
+      tokens.topTokens.find(matchesNative)
     );
+  }
+
+  /**
+   * Resolves an incoming CAIP-19 asset id to the canonical catalog spelling.
+   *
+   * Pure read: it never throws and never mutates state. Returns `undefined`
+   * when the id is structurally malformed (catalog-independent), when the
+   * token catalog is not yet loaded, or when the id does not resolve to a
+   * catalog token. Resolution covers exact matches, case-insensitive `eip155`
+   * ERC-20, and the native `slip44:.` placeholder (and `slip44` drift) per
+   * chain; the returned string is the catalog token's own `assetId`.
+   *
+   * @param assetId - The incoming CAIP-19 asset id, in any valid case form.
+   * @returns The canonical catalog asset id, or `undefined`.
+   */
+  getCanonicalAssetId(assetId: string): string | undefined {
+    if (!isCaipAssetType(assetId)) {
+      return undefined;
+    }
+    const tokens = this.state.tokens.data;
+    if (!tokens) {
+      return undefined;
+    }
+    return this.#findTokenForAssetId(tokens, assetId)?.assetId;
   }
 
   /**
@@ -2512,7 +2792,7 @@ export class RampsController extends BaseController<
    * fetches payment methods for that token.
    *
    * @param assetId - The asset identifier in CAIP-19 format (e.g., "eip155:1/erc20:0x..."), or undefined to clear.
-   * @throws If region is not set, tokens are not loaded, or token is not found.
+   * @throws If the asset id is structurally malformed, region is not set, tokens are not loaded, or token is not found.
    */
   setSelectedToken(assetId?: string): void {
     if (!assetId) {
@@ -2520,6 +2800,16 @@ export class RampsController extends BaseController<
         state.tokens.selected = null;
       });
       return;
+    }
+
+    // Fail closed on a structurally malformed id before any region/tokens
+    // check or lookup, so a bad id never reaches state and the native-branch
+    // parse in `#findTokenForAssetId` is always operating on a valid id. This
+    // check is catalog-independent, so it rejects even while tokens load.
+    if (!isCaipAssetType(assetId)) {
+      throw new Error(
+        `Malformed asset ID "${assetId}". Expected a CAIP-19 asset type.`,
+      );
     }
 
     this.#requireRegion();
@@ -2562,6 +2852,7 @@ export class RampsController extends BaseController<
       payments?: string | string[];
     },
   ): Promise<ProvidersResponse> {
+    this.#assertNetworkAccessAllowed();
     const regionToUse = region ?? this.#requireRegion();
 
     const normalizedRegion = regionToUse.toLowerCase().trim();
@@ -2621,6 +2912,7 @@ export class RampsController extends BaseController<
       provider?: string;
     },
   ): Promise<PaymentMethodsResponse> {
+    this.#assertNetworkAccessAllowed();
     const regionCode = region ?? this.#requireRegion();
     const assetIdToUse =
       options?.assetId ?? this.state.tokens.selected?.assetId ?? '';
@@ -2732,6 +3024,7 @@ export class RampsController extends BaseController<
     forceRefresh?: boolean;
     ttl?: number;
   }): Promise<PaymentMethodsForContextResponse> {
+    this.#assertNetworkAccessAllowed();
     const regionToUse = options.region ?? this.#requireRegion();
     const normalizedRegion = regionToUse.toLowerCase().trim();
     const assetId = options.assetId.trim();
@@ -2938,6 +3231,7 @@ export class RampsController extends BaseController<
     forceRefresh?: boolean;
     ttl?: number;
   }): Promise<QuotesResponse> {
+    this.#assertNetworkAccessAllowed();
     const regionToUse = options.region ?? this.#requireRegion();
     const fiatToUse = options.fiat ?? this.state.userRegion?.country?.currency;
     const paymentMethodsToUse =
@@ -3192,6 +3486,7 @@ export class RampsController extends BaseController<
     forceRefresh?: boolean;
     ttl?: number;
   }): Promise<Quote | undefined> {
+    this.#assertNetworkAccessAllowed();
     const { isFeeExcludedFromFiat = true, ...quoteOptions } = options;
 
     const response = await this.getQuotes(quoteOptions);
@@ -3523,14 +3818,14 @@ export class RampsController extends BaseController<
     //    `preferredProviderIds` when supplied, otherwise completed-order
     //    history. Takes priority over Transak Native to preserve an existing
     //    KYC relationship and avoid churn.
-    const preferred =
-      preferredProviderIds ?? this.#getPreferredProviderIdsFromOrders();
-
-    for (const preferredId of preferred) {
-      const match = supporting.find((provider) => provider.id === preferredId);
-      if (match) {
-        return [match.id];
-      }
+    const preferred = preferredProviderIds
+      ? findFirstProviderById(supporting, preferredProviderIds)
+      : getPreviouslyUsedProviders({
+          providers: supporting,
+          orders: this.state.orders,
+        })[0];
+    if (preferred) {
+      return [preferred.id];
     }
 
     // 3. A native provider (e.g. Transak Native).
@@ -3633,35 +3928,6 @@ export class RampsController extends BaseController<
     return selectedId ? [selectedId] : [];
   }
 
-  /**
-   * Derives an ordered list of provider IDs from the user's completed-order
-   * history, most recently completed first, with duplicates removed.
-   *
-   * Reads only this controller's own normalized order state, so it carries no
-   * dependency on any client-specific order representation.
-   *
-   * @returns Provider IDs ordered by most recent completed order.
-   */
-  #getPreferredProviderIdsFromOrders(): string[] {
-    const orderedIds: string[] = [];
-
-    const completedOrders = this.state.orders
-      .filter(
-        (order) =>
-          order.status === RampsOrderStatus.Completed && order.provider?.id,
-      )
-      .sort((orderA, orderB) => orderB.createdAt - orderA.createdAt);
-
-    for (const order of completedOrders) {
-      const id = order.provider?.id;
-      if (id && !orderedIds.includes(id)) {
-        orderedIds.push(id);
-      }
-    }
-
-    return orderedIds;
-  }
-
   // === ORDER MANAGEMENT ===
 
   /**
@@ -3671,6 +3937,9 @@ export class RampsController extends BaseController<
    * in the update (e.g. paymentDetails from the Transak API) are preserved.
    * Unchanged syncable payloads (including unchanged poll results) are ignored
    * so `lastUpdatedAt` is not bumped and User Storage is not rewritten.
+   *
+   * When network access is denied, the order is still written locally and the
+   * remote push is deferred to the next full sync.
    *
    * @param order - The RampsOrder to add or update.
    */
@@ -3755,7 +4024,10 @@ export class RampsController extends BaseController<
       // Incremental push is suppressed during full sync; queue another full
       // sync pass so mutations during the upload await are not dropped.
       this.#orderSyncQueued = true;
-    } else if (!this.#isOrderSyncingInProgress) {
+    } else if (
+      !this.#isOrderSyncingInProgress &&
+      this.#isNetworkAccessAllowed()
+    ) {
       updateOrderInUserStorage(
         healedOrder,
         {
@@ -3777,6 +4049,9 @@ export class RampsController extends BaseController<
 
   /**
    * Removes a V2 order from controller state by providerOrderId.
+   *
+   * When network access is denied, the order is still removed locally and the
+   * remote tombstone is deferred to the next full sync.
    *
    * @param providerOrderId - The provider order ID to remove.
    */
@@ -3824,7 +4099,7 @@ export class RampsController extends BaseController<
           // upload await are not dropped.
           this.#orderSyncQueued = true;
         }
-      } else if (isLocalDeletion) {
+      } else if (isLocalDeletion && this.#isNetworkAccessAllowed()) {
         deleteOrderInUserStorage(
           orderToRemove,
           {
@@ -3858,6 +4133,7 @@ export class RampsController extends BaseController<
    * resolution is not dropped.
    */
   async syncOrdersWithUserStorage(): Promise<void> {
+    this.#assertNetworkAccessAllowed();
     this.#orderSyncQueued = true;
     let syncError: Error | undefined;
 
@@ -3875,6 +4151,12 @@ export class RampsController extends BaseController<
       this.#orderSyncPromise = (async (): Promise<void> => {
         while (this.#orderSyncQueued) {
           this.#orderSyncQueued = false;
+          if (!this.#isNetworkAccessAllowed()) {
+            // Do not start another User Storage pass after the host revoked
+            // access. Local changes stay pending until the next allowed
+            // `syncOrdersWithUserStorage` call.
+            break;
+          }
           await syncOrdersWithUserStorageInternal(
             {
               onOrderSyncErroneousSituation:
@@ -3954,10 +4236,22 @@ export class RampsController extends BaseController<
    * {@link RampsController.resolveAutorampCustomerId} and injected into the
    * request (any caller-supplied `customer_id` is overwritten). The caller
    * supplies the fiat body. When that body names a source fiat and a
-   * recipient wallet, the idempotency key is derived from that fiat
-   * (`brl-musd-monad` or `usd-musd-monad`), the customer, the wallet, and
-   * rejected or cancelled autoramp ids. A caller-supplied key is used only
-   * when the body has no source fiat or recipient address.
+   * recipient wallet, the idempotency key is derived from the `(fiat,
+   * destination)` route (`eur-usdc-monad`, `brl-musd-monad`, …), the customer,
+   * the wallet, and rejected or cancelled autoramp ids for that same route. A
+   * caller-supplied key is used only when the body has no source fiat or
+   * recipient address. The key's destination comes from the body's
+   * `destination_currency`, or from {@link getDefaultAutorampDestination} when
+   * the body names none; the body itself is forwarded unchanged.
+   *
+   * When the create returns HTTP 409 (conflict), the method refetches the
+   * autoramp list and returns the open route stored for the same customer,
+   * wallet and `(fiat, destination)` route, or an open route whose stored fiat
+   * or destination is unknown. A rejected or cancelled row never resolves a
+   * 409. An open candidate whose stored fiat or destination is known and
+   * differs throws {@link AutorampDestinationConflictError}, preferring one on
+   * the requested fiat. When no candidate is found for the wallet after a 409,
+   * an error is thrown with a descriptive message.
    *
    * @param request - CreateAutoramp payload, including the source fiat.
    * @param options - Optional idempotency key forwarded when the body does
@@ -3969,73 +4263,143 @@ export class RampsController extends BaseController<
     request: CreateAutorampRequest,
     options: { idempotencyKey?: string } = {},
   ): Promise<AutorampAccount> {
+    this.#assertNetworkAccessAllowed();
     const customerId = await this.resolveAutorampCustomerId();
     const fiatCode = readCreateAutorampFiatCode(request);
     const walletAddress = readCreateAutorampWalletAddress(request);
+    // Uppercase like `readAutorampSourceCurrency`, so the conflict error's
+    // `requested` fiat compares directly with the stored `existing` fiat.
+    const destination =
+      readAutorampDestination(request.destination_currency) ??
+      (fiatCode ? getDefaultAutorampDestination(fiatCode) : undefined);
+    const requestedRoute = {
+      sourceCurrency: fiatCode?.toUpperCase(),
+      destination,
+    };
     const requestOptions =
-      fiatCode && walletAddress
+      fiatCode && walletAddress && destination
         ? {
             ...options,
-            idempotencyKey: buildMusdAutorampIdempotencyKey(
+            idempotencyKey: buildAutorampIdempotencyKey(
               fiatCode,
+              destination,
               customerId,
               walletAddress,
-              this.#terminalAutorampIdsForWallet(walletAddress),
+              this.#terminalAutorampIdsForRoute(
+                walletAddress,
+                requestedRoute.sourceCurrency,
+                requestedRoute.destination,
+              ),
             ),
           }
         : options;
 
-    const body = { ...request, customer_id: customerId };
-    const remote = await this.messenger.call(
-      'NeoBankService:createAutoramp',
-      body,
-      requestOptions,
-    );
-    return this.#applyAutorampRemoteSnapshot(remote);
+    const { customer_id: _omittedCustomerId, ...body } = request;
+
+    try {
+      const remote = await this.messenger.call(
+        'NeoBankService:createAutoramp',
+        body,
+        requestOptions,
+      );
+      return this.#applyAutorampRemoteSnapshot(remote);
+    } catch (error) {
+      if (error instanceof HttpError && error.httpStatus === 409) {
+        // Conflict: an autoramp already exists. Refetch the list and return
+        // the open route that serves the requested (fiat, destination).
+        await this.#replaceAutorampCursorFromList();
+
+        // Only an open route can resolve a 409: a rejected or cancelled row
+        // never caused it, and returning one would report a closed route as
+        // the create's outcome.
+        const match = walletAddress
+          ? this.#findUsableAutorampForRoute(
+              walletAddress,
+              requestedRoute.sourceCurrency,
+              requestedRoute.destination,
+            )
+          : null;
+
+        if (match) {
+          return match;
+        }
+
+        // An open route for this wallet is stored but its known fiat or
+        // destination differs from the request, so returning it would report a
+        // route that funds another token as ready. The proxy refuses a second
+        // open route per wallet, so one of these blocked the create; prefer the
+        // one on the requested fiat, which is the route the user was shown.
+        const conflictingCandidates = walletAddress
+          ? this.state.autoramps.filter(
+              (autoramp) =>
+                autoramp.walletAddress.trim().toLowerCase() ===
+                  walletAddress.trim().toLowerCase() &&
+                !isTerminalAutorampStatus(autoramp.status) &&
+                !autorampRouteMatches(autoramp, requestedRoute),
+            )
+          : [];
+        const conflicting =
+          conflictingCandidates.find((autoramp) => {
+            const storedFiat =
+              autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency;
+            return (
+              requestedRoute.sourceCurrency !== undefined &&
+              storedFiat !== undefined &&
+              storedFiat.trim().toLowerCase() ===
+                requestedRoute.sourceCurrency.trim().toLowerCase()
+            );
+          }) ?? conflictingCandidates[0];
+        if (conflicting) {
+          throw new AutorampDestinationConflictError({
+            existingAutorampId: conflicting.id,
+            existing: {
+              // The rails fallback settled the decision, so report it too
+              // rather than calling a known fiat unknown.
+              sourceCurrency:
+                conflicting.sourceCurrency ??
+                conflicting.depositRailsSummary?.currency,
+              destination: conflicting.destination,
+            },
+            requested: requestedRoute,
+          });
+        }
+
+        // No matching autoramp found after 409. This can happen if the
+        // conflicting autoramp belongs to a different wallet, or was
+        // deleted between the POST and the refetch.
+        throw new Error(
+          `Autoramp creation returned HTTP 409 (already exists), but no matching autoramp was found${walletAddress ? ` for wallet ${walletAddress}` : ''}. The existing autoramp may belong to a different wallet or have been deleted.`,
+        );
+      }
+      throw error;
+    }
   }
 
   /**
-   * Resolves the vendor `customer_id` for autoramp / Money Account operations.
-   *
-   * Maps the wallet's Profile Sync id (the partner `external_id`) to the
-   * vendor customer via `GET /neobank/customers/{external_id}/external`.
+   * Resolves the vendor `customer_id` for autoramp / Money Account operations
+   * via `GET /neobank/customers/me` (the proxy derives the caller from the
+   * verified JWT `sub`).
    *
    * @returns The vendor customer id.
    */
   async resolveAutorampCustomerId(): Promise<string> {
+    this.#assertNetworkAccessAllowed();
     return (await this.#resolveMoonpayCustomer()).id;
   }
 
   /**
-   * Loads the MoonPay customer for the signed-in profile, including lifecycle
+   * Loads the MoonPay customer for the signed-in caller, including lifecycle
    * `status`. Wallet registration is allowed only when that status is `Active`.
    *
    * @returns The customer id and status.
    */
   async #resolveMoonpayCustomer(): Promise<MoonpayCustomerRecord> {
-    const profile = await this.messenger.call(
-      'AuthenticationController:getSessionProfile',
-    );
-    const canonical = profile?.canonicalProfileId;
-    const externalId =
-      typeof canonical === 'string' && canonical.length > 0
-        ? canonical
-        : profile?.profileId;
-    if (typeof externalId !== 'string' || externalId.length === 0) {
-      throw new Error(
-        'Cannot resolve MoonPay customer id: wallet is not signed in to Profile Sync.',
-      );
-    }
-
     const customer = readMoonpayCustomerRecord(
-      await this.messenger.call(
-        'NeoBankService:getCustomerByExternalId',
-        externalId,
-      ),
+      await this.messenger.call('NeoBankService:getCustomer'),
     );
     if (!customer) {
       throw new Error(
-        `Cannot resolve MoonPay customer id: no MoonPay customer is mapped to external id "${externalId}".`,
+        'Cannot resolve MoonPay customer id: no MoonPay customer exists for the signed-in caller.',
       );
     }
     return customer;
@@ -4054,6 +4418,7 @@ export class RampsController extends BaseController<
   }: {
     address: string;
   }): Promise<MoneyAccountWalletRegistrationResult> {
+    this.#assertNetworkAccessAllowed();
     let machine = transitionWalletRegistration(
       createInitialWalletRegistrationState(),
       { type: 'START' },
@@ -4101,7 +4466,7 @@ export class RampsController extends BaseController<
       try {
         return await this.messenger.call(
           'NeoBankService:getWalletRegistrationStatus',
-          { customerId, address },
+          { address },
         );
       } catch (error) {
         return toLookupUnavailableResult(error);
@@ -4183,7 +4548,6 @@ export class RampsController extends BaseController<
           'NeoBankService:registerSelfHostedWallet',
           {
             address,
-            customerId,
             message,
             signature,
             idempotencyKey,
@@ -4255,15 +4619,29 @@ export class RampsController extends BaseController<
    * The read uses the persisted KYC session. `refreshKyc` performs one
    * session-status GET when a session id is already stored and `finalStatus`
    * is not terminal. `refreshAutoramps` lists autoramps when KYC is approved,
-   * unless this wallet already has a usable route. An approved session with no
+   * unless a stored route already confirms the requested route. A route whose
+   * fiat or destination is unknown does not confirm a requested fiat or
+   * destination, so it never skips a refresh. An approved session with no
    * usable autoramp returns `needs_wallet_registration` or
    * `needs_source_currency` only when
    * `GET /neobank/customers/{external_id}/external` reports
    * `status: 'Active'`. Any other customer status returns `not_ready`.
+   *
+   * A route the caller names with `sourceCurrency` and `destination` makes
+   * "usable" mean a route for that `(fiat, destination)`: a stored route for
+   * another fiat or token is not usable, while a stored route whose fiat or
+   * destination is unknown is. When an open route leaves a requested fiat or
+   * destination unknown, this lists autoramps so rows persisted before the
+   * cursor carried the route can learn it: once per wallet per session without
+   * `refreshAutoramps`, and on every call with it, since the refresh was asked
+   * for. A failed or still-unsettled fetch falls back to the stored answer, and
+   * an unrequested list is not fetched again for that wallet in this session.
+   *
    * It does not sign, post a self-hosted address, create an autoramp, or start
    * KYC polling.
    *
-   * Overlapping calls share one run.
+   * Overlapping calls for the same wallet and route share one run; a call that
+   * names another route runs on its own, since the answer is route-specific.
    *
    * @param params - VBA onboarding parameters.
    * @param params.walletAddress - Monad Money Account wallet address.
@@ -4271,36 +4649,53 @@ export class RampsController extends BaseController<
    * non-terminal persisted session. A failed GET keeps that session. Defaults
    * to false.
    * @param params.refreshAutoramps - When true, replace the autoramp cursor
-   * from `GET /neobank/autoramps` unless a usable route is already stored.
-   * Defaults to false.
+   * from `GET /neobank/autoramps` unless a stored route already confirms the
+   * requested route. Defaults to false.
+   * @param params.sourceCurrency - Fiat code the usable route must serve. When
+   * absent, any stored fiat matches.
+   * @param params.destination - Token and chain the usable route must fund.
+   * When absent, any stored destination matches.
    * @returns Independent KYC and autoramp facts for the current customer.
    */
   async hydrateVbaOnboarding({
     walletAddress,
     refreshKyc = false,
     refreshAutoramps = false,
+    sourceCurrency,
+    destination,
   }: {
     walletAddress: string;
     refreshKyc?: boolean;
     refreshAutoramps?: boolean;
+    sourceCurrency?: string;
+    destination?: AutorampDestination;
   }): Promise<VbaOnboardingSnapshot> {
-    if (this.#vbaOnboardingHydrationPromise) {
-      return await this.#vbaOnboardingHydrationPromise;
+    this.#assertNetworkAccessAllowed();
+    const hydrationKey = buildVbaHydrationKey({
+      walletAddress,
+      sourceCurrency,
+      destination,
+    });
+    const inFlight = this.#vbaOnboardingHydrations.get(hydrationKey);
+    if (inFlight) {
+      return await inFlight;
     }
 
     const hydrationPromise = this.#hydrateVbaOnboarding({
       walletAddress,
       refreshKyc,
       refreshAutoramps,
+      sourceCurrency,
+      destination,
     });
-    this.#vbaOnboardingHydrationPromise = hydrationPromise;
+    this.#vbaOnboardingHydrations.set(hydrationKey, hydrationPromise);
 
     try {
       return await hydrationPromise;
     } finally {
-      if (this.#vbaOnboardingHydrationPromise === hydrationPromise) {
-        this.#vbaOnboardingHydrationPromise = null;
-      }
+      // A re-entrant call with this key returned above without setting, so the
+      // entry is this run's promise.
+      this.#vbaOnboardingHydrations.delete(hydrationKey);
     }
   }
 
@@ -4308,10 +4703,14 @@ export class RampsController extends BaseController<
     walletAddress,
     refreshKyc,
     refreshAutoramps,
+    sourceCurrency,
+    destination,
   }: {
     walletAddress: string;
     refreshKyc: boolean;
     refreshAutoramps: boolean;
+    sourceCurrency: string | undefined;
+    destination: AutorampDestination | undefined;
   }): Promise<VbaOnboardingSnapshot> {
     let session = this.messenger.call('KycController:readSessionStatus');
 
@@ -4321,6 +4720,7 @@ export class RampsController extends BaseController<
     // is keyed by profile.
     if (session && !(await this.#isVbaSessionOwnedByCurrentProfile(session))) {
       this.messenger.call('KycController:clearState');
+      this.#autorampRouteRefreshAttempted.clear();
       this.update((state) => {
         state.moneyAccountWalletRegistrations = [];
         state.autoramps = [];
@@ -4381,17 +4781,80 @@ export class RampsController extends BaseController<
       throw new Error('walletAddress is required after KYC acceptance.');
     }
 
-    if (this.#hasUsableAutorampForWallet(walletAddress)) {
+    // A row persisted before the cursor carried its fiat and destination cannot
+    // confirm a route the caller named. When a requested field is left
+    // unsettled, list autoramps before answering from the stored row, and
+    // accept a route the remote still omits. A caller that did not ask for a
+    // refresh lists once per session, which keeps a remote that never names the
+    // route from costing a GET on every hydration; a caller that asked for one
+    // lists on every call, since an unknown stored route matches anything and
+    // would otherwise answer it from the pre-refresh cursor. The fetch is
+    // opportunistic, so a failure falls through to the stored answer rather
+    // than downgrading a usable route.
+    const attemptedWallet = walletAddress.trim().toLowerCase();
+    const routeUnsettled = this.#isStoredRouteUnsettled(
+      walletAddress,
+      sourceCurrency,
+      destination,
+    );
+    let listedAutoramps = false;
+    if (routeUnsettled && refreshAutoramps) {
+      listedAutoramps = true;
+      try {
+        // Not `reuseInFlight`: the caller asked for a list fetched after they
+        // asked, so joining an older one would answer with stale data.
+        await this.#replaceAutorampCursorFromList();
+      } catch {
+        // Keep the cursor: an unknown route still matches the request.
+      }
+    } else if (routeUnsettled) {
+      if (this.#autorampRouteRefreshAttempted.has(attemptedWallet)) {
+        // Another hydration for this wallet is listing autoramps right now.
+        // Wait for it, so this route is not answered from the pre-refresh
+        // cursor, where an unknown stored route matches anything.
+        const inFlightList = this.#autorampListReplace;
+        if (inFlightList) {
+          try {
+            await inFlightList;
+          } catch {
+            // The other hydration reports the failed fetch.
+          }
+        }
+      } else {
+        // Record the attempt before the fetch, so a failing endpoint or a
+        // second caller cannot start another one.
+        this.#autorampRouteRefreshAttempted.add(attemptedWallet);
+        try {
+          await this.#replaceAutorampCursorFromList({ reuseInFlight: true });
+        } catch {
+          // Keep the cursor: an unknown route still matches the request.
+        }
+      }
+    }
+
+    if (
+      this.#findUsableAutorampForRoute(
+        walletAddress,
+        sourceCurrency,
+        destination,
+      )
+    ) {
       return { ...snapshot, autorampStatus: 'ready' };
     }
 
-    if (refreshAutoramps) {
+    if (refreshAutoramps && !listedAutoramps) {
       try {
         await this.#replaceAutorampCursorFromList();
       } catch {
         return { ...snapshot, autorampStatus: 'retryable_failure' };
       }
-      if (this.#hasUsableAutorampForWallet(walletAddress)) {
+      if (
+        this.#findUsableAutorampForRoute(
+          walletAddress,
+          sourceCurrency,
+          destination,
+        )
+      ) {
         return { ...snapshot, autorampStatus: 'ready' };
       }
     }
@@ -4454,48 +4917,139 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Ids of rejected or cancelled autoramps for a wallet, used in create keys.
+   * Ids of rejected or cancelled autoramps for a route, used in create keys.
+   * An id stays in the key while its stored route is unknown or matches the
+   * request; a refresh that teaches a row a different fiat or destination
+   * drops it out again, so the key can lose an id it once carried.
    *
    * @param walletAddress - Destination wallet address.
-   * @returns Terminal autoramp ids for that wallet.
+   * @param sourceCurrency - Requested source fiat.
+   * @param destination - Requested destination token and chain.
+   * @returns Terminal autoramp ids for that wallet and route.
    */
-  #terminalAutorampIdsForWallet(walletAddress: string): string[] {
+  #terminalAutorampIdsForRoute(
+    walletAddress: string,
+    sourceCurrency: string | undefined,
+    destination: AutorampDestination | undefined,
+  ): string[] {
     const normalized = walletAddress.trim().toLowerCase();
     return this.state.autoramps
       .filter(
         (autoramp) =>
           autoramp.walletAddress.toLowerCase() === normalized &&
-          (autoramp.status === AutorampStatus.Rejected ||
-            autoramp.status === AutorampStatus.Cancelled),
+          isTerminalAutorampStatus(autoramp.status) &&
+          autorampRouteMatches(autoramp, { sourceCurrency, destination }),
       )
       .map((autoramp) => autoramp.id);
   }
 
   /**
-   * Whether this wallet has an autoramp that is not Rejected or Cancelled.
+   * Whether a list fetch could tell the caller something its cursor cannot: no
+   * open route confirms the requested route, and one leaves a requested field
+   * unknown. A route that already confirms the request settles it, so a fetch
+   * would only cost a request.
    *
    * @param walletAddress - Destination wallet address.
-   * @returns Whether a usable route is already on the cursor.
+   * @param sourceCurrency - Requested source fiat, when the caller named one.
+   * @param destination - Requested destination token and chain, when named.
+   * @returns Whether a fetch could settle a requested field.
    */
-  #hasUsableAutorampForWallet(walletAddress: string): boolean {
+  #isStoredRouteUnsettled(
+    walletAddress: string,
+    sourceCurrency: string | undefined,
+    destination: AutorampDestination | undefined,
+  ): boolean {
+    if (!sourceCurrency && !destination) {
+      return false;
+    }
     const normalized = walletAddress.trim().toLowerCase();
-    return this.state.autoramps.some(
-      (autoramp) =>
-        autoramp.walletAddress.toLowerCase() === normalized &&
-        autoramp.status !== AutorampStatus.Rejected &&
-        autoramp.status !== AutorampStatus.Cancelled,
+    let unsettled = false;
+    for (const autoramp of this.state.autoramps) {
+      if (
+        autoramp.walletAddress.toLowerCase() !== normalized ||
+        isTerminalAutorampStatus(autoramp.status)
+      ) {
+        continue;
+      }
+      const storedFiat =
+        autoramp.sourceCurrency ?? autoramp.depositRailsSummary?.currency;
+      const storedDestination = autoramp.destination;
+      if (
+        (!sourceCurrency || storedFiat) &&
+        (!destination || storedDestination) &&
+        autorampRouteMatches(autoramp, { sourceCurrency, destination })
+      ) {
+        return false;
+      }
+      if (
+        (sourceCurrency && !storedFiat) ||
+        (destination && !storedDestination)
+      ) {
+        unsettled = true;
+      }
+    }
+    return unsettled;
+  }
+
+  /**
+   * Finds a usable (non-terminal) autoramp that serves a route: the same
+   * wallet, and a stored fiat and destination that are unknown or match the
+   * request.
+   *
+   * @param walletAddress - Destination wallet address.
+   * @param sourceCurrency - Requested source fiat, when the caller named one.
+   * @param destination - Requested destination token and chain, when named.
+   * @returns The usable match, or null when there is none.
+   */
+  #findUsableAutorampForRoute(
+    walletAddress: string,
+    sourceCurrency?: string,
+    destination?: AutorampDestination,
+  ): AutorampAccount | null {
+    const normalized = walletAddress.trim().toLowerCase();
+    return (
+      this.state.autoramps.find(
+        (autoramp) =>
+          autoramp.walletAddress.toLowerCase() === normalized &&
+          !isTerminalAutorampStatus(autoramp.status) &&
+          autorampRouteMatches(autoramp, { sourceCurrency, destination }),
+      ) ?? null
     );
   }
 
   /**
    * Replaces the autoramp cursor from `GET /neobank/autoramps` and records
    * `vbaAutorampListFetchedAt` only after that GET succeeds.
+   *
+   * @param options - Replace options.
+   * @param options.reuseInFlight - When true, a caller joins a fetch already in
+   * flight instead of issuing its own. Used by the opportunistic hydration
+   * lookup; a 409 refetch and `refreshAutoramps` need a list fetched after they
+   * asked, so they always fetch.
+   * @returns Resolves once the cursor holds the fetched list.
    */
-  async #replaceAutorampCursorFromList(): Promise<void> {
-    const customerId = await this.resolveAutorampCustomerId();
+  async #replaceAutorampCursorFromList({
+    reuseInFlight = false,
+  }: { reuseInFlight?: boolean } = {}): Promise<void> {
+    if (!reuseInFlight) {
+      return await this.#fetchAndReplaceAutorampCursor();
+    }
+    this.#autorampListReplace ??= this.#fetchAndReplaceAutorampCursor().finally(
+      () => {
+        this.#autorampListReplace = null;
+      },
+    );
+    return await this.#autorampListReplace;
+  }
+
+  /**
+   * Fetches the autoramp list and replaces the cursor with it.
+   *
+   * @returns Resolves once the cursor holds the fetched list.
+   */
+  async #fetchAndReplaceAutorampCursor(): Promise<void> {
     const remoteAutoramps = await this.messenger.call(
       'NeoBankService:getAutoramps',
-      { customerId },
     );
     const remoteAutorampIds = new Set(
       remoteAutoramps.map((autoramp) => autoramp.id),
@@ -4601,6 +5155,7 @@ export class RampsController extends BaseController<
    * cursor was removed during the fetch.
    */
   async refreshAutoramp(autorampId: string): Promise<AutorampAccount> {
+    this.#assertNetworkAccessAllowed();
     const remote = await this.messenger.call(
       'NeoBankService:getAutoramp',
       autorampId,
@@ -4616,6 +5171,7 @@ export class RampsController extends BaseController<
    * @returns The fetched abilities.
    */
   async refreshCustomerAbilities(): Promise<NeoBankCustomerAbilities> {
+    this.#assertNetworkAccessAllowed();
     const abilities = await this.messenger.call(
       'NeoBankService:getCustomerAbilities',
     );
@@ -4632,6 +5188,7 @@ export class RampsController extends BaseController<
    * @returns Updated autoramp accounts (failed fetches are skipped).
    */
   async refreshAutoramps(): Promise<AutorampAccount[]> {
+    this.#assertNetworkAccessAllowed();
     const ids = this.state.autoramps.map((autoramp) => autoramp.id);
     const updated: AutorampAccount[] = [];
 
@@ -4670,6 +5227,7 @@ export class RampsController extends BaseController<
   async refreshAutorampTransactions(
     autorampId: string,
   ): Promise<AutorampTransactionSummary[]> {
+    this.#assertNetworkAccessAllowed();
     const inFlight = this.#autorampTransactionRefreshes.get(autorampId);
     if (inFlight) {
       return await inFlight;
@@ -4808,6 +5366,12 @@ export class RampsController extends BaseController<
    * @param order - The order to refresh (needs provider and providerOrderId).
    */
   async #refreshOrder(order: RampsOrder): Promise<void> {
+    if (!this.#isNetworkAccessAllowed()) {
+      // A denied call is host policy, not a provider failure. Skip without
+      // counting an error so a later allowed poll is not delayed by backoff.
+      return;
+    }
+
     const providerCode = order.provider?.id ?? '';
     if (!providerCode || !order.providerOrderId || !order.walletAddress) {
       return;
@@ -4836,9 +5400,19 @@ export class RampsController extends BaseController<
       meta.lastTimeFetched = Date.now();
       this.#orderPollingMeta.set(order.providerOrderId, meta);
 
+      // Publish only a transition that is now stored. A transition the
+      // controller could not write (for example the order was removed while the
+      // request was in flight) would otherwise be republished on every poll.
+      const storedStatus = this.state.orders.find(
+        (existingOrder) =>
+          getInternalOrderCode(existingOrder) ===
+          getInternalOrderCode(updatedOrder),
+      )?.status;
+
       if (
         previousStatus !== updatedOrder.status &&
-        previousStatus !== undefined
+        previousStatus !== undefined &&
+        storedStatus === updatedOrder.status
       ) {
         this.messenger.publish('RampsController:orderStatusChanged', {
           order: updatedOrder,
@@ -4948,6 +5522,7 @@ export class RampsController extends BaseController<
    * @throws Rethrows errors from the RampsService (e.g. HttpError, network failures) so clients can react to fetch failures.
    */
   async getBuyWidgetData(quote: Quote): Promise<BuyWidget | null> {
+    this.#assertNetworkAccessAllowed();
     const buyUrl = quote.quote?.buyURL;
     if (!buyUrl) {
       return null;
@@ -4972,6 +5547,7 @@ export class RampsController extends BaseController<
     fallback: BuyWidgetFallback,
     options?: { redirectUrl?: string },
   ): Promise<BuyWidget | null> {
+    this.#assertNetworkAccessAllowed();
     if (!fallback?.url) {
       return null;
     }
@@ -5005,6 +5581,9 @@ export class RampsController extends BaseController<
    * Registers an order ID for polling until the order is created or resolved.
    * Adds a minimal stub order to controller state; the existing order polling
    * will fetch the full order when the provider has created it.
+   *
+   * When network access is denied, the stub is still written locally and its
+   * remote push is deferred to the next full sync.
    *
    * @param params - Object containing order identifiers and wallet info.
    * @param params.orderId - Full order ID (e.g. "/providers/paypal/orders/abc123") or order code.
@@ -5073,6 +5652,7 @@ export class RampsController extends BaseController<
     orderCode: string,
     wallet: string,
   ): Promise<RampsOrder> {
+    this.#assertNetworkAccessAllowed();
     const hadOrderAtRequestStart = this.state.orders.some(
       (existingOrder) => getInternalOrderCode(existingOrder) === orderCode,
     );
@@ -5084,15 +5664,32 @@ export class RampsController extends BaseController<
     );
 
     const healedWalletAddress = order.walletAddress || wallet;
-    const internalOrderCode = getInternalOrderCode({
+    const requestedOrderCode = getInternalOrderCode(orderCode);
+    const storedOrder = this.state.orders.find(
+      (existingOrder) =>
+        getInternalOrderCode(existingOrder) === requestedOrderCode,
+    );
+    const fetchedOrderCode = getInternalOrderCode({
       id: order.id,
       providerOrderId: orderCode,
     });
+
+    // The order was requested by the code it is stored under, so the response
+    // is that order even when its canonical `id` carries a different code.
+    // Keep the stored identity so the write below updates the stored row.
+    // Re-keying it would leave the stored row at its old status, and polling
+    // would republish the same transition on every cycle.
+    const keepsStoredIdentity =
+      storedOrder !== undefined && fetchedOrderCode !== requestedOrderCode;
     const healedOrder = {
       ...order,
       walletAddress: healedWalletAddress,
-      providerOrderId: internalOrderCode,
+      ...(keepsStoredIdentity ? { id: storedOrder.id } : {}),
+      providerOrderId: keepsStoredIdentity
+        ? requestedOrderCode
+        : fetchedOrderCode,
     };
+    const internalOrderCode = getInternalOrderCode(healedOrder);
 
     const orderStillExists = this.state.orders.some(
       (existingOrder) =>
@@ -5124,6 +5721,7 @@ export class RampsController extends BaseController<
     callbackUrl: string,
     wallet: string,
   ): Promise<RampsOrder> {
+    this.#assertNetworkAccessAllowed();
     const order = await this.messenger.call(
       'RampsService:getOrderFromCallback',
       providerCode,
@@ -5226,6 +5824,7 @@ export class RampsController extends BaseController<
     email: string;
     expiresIn: number;
   }> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call('TransakService:sendUserOtp', email);
     } catch (error) {
@@ -5247,6 +5846,7 @@ export class RampsController extends BaseController<
     verificationCode: string,
     stateToken: string,
   ): Promise<TransakAccessToken> {
+    this.#assertNetworkAccessAllowed();
     try {
       const token = await this.messenger.call(
         'TransakService:verifyUserOtp',
@@ -5265,19 +5865,35 @@ export class RampsController extends BaseController<
    * Logs the user out of Transak. Clears authentication state and user details
    * regardless of whether the API call succeeds or fails.
    *
+   * When network access is denied, the local session is cleared and a message
+   * is returned without calling the Transak service.
+   *
    * @returns A message indicating the logout result.
    */
   async transakLogout(): Promise<string> {
+    if (!this.#isNetworkAccessAllowed()) {
+      this.#clearTransakLocalSession();
+      return 'Transak session cleared without network access';
+    }
+
     try {
       return await this.messenger.call('TransakService:logout');
     } catch (error) {
       throw this.#getNormalizedTransakError(error).normalizedError;
     } finally {
-      this.transakClearAccessToken();
-      this.update((state) => {
-        state.nativeProviders.transak.userDetails.data = null;
-      });
+      this.#clearTransakLocalSession();
     }
+  }
+
+  /**
+   * Clears the local Transak session without making a request. Used on logout
+   * when network access is revoked, so users can still clear their data.
+   */
+  #clearTransakLocalSession(): void {
+    this.transakClearAccessToken();
+    this.update((state) => {
+      state.nativeProviders.transak.userDetails.data = null;
+    });
   }
 
   /**
@@ -5287,6 +5903,7 @@ export class RampsController extends BaseController<
    * @returns The user's profile and KYC details.
    */
   async transakGetUserDetails(): Promise<TransakUserDetails> {
+    this.#assertNetworkAccessAllowed();
     this.update((state) => {
       state.nativeProviders.transak.userDetails.isLoading = true;
       state.nativeProviders.transak.userDetails.error = null;
@@ -5338,6 +5955,7 @@ export class RampsController extends BaseController<
     fiatAmount: string,
     isFeeExcludedFromFiat = true,
   ): Promise<TransakBuyQuote> {
+    this.#assertNetworkAccessAllowed();
     this.update((state) => {
       state.nativeProviders.transak.buyQuote.isLoading = true;
       state.nativeProviders.transak.buyQuote.error = null;
@@ -5380,6 +5998,7 @@ export class RampsController extends BaseController<
   async transakGetKycRequirement(
     quoteId: string,
   ): Promise<TransakKycRequirement> {
+    this.#assertNetworkAccessAllowed();
     this.update((state) => {
       state.nativeProviders.transak.kycRequirement.isLoading = true;
       state.nativeProviders.transak.kycRequirement.error = null;
@@ -5421,6 +6040,7 @@ export class RampsController extends BaseController<
   async transakGetAdditionalRequirements(
     quoteId: string,
   ): Promise<TransakAdditionalRequirementsResponse> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:getAdditionalRequirements',
@@ -5446,6 +6066,7 @@ export class RampsController extends BaseController<
     walletAddress: string,
     paymentMethodId: string,
   ): Promise<TransakDepositOrder> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:createOrder',
@@ -5472,6 +6093,7 @@ export class RampsController extends BaseController<
     wallet: string,
     paymentDetails?: TransakOrderPaymentMethod[],
   ): Promise<TransakDepositOrder> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:getOrder',
@@ -5497,6 +6119,7 @@ export class RampsController extends BaseController<
     paymentMethod: string,
     kycType: string,
   ): Promise<TransakUserLimits> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:getUserLimits',
@@ -5516,6 +6139,7 @@ export class RampsController extends BaseController<
    * @returns The OTT response containing the token.
    */
   async transakRequestOtt(): Promise<TransakOttResponse> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call('TransakService:requestOtt');
     } catch (error) {
@@ -5563,6 +6187,7 @@ export class RampsController extends BaseController<
     walletAddress: string,
     extraParams?: Record<string, string>,
   ): Promise<string> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:createWidgetUrl',
@@ -5583,6 +6208,7 @@ export class RampsController extends BaseController<
    * @returns A promise that resolves when the form is submitted.
    */
   async transakSubmitPurposeOfUsageForm(purpose: string[]): Promise<void> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:submitPurposeOfUsageForm',
@@ -5601,6 +6227,7 @@ export class RampsController extends BaseController<
    * @returns The API response data.
    */
   async transakPatchUser(data: PatchUserRequestBody): Promise<unknown> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call('TransakService:patchUser', data);
     } catch (error) {
@@ -5620,6 +6247,7 @@ export class RampsController extends BaseController<
     ssn: string,
     quoteId: string,
   ): Promise<unknown> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:submitSsnDetails',
@@ -5643,6 +6271,7 @@ export class RampsController extends BaseController<
     orderId: string,
     paymentMethodId: string,
   ): Promise<{ success: boolean }> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:confirmPayment',
@@ -5664,6 +6293,7 @@ export class RampsController extends BaseController<
   async transakGetTranslation(
     request: TransakTranslationRequest,
   ): Promise<TransakQuoteTranslation> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:getTranslation',
@@ -5683,6 +6313,7 @@ export class RampsController extends BaseController<
   async transakGetIdProofStatus(
     workFlowRunId: string,
   ): Promise<TransakIdProofStatus> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:getIdProofStatus',
@@ -5701,6 +6332,7 @@ export class RampsController extends BaseController<
    * @returns A promise that resolves when the order is cancelled.
    */
   async transakCancelOrder(depositOrderId: string): Promise<void> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call(
         'TransakService:cancelOrder',
@@ -5719,6 +6351,7 @@ export class RampsController extends BaseController<
    * @returns An array of errors from any failed cancellations (empty if all succeeded).
    */
   async transakCancelAllActiveOrders(): Promise<Error[]> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call('TransakService:cancelAllActiveOrders');
     } catch (error) {
@@ -5733,8 +6366,78 @@ export class RampsController extends BaseController<
    * @returns The list of active orders.
    */
   async transakGetActiveOrders(): Promise<TransakOrder[]> {
+    this.#assertNetworkAccessAllowed();
     try {
       return await this.messenger.call('TransakService:getActiveOrders');
+    } catch (error) {
+      throw this.#getNormalizedTransakError(error, { syncAuth: true })
+        .normalizedError;
+    }
+  }
+
+  /**
+   * Submits MiCA consent for the authenticated user.
+   *
+   * @param consentedAt - ISO 8601 timestamp of consent.
+   * @returns The submission response containing the status.
+   */
+  async transakSubmitMicaConsent(
+    consentedAt: string,
+  ): Promise<SubmitMicaConsentResponse> {
+    this.#assertNetworkAccessAllowed();
+    try {
+      return await this.messenger.call(
+        'TransakService:submitMicaConsent',
+        consentedAt,
+      );
+    } catch (error) {
+      throw this.#getNormalizedTransakError(error, { syncAuth: true })
+        .normalizedError;
+    }
+  }
+
+  /**
+   * Submits source of income details for the authenticated user.
+   *
+   * @param monthlyVolume - Expected monthly transaction volume.
+   * @param sourceOfFundsType - Source of funds (e.g., "salary", "business_income").
+   * @returns The submission response containing the status.
+   */
+  async transakSubmitSourceOfIncome(
+    monthlyVolume: string,
+    sourceOfFundsType: string,
+  ): Promise<SubmitSourceOfIncomeResponse> {
+    this.#assertNetworkAccessAllowed();
+    try {
+      return await this.messenger.call(
+        'TransakService:submitSourceOfIncome',
+        monthlyVolume,
+        sourceOfFundsType,
+      );
+    } catch (error) {
+      throw this.#getNormalizedTransakError(error, { syncAuth: true })
+        .normalizedError;
+    }
+  }
+
+  /**
+   * Submits additional nationality details for the authenticated user.
+   *
+   * @param employmentStatus - Employment status (e.g., "employed", "self_employed").
+   * @param countryOfCitizenship - ISO 3166-1 alpha-2 country code.
+   * @returns The submission response containing the status.
+   */
+  async transakSubmitAdditionalDetailsNationality(
+    employmentStatus: string,
+    countryOfCitizenship: string,
+  ): Promise<SubmitAdditionalDetailsNationalityResponse> {
+    this.#assertNetworkAccessAllowed();
+    try {
+      return await this.messenger.call(
+        'TransakService:submitAdditionalDetailsNationality',
+        employmentStatus,
+        countryOfCitizenship,
+      );
     } catch (error) {
       throw this.#getNormalizedTransakError(error, { syncAuth: true })
         .normalizedError;

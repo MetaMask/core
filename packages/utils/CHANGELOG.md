@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
+  - Transaction types (`TypedTransaction`, `TypedTxData`, etc.) now come from `@ethereumjs/tx` v10. Consumers must upgrade `@ethereumjs/tx` and `@ethereumjs/common` to v10 and migrate to its renamed API (e.g. `createTx` in place of `TransactionFactory.fromTxData`).
+- Bump `@types/lodash` from `^4.17.27` to `^4.17.28` ([#11843](https://github.com/MetaMask/core/pull/11843))
+- Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
+- Remove the `@metamask/node-utils` dependency, which is no longer used ([#12243](https://github.com/MetaMask/core/pull/12243))
+
+### Deprecated
+
+- Deprecate the type-only re-exports of helpers that moved to other packages ([#12243](https://github.com/MetaMask/core/pull/12243))
+  - Import `Bytes` and `Hex` from `@metamask/byte-utils` instead.
+  - Import `AssertionErrorConstructor`, `Json`, `Mutable`, `NonEmptyArray`, `PartialOrAbsent`, `PublicInterface` and `RuntimeObject` from `@metamask/type-utils` instead. `PlainObject` is `RuntimeObject` there.
+
+### Removed
+
+- **BREAKING:** Remove the re-exports of helper functions and classes that moved to other packages ([#12243](https://github.com/MetaMask/core/pull/12243))
+  - Import these from `@metamask/byte-utils` instead: `HEX_REGEX`, `STRICT_HEX_REGEX`, `add0x`, `areUint8ArraysEqual`, `assertIsBytes`, `assertIsHexString`, `assertIsStrictHexString`, `base64ToBytes`, `bigIntToBytes`, `bigIntToHex`, `bytesToBase64`, `bytesToBigInt`, `bytesToHex`, `bytesToNumber`, `bytesToSignedBigInt`, `bytesToString`, `concatBytes`, `createDataView`, `hexToBigInt`, `hexToBytes`, `hexToNumber`, `isBytes`, `isHexString`, `isStrictHexString`, `numberToBytes`, `numberToHex`, `remove0x`, `signedBigIntToBytes`, `stringToBytes`, `valueToBytes`.
+  - Import these from `@metamask/error-utils` instead: `ensureError`, `getErrorMessage`, `isErrorWithCode`, `isErrorWithMessage`, `isErrorWithStack`, `wrapError`.
+  - Import these from `@metamask/type-utils` instead: `AssertionError`, `assert`, `assertExhaustive`, `getKnownPropertyNames`, `hasProperty`, `isNonEmptyArray`, `isNullOrUndefined`, `isObject`, `isPlainObject`.
+  - Import these from `@metamask/node-utils` instead of `@metamask/utils/node`: `FileSandbox`, `createSandbox`, `directoryExists`, `ensureDirectoryStructureExists`, `fileExists`, `forceRemove`, `readFile`, `readJsonFile`, `writeFile`, `writeJsonFile`.
+  - `@metamask/utils/node` remains but now only re-exports `@metamask/utils`.
+
+## [12.1.0]
+
+### Added
+
+- Add XRPL CAIP namespace ([#11786](https://github.com/MetaMask/core/pull/11786))
+
+### Changed
+
+- Bump `semver` from `^7.8.5` to `^7.8.6` ([#11645](https://github.com/MetaMask/core/pull/11645))
+
+## [12.0.2]
+
+### Fixed
+
+- Build declaration files with `exactOptionalPropertyTypes` ([#11337](https://github.com/MetaMask/core/pull/11337))
+  - This TypeScript compiler option was accidentally dropped from the build in 12.0.1, so this change restores types to what they were prior to this version.
+  - `| undefined` is dropped from `params`, `data` and `stack` fields across `JsonRpcErrorStruct`, `JsonRpcRequestStruct`, `JsonRpcNotificationStruct`, `PendingJsonRpcResponseStruct`, `JsonRpcFailureStruct`, and `JsonRpcResponseStruct`, and in the types inferred from them (e.g., `JsonRpcRequestStruct` and `JsonRpcRequest` now match)
+
 ## [12.0.1]
 
 ### Added
@@ -48,5 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Narrow byte helper return types to `Uint8Array<ArrayBuffer>` ([#10617](https://github.com/MetaMask/core/pull/10617))
   - These functions already returned a `Uint8Array` backed by an `ArrayBuffer`, but were typed as returning `Uint8Array<ArrayBufferLike>`.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/utils@12.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/utils@12.1.0...HEAD
+[12.1.0]: https://github.com/MetaMask/core/compare/@metamask/utils@12.0.2...@metamask/utils@12.1.0
+[12.0.2]: https://github.com/MetaMask/core/compare/@metamask/utils@12.0.1...@metamask/utils@12.0.2
 [12.0.1]: https://github.com/MetaMask/core/releases/tag/@metamask/utils@12.0.1

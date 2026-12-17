@@ -1,4 +1,5 @@
-import { Duration, Hex, inMilliseconds } from '@metamask/utils';
+import { Hex } from '@metamask/byte-utils';
+import { Duration, inMilliseconds } from '@metamask/utils';
 
 export const VEDA_PERFORMANCE_API_BASE_URL = 'https://api.sevenseas.capital';
 
@@ -7,6 +8,14 @@ export const VEDA_PERFORMANCE_API_BASE_URL = 'https://api.sevenseas.capital';
  * `RemoteFeatureFlagController` state's `remoteFeatureFlags` map.
  */
 export const VAULT_CONFIG_FEATURE_FLAG_KEY = 'moneyAccountVaultConfig';
+
+/**
+ * The key under which the premium vault config (pvmUSD) is stored in
+ * `RemoteFeatureFlagController` state's `remoteFeatureFlags` map. Optional:
+ * when absent or malformed, premium holdings are not included in RPC balances.
+ */
+export const PREMIUM_VAULT_CONFIG_FEATURE_FLAG_KEY =
+  'moneyAccountPremiumVaultConfig';
 
 /**
  * The key under which the Money account balance `staleTime` (in milliseconds)

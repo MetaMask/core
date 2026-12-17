@@ -30,6 +30,7 @@ import {
   handleApprovalDelay,
   handleMobileHardwareWalletDelay,
   getAddTransactionBatchParams,
+  getTransactionMetaByActionId,
   toQuoteAndTxMetadata,
   waitForTxConfirmation,
   isTradeTx,
@@ -84,6 +85,29 @@ describe('Bridge Status Controller Transaction Utils', () => {
       );
     });
 
+    it('keeps polling when the tx is not in state yet', async () => {
+      const messenger = {
+        call: vi
+          .fn()
+          .mockReturnValueOnce({ transactions: [] })
+          .mockReturnValueOnce({
+            transactions: [
+              {
+                id: 'tx1',
+                status: TransactionStatus.confirmed,
+              } as TransactionMeta,
+            ],
+          }),
+      } as unknown as BridgeStatusControllerMessenger;
+
+      expect(
+        await waitForTxConfirmation(messenger, 'tx1', {
+          timeoutMs: 50,
+          pollMs: 1,
+        }),
+      ).toStrictEqual(expect.objectContaining({ id: 'tx1' }));
+    });
+
     it('times out when status never changes', async () => {
       vi.useFakeTimers();
       const messenger = {
@@ -117,6 +141,23 @@ describe('Bridge Status Controller Transaction Utils', () => {
 
       nowSpy.mockRestore();
       vi.useRealTimers();
+    });
+  });
+
+  describe('getTransactionMetaByActionId', () => {
+    it('returns the tx with a matching actionId', () => {
+      const messenger = {
+        call: vi.fn(() => ({
+          transactions: [
+            { id: 'tx-other', actionId: 'other' },
+            { id: 'tx1', actionId: 'action-1' },
+          ],
+        })),
+      } as unknown as BridgeStatusControllerMessenger;
+
+      expect(getTransactionMetaByActionId(messenger, 'action-1')?.id).toBe(
+        'tx1',
+      );
     });
   });
 
@@ -1803,6 +1844,70 @@ describe('Bridge Status Controller Transaction Utils', () => {
         (result.request.params as { options: Record<string, unknown> }).options,
       ).not.toHaveProperty('destAssetId');
     });
+
+    it('should include XRPL source and destination asset IDs as options when trade is XRPL', () => {
+      const xrplTrade = { txHex: '120000abCD' };
+
+      const mockAccount = {
+        id: 'test-account-id',
+        metadata: {
+          snap: { id: 'test-snap-id' },
+        },
+      };
+
+      const sourceAssetId = getNativeAssetForChainId(ChainId.XRPL).assetId;
+      const destAssetId = getNativeAssetForChainId(ChainId.ETH).assetId;
+
+      const result = snaps.getClientRequest(
+        xrplTrade,
+        ChainId.XRPL,
+        mockAccount.id,
+        mockAccount.metadata.snap.id,
+        sourceAssetId,
+        destAssetId,
+      );
+
+      expect(result).toMatchObject({
+        origin: 'metamask',
+        snapId: 'test-snap-id',
+        handler: 'onClientRequest',
+        request: {
+          id: expect.any(String),
+          jsonrpc: '2.0',
+          method: 'signAndSendTransaction',
+          params: {
+            transaction: '120000abCD',
+            scope: 'xrpl:0',
+            accountId: 'test-account-id',
+            options: {
+              sourceAssetId,
+              destAssetId,
+            },
+          },
+        },
+      });
+    });
+
+    it.each([
+      ['xrpl:0/slip44:144', undefined],
+      [undefined, 'eip155:1/slip44:60'],
+    ] as const)(
+      'rejects XRPL requests missing either asset ID',
+      (sourceAssetId, destAssetId) => {
+        expect(() =>
+          snaps.getClientRequest(
+            { txHex: '1200002280' },
+            ChainId.XRPL,
+            'test-account-id',
+            'test-snap-id',
+            sourceAssetId,
+            destAssetId,
+          ),
+        ).toThrow(
+          'XRPL submission requires both source and destination asset IDs',
+        );
+      },
+    );
 
     it('should include Bitcoin asset ID options when asset IDs are provided', () => {
       const bitcoinTrade = {

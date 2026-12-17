@@ -1,4 +1,4 @@
-import { Hex } from '@metamask/utils';
+import { Hex } from '@metamask/byte-utils';
 import {
   ExchangeClient,
   HttpTransport,
@@ -20,8 +20,11 @@ import {
   PERFORMANCE_CONFIG,
   PERPS_CONSTANTS,
 } from '../constants/perpsConfig.js';
+import { createInternalGuardedHyperLiquidClient } from '../internal/guardedHyperLiquidClient.js';
+import type { InternalGuardedExchangeHooks } from '../internal/guardedHyperLiquidClient.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { HyperLiquidNetwork } from '../types/config.js';
+import type { HyperLiquidPublicTrade } from '../types/hyperliquid-types.js';
 import { WebSocketConnectionState } from '../types/index.js';
 import type {
   SubscribeCandlesParams,
@@ -31,13 +34,18 @@ import type {
 import type { CandleData } from '../types/perps-types.js';
 import { coalescePerpsRestRequest } from '../utils/coalescePerpsRestRequest.js';
 import { ensureError, isAbortError } from '../utils/errorUtils.js';
-import { createGuardedHyperLiquidClient } from '../utils/guardedHyperLiquidClient.js';
 import { getPerpsConnectionAttemptContext } from '../utils/perpsConnectionAttemptContext.js';
 
 /**
  * Maximum number of reconnection attempts before giving up.
  */
 const maxReconnectionAttempts = 10;
+
+// The frame the SDK's keepalive sends; the venue answers it with a `pong`.
+const KEEPALIVE_PING_FRAME = '{"method":"ping"}';
+
+// `WebSocket.OPEN`: the socket's readyState once it can send and receive.
+const WEBSOCKET_OPEN_STATE = 1;
 
 /**
  * Valid time intervals for historical candle data
@@ -114,6 +122,11 @@ export class HyperLiquidClientService {
 
   #disconnectionPromise: Promise<void> | null = null;
 
+  // Owner of the connection: advanced by every reconnect attempt and every
+  // disconnect. A reconnect that resumes under a newer value was superseded
+  // and must change nothing.
+  #connectionGeneration = 0;
+
   // Callback for SDK terminate event (fired when all reconnection attempts exhausted)
   #onTerminateCallback: ((error: Error) => void) | null = null;
 
@@ -127,11 +140,20 @@ export class HyperLiquidClientService {
     (state: WebSocketConnectionState, reconnectionAttempt: number) => void
   > = new Set();
 
+  // Listeners notified whenever #connectionEpoch advances (raw socket close or
+  // transport retirement), including SDK-internal automatic reconnects.
+  readonly #connectionEpochListeners = new Set<(epoch: number) => void>();
+
   // Timeout reference for reconnection retry, tracked to enable cancellation on disconnect
   #reconnectionRetryTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // Platform dependencies for logging
   readonly #deps: PerpsPlatformDependencies;
+
+  // Round trip of the last answered keepalive ping, in whole milliseconds.
+  #lastLatencyMs?: number;
+
+  readonly #latencyListeners = new Set<(latencyMs: number) => void>();
 
   /**
    * @param deps - Platform dependencies.
@@ -308,6 +330,24 @@ export class HyperLiquidClientService {
     // retires the outgoing epoch explicitly (see #retireConnectionEpoch), so
     // ignoring these late events loses nothing.
     const owningTransport = this.#wsTransport;
+    // Set when a connected socket closes and the SDK reconnects it.
+    let droppedWhileConnected = false;
+    let terminationReported = false;
+    // The SDK stopped reconnecting this transport for good.
+    const reportTermination = (error: Error, reason: unknown): void => {
+      if (terminationReported) {
+        return;
+      }
+      terminationReported = true;
+      droppedWhileConnected = false;
+      this.#deps.debugLogger.log('HyperLiquid: WebSocket terminated', {
+        reason,
+        timestamp: new Date().toISOString(),
+      });
+
+      this.#updateConnectionState(WebSocketConnectionState.Disconnected);
+      this.#onTerminateCallback?.(error);
+    };
     this.#wsTransport.socket.addEventListener('close', () => {
       if (this.#wsTransport !== owningTransport) {
         this.#deps.debugLogger.log(
@@ -324,35 +364,147 @@ export class HyperLiquidClientService {
           connectionEpoch: this.#connectionEpoch,
         },
       );
+      this.#notifyConnectionEpochListeners();
+
+      // When the SDK runs out of retries it aborts `terminationSignal` and
+      // then dispatches this final close; it dispatches no `terminate` event.
+      // A manual reconnect handles the failure of its own transport.
+      const { terminationSignal } = owningTransport.socket;
+      if (terminationSignal.aborted) {
+        if (!this.#isReconnecting) {
+          const reason: unknown = terminationSignal.reason;
+          reportTermination(
+            ensureError(reason, 'HyperLiquidClientService.socketTerminated'),
+            (reason as { code?: unknown } | undefined)?.code,
+          );
+        }
+        return;
+      }
+
+      // The SDK reopens a dropped socket by itself (a lost network, or a
+      // keepalive ping left unanswered). Report the gap as reconnecting.
+      if (this.#connectionState === WebSocketConnectionState.Connected) {
+        droppedWhileConnected = true;
+        this.#updateConnectionState(WebSocketConnectionState.Connecting);
+      }
     });
 
-    // Listen for WebSocket termination (fired when SDK exhausts all reconnection attempts)
+    // Only a reopen after such a drop reports connected here: the first open
+    // belongs to initialize() or a manual reconnect, which report it once
+    // their clients are ready.
+    this.#wsTransport.socket.addEventListener('open', () => {
+      if (
+        !droppedWhileConnected ||
+        this.#wsTransport !== owningTransport ||
+        this.#connectionState !== WebSocketConnectionState.Connecting
+      ) {
+        return;
+      }
+      droppedWhileConnected = false;
+      this.#updateConnectionState(WebSocketConnectionState.Connected);
+    });
+
+    this.#lastLatencyMs = undefined;
+    this.#measureKeepalive(owningTransport);
+
+    // Legacy: rews 4.1.0 dispatches no `terminate` event (the close handler
+    // above detects its termination). Kept for SDK versions that dispatch it.
     this.#wsTransport.socket.addEventListener('terminate', (event: Event) => {
       const customEvent = event as CustomEvent;
-      this.#deps.debugLogger.log('HyperLiquid: WebSocket terminated', {
-        reason: customEvent.detail?.code,
-        timestamp: new Date().toISOString(),
-      });
-
-      this.#updateConnectionState(WebSocketConnectionState.Disconnected);
-
-      if (this.#onTerminateCallback) {
-        const error =
-          customEvent.detail instanceof Error
-            ? customEvent.detail
-            : new Error(
-                `WebSocket terminated: ${customEvent.detail?.code ?? 'unknown'}`,
-              );
-        this.#onTerminateCallback(error);
-      }
+      reportTermination(
+        customEvent.detail instanceof Error
+          ? customEvent.detail
+          : new Error(
+              `WebSocket terminated: ${customEvent.detail?.code ?? 'unknown'}`,
+            ),
+        customEvent.detail?.code,
+      );
     });
 
     return this.#wsTransport;
   }
 
   /**
-   * Create all SDK clients using the current transports.
-   * Shared by initialize() and #handleConnectionDrop() to avoid drift.
+   * Time the SDK's keepalive: its `{"method":"ping"}` frame to the venue's
+   * `pong`. It adds no timer and sends nothing; it only notes when the
+   * transport sends the ping it already sends.
+   *
+   * @param transport - The transport whose keepalive is timed.
+   */
+  #measureKeepalive(transport: WebSocketTransport): void {
+    const { socket } = transport;
+    let pingSentAt: number | undefined;
+    const send = socket.send.bind(socket);
+    socket.send = (data): void => {
+      if (data === KEEPALIVE_PING_FRAME) {
+        pingSentAt = this.#deps.performance.now();
+      }
+      send(data);
+    };
+    socket.addEventListener('close', () => {
+      pingSentAt = undefined;
+      // A closed connection's round trip says nothing of the next one.
+      if (this.#wsTransport === transport) {
+        this.#lastLatencyMs = undefined;
+      }
+    });
+    socket.addEventListener('message', (event: MessageEvent) => {
+      if (
+        pingSentAt === undefined ||
+        typeof event.data !== 'string' ||
+        this.#wsTransport !== transport
+      ) {
+        return;
+      }
+      let frame: unknown;
+      try {
+        frame = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (
+        frame === null ||
+        typeof frame !== 'object' ||
+        !('channel' in frame) ||
+        frame.channel !== 'pong'
+      ) {
+        return;
+      }
+      const latencyMs = Math.round(this.#deps.performance.now() - pingSentAt);
+      pingSentAt = undefined;
+      this.#lastLatencyMs = latencyMs;
+      for (const listener of this.#latencyListeners) {
+        try {
+          listener(latencyMs);
+        } catch (error) {
+          this.#deps.debugLogger.log('HyperLiquid: latency listener threw', {
+            error: ensureError(error, 'HyperLiquidClientService.latency')
+              .message,
+          });
+        }
+      }
+    });
+  }
+
+  /**
+   * Receive each keepalive round trip, in whole milliseconds, starting with
+   * the last one when there is one.
+   *
+   * @param listener - Receives each round trip.
+   * @returns A function that stops the calls.
+   */
+  subscribeToLatency(listener: (latencyMs: number) => void): () => void {
+    this.#latencyListeners.add(listener);
+    if (this.#lastLatencyMs !== undefined) {
+      listener(this.#lastLatencyMs);
+    }
+    return () => {
+      this.#latencyListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Ensure SDK clients use the current transports and signing wallet.
    *
    * @param wallet - Optional wallet params. Uses stored #walletParams when omitted (reconnection path).
    */
@@ -361,8 +513,10 @@ export class HyperLiquidClientService {
       throw new Error('Transports must be created before clients');
     }
 
-    this.#infoClient = new InfoClient({ transport: this.#wsTransport });
-    this.#subscriptionClient = new SubscriptionClient({
+    this.#infoClient ??= new InfoClient({ transport: this.#wsTransport });
+    // A stream can initialize before the first provider read. Keep its
+    // client on the same transport so its listeners remain current.
+    this.#subscriptionClient ??= new SubscriptionClient({
       transport: this.#wsTransport,
     });
     this.#createHttpClients(wallet);
@@ -511,10 +665,12 @@ export class HyperLiquidClientService {
    * Get the exchange client
    *
    * @param beforeDispatch - Optional operation-local fence after SDK signing.
+   * @param hooks - Optional signer fence and venue result observer.
    * @returns The initialized client, or an isolated guarded client.
    */
   public getExchangeClient(
     beforeDispatch?: () => Promise<void>,
+    hooks?: InternalGuardedExchangeHooks,
   ): ExchangeClient {
     if (!this.#exchangeClient) {
       this.ensureInitialized();
@@ -525,7 +681,7 @@ export class HyperLiquidClientService {
     }
     const wallet = this.#walletParams;
     const onExchangeRequest = this.#onExchangeRequest;
-    return createGuardedHyperLiquidClient(
+    return createInternalGuardedHyperLiquidClient(
       this.#exchangeClient,
       beforeDispatch,
       (payload) => {
@@ -533,6 +689,7 @@ export class HyperLiquidClientService {
           onExchangeRequest?.(payload, undefined, wallet);
         }
       },
+      hooks,
     );
   }
 
@@ -810,7 +967,7 @@ export class HyperLiquidClientService {
    * @param userAddress - The user's 0x address to query.
    * @param options - Optional cache-control options.
    * @param options.forceRefresh - When true, bypasses the coalesce cache.
-   * @returns Array of historical orders, empty array on SDK null.
+   * @returns The historical orders, including an explicit empty list.
    */
   public async fetchHistoricalOrders(
     userAddress: Hex,
@@ -836,7 +993,117 @@ export class HyperLiquidClientService {
   ): Promise<HistoricalOrdersResponse> {
     const infoClient = this.getInfoClient();
     const result = await infoClient.historicalOrders({ user: userAddress });
-    return result ?? [];
+    if (!Array.isArray(result)) {
+      throw new Error('Hyperliquid returned no historical order list');
+    }
+    return result;
+  }
+
+  /**
+   * Fetch a coin's most recent public trades over HTTP. The venue returns
+   * its last 10 trades.
+   *
+   * @param symbol - The coin (e.g. "BTC", or "dex:COIN" for HIP-3).
+   * @returns The venue's trades, as the SDK types them.
+   */
+  public async fetchRecentTrades(
+    symbol: string,
+  ): Promise<HyperLiquidPublicTrade[]> {
+    const infoClient = this.getInfoClient({ useHttp: true });
+    return await infoClient.recentTrades({ coin: symbol });
+  }
+
+  /**
+   * Subscribe to a coin's public trades over WebSocket. A new venue
+   * subscription first sends its recent trades, then each new batch; the SDK
+   * shares one subscription per coin, so a later listener gets only new
+   * batches.
+   *
+   * @param params - The subscription parameters.
+   * @param params.symbol - The coin (e.g. "BTC").
+   * @param params.callback - Receives each batch, as the SDK types it.
+   * @param params.onError - Receives a failure to open the subscription.
+   * @returns Cleanup function; safe to call before the subscription opens.
+   */
+  public subscribeToTrades({
+    symbol,
+    callback,
+    onError,
+  }: {
+    symbol: string;
+    callback: (trades: HyperLiquidPublicTrade[]) => void;
+    onError?: (error: Error) => void;
+  }): () => void {
+    this.ensureInitialized();
+    const subscriptionClient = this.getSubscriptionClient();
+    if (!subscriptionClient) {
+      throw new Error(PERPS_ERROR_CODES.SUBSCRIPTION_CLIENT_NOT_AVAILABLE);
+    }
+
+    let isUnsubscribed = false;
+    const unsubscribe = (subscription: {
+      unsubscribe: () => Promise<void>;
+    }): void => {
+      subscription.unsubscribe().catch((error: unknown) => {
+        const errorInstance = ensureError(
+          error,
+          'HyperLiquidClientService.subscribeToTrades',
+        );
+        if (errorInstance.message.startsWith('Already unsubscribed')) {
+          return;
+        }
+        this.#deps.logger.error(errorInstance, {
+          tags: {
+            feature: PERPS_CONSTANTS.FeatureName,
+            service: 'HyperLiquidClientService',
+            network: this.#isTestnet ? 'testnet' : 'mainnet',
+          },
+          context: {
+            name: 'websocket_unsubscription',
+            data: {
+              operation: 'subscribeToTrades',
+              symbol,
+              phase: 'ws_unsubscription',
+            },
+          },
+        });
+      });
+    };
+    const subscriptionPromise = subscriptionClient.trades(
+      { coin: symbol },
+      (trades) => {
+        if (!isUnsubscribed) {
+          callback(trades);
+        }
+      },
+      {
+        // A confirmed subscription the venue did not take back.
+        onError: (error) => {
+          if (!isUnsubscribed && !this.isConnectionTerminated()) {
+            onError?.(
+              ensureError(error, 'HyperLiquidClientService.subscribeToTrades'),
+            );
+          }
+        },
+      },
+    );
+    subscriptionPromise.catch((error: unknown) => {
+      if (!isUnsubscribed) {
+        onError?.(
+          ensureError(error, 'HyperLiquidClientService.subscribeToTrades'),
+        );
+      }
+    });
+
+    return () => {
+      if (isUnsubscribed) {
+        return;
+      }
+      isUnsubscribed = true;
+      subscriptionPromise.then(unsubscribe).catch(() => {
+        // Subscription never opened; nothing to close.
+      });
+    };
   }
 
   /**
@@ -998,6 +1265,19 @@ export class HyperLiquidClientService {
 
             callback(currentCandleData);
           },
+          {
+            // A confirmed subscription the venue did not take back.
+            onError: (error) => {
+              if (!isUnsubscribed && !this.isConnectionTerminated()) {
+                onError?.(
+                  ensureError(
+                    error,
+                    'HyperLiquidClientService.subscribeToCandles',
+                  ),
+                );
+              }
+            },
+          },
         );
 
         // Store cleanup function when subscription resolves
@@ -1138,8 +1418,12 @@ export class HyperLiquidClientService {
       return;
     }
 
-    // If already disconnected, return immediately
-    if (this.#connectionState === WebSocketConnectionState.Disconnected) {
+    // Return only once torn down: after the SDK stops retrying the state is
+    // already Disconnected while its dead transport and clients remain.
+    if (
+      this.#connectionState === WebSocketConnectionState.Disconnected &&
+      !this.#wsTransport
+    ) {
       return;
     }
 
@@ -1154,6 +1438,8 @@ export class HyperLiquidClientService {
   }
 
   async #performDisconnection(): Promise<void> {
+    // A reconnect still in flight no longer owns the connection.
+    this.#connectionGeneration += 1;
     try {
       this.#updateConnectionState(WebSocketConnectionState.Disconnecting);
 
@@ -1251,6 +1537,16 @@ export class HyperLiquidClientService {
   }
 
   /**
+   * Whether the WebSocket connection ended for good, so that a reconnect opens
+   * a new one. Every subscription on it fails with it.
+   *
+   * @returns True once the connection is terminated.
+   */
+  public isConnectionTerminated(): boolean {
+    return this.#wsTransport?.socket.terminationSignal.aborted === true;
+  }
+
+  /**
    * Get the identifier of the current WebSocket connection.
    *
    * The value changes whenever the raw socket closes — including an SDK-internal
@@ -1264,6 +1560,26 @@ export class HyperLiquidClientService {
    */
   public getConnectionEpoch(): number {
     return this.#connectionEpoch;
+  }
+
+  /**
+   * Subscribe to connection epoch changes.
+   *
+   * Invoked whenever the connection epoch advances — including on raw socket
+   * `close` during an SDK-internal automatic reconnect and when the transport
+   * is explicitly retired — so subscribers can invalidate per-connection
+   * provisional state immediately without waiting for the next frame.
+   *
+   * @param listener - Callback invoked with the new connection epoch.
+   * @returns Unsubscribe function to remove the listener.
+   */
+  public subscribeToConnectionEpoch(
+    listener: (epoch: number) => void,
+  ): () => void {
+    this.#connectionEpochListeners.add(listener);
+    return () => {
+      this.#connectionEpochListeners.delete(listener);
+    };
   }
 
   /**
@@ -1283,6 +1599,32 @@ export class HyperLiquidClientService {
     this.#deps.debugLogger.log('HyperLiquid: connection epoch retired', {
       connectionEpoch: this.#connectionEpoch,
     });
+    this.#notifyConnectionEpochListeners();
+  }
+
+  /**
+   * Notify all connection epoch listeners of the new connection epoch.
+   */
+  #notifyConnectionEpochListeners(): void {
+    for (const listener of [...this.#connectionEpochListeners]) {
+      try {
+        listener(this.#connectionEpoch);
+      } catch (error) {
+        this.#deps.logger.error(
+          ensureError(
+            error,
+            'HyperLiquidClientService.notifyConnectionEpochListeners',
+          ),
+          {
+            tags: { feature: PERPS_CONSTANTS.FeatureName },
+            context: {
+              name: 'HyperLiquidClientService.notifyConnectionEpochListeners',
+              data: { connectionEpoch: this.#connectionEpoch },
+            },
+          },
+        );
+      }
+    }
   }
 
   /**
@@ -1437,6 +1779,26 @@ export class HyperLiquidClientService {
       return;
     }
 
+    this.#connectionGeneration += 1;
+    const generation = this.#connectionGeneration;
+    const isSuperseded = (): boolean =>
+      generation !== this.#connectionGeneration;
+    let newWsTransport: WebSocketTransport | undefined;
+    // A superseded attempt leaves state, clients and #isReconnecting to the
+    // newer owner, and closes only a transport that owner does not use.
+    const abandon = (): void => {
+      if (newWsTransport && newWsTransport !== this.#wsTransport) {
+        try {
+          newWsTransport.close();
+        } catch {
+          // Already closed by the disconnect that superseded this attempt
+        }
+      }
+      this.#deps.debugLogger.log(
+        'HyperLiquid: dropping a reconnect superseded by a newer connection change',
+      );
+    };
+
     try {
       this.#updateConnectionState(WebSocketConnectionState.Connecting);
 
@@ -1461,7 +1823,7 @@ export class HyperLiquidClientService {
       this.#infoClient = undefined;
 
       // Recreate transports (both WS and HTTP)
-      const newWsTransport = this.#createTransports();
+      newWsTransport = this.#createTransports();
 
       const newInfoClient = new InfoClient({ transport: newWsTransport });
       const newSubscriptionClient = new SubscriptionClient({
@@ -1470,6 +1832,10 @@ export class HyperLiquidClientService {
       this.#createHttpClients();
 
       await newWsTransport.ready();
+      if (isSuperseded()) {
+        abandon();
+        return;
+      }
 
       // Publish WebSocket clients only after the transport is usable. This
       // keeps isInitialized() false and blocks WS-backed access during a
@@ -1486,6 +1852,16 @@ export class HyperLiquidClientService {
       if (this.#onReconnectCallback) {
         await this.#onReconnectCallback();
       }
+      if (isSuperseded()) {
+        abandon();
+        return;
+      }
+      // The new socket can drop while subscriptions are restored, and a
+      // restore that failed on that close still returns. Retry rather than
+      // report a connection that is down.
+      if (newWsTransport.socket.readyState !== WEBSOCKET_OPEN_STATE) {
+        throw new Error('WebSocket closed while restoring subscriptions');
+      }
 
       // Cancel any pending retry timeout from previous failed attempts
       if (this.#reconnectionRetryTimeout) {
@@ -1496,6 +1872,11 @@ export class HyperLiquidClientService {
       this.#updateConnectionState(WebSocketConnectionState.Connected);
       this.#isReconnecting = false;
     } catch {
+      if (isSuperseded()) {
+        abandon();
+        return;
+      }
+
       // The staged WebSocket clients were never published. Keep the HTTP
       // clients alive so exchange writes and explicit HTTP info reads remain
       // available while the WebSocket retry loop continues.

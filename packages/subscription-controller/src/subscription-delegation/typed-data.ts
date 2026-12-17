@@ -1,6 +1,7 @@
+import { hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { decodeERC20TokenPeriodTransferTerms } from '@metamask/delegation-core';
-import { getChecksumAddress, hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { getChecksumAddress } from '@metamask/utils';
 
 import { equalsIgnoreCase } from './fingerprint.js';
 import type {

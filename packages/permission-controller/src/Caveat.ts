@@ -1,5 +1,5 @@
-import type { Json } from '@metamask/utils';
-import { hasProperty } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { hasProperty } from '@metamask/type-utils';
 
 import {
   CaveatSpecificationMismatchError,

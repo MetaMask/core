@@ -409,6 +409,25 @@ describe('applyFeeResolution', () => {
     expect(priced.feeSource).toBe('subscription');
   });
 
+  it('leaves the total rate and amount undefined when the protocol rate is unknown', () => {
+    const priced = applyFeeResolution({
+      fees: { metamaskFeeRate: 0.001 },
+      resolution: {
+        feeBips: 10,
+        discountBips: 0,
+        source: 'default',
+        subscription: createStatus({ eligible: false, reason: 'no-source' }),
+      },
+      amount: '1000',
+      chargesBuilderFee: true,
+    });
+
+    expect(priced.metamaskFeeRate).toBeCloseTo(0.001, 10);
+    expect(priced.metamaskFeeAmount).toBeCloseTo(1, 10);
+    expect(priced.feeRate).toBeUndefined();
+    expect(priced.feeAmount).toBeUndefined();
+  });
+
   it('reports the rewards source from the resolution that repriced the quote', () => {
     const priced = applyFeeResolution({
       fees,
@@ -723,5 +742,63 @@ describe('applyFeeResolution', () => {
       quantizeBuilderFeeTenthsBps(3330) / 100_000,
     );
     expect(priced.metamaskFeeRate).toBe(0.00066);
+  });
+
+  it('raises the re-priced fee to the placement floor the provider reported', () => {
+    // A venue that guarantees a minimum total fee raises a deep discount;
+    // the quote must show the raised rate, because that is what the order
+    // signs.
+    const priced = applyFeeResolution({
+      fees,
+      resolution: {
+        feeBips: 0.5,
+        discountBips: 9500,
+        source: 'rewards',
+        subscription: createStatus({ eligible: false, reason: 'no-source' }),
+      },
+      amount: '1000',
+      metamaskFeeFloorRate: 0.0023,
+    });
+
+    expect(priced.metamaskFeeRate).toBeCloseTo(0.0023, 10);
+    expect(priced.metamaskFeeDiscountBips).toBe(9500);
+    // The total uses the raised MetaMask rate too.
+    expect(priced.feeRate).toBeCloseTo(0.00045 + 0.0023, 10);
+  });
+
+  it('clamps the re-priced fee to the placement cap the provider reported', () => {
+    // A testnet-shaped cap below the resolved rate; the quote must show the
+    // clamped rate, because that is what the order signs.
+    const priced = applyFeeResolution({
+      fees,
+      resolution: {
+        feeBips: 10,
+        discountBips: undefined,
+        source: 'default',
+        subscription: createStatus({ eligible: false, reason: 'no-source' }),
+      },
+      amount: '1000',
+      metamaskFeeCapRate: 0.0001,
+    });
+
+    expect(priced.metamaskFeeRate).toBeCloseTo(0.0001, 10);
+    expect(priced.feeRate).toBeCloseTo(0.00045 + 0.0001, 10);
+  });
+
+  it('applies the floor before the cap so the cap wins when they conflict', () => {
+    const priced = applyFeeResolution({
+      fees,
+      resolution: {
+        feeBips: 10,
+        discountBips: undefined,
+        source: 'default',
+        subscription: createStatus({ eligible: false, reason: 'no-source' }),
+      },
+      amount: '1000',
+      metamaskFeeFloorRate: 0.0023,
+      metamaskFeeCapRate: 0.0001,
+    });
+
+    expect(priced.metamaskFeeRate).toBeCloseTo(0.0001, 10);
   });
 });

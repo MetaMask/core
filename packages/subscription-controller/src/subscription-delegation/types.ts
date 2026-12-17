@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { ChompIntentType } from '@metamask/chomp-api-service';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import { PRODUCT_TYPES } from '../types.js';
 import type {
@@ -88,6 +89,11 @@ export type StartSubscriptionWithDelegationRequest = {
   recurringInterval: RecurringInterval;
   chainId: Hex;
   payerAddress: Hex;
+  /**
+   * When true, the Subscription API attaches a Stripe test clock to the
+   * created subscription. Omit to leave the subscription on real time.
+   */
+  useTestClock?: boolean;
 };
 
 export type PrepareAuthorizationBundleResult =

@@ -1,8 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   NonceLock,
   Transaction as NonceTrackerTransaction,
 } from '@metamask/nonce-tracker';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Authorization, TransactionMeta } from '../types.js';

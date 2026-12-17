@@ -169,6 +169,7 @@ export const createMockPerpsControllerState = (
   initializationAttempts: 0,
   accountState: null,
   perpsBalances: {},
+  exchangeAccountStatuses: {},
   depositInProgress: false,
   lastDepositTransactionId: null,
   lastDepositResult: null,
@@ -310,7 +311,9 @@ type AccountMessenger = {
   // The host side, to answer and delegate more of the host's actions.
   rootMessenger: RootMessenger;
   call: MockInstance;
-  selectAccount: (address: `0x${string}`) => void;
+  // Optionally with another keyring type, as when the user picks another
+  // kind of account.
+  selectAccount: (address: `0x${string}`, keyringType?: string) => void;
   // Leave no account selected.
   deselectAccount: () => void;
 };
@@ -335,6 +338,7 @@ const createAccountMessenger = (
   const account = createMockEvmAccount();
   // Empty when no account is selected.
   let selectedAddress: string = account.address;
+  let selectedKeyringType = keyringType;
   const root: RootMessenger = new Messenger<
     MockAnyNamespace,
     MessengerActions<PerpsControllerMessenger>,
@@ -348,7 +352,7 @@ const createAccountMessenger = (
     ...account,
     address: selectedAddress,
     scopes: ['eip155:0'],
-    metadata: { ...account.metadata, keyring: { type: keyringType } },
+    metadata: { ...account.metadata, keyring: { type: selectedKeyringType } },
   }));
   if (keyringSignature === undefined) {
     root.delegate({
@@ -382,8 +386,9 @@ const createAccountMessenger = (
     messenger,
     rootMessenger: root,
     call: vi.spyOn(messenger, 'call'),
-    selectAccount: (address): void => {
+    selectAccount: (address, newKeyringType): void => {
       selectedAddress = address;
+      selectedKeyringType = newKeyringType ?? selectedKeyringType;
     },
     deselectAccount: (): void => {
       selectedAddress = '';

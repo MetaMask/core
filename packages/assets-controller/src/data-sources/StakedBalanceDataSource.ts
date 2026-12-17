@@ -1,14 +1,10 @@
 import { toChecksumAddress } from '@ethereumjs/util';
 import { Web3Provider } from '@ethersproject/providers';
+import { isStrictHexString, numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { NetworkEnablementControllerState } from '@metamask/network-enablement-controller';
-import {
-  isStrictHexString,
-  isCaipChainId,
-  numberToHex,
-  parseCaipChainId,
-} from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { isCaipChainId, parseCaipChainId } from '@metamask/utils';
 
 import type { AssetsControllerMessenger } from '../AssetsController.js';
 import { projectLogger, createModuleLogger } from '../logger.js';
