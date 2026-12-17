@@ -3,7 +3,7 @@
  * stream correct the throttled per-DEX `openOrders` snapshots.
  * Uses the real adapter so HIP-3 symbols route to their own DEX.
  */
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   ClearinghouseStateWsEvent,
   OpenOrdersWsEvent,

@@ -21,8 +21,10 @@ import type {
   AccountState,
   CrossMarginSummary,
   PerpsInternalAccount,
+  Position,
 } from '../types/index.js';
 import { aggregateAccountTotals } from './accountAggregation.js';
+import { parseAssetName } from './hyperLiquidAdapter.js';
 import { parseFiniteDecimal } from './stringParseUtils.js';
 
 const EVM_ACCOUNT_TYPES = new Set(['eip155:eoa', 'eip155:erc4337']);
@@ -772,4 +774,82 @@ export function getCrossMarginRatioTone(
     return 'safe';
   }
   return ratio <= CROSS_MARGIN_RATIO_THRESHOLDS.Danger ? 'warning' : 'danger';
+}
+
+/**
+ * Balance one order in `symbol` can draw on, for sizing its Max.
+ *
+ * `spendableBalance` sums every HyperLiquid DEX. A Standard account keeps a
+ * separate ledger per DEX, and an order only reaches part of that sum: a
+ * main-DEX order uses main-DEX collateral, and a HIP-3 order uses its own DEX
+ * plus what the provider auto-transfers in from one other DEX. Unified and
+ * portfolio-margin accounts share collateral across DEXs, so the sum stands.
+ *
+ * On a Standard account, adding to a HIP-3 position makes the provider budget
+ * margin for the whole position before transferring, which a balance cannot
+ * size, so the balance is unknown while `symbol` has an open position.
+ *
+ * @param params - Account state, market and open positions.
+ * @param params.accountState - Account state from `getAccountState` or the
+ * account stream.
+ * @param params.symbol - Market symbol, e.g. `BTC` or `xyz:TSLA`.
+ * @param params.positions - The account's open positions on the same venue.
+ * @returns `spendableBalance` in USD, undefined when it is unknown: a Standard
+ * account state has no per-DEX breakdown (such as the standalone
+ * `getAccountState` read), the market's DEX balance is missing, or a Standard
+ * account holds a position in the HIP-3 market.
+ */
+export function getSpendableBalanceForMarket(params: {
+  accountState: Pick<
+    AccountState,
+    | 'spendableBalance'
+    | 'accountMode'
+    | 'subAccountBreakdown'
+    | 'unavailableSubAccounts'
+  >;
+  symbol: string;
+  positions: readonly Pick<Position, 'symbol'>[];
+}): { spendableBalance: number | undefined } {
+  const { accountState, symbol, positions } = params;
+  const breakdown = accountState.subAccountBreakdown;
+  if (!isHyperLiquidStandardMode(accountState.accountMode)) {
+    return {
+      spendableBalance:
+        parseFiniteDecimal(accountState.spendableBalance) ?? undefined,
+    };
+  }
+  // A Standard account read without a per-DEX breakdown (the standalone
+  // aggregate) cannot say what one DEX holds.
+  if (!breakdown) {
+    return { spendableBalance: undefined };
+  }
+
+  const dex = parseAssetName(symbol).dex ?? '';
+  // `getAccountState` keys the main DEX `''`; the account stream keys it `main`.
+  const targetKeys = dex === '' ? ['', 'main'] : [dex];
+  const targetKey = targetKeys.find((key) => breakdown[key] !== undefined);
+  const target =
+    targetKey === undefined
+      ? null
+      : parseFiniteDecimal(breakdown[targetKey]?.spendableBalance);
+  if (
+    target === null ||
+    accountState.unavailableSubAccounts?.some((key) => targetKeys.includes(key))
+  ) {
+    return { spendableBalance: undefined };
+  }
+  if (dex === '') {
+    return { spendableBalance: target };
+  }
+  if (positions.some((position) => position.symbol === symbol)) {
+    return { spendableBalance: undefined };
+  }
+
+  // Auto-transfer funds a HIP-3 order from a single source DEX. A DEX whose
+  // balance is unknown cannot be a source, so it is left out.
+  const otherDexBalances = Object.entries(breakdown)
+    .filter(([key]) => !targetKeys.includes(key))
+    .map(([, entry]) => parseFiniteDecimal(entry.spendableBalance))
+    .filter((balance): balance is number => balance !== null);
+  return { spendableBalance: target + Math.max(0, ...otherDexBalances) };
 }

@@ -50,7 +50,9 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/controller-utils": "^13.1.0",
+    "@metamask/error-utils": "^0.1.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0"

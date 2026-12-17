@@ -1,4 +1,5 @@
-import { areUint8ArraysEqual, sha256 } from '@metamask/utils';
+import { areUint8ArraysEqual } from '@metamask/byte-utils';
+import { sha256 } from '@metamask/utils';
 
 import { bytesToHex } from '../utils/encoding.js';
 

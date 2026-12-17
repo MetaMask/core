@@ -15,7 +15,7 @@ import {
 import type { TraceCallback, TraceRequest } from '@metamask/controller-utils';
 import { AccountCreationType } from '@metamask/keyring-api';
 import type { EntropySourceId, KeyringAccount } from '@metamask/keyring-api';
-import { assert } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
 import { Mutex } from 'async-mutex';
 
 import {

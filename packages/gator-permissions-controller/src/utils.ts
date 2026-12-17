@@ -1,6 +1,6 @@
 import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import { GatorPermissionsProviderError } from './errors.js';
 import { GatorPermissionsControllerMessenger } from './GatorPermissionsController.js';

@@ -1,4 +1,5 @@
-import { concatBytes, sha256, sha384, sha512 } from '@metamask/utils';
+import { concatBytes } from '@metamask/byte-utils';
+import { sha256, sha384, sha512 } from '@metamask/utils';
 import { ed25519 } from '@noble/curves/ed25519';
 import { p256, p384, p521 } from '@noble/curves/nist';
 

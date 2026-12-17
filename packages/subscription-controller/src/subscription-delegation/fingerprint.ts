@@ -1,9 +1,9 @@
 import type { DelegationResponse } from '@metamask/authenticated-user-storage';
+import type { Hex } from '@metamask/byte-utils';
 import {
   decodeAllowedCalldataTerms,
   decodeERC20TokenPeriodTransferTerms,
 } from '@metamask/delegation-core';
-import type { Hex } from '@metamask/utils';
 
 import {
   encodeTransferToCalldataPrefix,

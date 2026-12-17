@@ -10,7 +10,7 @@ import type {
   TransactionControllerGetTransactionsAction,
 } from '@metamask/transaction-controller';
 import { TransactionStatus } from '@metamask/transaction-controller';
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 import { camelCase, isArray, isObject, mapKeys, mapValues } from 'lodash-es';
 

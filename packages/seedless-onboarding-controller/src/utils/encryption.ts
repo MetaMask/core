@@ -1,11 +1,11 @@
-import { decrypt, encrypt, IV_LENGTH } from '@metamask/cryptography/aes-gcm';
 import {
   base64ToBytes,
   bytesToBase64,
   bytesToString,
   concatBytes,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import { decrypt, encrypt, IV_LENGTH } from '@metamask/cryptography/aes-gcm';
 
 /**
  * Encrypt a string with AES-GCM and encode the IV and ciphertext together.

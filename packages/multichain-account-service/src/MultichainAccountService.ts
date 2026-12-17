@@ -6,12 +6,13 @@ import type {
   MultichainAccountWalletId,
   Bip44Account,
 } from '@metamask/account-api';
+import { areUint8ArraysEqual } from '@metamask/byte-utils';
 import type { TraceCallback } from '@metamask/controller-utils';
 import type { HdKeyring } from '@metamask/eth-hd-keyring';
 import type { EntropySourceId, KeyringAccount } from '@metamask/keyring-api';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import { areUint8ArraysEqual, assert } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
 
 import { traceFallback } from './analytics/index.js';
 import { isPerfEnabled, withLocalPerfTrace } from './analytics/perf.js';
