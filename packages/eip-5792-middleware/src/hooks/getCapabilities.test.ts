@@ -2,6 +2,7 @@ import type {
   AccountsControllerGetStateAction,
   AccountsControllerState,
 } from '@metamask/accounts-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import { MOCK_ANY_NAMESPACE, Messenger } from '@metamask/messenger';
 import type { MockAnyNamespace, MessengerActions } from '@metamask/messenger';
@@ -14,7 +15,6 @@ import type {
   SentinelNetwork,
 } from '@metamask/sentinel-api-service';
 import type { TransactionController } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockedFunction } from 'vitest';
 

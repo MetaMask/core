@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/delegation-controller` from `^4.0.0` to `^4.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
-- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.0` ([#12204](https://github.com/MetaMask/core/pull/12204))
+- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.1` ([#12204](https://github.com/MetaMask/core/pull/12204), [#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [8.0.0]
 

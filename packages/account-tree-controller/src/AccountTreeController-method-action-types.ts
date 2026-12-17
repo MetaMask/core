@@ -6,31 +6,28 @@
 import type { AccountTreeController } from './AccountTreeController.js';
 
 /**
- * Initialize the controller's state.
- *
- * It constructs the initial state of the account tree (tree nodes, nodes
- * names, metadata, etc..) and will automatically update the controller's
- * state with it.
+ * Builds the live tree if it is not already initialized. Call this after
+ * AccountsController has reconciled the keyring state.
  */
-export type AccountTreeControllerInitAction = {
-  type: `AccountTreeController:init`;
-  handler: AccountTreeController['init'];
+export type AccountTreeControllerEnsureReadyAction = {
+  type: `AccountTreeController:ensureReady`;
+  handler: AccountTreeController['ensureReady'];
 };
 
 /**
- * Re-initialize the controller's state.
+ * Rebuilds the tree from the current accounts, even if already initialized.
  *
- * This is done in one single (atomic) `update` block to avoid having a temporary
- * cleared state. Use this when you need to force a full re-init even if already initialized.
+ * Replaces the tree in one state update without clearing persisted metadata
+ * or exposing an intermediate empty tree. Emits `initialized` on completion.
  */
-export type AccountTreeControllerReinitAction = {
-  type: `AccountTreeController:reinit`;
-  handler: AccountTreeController['reinit'];
+export type AccountTreeControllerRefreshAction = {
+  type: `AccountTreeController:refresh`;
+  handler: AccountTreeController['refresh'];
 };
 
 /**
- * Whether `init()` has completed and the account tree is ready to consume.
- * Returns false after `clearState()` until the next successful `init()`.
+ * Whether the live tree has been built and is ready to consume.
+ * Returns false after `clearState()` until the next successful build.
  *
  * @returns True when the controller has been initialized.
  */
@@ -317,8 +314,8 @@ export type AccountTreeControllerImportStateAction = {
  * Union of all AccountTreeController action types.
  */
 export type AccountTreeControllerMethodActions =
-  | AccountTreeControllerInitAction
-  | AccountTreeControllerReinitAction
+  | AccountTreeControllerEnsureReadyAction
+  | AccountTreeControllerRefreshAction
   | AccountTreeControllerIsInitializedAction
   | AccountTreeControllerRemoveAccountWalletAction
   | AccountTreeControllerGetAccountWalletObjectAction

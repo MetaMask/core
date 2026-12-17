@@ -1,7 +1,8 @@
+import { add0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { GasFeeEstimates as FeeMarketGasPriceEstimate } from '@metamask/gas-fee-controller';
 import { GAS_ESTIMATE_TYPES } from '@metamask/gas-fee-controller';
-import { add0x, createModuleLogger } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';

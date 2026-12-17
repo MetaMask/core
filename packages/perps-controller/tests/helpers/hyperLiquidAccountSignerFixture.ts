@@ -392,7 +392,7 @@ export type AccountSignerFixture = {
     delivery?: 'thrown' | 'returned',
     wallet?: HyperLiquidWalletParams,
   ) => Promise<Record<string, unknown>>;
-  selectAccount: (address: Hex) => void;
+  selectAccount: (address: Hex, keyringType?: string) => void;
   deselectAccount: () => void;
 };
 

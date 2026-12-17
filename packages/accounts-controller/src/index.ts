@@ -31,7 +31,8 @@ export type {
   AccountsControllerSetAccountNameAction,
   AccountsControllerSetAccountNameAndSelectAccountAction,
   AccountsControllerUpdateAccountMetadataAction,
-  AccountsControllerUpdateAccountsAction,
+  AccountsControllerEnsureReadyAction,
+  AccountsControllerRefreshAction,
   AccountsControllerLoadBackupAction,
   AccountsControllerClearStateAction,
 } from './AccountsController-method-action-types.js';

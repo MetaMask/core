@@ -1,6 +1,6 @@
 import type { NonEmptyArray } from '@metamask/controller-utils';
 import type { ActionConstraint, EventConstraint } from '@metamask/messenger';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { nanoid } from 'nanoid';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars

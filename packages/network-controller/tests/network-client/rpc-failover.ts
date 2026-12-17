@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import { ConstantBackoff } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 import type { Constructable } from '@vitest/spy';
 import { describe, expect, it, vi } from 'vitest';
 

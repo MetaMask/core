@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [41.0.0]
+
 ### Changed
 
+- **BREAKING:** Replace `AccountsController.updateAccounts()` and its messenger action with `ensureReady()` and `refresh()` and their corresponding actions ([#12173](https://github.com/MetaMask/core/pull/12173))
+  - Await `ensureReady()` after the vault is ready. It currently performs the same full reconciliation as `refresh()`. Use `refresh()` to explicitly request a full reconciliation.
 - Bump `@metamask/eth-snap-keyring` from `^24.2.0` to `^25.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 - Bump `@metamask/keyring-sdk` from `^4.3.1` to `^5.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 - Bump `@metamask/keyring-utils` from `^5.0.0` to `^6.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
@@ -984,7 +988,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1637](https://github.com/MetaMask/core/pull/1637))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.0...HEAD
+[41.0.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.2...@metamask/accounts-controller@41.0.0
 [40.2.2]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.1...@metamask/accounts-controller@40.2.2
 [40.2.1]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.0...@metamask/accounts-controller@40.2.1
 [40.2.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.1.0...@metamask/accounts-controller@40.2.0

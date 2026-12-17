@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import { JsonRpcError } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
 import { v1 as random } from 'uuid';
 
 import { createModuleLogger, lifecycleLogger } from '../logger.js';

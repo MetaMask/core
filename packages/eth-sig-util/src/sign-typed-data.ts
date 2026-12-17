@@ -9,7 +9,6 @@ import {
 import { padStart } from '@metamask/abi-utils/dist/utils/index.js';
 import {
   add0x,
-  assert,
   bigIntToBytes,
   bytesToHex,
   concatBytes,
@@ -18,7 +17,8 @@ import {
   numberToBytes,
   signedBigIntToBytes,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import { assert } from '@metamask/type-utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import {

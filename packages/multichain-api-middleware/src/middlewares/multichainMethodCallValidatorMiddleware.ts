@@ -1,7 +1,7 @@
 import { MultiChainOpenRPCDocument } from '@metamask/api-specs';
 import { createAsyncMiddleware } from '@metamask/json-rpc-engine';
 import { rpcErrors } from '@metamask/rpc-errors';
-import { isObject } from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
 import type { JsonRpcError, JsonRpcParams } from '@metamask/utils';
 import type {
   ContentDescriptorObject,

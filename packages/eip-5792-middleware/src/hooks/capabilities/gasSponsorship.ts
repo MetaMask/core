@@ -1,5 +1,5 @@
-import { hexToBigInt } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { hexToBigInt } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type { CapabilityRequest } from './types.js';
 

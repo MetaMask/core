@@ -11,8 +11,8 @@ import type {
   StorageServiceSetItemAction,
 } from '@metamask/storage-service';
 import { Struct } from '@metamask/superstruct';
+import type { Json } from '@metamask/type-utils';
 import { Duration, inMilliseconds } from '@metamask/utils';
-import type { Json } from '@metamask/utils';
 import {
   DefaultError,
   DefaultOptions,

@@ -7,6 +7,8 @@ import type {
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { isStrictHexString, numberToHex } from '@metamask/byte-utils';
 import type {
   ConfigRegistryControllerStateChangedEvent,
   ConfigRegistryControllerGetNetworkConfigByCaip2ChainIdAction,
@@ -55,15 +57,9 @@ import {
   createSwappableProxy,
 } from '@metamask/swappable-obj-proxy';
 import type { SwappableProxy } from '@metamask/swappable-obj-proxy';
-import type { CaipChainId, Hex } from '@metamask/utils';
-import {
-  hasProperty,
-  isPlainObject,
-  isStrictHexString,
-  numberToHex,
-  parseCaipChainId,
-  StrictHexStruct,
-} from '@metamask/utils';
+import { hasProperty, isPlainObject } from '@metamask/type-utils';
+import type { CaipChainId } from '@metamask/utils';
+import { parseCaipChainId, StrictHexStruct } from '@metamask/utils';
 import deepEqual from 'fast-deep-equal';
 import type { Draft } from 'immer';
 import { produce } from 'immer';

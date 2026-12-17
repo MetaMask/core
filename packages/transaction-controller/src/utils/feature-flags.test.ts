@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { MOCK_ANY_NAMESPACE, Messenger } from '@metamask/messenger';
 import type {
   MockAnyNamespace,
@@ -5,7 +6,6 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
-import type { Hex } from '@metamask/utils';
 import type { MockedFunction } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

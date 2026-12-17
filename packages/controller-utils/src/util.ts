@@ -1,14 +1,14 @@
-import type EthQuery from '@metamask/eth-query';
-import { fromWei, toWei } from '@metamask/ethjs-unit';
-import type { Hex, Json } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   isStrictHexString,
   add0x,
   isHexString,
   remove0x,
-  getChecksumAddress,
-  isHexChecksumAddress,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import type EthQuery from '@metamask/eth-query';
+import { fromWei, toWei } from '@metamask/ethjs-unit';
+import type { Json } from '@metamask/type-utils';
+import { getChecksumAddress, isHexChecksumAddress } from '@metamask/utils';
 import type { BigNumber } from 'bignumber.js';
 import BN from 'bn.js';
 import ensNamehash from 'eth-ens-namehash';

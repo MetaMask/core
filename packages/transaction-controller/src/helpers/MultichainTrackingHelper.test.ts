@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { ChainId, NetworkType } from '@metamask/controller-utils';
 import type {
   NetworkClientId,
@@ -5,7 +6,6 @@ import type {
   Provider,
 } from '@metamask/network-controller';
 import type { NonceTracker } from '@metamask/nonce-tracker';
-import type { Hex } from '@metamask/utils';
 import type { Mock, Mocked } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

@@ -1,5 +1,5 @@
 import { errorCodes, providerErrors } from '@metamask/rpc-errors';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import { createModuleLogger, lifecycleLogger } from '../logger.js';
 import type { TransactionMeta } from '../types.js';

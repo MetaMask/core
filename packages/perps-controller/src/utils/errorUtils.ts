@@ -8,6 +8,7 @@ import { PerpsControllerError } from '../errors.js';
 import type { HyperLiquidErrorDetails } from '../errors.js';
 import { isPerpsErrorCode, PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { hasErrorInCauseChain } from '../services/causeChain.js';
+import { getSigningFailureCode } from '../services/signingErrors.js';
 
 const HYPERLIQUID_ERROR_MAPPINGS: readonly {
   pattern: RegExp;
@@ -390,9 +391,11 @@ export function getHyperLiquidWriteGuardCode(
  * Normalize a Hyperliquid failure into the stable error contract exposed to
  * clients.
  *
- * Known venue messages receive actionable codes. Unknown messages are replaced
- * by `UNKNOWN_ERROR`, while every newly normalized error keeps the original
- * failure in `cause` for telemetry and debugging.
+ * Known venue messages receive actionable codes. A wallet signing failure,
+ * which the SDK wraps in a generic error, is classified from its `cause`
+ * chain. Unknown messages are replaced by `UNKNOWN_ERROR`, while every newly
+ * normalized error keeps the original failure in `cause` for telemetry and
+ * debugging.
  *
  * A `PerpsControllerError` that already carries details is returned as is, as
  * is `PRICE_MOVED`, whose numeric payload is computed locally. Any other
@@ -435,9 +438,11 @@ export function normalizeHyperLiquidError(
   ) {
     errorCode = cause.message;
   } else {
-    errorCode = HYPERLIQUID_ERROR_MAPPINGS.find(({ pattern }) =>
-      pattern.test(cause.message),
-    )?.code;
+    errorCode =
+      getSigningFailureCode(cause) ??
+      HYPERLIQUID_ERROR_MAPPINGS.find(({ pattern }) =>
+        pattern.test(cause.message),
+      )?.code;
   }
 
   const normalizedCode = errorCode ?? PERPS_ERROR_CODES.UNKNOWN_ERROR;
