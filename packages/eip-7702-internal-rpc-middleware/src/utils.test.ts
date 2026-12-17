@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import { object, string, number } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { validateParams, validateAndNormalizeAddress } from './utils.js';

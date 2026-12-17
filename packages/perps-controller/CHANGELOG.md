@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [31.0.0]
+
+### Added
+
+- Add `getSpendableBalanceForMarket({ accountState, symbol, positions })`, returning `{ spendableBalance }`: the balance one order in that market can draw on. For a Standard HyperLiquid account it is the market's own DEX balance (read from either the `getAccountState` or the account stream breakdown), plus the largest single other DEX balance for a HIP-3 market (what auto-transfer can bring in). Unified and portfolio-margin accounts keep `AccountState.spendableBalance`. `spendableBalance` is `undefined` when that DEX balance is unknown (including a Standard account state without a per-DEX breakdown, such as the standalone `getAccountState` read), or when a Standard account already holds a position in the HIP-3 market; keep the Max unavailable then. Use it when the side's `availableToTrade` is unavailable. ([#12248](https://github.com/MetaMask/core/pull/12248))
+- Add optional `isBuy`, `maxSlippageBps`, `feeRate` and `marginTiers` to `getMaxAllowedAmount`, so the offered Max covers margin at the submitted price plus the fee. Callers that omit them get the previous result. ([#12248](https://github.com/MetaMask/core/pull/12248))
+  - `isBuy: true` budgets a market buy's margin at the price it is submitted at: the market price plus `maxSlippageBps` (default `ORDER_SLIPPAGE_CONFIG.DefaultMarketSlippageBps`, 3%), on the venue price grid.
+  - `feeRate` (from `calculateFees`) budgets the fee on the submitted notional. Do not also take fees off the balance you pass.
+  - `marginTiers` (from `MarketInfo`) caps leverage by the margin tier the order's submitted notional falls in.
+- Add optional `LighterSignerBridge.getReplaceableKeyIndices` so a bridge that generates Lighter keys locally can have its new key registered into an occupied slot it owns (an old key, an expired session key). The provider registers it through its nonce ledger and pending registration record, and only while the slot still holds the listed public key. With the hook present and nothing recoverable, the provider registers into a free slot instead of refusing. `getRecoverableKeyIndices` docs now say such a bridge reports only slots its current key was registered in. ([#12205](https://github.com/MetaMask/core/pull/12205))
+
 ### Changed
 
 - **BREAKING:** Remove the `useTerminalApi` option from `GetMarketsParams` and `GetMarketDataWithPricesParams`. Direct HyperLiquid reads now always use the Terminal API and fall back to the provider when a Terminal request fails; aggregated and Lighter reads are unchanged. ([#12214](https://github.com/MetaMask/core/pull/12214))
@@ -16,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Always set `error_message` on failed `Perp Trade Transaction`, `Perp Position Close Transaction`, `Perp Order Cancel Transaction` and `Perp Risk Management` events, keeping `failure_reason` and `price_delta_bps` on typed close rejections; a batch summary reports the first item message, then the batch error, then a code ([#12249](https://github.com/MetaMask/core/pull/12249))
+  - Batch cancel and batch close failures now report the first per-item error, then the batch error. Before, they set `error_message` only when the batch threw. When the provider has no batch method, the summary classifies the raw per-item failures, so a rejection with no message reports a code rather than the `Unknown error` returned in the item.
+  - A failure with no usable message now reports a `<site>:<class>` code instead of dropping the property or sending `Unknown error`. Examples: `cancel_order:nullish_thrown`, `close_position:empty_error_message`, `cancel_orders_batch:all_results_failed`, `update_tpsl:empty_result_error`.
+  - Returned results, thrown errors and event names are unchanged.
+- Send Lighter's current positions to a `subscribeToPositions` listener that joins after another account stream (such as fills or account) already received the positions snapshot, including an empty list for an account with no open positions. Before, such a listener on a flat account received nothing and stayed loading. After a wallet switch, the previous wallet's positions are no longer replayed: `subscribeToPositions` checks the selected wallet before replaying, and the switch retires the replay before it notifies existing listeners. ([#12247](https://github.com/MetaMask/core/pull/12247))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]
@@ -2157,7 +2173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@31.0.0...HEAD
+[31.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...@metamask/perps-controller@31.0.0
 [30.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.1...@metamask/perps-controller@30.0.0
 [29.1.1]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.0...@metamask/perps-controller@29.1.1
 [29.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.0.0...@metamask/perps-controller@29.1.0

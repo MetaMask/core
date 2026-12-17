@@ -21,6 +21,9 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

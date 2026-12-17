@@ -1,6 +1,13 @@
 import type { AnalyticsTrackingEvent } from '@metamask/analytics-controller';
 import { SomeError } from '@metamask/auth-network-utils';
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import {
+  base64ToBytes,
+  bigIntToHex,
+  bytesToBase64,
+  bytesToHex,
+  stringToBytes,
+} from '@metamask/byte-utils';
 import type {
   EnvelopeKeys,
   FetchedSecretDataItem,
@@ -12,13 +19,6 @@ import {
   TOPRFError,
   TOPRFErrorCode,
 } from '@metamask/toprf-secure-backup';
-import {
-  base64ToBytes,
-  bigIntToHex,
-  bytesToBase64,
-  bytesToHex,
-  stringToBytes,
-} from '@metamask/utils';
 import type { Mock, MockInstance } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 

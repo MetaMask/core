@@ -1,5 +1,5 @@
+import { stringToBytes } from '@metamask/byte-utils';
 import type { EnvelopeKeys, KeyPair } from '@metamask/toprf-secure-backup';
-import { stringToBytes } from '@metamask/utils';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { bytesToNumberBE } from '@noble/curves/utils';
 import { hkdf } from '@noble/hashes/hkdf.js';

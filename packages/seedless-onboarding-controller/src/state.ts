@@ -1,5 +1,5 @@
 import type { StateMetadata } from '@metamask/base-controller';
-import { isNullOrUndefined } from '@metamask/utils';
+import { isNullOrUndefined } from '@metamask/type-utils';
 
 import type { SeedlessOnboardingControllerState } from './types.js';
 import { assertIsSeedlessOnboardingUserAuthenticated } from './utils/index.js';

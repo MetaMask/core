@@ -1,5 +1,5 @@
+import { base64ToBytes, stringToBytes } from '@metamask/byte-utils';
 import { IV_LENGTH } from '@metamask/cryptography/aes-gcm';
-import { base64ToBytes, stringToBytes } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import { decryptStringWithKey, encryptStringWithKey } from './encryption.js';

@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   ChompApiServiceGetDerivedIdentityByAddressAction,
   DerivedIdentityMigration,
@@ -11,7 +12,6 @@ import type {
   BindingMigrator,
   BindingMigratorStatus,
 } from '@metamask/money-account-utils';
-import type { Hex } from '@metamask/utils';
 
 import type { SubscriptionDelegationServicePrepareDelegationAction } from './subscription-delegation/SubscriptionDelegationService-method-action-types.js';
 import type {

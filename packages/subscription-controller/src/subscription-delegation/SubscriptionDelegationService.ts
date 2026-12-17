@@ -4,6 +4,8 @@ import type {
   AuthenticatedUserStorageServiceListDelegationsAction,
 } from '@metamask/authenticated-user-storage';
 import type { ControllerStateChangedEvent } from '@metamask/base-controller';
+import { add0x, hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   ChompApiServiceCreateIntentsAction,
   ChompApiServiceGetIntentsByAddressAction,
@@ -34,8 +36,7 @@ import type {
   TransactionControllerTransactionConfirmedEvent,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import { add0x, Duration, hexToNumber, inMilliseconds } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { Duration, inMilliseconds } from '@metamask/utils';
 
 import {
   EXISTING_SUBSCRIPTION_STATUSES,

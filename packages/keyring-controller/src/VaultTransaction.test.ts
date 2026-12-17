@@ -1,6 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { Keyring as KeyringV2 } from '@metamask/keyring-api/v2';
 import type { EthKeyring } from '@metamask/keyring-internal-api';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
