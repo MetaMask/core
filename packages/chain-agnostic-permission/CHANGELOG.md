@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export `sortCaipAccountIdsByLastSelected` and `sortAddressesByLastSelected`, which sort CAIP account IDs and raw account addresses respectively by the last selected time of their account group, along with the `GetLastSelectedActions` type ([#12209](https://github.com/MetaMask/core/pull/12209))
+
 ### Changed
 
 - **BREAKING:** `getSessionScopes` now takes a `Messenger` as its second argument instead of a hooks object ([#11888](https://github.com/MetaMask/core/pull/11888))
@@ -14,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Accounts in each scope are now always sorted by last selected, using the `AccountTreeController:getAccountContextByAddress` and `AccountTreeController:getAccountGroupObject` actions. The `sortAccountIdsByLastSelected` hook is removed.
   - The messenger type is exported as `GetSessionScopesActions`.
 - Add `@metamask/account-tree-controller` and `@metamask/messenger` as dependencies ([#11888](https://github.com/MetaMask/core/pull/11888))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12239](https://github.com/MetaMask/core/pull/12239))
 
 ## [3.1.0]
 

@@ -1,4 +1,5 @@
 import type { AnalyticsControllerTrackEventAction } from '@metamask/analytics-controller';
+import { numberToHex } from '@metamask/byte-utils';
 import type {
   ExternalScopeString,
   GetSessionScopesActions,
@@ -23,10 +24,11 @@ import type {
 import type { PermissionControllerGetCaveatAction } from '@metamask/permission-controller';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import type { MultichainRoutingServiceHandleRequestAction } from '@metamask/snaps-controllers';
-import { isObject, KnownCaipNamespace, numberToHex } from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import { KnownCaipNamespace } from '@metamask/utils';
 import type {
   CaipChainId,
-  Json,
   JsonRpcRequest,
   PendingJsonRpcResponse,
 } from '@metamask/utils';

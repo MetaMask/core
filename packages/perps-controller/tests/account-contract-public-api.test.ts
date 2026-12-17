@@ -10,6 +10,8 @@ import {
   getPerpsErrorCopy,
   aggregateAccountStates,
   calculateWeightedReturnOnEquity,
+  getMaxAllowedAmount,
+  getSpendableBalanceForMarket,
   queryStandaloneClearinghouseStates,
 } from '../src/index.js';
 import type { StandaloneClearinghouseStatesResult } from '../src/index.js';
@@ -114,5 +116,43 @@ describe('@metamask/perps-controller account contract', () => {
       sinceOpen: '0.5',
       sinceChange: '0.1',
     });
+  });
+
+  it('sizes a Max order from the market balance through the public helpers', () => {
+    const { spendableBalance } = getSpendableBalanceForMarket({
+      accountState: {
+        accountMode: 'disabled',
+        spendableBalance: '150',
+        subAccountBreakdown: {
+          '': {
+            spendableBalance: '100',
+            withdrawableBalance: '100',
+            totalBalance: '100',
+          },
+          xyz: {
+            spendableBalance: '50',
+            withdrawableBalance: '50',
+            totalBalance: '50',
+          },
+        },
+      },
+      symbol: 'BTC',
+      positions: [],
+    });
+    expect(spendableBalance).toBe(100);
+
+    const maxAmount = getMaxAllowedAmount({
+      spendableBalance: Number(spendableBalance),
+      assetPrice: 100000,
+      assetSzDecimals: 5,
+      leverage: 20,
+      orderType: 'market',
+      isBuy: true,
+      feeRate: 0.00145,
+      marginTiers: [{ lowerBound: 0, maxLeverage: 20 }],
+    });
+    // Margin at the 3% slippage cap plus the fee fits the 100 balance.
+    expect(maxAmount * 1.03 * (1 / 20 + 0.00145)).toBeLessThanOrEqual(100);
+    expect(maxAmount).toBeGreaterThan(0);
   });
 });

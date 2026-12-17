@@ -1,5 +1,5 @@
 import type { RemoteFeatureFlagControllerState } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /**
  * Remote feature flag key for DeFi Positions Controller V2 (camelCase, as

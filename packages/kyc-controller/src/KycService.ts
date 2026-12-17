@@ -21,7 +21,7 @@ import {
   type,
   unknown,
 } from '@metamask/superstruct';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { Duration, inMilliseconds } from '@metamask/utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
@@ -1221,6 +1221,12 @@ export class KycService extends BaseDataService<
     }
     if (clientContext.mfaCompleted) {
       url.searchParams.set('mfaCompleted', 'true');
+    }
+    if (clientContext.sumsubSubmittedAt) {
+      url.searchParams.set(
+        'sumsubSubmittedAt',
+        clientContext.sumsubSubmittedAt,
+      );
     }
     const data = await this.#requestJson(url, { method: 'GET' });
     const { step, status, sessionId, reasons } = this.#validateResponse(

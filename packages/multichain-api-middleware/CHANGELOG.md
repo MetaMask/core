@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The following hooks are no longer used and should be removed from `createMethodMiddleware`: `getCaveatForOrigin`, `findNetworkClientIdByChainId`, `getSelectedNetworkClientId`, `getNonEvmSupportedMethods`, `isNonEvmScopeSupported`, `getNonEvmAccountAddresses`, `handleNonEvmRequestForOrigin`, `listAccounts`, `requestPermissionsForOrigin`, `revokePermissionForOrigin`, `sortAccountIdsByLastSelected`, `trackSessionCreatedEvent` and `updateCaveat`.
   - The messenger must allow access to the following actions: `AccountTreeController:getAccountContextByAddress`, `AccountTreeController:getAccountGroupObject`, `AccountsController:listAccounts`, `AnalyticsController:trackEvent`, `NetworkController:findNetworkClientIdByChainId`, `NetworkController:getNetworkConfigurationByChainId`, `NetworkController:getState`, `PermissionController:getCaveat`, `PermissionController:requestPermissions`, `PermissionController:revokePermission`, `PermissionController:updateCaveat`, `MultichainRoutingService:getSupportedAccounts`, `MultichainRoutingService:getSupportedMethods`, `MultichainRoutingService:handleRequest` and `MultichainRoutingService:isSupportedScope`.
   - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/eip-5792-middleware` from `^5.0.0` to `^5.0.1` ([#12204](https://github.com/MetaMask/core/pull/12204))
+- Bump `@metamask/eth-json-rpc-filters` from `^9.0.0` to `^10.0.0` ([#12246](https://github.com/MetaMask/core/pull/12246))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12239](https://github.com/MetaMask/core/pull/12239))
+
+### Fixed
+
+- List `@metamask/eth-json-rpc-filters` as a dependency instead of a dev dependency, since `MultichainSubscriptionManager` imports it at runtime ([#12199](https://github.com/MetaMask/core/pull/12199))
 
 ## [5.2.0]
 

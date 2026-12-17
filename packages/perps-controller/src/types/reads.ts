@@ -1,4 +1,5 @@
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAccountId } from '@metamask/utils';
 
 import type { AccountState } from './account.js';
 import type { Order } from './orders.js';

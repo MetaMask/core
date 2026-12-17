@@ -1,5 +1,5 @@
 import type { PollingBlockTrackerOptions } from '@metamask/eth-block-tracker';
-import { Json } from '@metamask/utils';
+import { Json } from '@metamask/type-utils';
 import type { Logger } from 'loglevel';
 
 import type { NetworkClient } from './create-network-client.js';

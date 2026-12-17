@@ -1,4 +1,4 @@
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 
 import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
 import { isVersionGatedFeatureFlag } from '../types/index.js';

@@ -1,4 +1,4 @@
-import createSubscriptionManager from '@metamask/eth-json-rpc-filters/subscriptionManager.js';
+import { createSubscriptionMiddleware } from '@metamask/eth-json-rpc-filters';
 import type SafeEventEmitter from '@metamask/safe-event-emitter';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mocked } from 'vitest';
@@ -6,10 +6,10 @@ import type { Mocked } from 'vitest';
 import { MultichainApiNotifications } from '../handlers/types.js';
 import { MultichainSubscriptionManager } from './MultichainSubscriptionManager.js';
 
-vi.mock('@metamask/eth-json-rpc-filters/subscriptionManager.js', () => ({
-  default: vi.fn(),
+vi.mock('@metamask/eth-json-rpc-filters', () => ({
+  createSubscriptionMiddleware: vi.fn(),
 }));
-const MockCreateSubscriptionManager = vi.mocked(createSubscriptionManager);
+const MockCreateSubscriptionManager = vi.mocked(createSubscriptionMiddleware);
 
 const newHeadsNotificationMock = {
   method: 'eth_subscription',
@@ -70,7 +70,12 @@ describe('MultichainSubscriptionManager', () => {
 
   beforeEach(() => {
     mockSubscriptionManager = createMockSubscriptionManager();
-    MockCreateSubscriptionManager.mockReturnValue(mockSubscriptionManager);
+    // Type assertion: the mock only implements the methods that the manager uses.
+    MockCreateSubscriptionManager.mockReturnValue(
+      mockSubscriptionManager as unknown as ReturnType<
+        typeof createSubscriptionMiddleware
+      >,
+    );
   });
 
   it('should not create a new subscriptionManager if one matches the passed in subscriptionKey', () => {

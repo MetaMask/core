@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import { KeyringTypes } from '@metamask/keyring-controller';
-import type { Hex } from '@metamask/utils';
 import type * as HyperLiquidExchange from '@nktkas/hyperliquid/api/exchange';
 import type * as HyperLiquidSigning from '@nktkas/hyperliquid/signing';
 import { recoverTypedDataAddress } from 'viem';

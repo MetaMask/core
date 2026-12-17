@@ -1,8 +1,8 @@
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import { Json } from '@metamask/type-utils';
 import {
   assertIsJsonRpcFailure,
   assertIsJsonRpcSuccess,
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
 } from '@metamask/utils';

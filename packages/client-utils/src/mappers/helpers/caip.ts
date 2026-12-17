@@ -1,10 +1,11 @@
+import type { Hex } from '@metamask/byte-utils';
+import { isStrictHexString } from '@metamask/byte-utils';
 import { toChecksumHexAddress } from '@metamask/controller-utils';
 // @ts-expect-error: No type definitions for '@metamask/slip44'
 import slip44data from '@metamask/slip44';
-import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 import {
   isCaipAssetType,
-  isStrictHexString,
   KnownCaipNamespace,
   parseCaipChainId,
   toCaipAssetType,

@@ -1717,12 +1717,10 @@ describe('TerminalMarketService', () => {
 
       const markets = await marketData.getMarkets({
         provider,
-        params: { useTerminalApi: true },
         context,
       });
       const prices = await marketData.getMarketDataWithPrices({
         provider,
-        params: { useTerminalApi: true },
         context,
       });
 

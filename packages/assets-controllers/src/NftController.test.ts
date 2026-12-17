@@ -7,6 +7,7 @@ import type {
 import type { ApprovalControllerMessenger } from '@metamask/approval-controller';
 import { ApprovalController } from '@metamask/approval-controller';
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   IPFS_DEFAULT_GATEWAY_URL,
   ERC1155,
@@ -39,7 +40,6 @@ import {
 } from '@metamask/phishing-controller';
 import { getDefaultPreferencesState } from '@metamask/preferences-controller';
 import type { PreferencesState } from '@metamask/preferences-controller';
-import type { Hex } from '@metamask/utils';
 import nock from 'nock';
 import { v4 } from 'uuid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,6 +59,7 @@ import type {
 } from './AssetsContractController.js';
 import { getFormattedIpfsUrl } from './assetsUtil.js';
 import { Source } from './constants.js';
+import * as packageRoot from './index.js';
 import type { NftOwnershipResult } from './multicall.js';
 import { getNftOwnershipForMultipleNfts } from './multicall.js';
 import type {
@@ -3519,10 +3520,8 @@ describe('NftController', () => {
       });
     });
 
-    it('exports Source from the package root', async () => {
-      const root = await import('./index.js');
-
-      expect(root.Source).toBe(Source);
+    it('exports Source from the package root', () => {
+      expect(packageRoot.Source).toBe(Source);
     });
   });
 

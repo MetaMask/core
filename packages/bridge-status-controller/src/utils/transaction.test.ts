@@ -1845,6 +1845,70 @@ describe('Bridge Status Controller Transaction Utils', () => {
       ).not.toHaveProperty('destAssetId');
     });
 
+    it('should include XRPL source and destination asset IDs as options when trade is XRPL', () => {
+      const xrplTrade = { txHex: '120000abCD' };
+
+      const mockAccount = {
+        id: 'test-account-id',
+        metadata: {
+          snap: { id: 'test-snap-id' },
+        },
+      };
+
+      const sourceAssetId = getNativeAssetForChainId(ChainId.XRPL).assetId;
+      const destAssetId = getNativeAssetForChainId(ChainId.ETH).assetId;
+
+      const result = snaps.getClientRequest(
+        xrplTrade,
+        ChainId.XRPL,
+        mockAccount.id,
+        mockAccount.metadata.snap.id,
+        sourceAssetId,
+        destAssetId,
+      );
+
+      expect(result).toMatchObject({
+        origin: 'metamask',
+        snapId: 'test-snap-id',
+        handler: 'onClientRequest',
+        request: {
+          id: expect.any(String),
+          jsonrpc: '2.0',
+          method: 'signAndSendTransaction',
+          params: {
+            transaction: '120000abCD',
+            scope: 'xrpl:0',
+            accountId: 'test-account-id',
+            options: {
+              sourceAssetId,
+              destAssetId,
+            },
+          },
+        },
+      });
+    });
+
+    it.each([
+      ['xrpl:0/slip44:144', undefined],
+      [undefined, 'eip155:1/slip44:60'],
+    ] as const)(
+      'rejects XRPL requests missing either asset ID',
+      (sourceAssetId, destAssetId) => {
+        expect(() =>
+          snaps.getClientRequest(
+            { txHex: '1200002280' },
+            ChainId.XRPL,
+            'test-account-id',
+            'test-snap-id',
+            sourceAssetId,
+            destAssetId,
+          ),
+        ).toThrow(
+          'XRPL submission requires both source and destination asset IDs',
+        );
+      },
+    );
+
     it('should include Bitcoin asset ID options when asset IDs are provided', () => {
       const bitcoinTrade = {
         unsignedPsbtBase64: 'AAAABg==',

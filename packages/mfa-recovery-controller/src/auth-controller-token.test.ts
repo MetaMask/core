@@ -1,4 +1,4 @@
-import { bytesToBase64, stringToBytes } from '@metamask/utils';
+import { bytesToBase64, stringToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import { decodeAuthControllerToken } from './auth-controller-token.js';

@@ -1,10 +1,11 @@
+import { remove0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type {
   SentinelSimulationResponse,
   SentinelSimulationResponseTransaction,
 } from '@metamask/sentinel-api-service';
-import { remove0x } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import type { Mocked } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +31,7 @@ import {
 import type { UpdateGasRequest } from './gas.js';
 import {
   addGasBuffer,
+  estimateDappGasComparison,
   estimateGas,
   estimateGasBatch,
   getProvidedBatchGasLimits,
@@ -648,6 +650,172 @@ describe('gas', () => {
           data,
         });
       });
+
+      it('rethrows block lookup errors', async () => {
+        rpcRequestMock.mockRejectedValueOnce(new Error('Network error'));
+
+        await expect(updateGas(updateGasRequest)).rejects.toThrow(
+          'Network error',
+        );
+      });
+    });
+  });
+
+  describe('estimateDappGasComparison', () => {
+    it('returns isDappGasLimitTooLow true and buffered originalGasEstimate when dapp gas is below node estimate', async () => {
+      const dappGas = '0x5208';
+      const nodeEstimate = 207391;
+      const bufferedEstimate = Math.floor(
+        nodeEstimate * DEFAULT_GAS_MULTIPLIER,
+      );
+
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.txParams.gasLimit = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      mockQuery({
+        getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+        estimateGasResponse: toHex(nodeEstimate),
+      });
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toStrictEqual({
+        isDappGasLimitTooLow: true,
+        originalGasEstimate: toHex(bufferedEstimate),
+      });
+      expect(
+        rpcRequestMock.mock.calls.filter(
+          ([call]) => call.method === 'eth_estimateGas',
+        ),
+      ).toHaveLength(1);
+      expect(rpcRequestMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'eth_estimateGas',
+          params: [
+            expect.not.objectContaining({
+              gas: expect.anything(),
+              gasLimit: expect.anything(),
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('returns unbuffered originalGasEstimate when disableGasBuffer is true', async () => {
+      const dappGas = '0x5208';
+      const nodeEstimate = 207391;
+
+      updateGasRequest.txMeta.disableGasBuffer = true;
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      mockQuery({
+        getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+        estimateGasResponse: toHex(nodeEstimate),
+      });
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toStrictEqual({
+        isDappGasLimitTooLow: true,
+        originalGasEstimate: toHex(nodeEstimate),
+      });
+    });
+
+    it.each([
+      ['equal to', 21000, '0x5208'],
+      ['above', 20000, '0x5208'],
+    ])(
+      'returns isDappGasLimitTooLow false when dapp gas is %s node estimate',
+      async (_label, nodeEstimate, dappGas) => {
+        const bufferedEstimate = Math.floor(
+          nodeEstimate * DEFAULT_GAS_MULTIPLIER,
+        );
+
+        updateGasRequest.txMeta.origin = 'https://dapp.example';
+        updateGasRequest.txMeta.txParams.gas = dappGas;
+        updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+        mockQuery({
+          getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+          estimateGasResponse: toHex(nodeEstimate),
+        });
+
+        const result = await estimateDappGasComparison(updateGasRequest);
+
+        expect(result).toStrictEqual({
+          isDappGasLimitTooLow: false,
+          originalGasEstimate: toHex(bufferedEstimate),
+        });
+      },
+    );
+
+    it('returns undefined when there is no dapp gas', async () => {
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+      expectEstimateGasNotCalled();
+    });
+
+    it('returns undefined when origin is ORIGIN_METAMASK', async () => {
+      const dappGas = '0x5208';
+
+      updateGasRequest.txMeta.origin = ORIGIN_METAMASK;
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+      expectEstimateGasNotCalled();
+    });
+
+    it('returns undefined when txParams.gas no longer matches dappSuggestedGasFees.gas', async () => {
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = '0x4be6f';
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: '0x5208' };
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+      expectEstimateGasNotCalled();
+    });
+
+    it('returns undefined when gas estimation fails', async () => {
+      const dappGas = '0x5208';
+
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      mockQuery({
+        getBlockByNumberResponse: {
+          gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK),
+          number: BLOCK_NUMBER_MOCK,
+        },
+        estimateGasError: { message: 'TestError', errorKey: 'TestKey' },
+      });
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
+    });
+
+    it('returns undefined when block lookup rejects', async () => {
+      const dappGas = '0x5208';
+
+      updateGasRequest.txMeta.origin = 'https://dapp.example';
+      updateGasRequest.txMeta.txParams.gas = dappGas;
+      updateGasRequest.txMeta.dappSuggestedGasFees = { gas: dappGas };
+
+      rpcRequestMock.mockRejectedValueOnce(new Error('Network error'));
+
+      const result = await estimateDappGasComparison(updateGasRequest);
+
+      expect(result).toBeUndefined();
     });
   });
 
@@ -672,6 +840,34 @@ describe('gas', () => {
         gasRevert: undefined,
         isUpgradeWithData: false,
       });
+    });
+
+    it('preserves caller-supplied gas parameter in eth_estimateGas request', async () => {
+      mockQuery({
+        getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
+        estimateGasResponse: toHex(GAS_MOCK),
+      });
+
+      await estimateGas({
+        networkClientId: NETWORK_CLIENT_ID_MOCK,
+        isSimulationEnabled: false,
+        messenger: MESSENGER_MOCK,
+        txParams: {
+          ...TRANSACTION_META_MOCK.txParams,
+          gas: '0x5208',
+        },
+      });
+
+      expect(rpcRequestMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'eth_estimateGas',
+          params: [
+            expect.objectContaining({
+              gas: '0x5208',
+            }),
+          ],
+        }),
+      );
     });
 
     it('returns simulationFails on error', async () => {

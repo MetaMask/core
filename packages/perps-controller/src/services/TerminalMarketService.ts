@@ -1,3 +1,4 @@
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import type { Infer } from '@metamask/superstruct';
 import {
   array,
@@ -13,7 +14,7 @@ import {
   type,
   union,
 } from '@metamask/superstruct';
-import { bytesToHex, sha256, stringToBytes } from '@metamask/utils';
+import { sha256 } from '@metamask/utils';
 
 import {
   HYPERLIQUID_VENUE_MARGIN_MODES,

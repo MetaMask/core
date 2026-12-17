@@ -18,6 +18,8 @@ import type {
   ControllerStateChangeEvent,
   StateMetadata,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { isStrictHexString } from '@metamask/byte-utils';
 import type {
   ClientControllerGetStateAction,
   ClientControllerStateChangeEvent,
@@ -75,10 +77,8 @@ import type {
   TransactionControllerUnapprovedTransactionAddedEvent,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import {
   isCaipChainId,
-  isStrictHexString,
   KnownCaipNamespace,
   parseCaipAssetType,
   parseCaipChainId,

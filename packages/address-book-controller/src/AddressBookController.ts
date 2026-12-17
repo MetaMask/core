@@ -3,6 +3,7 @@ import type {
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   normalizeEnsName,
   isValidHexAddress,
@@ -11,7 +12,6 @@ import {
   toHex,
 } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 
 import type { AddressBookControllerMethodActions } from './AddressBookController-method-action-types.js';
 

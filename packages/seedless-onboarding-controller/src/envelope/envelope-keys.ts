@@ -1,4 +1,12 @@
 import {
+  base64ToBytes,
+  bigIntToHex,
+  bytesToBase64,
+  bytesToString,
+  hexToBigInt,
+  stringToBytes,
+} from '@metamask/byte-utils';
+import {
   enums,
   is,
   literal,
@@ -13,14 +21,6 @@ import type {
   KeyPair,
   SEC1EncodedPublicKey,
 } from '@metamask/toprf-secure-backup';
-import {
-  base64ToBytes,
-  bigIntToHex,
-  bytesToBase64,
-  bytesToString,
-  hexToBigInt,
-  stringToBytes,
-} from '@metamask/utils';
 import { secp256k1 } from '@noble/curves/secp256k1';
 
 import { SeedlessOnboardingControllerErrorMessage } from '../constants.js';

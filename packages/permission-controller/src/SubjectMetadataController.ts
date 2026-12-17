@@ -4,7 +4,7 @@ import type {
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
 import type { Messenger } from '@metamask/messenger';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import deepEqual from 'fast-deep-equal';
 
 import type { PermissionControllerHasPermissionsAction } from './PermissionController-method-action-types.js';

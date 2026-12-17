@@ -1196,7 +1196,9 @@ describe('PerpsController', () => {
       await controller.init();
 
       isLighterFlagEnabled = false;
-      await controller.switchProvider('aggregated');
+      // Aggregated mode follows the same flag, so an aggregated switch is now
+      // rejected. A direct switch still reinitializes and drops the error.
+      await controller.switchProvider('hyperliquid');
       const result = await controller.switchProvider('lighter');
 
       expect(result.error).toBe('Provider lighter not available');
@@ -1881,7 +1883,6 @@ describe('PerpsController', () => {
 
       await controller.getMarketDataWithPrices({
         standalone: true,
-        useTerminalApi: true,
       });
 
       const call = mockMarketDataServiceInstance.getMarketDataWithPrices.mock
@@ -2102,7 +2103,6 @@ describe('PerpsController', () => {
 
       await controller.getMarketDataWithPrices({
         standalone: true,
-        useTerminalApi: true,
       });
 
       expect(
@@ -2176,7 +2176,7 @@ describe('PerpsController', () => {
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
       controller.testMarkInitialized();
 
-      await controller.getMarkets({ standalone: true, useTerminalApi: true });
+      await controller.getMarkets({ standalone: true });
 
       const call = mockMarketDataServiceInstance.getMarkets.mock
         .calls[0]?.[0] as {
@@ -2205,7 +2205,7 @@ describe('PerpsController', () => {
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
       controller.testMarkInitialized();
 
-      await controller.getMarkets({ standalone: true, useTerminalApi: true });
+      await controller.getMarkets({ standalone: true });
 
       const call = mockMarketDataServiceInstance.getMarkets.mock
         .calls[0]?.[0] as {

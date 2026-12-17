@@ -495,6 +495,7 @@ function createRequest(): {
       } as unknown as TransactionLifecycleRequest['dependencies']['messenger'],
       publishTransaction: vi.fn(),
       skipSimulationTransactionIds: new Set([transactionMeta.id]),
+      updateDappGasLimit: vi.fn(),
       updateGasEstimate: vi.fn(),
       updateSimulationData: vi.fn(),
       updateState: vi.fn(),

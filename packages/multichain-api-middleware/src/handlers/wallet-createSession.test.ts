@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   Caip25Authorization,
   NormalizedScopesObject,
@@ -12,12 +13,8 @@ import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import { MultichainNetwork } from '@metamask/multichain-transactions-controller';
 import { invalidParams } from '@metamask/permission-controller';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
-import type {
-  Hex,
-  Json,
-  JsonRpcRequest,
-  JsonRpcSuccess,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest, JsonRpcSuccess } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { WalletCreateSessionActions } from './wallet-createSession.js';

@@ -1,9 +1,9 @@
+import { Hex } from '@metamask/byte-utils';
 import type { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import type {
   ContextConstraint,
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
-import { Hex } from '@metamask/utils';
 
 import { PollingBlockTracker } from './PollingBlockTracker.js';
 

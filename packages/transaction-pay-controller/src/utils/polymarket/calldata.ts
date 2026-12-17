@@ -1,5 +1,5 @@
 import { Interface } from '@ethersproject/abi';
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 const iface = new Interface([
   'function approve(address spender, uint256 amount)',

@@ -7,7 +7,8 @@ import type { ControllerStateChangeEvent } from '@metamask/base-controller';
 import type { Messenger } from '@metamask/messenger';
 import type { JsonRpcError, DataWithOptionalCause } from '@metamask/rpc-errors';
 import { rpcErrors } from '@metamask/rpc-errors';
-import type { Json, OptionalField } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { OptionalField } from '@metamask/utils';
 import { nanoid } from 'nanoid';
 
 import type { ApprovalControllerMethodActions } from './ApprovalController-method-action-types.js';

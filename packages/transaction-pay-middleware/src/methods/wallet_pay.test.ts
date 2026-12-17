@@ -1,7 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 /* eslint-disable @typescript-eslint/naming-convention */
 import { errorCodes } from '@metamask/rpc-errors';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { Hex, Json, PendingJsonRpcResponse } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { PendingJsonRpcResponse } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mocked } from 'vitest';
 

@@ -1,17 +1,19 @@
+import type {
+  AccountTreeControllerGetAccountContextByAddressAction,
+  AccountTreeControllerGetAccountGroupObjectAction,
+} from '@metamask/account-tree-controller';
+import { assertIsStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { isEqualCaseInsensitive } from '@metamask/controller-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import {
-  assertIsStrictHexString,
-  KnownCaipNamespace,
-  parseCaipAccountId,
-} from '@metamask/utils';
+import type { Messenger } from '@metamask/messenger';
+import { KnownCaipNamespace, parseCaipAccountId } from '@metamask/utils';
 import type {
   CaipAccountAddress,
   CaipAccountId,
   CaipChainId,
   CaipNamespace,
   CaipReference,
-  Hex,
 } from '@metamask/utils';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';
@@ -437,4 +439,90 @@ export function isCaipAccountIdInPermittedAccountIds(
     [chain],
     permittedAccounts,
   );
+}
+
+/**
+ * The messenger actions required to resolve the last selected time of an
+ * account.
+ */
+export type GetLastSelectedActions =
+  | AccountTreeControllerGetAccountContextByAddressAction
+  | AccountTreeControllerGetAccountGroupObjectAction;
+
+/**
+ * Gets the last selected time of the account group that an address belongs to.
+ *
+ * @param messenger - The messenger.
+ * @param address - The raw account address.
+ * @returns The last selected timestamp, or 0 if the address cannot be resolved
+ * to an account group.
+ */
+function getLastSelected(
+  messenger: Messenger<string, GetLastSelectedActions>,
+  address: string,
+): number {
+  const context = messenger.call(
+    'AccountTreeController:getAccountContextByAddress',
+    address,
+  );
+
+  if (!context) {
+    return 0;
+  }
+
+  const group = messenger.call(
+    'AccountTreeController:getAccountGroupObject',
+    context.groupId,
+  );
+
+  return group?.metadata.lastSelected ?? 0;
+}
+
+/**
+ * Sorts raw (non-CAIP) account addresses by the last selected time of the
+ * account group that the account belongs to, most recently selected first.
+ * Addresses that cannot be resolved to an account group are ranked last,
+ * keeping their relative order.
+ *
+ * @param messenger - The messenger.
+ * @param addresses - The raw account addresses to sort.
+ * @returns A new array of addresses sorted by last selected.
+ */
+export function sortAddressesByLastSelected(
+  messenger: Messenger<string, GetLastSelectedActions>,
+  addresses: string[],
+): string[] {
+  return addresses
+    .map((address) => ({
+      address,
+      lastSelected: getLastSelected(messenger, address),
+    }))
+    .sort((first, second) => second.lastSelected - first.lastSelected)
+    .map(({ address }) => address);
+}
+
+/**
+ * Sorts CAIP account IDs by the last selected time of the account group that
+ * the account belongs to, most recently selected first. Accounts that cannot
+ * be resolved to an account group are ranked last, keeping their relative
+ * order.
+ *
+ * @param messenger - The messenger.
+ * @param accountIds - The CAIP account IDs to sort.
+ * @returns A new array of CAIP account IDs sorted by last selected.
+ */
+export function sortCaipAccountIdsByLastSelected(
+  messenger: Messenger<string, GetLastSelectedActions>,
+  accountIds: CaipAccountId[],
+): CaipAccountId[] {
+  return accountIds
+    .map((accountId) => ({
+      accountId,
+      lastSelected: getLastSelected(
+        messenger,
+        parseCaipAccountId(accountId).address,
+      ),
+    }))
+    .sort((first, second) => second.lastSelected - first.lastSelected)
+    .map(({ accountId }) => accountId);
 }
