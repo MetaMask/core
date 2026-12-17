@@ -26,7 +26,9 @@ import type { PushService } from './types/push-service-interface.js';
 const controllerName = 'NotificationServicesPushController';
 
 export type NotificationServicesPushControllerState = {
+  /** A token was obtained and all requested device links succeeded. Not OS permission. */
   isPushEnabled: boolean;
+  /** The local token is retained for cleanup even on link failure or disable. */
   fcmToken: string;
   isUpdatingFCMToken: boolean;
 };
@@ -156,11 +158,6 @@ export type ControllerConfig = {
   env?: ENV;
 };
 
-type StateCommand =
-  | { type: 'enable'; fcmToken: string }
-  | { type: 'disable' }
-  | { type: 'update'; fcmToken: string };
-
 type RegistrationTokenMetadata = Pick<
   RegToken,
   'appVersion' | 'locale' | 'os' | 'platform'
@@ -179,6 +176,10 @@ export class NotificationServicesPushController extends BaseController<
   NotificationServicesPushControllerMessenger
 > {
   #pushListenerUnsubscribe: (() => void) | undefined = undefined;
+
+  #lifecycle = new AbortController();
+
+  #tokenUpdate?: { key: string; promise: Promise<void> };
 
   readonly #env: PushNotificationEnv;
 
@@ -200,7 +201,13 @@ export class NotificationServicesPushController extends BaseController<
       messenger,
       metadata,
       name: controllerName,
-      state: { ...defaultState, ...state },
+      state: {
+        ...defaultState,
+        ...state,
+        // Older clients persisted isPushEnabled: true before obtaining a token.
+        isPushEnabled: Boolean(state.isPushEnabled && state.fcmToken),
+        isUpdatingFCMToken: false,
+      },
     });
 
     this.#env = env ?? defaultPushEnv;
@@ -210,14 +217,6 @@ export class NotificationServicesPushController extends BaseController<
       this,
       MESSENGER_EXPOSED_METHODS,
     );
-
-    this.#clearLoadingStates();
-  }
-
-  #clearLoadingStates(): void {
-    this.update((state) => {
-      state.isUpdatingFCMToken = false;
-    });
   }
 
   async #getAndAssertBearerToken(): Promise<string> {
@@ -231,31 +230,46 @@ export class NotificationServicesPushController extends BaseController<
     return bearerToken;
   }
 
-  #updatePushState(command: StateCommand): void {
-    if (command.type === 'enable') {
-      this.update((state) => {
-        state.isPushEnabled = true;
-        state.fcmToken = command.fcmToken;
-        state.isUpdatingFCMToken = false;
-      });
+  // Share identical requests, but serialize changes to addresses or locale so
+  // the next registration sees the most recent token as its oldToken.
+  #queueTokenUpdate(
+    key: string,
+    run: (signal: AbortSignal) => Promise<void>,
+  ): Promise<void> {
+    if (this.#tokenUpdate?.key === key) {
+      return this.#tokenUpdate.promise;
     }
 
-    if (command.type === 'disable') {
-      this.update((state) => {
-        // Note we do not want to clear the old FCM token
-        // We can send it as an old token to our backend to cleanup next time turned on
-        state.isPushEnabled = false;
-        state.isUpdatingFCMToken = false;
+    const { signal } = this.#lifecycle;
+    const previous = this.#tokenUpdate?.promise ?? Promise.resolve();
+    const promise = previous
+      .catch(() => undefined)
+      .then(async () => {
+        if (!signal.aborted) {
+          await run(signal);
+        }
+      })
+      .finally(() => {
+        if (this.#tokenUpdate?.promise === promise) {
+          this.#tokenUpdate = undefined;
+          this.update((state) => {
+            state.isUpdatingFCMToken = false;
+          });
+        }
       });
-    }
+    this.#tokenUpdate = { key, promise };
+    this.update((state) => {
+      state.isUpdatingFCMToken = true;
+    });
+    return promise;
+  }
 
-    if (command.type === 'update') {
-      this.update((state) => {
-        state.isPushEnabled = true;
-        state.fcmToken = command.fcmToken;
-        state.isUpdatingFCMToken = false;
-      });
-    }
+  #cancelPushWork(): void {
+    this.#lifecycle.abort();
+    this.#lifecycle = new AbortController();
+    this.#tokenUpdate = undefined;
+    this.#pushListenerUnsubscribe?.();
+    this.#pushListenerUnsubscribe = undefined;
   }
 
   #getRegistrationTokenMetadata(): RegistrationTokenMetadata {
@@ -276,20 +290,27 @@ export class NotificationServicesPushController extends BaseController<
   }
 
   public async subscribeToPushNotifications(): Promise<void> {
-    if (!this.#config.isPushFeatureEnabled) {
+    if (
+      !this.#config.isPushFeatureEnabled ||
+      this.#tokenUpdate?.key === 'disable'
+    ) {
       return;
     }
 
+    const { signal } = this.#lifecycle;
     if (this.#pushListenerUnsubscribe) {
       this.#pushListenerUnsubscribe();
       this.#pushListenerUnsubscribe = undefined;
     }
 
     try {
-      this.#pushListenerUnsubscribe =
-        (await this.#config.pushService.subscribeToPushNotifications(
-          this.#env,
-        )) ?? undefined;
+      const unsubscribe =
+        await this.#config.pushService.subscribeToPushNotifications(this.#env);
+      if (signal.aborted) {
+        unsubscribe?.();
+        return;
+      }
+      this.#pushListenerUnsubscribe = unsubscribe ?? undefined;
     } catch {
       // Do nothing, we are silently failing if push notification registration fails
     }
@@ -306,52 +327,47 @@ export class NotificationServicesPushController extends BaseController<
    * @param addresses - An array of addresses to enable push notifications for.
    */
   public async enablePushNotifications(addresses: string[]): Promise<void> {
+    try {
+      await this.#register(addresses, true);
+    } catch {
+      // Push registration is best-effort; the next enable can retry.
+    }
+  }
+
+  async #register(addresses: string[], subscribe: boolean): Promise<void> {
     if (!this.#config.isPushFeatureEnabled) {
       return;
     }
 
-    this.update((state) => {
-      state.isUpdatingFCMToken = true;
-    });
-
-    // Handle creating new reg token (if available)
-    try {
-      const bearerToken = await this.#getAndAssertBearerToken().catch(
-        () => null,
-      );
-
-      // If there is a bearer token, lets try to refresh/create new reg token
-      if (bearerToken) {
-        // Activate Push Notifications
-        const fcmToken = await activatePushNotifications({
+    const tokenMetadata = this.#getRegistrationTokenMetadata();
+    const key = JSON.stringify([addresses, tokenMetadata, subscribe]);
+    await this.#queueTokenUpdate(key, async (signal) => {
+      let result: Awaited<ReturnType<typeof activatePushNotifications>> = null;
+      try {
+        const bearerToken = await this.#getAndAssertBearerToken();
+        if (signal.aborted) {
+          return;
+        }
+        result = await activatePushNotifications({
+          signal,
           bearerToken,
           addresses,
           env: this.#env,
           createRegToken: this.#config.pushService.createRegToken,
-          regToken: {
-            ...this.#getRegistrationTokenMetadata(),
-            oldToken: this.state.fcmToken,
-          },
+          regToken: { ...tokenMetadata, oldToken: this.state.fcmToken },
           controllerEnv: this.#config.env ?? 'prd',
         });
-
-        if (fcmToken) {
-          this.#updatePushState({ type: 'enable', fcmToken });
+      } finally {
+        if (!signal.aborted) {
+          this.update((state) => {
+            state.fcmToken = result?.fcmToken ?? state.fcmToken;
+            state.isPushEnabled = result?.isPushEnabled ?? false;
+          });
+        }
+        if (!signal.aborted && subscribe) {
+          await this.subscribeToPushNotifications();
         }
       }
-    } catch {
-      // Do nothing, we are silently failing
-    }
-
-    // New token created, (re)subscribe to push notifications
-    try {
-      await this.subscribeToPushNotifications();
-    } catch {
-      // Do nothing we are silently failing
-    }
-
-    this.update((state) => {
-      state.isUpdatingFCMToken = false;
     });
   }
 
@@ -364,34 +380,35 @@ export class NotificationServicesPushController extends BaseController<
       return;
     }
 
-    this.update((state) => {
-      state.isUpdatingFCMToken = true;
-    });
-
-    try {
-      // Send a request to the server to unregister the token/device
-      await deactivatePushNotifications({
-        env: this.#env,
-        deleteRegToken: this.#config.pushService.deleteRegToken,
-        regToken: this.state.fcmToken,
-      });
-    } catch (error) {
-      const errorMessage = `Failed to disable push notifications: ${
-        error as string
-      }`;
-      log.error(errorMessage);
-      throw new Error(errorMessage);
-    } finally {
-      this.update((state) => {
-        state.isUpdatingFCMToken = false;
-      });
+    if (this.#tokenUpdate?.key === 'disable') {
+      await this.#tokenUpdate.promise;
+      return;
     }
 
-    // Unsubscribe from push notifications
-    this.#pushListenerUnsubscribe?.();
-
-    // Update State
-    this.#updatePushState({ type: 'disable' });
+    const registrationPending = Boolean(this.#tokenUpdate);
+    this.#cancelPushWork();
+    await this.#queueTokenUpdate('disable', async (signal) => {
+      try {
+        await deactivatePushNotifications({
+          env: this.#env,
+          deleteRegToken: this.#config.pushService.deleteRegToken,
+          regToken: this.state.fcmToken,
+          registrationPending,
+        });
+      } catch (error) {
+        const errorMessage = `Failed to disable push notifications: ${
+          error as string
+        }`;
+        log.error(errorMessage);
+        throw new Error(errorMessage);
+      } finally {
+        if (!signal.aborted) {
+          this.update((state) => {
+            state.isPushEnabled = false;
+          });
+        }
+      }
+    });
   }
 
   /**
@@ -399,8 +416,7 @@ export class NotificationServicesPushController extends BaseController<
    * foreground listener without calling deactivation endpoints.
    */
   public resetState(): void {
-    this.#pushListenerUnsubscribe?.();
-    this.#pushListenerUnsubscribe = undefined;
+    this.#cancelPushWork();
     this.update(() => ({ ...defaultState }));
   }
 
@@ -481,42 +497,14 @@ export class NotificationServicesPushController extends BaseController<
   public async updateTriggerPushNotifications(
     addresses: string[],
   ): Promise<void> {
-    if (!this.#config.isPushFeatureEnabled) {
-      return;
-    }
-
-    this.update((state) => {
-      state.isUpdatingFCMToken = true;
-    });
-
     try {
-      const bearerToken = await this.#getAndAssertBearerToken();
-      const fcmToken = await activatePushNotifications({
-        bearerToken,
-        addresses,
-        env: this.#env,
-        createRegToken: this.#config.pushService.createRegToken,
-        regToken: {
-          ...this.#getRegistrationTokenMetadata(),
-          oldToken: this.state.fcmToken,
-        },
-        controllerEnv: this.#config.env ?? 'prd',
-      });
-
-      // update the state with the new FCM token
-      if (fcmToken) {
-        this.#updatePushState({ type: 'update', fcmToken });
-      }
+      await this.#register(addresses, false);
     } catch (error) {
       const errorMessage = `Failed to update triggers for push notifications: ${
         error as string
       }`;
       log.error(errorMessage);
       throw new Error(errorMessage);
-    } finally {
-      this.update((state) => {
-        state.isUpdatingFCMToken = false;
-      });
     }
   }
 }

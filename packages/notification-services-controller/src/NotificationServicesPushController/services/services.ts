@@ -49,6 +49,7 @@ type UpdatePushTokenParams = {
   addresses: string[];
   regToken: RegToken;
   env?: ENV;
+  signal?: AbortSignal;
 };
 
 /**
@@ -69,6 +70,7 @@ export async function updateLinksAPI(
       endpoints.REGISTRATION_TOKENS_ENDPOINT(params.env),
       {
         method: 'POST',
+        signal: params.signal,
         headers: {
           Authorization: `Bearer ${params.bearerToken}`,
           'Content-Type': 'application/json',
@@ -129,6 +131,7 @@ type ActivatePushNotificationsParams = {
   env: PushNotificationEnv;
   createRegToken: CreateRegToken;
   controllerEnv?: ENV;
+  signal?: AbortSignal;
 
   // Other Request Parameters
   bearerToken: string;
@@ -143,25 +146,27 @@ type ActivatePushNotificationsParams = {
  * Enables push notifications by registering the device and linking triggers.
  *
  * @param params - Activate Push Params
- * @returns A promise that resolves with an object containing the success status and the BearerToken token.
+ * @returns The local FCM token and whether all required links succeeded,
+ * or null if token creation failed or was cancelled.
  */
 export async function activatePushNotifications(
   params: ActivatePushNotificationsParams,
-): Promise<string | null> {
+): Promise<{ fcmToken: string; isPushEnabled: boolean } | null> {
   const { env, createRegToken } = params;
 
   const regToken = await createRegToken(env).catch(() => null);
-  if (!regToken) {
+  if (!regToken || params.signal?.aborted) {
     return null;
   }
 
   // The links API rejects an empty address list. Skipping that request still
   // returns the token created above.
   if (params.addresses.length === 0) {
-    return regToken;
+    return { fcmToken: regToken, isPushEnabled: true };
   }
 
-  await updateLinksAPI({
+  const isPushEnabled = await updateLinksAPI({
+    signal: params.signal,
     bearerToken: params.bearerToken,
     addresses: params.addresses,
     regToken: {
@@ -175,12 +180,13 @@ export async function activatePushNotifications(
     env: params.controllerEnv,
   });
 
-  return regToken;
+  return { fcmToken: regToken, isPushEnabled };
 }
 
 type DeactivatePushNotificationsParams = {
   // Push Links
   regToken: string;
+  registrationPending?: boolean;
 
   // Push Un-registration
   env: PushNotificationEnv;
@@ -199,8 +205,9 @@ export async function deactivatePushNotifications(
 ): Promise<boolean> {
   const { regToken, env, deleteRegToken } = params;
 
-  // if we don't have a reg token, then we can early return
-  if (!regToken) {
+  // A registration POST may already have reached the backend before the
+  // controller stored the token. In that case also invalidate it at FCM.
+  if (!regToken && !params.registrationPending) {
     return true;
   }
 

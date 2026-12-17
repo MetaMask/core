@@ -9,15 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `resetState()` to `NotificationServicesController` and `NotificationServicesPushController` to clear persisted notification/push state and internal initialization latches without making network requests.
+- **BREAKING:** Add `resetState()` to both notification controllers to clear local state and cancel pending registration without making network requests. Delegate `NotificationServicesPushController:resetState` to `NotificationServicesController` in the client messenger ([#11971](https://github.com/MetaMask/core/pull/11971))
 
 ### Changed
 
-- **BREAKING:** Change `NotificationServicesPushController` `defaultState.isPushEnabled` from `true` to `false` so uninitialized devices do not report push as enabled before obtaining a token.
-- Await push registration in `NotificationServicesController.createOnChainTriggers()` before marking notifications enabled, and re-arm push initialization on `NotificationServicesPushController:stateChange` when push is disabled or missing a token.
+- **BREAKING:** `NotificationServicesPushController.isPushEnabled` now defaults to `false` and requires an FCM token and successful registration of any requested address links. A token alone does not imply push is enabled ([#11971](https://github.com/MetaMask/core/pull/11971))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
+
+### Fixed
+
+- Allow failed push registrations to retry on unlock without blocking in-app notification activation ([#11971](https://github.com/MetaMask/core/pull/11971))
+- Share concurrent push registrations and prevent stale completions from re-enabling notifications after disable or wallet reset ([#11971](https://github.com/MetaMask/core/pull/11971))
 
 ## [30.1.2]
 
