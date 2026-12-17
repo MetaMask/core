@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report the HyperLiquid connection as `connecting` while the SDK reconnects a dropped WebSocket (lost network or unanswered keepalive ping), and as `connected` once the socket reopens. Before this, `getConnectionState()` and `subscribeToConnectionState` listeners stayed at `connected` until the reconnect attempts ran out. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Discard a HyperLiquid reconnect that finishes after a newer `disconnect()` or reconnect: it no longer sets the connection state, publishes WebSocket clients, closes the newer connection's transport, or schedules a retry that reconnects after an intentional disconnect. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]
