@@ -9,10 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [31.0.0]
 
-### Uncategorized
-
-- Release 1520.0.0 ([#12208](https://github.com/MetaMask/core/pull/12208))
-
 ### Added
 
 - Add `getSpendableBalanceForMarket({ accountState, symbol, positions })`, returning `{ spendableBalance }`: the balance one order in that market can draw on. For a Standard HyperLiquid account it is the market's own DEX balance (read from either the `getAccountState` or the account stream breakdown), plus the largest single other DEX balance for a HIP-3 market (what auto-transfer can bring in). Unified and portfolio-margin accounts keep `AccountState.spendableBalance`. `spendableBalance` is `undefined` when that DEX balance is unknown (including a Standard account state without a per-DEX breakdown, such as the standalone `getAccountState` read), or when a Standard account already holds a position in the HIP-3 market; keep the Max unavailable then. Use it when the side's `availableToTrade` is unavailable. ([#12248](https://github.com/MetaMask/core/pull/12248))

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [35.1.4]
 
+### Changed
+
+- Bump `@metamask/perps-controller` from `^30.0.0` to `^31.0.0` ([#12253](https://github.com/MetaMask/core/pull/12253))
+
 ## [35.1.3]
 
 ### Changed

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/perps-controller` from `^30.0.0` to `^31.0.0` ([#12253](https://github.com/MetaMask/core/pull/12253))
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
 
 ## [2.0.9]
