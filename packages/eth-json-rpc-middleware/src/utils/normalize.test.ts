@@ -143,6 +143,14 @@ describe('normalizeTypedMessage', () => {
     );
   });
 
+  it('should not serialize again a string that is not compact if nothing is normalized', () => {
+    const messageData = JSON.stringify(MESSAGE_DATA_MOCK, null, 2);
+
+    expect(normalizeTypedMessage(messageData, SignTypedDataVersion.V4)).toBe(
+      messageData,
+    );
+  });
+
   it('should normalize values to the values that are signed', () => {
     const normalizedData = parseNormalizerResult({
       ...MESSAGE_DATA_MOCK,

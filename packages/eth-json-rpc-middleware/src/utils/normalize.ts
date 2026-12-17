@@ -45,27 +45,12 @@ export function normalizeTypedMessage<MessageData extends Json>(
     return messageData;
   }
 
-  const verifyingContract = data.domain?.verifyingContract;
-  let dataWithLowercaseHexPrefix = data;
-
-  if (typeof verifyingContract === 'string') {
-    const lowercasePrefixContract = normalizeContractAddress(verifyingContract);
-
-    if (lowercasePrefixContract !== verifyingContract) {
-      dataWithLowercaseHexPrefix = {
-        ...data,
-        domain: {
-          ...data.domain,
-          verifyingContract: lowercasePrefixContract,
-        },
-      };
-    }
-  }
-
   const normalizedData: unknown = keepChainId(
     data,
     TypedDataUtils.normalizeTypedData(
-      dataWithLowercaseHexPrefix as unknown as TypedMessage<MessageTypes>,
+      withLowercaseContractPrefix(
+        data,
+      ) as unknown as TypedMessage<MessageTypes>,
       version,
     ),
   );
@@ -80,7 +65,7 @@ export function normalizeTypedMessage<MessageData extends Json>(
       : JSON.stringify(normalizedData);
   }
 
-  if (verifyingContract) {
+  if (data.domain?.verifyingContract) {
     return JSON.stringify(normalizedData);
   }
 
@@ -101,6 +86,39 @@ export function parseTypedMessage(data: string): SignTypedMessageDataV3V4 {
   }
 
   return JSON.parse(data);
+}
+
+/**
+ * Replaces a `0X` prefix of `domain.verifyingContract` with `0x`, even if
+ * `verifyingContract` is not declared in `EIP712Domain`.
+ *
+ * The typed data is not modified, because it can be the object that the caller
+ * passed. If nothing is replaced, the same object is returned, so that
+ * {@link normalizeTypedMessage} can pass typed data that is already normalized
+ * through without serializing it again.
+ *
+ * @param data - The typed data.
+ * @returns The typed data with a `0x`-prefixed `domain.verifyingContract`.
+ */
+function withLowercaseContractPrefix(
+  data: SignTypedMessageDataV3V4,
+): SignTypedMessageDataV3V4 {
+  const verifyingContract = data.domain?.verifyingContract;
+
+  if (typeof verifyingContract !== 'string') {
+    return data;
+  }
+
+  const lowercasePrefixContract = normalizeContractAddress(verifyingContract);
+
+  if (lowercasePrefixContract === verifyingContract) {
+    return data;
+  }
+
+  return {
+    ...data,
+    domain: { ...data.domain, verifyingContract: lowercasePrefixContract },
+  };
 }
 
 /**
