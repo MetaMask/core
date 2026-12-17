@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@scure/base` from `^1.2.6` to `^2.4.0` ([#10596](https://github.com/MetaMask/core/pull/10596))
+- Bump `@scure/base` from `^1.2.6` to `^2.5.1` ([#10596](https://github.com/MetaMask/core/pull/10596), [#12251](https://github.com/MetaMask/core/pull/12251))
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 
 ## [11.0.0]
