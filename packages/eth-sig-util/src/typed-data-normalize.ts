@@ -18,6 +18,33 @@ import type {
 import { coerceAtomicValue } from './typed-data-coerce.js';
 
 /**
+ * A field type, parsed as an array type or not.
+ */
+type ParsedType =
+  | { isArrayType: true; itemType: string }
+  | { isArrayType: false };
+
+/**
+ * Parse a field type to check whether it is an array type, and if so, get the
+ * type of its items.
+ *
+ * This uses the same rule as `encodeField` in `sign-typed-data.ts`, so that
+ * the types that are normalized as arrays are the types that are encoded as
+ * arrays. This rule differs from `isArrayType` in `@metamask/abi-utils`, which
+ * does not accept types such as `uint256[x]`.
+ *
+ * @param type - The type of the field.
+ * @returns The parsed type.
+ */
+function parseType(type: string): ParsedType {
+  if (!type.endsWith(']')) {
+    return { isArrayType: false };
+  }
+
+  return { isArrayType: true, itemType: type.slice(0, type.lastIndexOf('[')) };
+}
+
+/**
  * Normalize a field value, as described in
  * `TypedDataUtils.normalizeTypedData`.
  *
@@ -37,14 +64,15 @@ function normalizeField(
     return normalizeStruct(types, type, value, version);
   }
 
-  if (type.endsWith(']')) {
+  const parsedType = parseType(type);
+
+  if (parsedType.isArrayType) {
     if (version === 'V3' || !Array.isArray(value)) {
       return value;
     }
 
-    const itemType = type.slice(0, type.lastIndexOf('['));
     const items = value.map((item: unknown) =>
-      normalizeField(types, itemType, item, version),
+      normalizeField(types, parsedType.itemType, item, version),
     );
 
     return items.some((item, index) => item !== value[index]) ? items : value;
