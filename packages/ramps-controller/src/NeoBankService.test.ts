@@ -188,6 +188,30 @@ describe('NeoBankService', () => {
       });
     });
 
+    it('ignores a recipient address that is not a string', () => {
+      const snapshot = mapNeoBankAutorampToRemoteSnapshot({
+        id: 'ar-1',
+        status: 'Approved',
+        recipient: {
+          address: { city: 'New York' } as unknown as string,
+        },
+      });
+
+      expect(snapshot.walletAddress).toBeUndefined();
+    });
+
+    it('skips an empty address for the next candidate', () => {
+      expect(
+        mapNeoBankAutorampToRemoteSnapshot({
+          id: 'ar-1',
+          status: 'Approved',
+          wallet_address: '',
+          recipient_account: { address: '' },
+          recipient: { address: '0xlast' },
+        }),
+      ).toMatchObject({ walletAddress: '0xlast' });
+    });
+
     it.each([
       ['Pix', 'BRL', { type: 'Pix', br_code: '00020126', instruction: 'Pay' }],
       [
@@ -698,6 +722,65 @@ describe('NeoBankService', () => {
         { id: 'ar-2' },
       ]);
       expect(calls).toBe(2);
+    });
+    it('leaves out withdrawal autoramps', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, {
+          items: [
+            {
+              id: 'deposit',
+              status: 'Approved',
+              source_currencies: [{ type: 'Fiat', code: 'USD' }],
+              destination_currency: {
+                type: 'Crypto',
+                token: 'mUSD',
+                blockchain: 'Monad',
+              },
+              wallet_address: '0xabc',
+            },
+            {
+              id: 'ach-withdrawal',
+              status: 'Approved',
+              source_currencies: [
+                { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+              ],
+              destination_currency: { type: 'Fiat', code: 'USD' },
+              recipient: { address: { city: 'New York' } },
+              deposit_rails: [{ type: 'Crypto', address: '0xdeposit' }],
+            },
+            {
+              id: 'fiat-destination-only',
+              status: 'Approved',
+              destination_currency: { type: 'fiat', code: 'BRL' },
+            },
+            {
+              id: 'crypto-source-only',
+              status: 'Approved',
+              source_currencies: [null, { type: 'CRYPTO', token: 'mUSD' }],
+            },
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(
+        (await service.getAutoramps()).map((autoramp) => autoramp.id),
+      ).toStrictEqual(['deposit']);
+    });
+
+    it('keeps an autoramp that names neither source nor destination', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, [
+          { id: 'ar-1', status: 'Approved', destination_currency: null },
+        ]);
+
+      const { service } = createService();
+
+      expect(await service.getAutoramps()).toMatchObject([{ id: 'ar-1' }]);
     });
   });
 

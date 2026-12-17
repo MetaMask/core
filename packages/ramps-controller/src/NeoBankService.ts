@@ -402,6 +402,50 @@ function getBaseUrl(environment: RampsEnvironment): string {
 }
 
 /**
+ * Reads the wallet an autoramp pays out to: the first non-empty string among
+ * `wallet_address`, `recipient_account.address` and `recipient.address`. A
+ * withdrawal autoramp's `recipient.address` is the bank holder's postal
+ * address object, never a wallet.
+ *
+ * @param response - Proxy autoramp body.
+ * @returns The wallet address, or undefined when none is a string.
+ */
+function readAutorampWalletAddress(
+  response: NeoBankAutorampResponse,
+): string | undefined {
+  const candidates: unknown[] = [
+    response.wallet_address,
+    response.recipient_account?.address,
+    response.recipient?.address,
+  ];
+  return candidates.find(
+    (candidate): candidate is string =>
+      typeof candidate === 'string' && candidate.length > 0,
+  );
+}
+
+/**
+ * Whether an autoramp is a withdrawal (off-ramp): a fiat destination or a
+ * crypto source. Deposit state and readiness must never see one.
+ *
+ * @param response - Proxy autoramp body.
+ * @returns Whether the autoramp pays out to fiat.
+ */
+function isWithdrawalAutoramp(response: NeoBankAutorampResponse): boolean {
+  const isType = (currency: unknown, expected: string): boolean => {
+    const value = (currency as { type?: unknown } | null | undefined)?.type;
+    return typeof value === 'string' && value.toLowerCase() === expected;
+  };
+  if (isType(response.destination_currency, 'fiat')) {
+    return true;
+  }
+  const sources: unknown[] = Array.isArray(response.source_currencies)
+    ? response.source_currencies
+    : [];
+  return sources.some((currency) => isType(currency, 'crypto'));
+}
+
+/**
  * Maps a Ramp API / MoonPay-shaped autoramp response into the local remote snapshot.
  *
  * @param response - Proxy response body.
@@ -427,11 +471,7 @@ export function mapNeoBankAutorampToRemoteSnapshot(
   return {
     id: response.id,
     customerId: response.customer_id,
-    walletAddress:
-      response.wallet_address !== undefined &&
-      response.wallet_address.length > 0
-        ? response.wallet_address
-        : (response.recipient_account?.address ?? response.recipient?.address),
+    walletAddress: readAutorampWalletAddress(response),
     status: response.status,
     depositRailsSummary,
     ...(sourceCurrency ? { sourceCurrency } : {}),
@@ -904,9 +944,10 @@ export class NeoBankService extends BaseDataService<
    * Fetches the caller's autoramp accounts, following MoonPay `cursor` pages
    * until the list is complete. neobank-proxy scopes the list to the caller's
    * customer from the verified JWT. Each request uses MoonPay's maximum
-   * `page_size`.
+   * `page_size`. Withdrawal autoramps (a fiat destination or a crypto source)
+   * are left out: they are not deposit routes.
    *
-   * @returns Remote snapshots for every page.
+   * @returns Remote snapshots of the deposit autoramps on every page.
    */
   async getAutoramps(): Promise<AutorampRemoteSnapshot[]> {
     const autoramps: AutorampResponseBody[] = [];
@@ -938,9 +979,9 @@ export class NeoBankService extends BaseDataService<
       cursor = nextCursor;
     } while (cursor !== undefined);
 
-    return autoramps.map((autoramp) =>
-      mapNeoBankAutorampToRemoteSnapshot(autoramp as NeoBankAutorampResponse),
-    );
+    return (autoramps as NeoBankAutorampResponse[])
+      .filter((autoramp) => !isWithdrawalAutoramp(autoramp))
+      .map(mapNeoBankAutorampToRemoteSnapshot);
   }
 
   /**

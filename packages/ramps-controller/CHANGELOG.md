@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `NeoBankService.getAutoramps` now leaves out withdrawal autoramps (a fiat destination or a crypto source), so they never enter `RampsController` deposit state ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- `mapNeoBankAutorampToRemoteSnapshot` now reads the wallet address only from a non-empty string, so a withdrawal autoramp's postal `recipient.address` object is never stored as a wallet ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+
 ## [33.0.0]
 
 ### Added
