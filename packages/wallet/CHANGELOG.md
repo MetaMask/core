@@ -17,7 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/logging-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/storage-service` from `^2.0.0` to `^2.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
-- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/chain-agnostic-permission` from `^3.1.0` to `^4.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/network-enablement-controller` from `^7.1.5` to `^7.2.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/shield-controller` from `^8.0.0` to `^8.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/signature-controller` from `^40.1.3` to `^40.1.4` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/subscription-controller` from `^19.0.0` to `^19.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [25.0.0]
 

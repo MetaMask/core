@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12235](https://github.com/MetaMask/core/pull/12235))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-controller` from `^74.10.0` to `^75.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [2.0.10]
 

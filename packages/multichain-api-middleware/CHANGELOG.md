@@ -15,8 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The following hooks are no longer used and should be removed from `createMethodMiddleware`: `getCaveatForOrigin`, `findNetworkClientIdByChainId`, `getSelectedNetworkClientId`, `getNonEvmSupportedMethods`, `isNonEvmScopeSupported`, `getNonEvmAccountAddresses`, `handleNonEvmRequestForOrigin`, `listAccounts`, `requestPermissionsForOrigin`, `revokePermissionForOrigin`, `sortAccountIdsByLastSelected`, `trackSessionCreatedEvent` and `updateCaveat`.
   - The messenger must allow access to the following actions: `AccountTreeController:getAccountContextByAddress`, `AccountTreeController:getAccountGroupObject`, `AccountsController:listAccounts`, `AnalyticsController:trackEvent`, `NetworkController:findNetworkClientIdByChainId`, `NetworkController:getNetworkConfigurationByChainId`, `NetworkController:getState`, `PermissionController:getCaveat`, `PermissionController:requestPermissions`, `PermissionController:revokePermission`, `PermissionController:updateCaveat`, `MultichainRoutingService:getSupportedAccounts`, `MultichainRoutingService:getSupportedMethods`, `MultichainRoutingService:handleRequest` and `MultichainRoutingService:isSupportedScope`.
   - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
-- Bump `@metamask/eip-5792-middleware` from `^5.0.0` to `^5.0.1` ([#12204](https://github.com/MetaMask/core/pull/12204))
+- Bump `@metamask/eip-5792-middleware` from `^5.0.0` to `^5.0.2` ([#12204](https://github.com/MetaMask/core/pull/12204), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/eth-json-rpc-filters` from `^9.0.0` to `^10.0.0` ([#12246](https://github.com/MetaMask/core/pull/12246))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/chain-agnostic-permission` from `^3.1.0` to `^4.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ### Fixed
 

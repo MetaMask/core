@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Accounts in each scope are now always sorted by last selected, using the `AccountTreeController:getAccountContextByAddress` and `AccountTreeController:getAccountGroupObject` actions. The `sortAccountIdsByLastSelected` hook is removed.
   - The messenger type is exported as `GetSessionScopesActions`.
 - Add `@metamask/account-tree-controller` and `@metamask/messenger` as dependencies ([#11888](https://github.com/MetaMask/core/pull/11888))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [3.1.0]
 
