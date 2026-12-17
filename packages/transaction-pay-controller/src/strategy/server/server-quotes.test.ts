@@ -54,7 +54,6 @@ import {
   getServerSnapNetworkCost,
   getServerSnapSender,
   requoteServerSnapMax,
-  validateServerSnapBalance,
 } from './server-snap.js';
 import { validateServerQuotes } from './server-validation.js';
 import type { ServerQuote } from './types.js';
@@ -3673,7 +3672,7 @@ describe('server-quotes', () => {
       );
     });
 
-    it('validates the source balance instead of simulating', async () => {
+    it('validates the quotes like any other server quote', async () => {
       const quotes = await getServerQuotes({
         accountSupports7702: true,
         from: FROM_MOCK,
@@ -3682,8 +3681,9 @@ describe('server-quotes', () => {
         transaction: TRANSACTION_META_MOCK,
       });
 
-      expect(validateServerSnapBalance).toHaveBeenCalledWith(messenger, quotes);
-      expect(validateServerQuotes).not.toHaveBeenCalled();
+      expect(validateServerQuotes).toHaveBeenCalledWith(
+        expect.objectContaining({ messenger, quotes }),
+      );
     });
 
     it('re-quotes a max quote with the fee and reserve withheld', async () => {

@@ -86,7 +86,6 @@ import {
   getServerSnapNetworkCost,
   getServerSnapSender,
   requoteServerSnapMax,
-  validateServerSnapBalance,
 } from './server-snap.js';
 import { validateServerQuotes } from './server-validation.js';
 import type {
@@ -168,9 +167,7 @@ export async function getServerQuotes(
     )
   ).flat();
 
-  if (quoteRequests.some(isSnapQuoteRequest)) {
-    validateServerSnapBalance(request.messenger, quotes);
-  } else if (quotes.length) {
+  if (quotes.length) {
     await validateServerQuotes({
       messenger: request.messenger,
       quotes,

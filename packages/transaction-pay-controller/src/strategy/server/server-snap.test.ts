@@ -273,6 +273,13 @@ describe('server-snap', () => {
   });
 
   describe('validateServerSnapBalance', () => {
+    it('does not check a quote without Snap fee data', () => {
+      const quote = getQuote({ sourceAmountRaw: '999500000' });
+      delete quote.original.snap;
+
+      expect(() => validateServerSnapBalance(messenger, [quote])).not.toThrow();
+    });
+
     it('does not throw when the balance covers the amount, fee and reserve', () => {
       expect(() =>
         validateServerSnapBalance(messenger, [getQuote()]),

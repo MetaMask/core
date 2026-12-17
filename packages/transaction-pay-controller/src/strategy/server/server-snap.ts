@@ -119,20 +119,24 @@ export async function requoteServerSnapMax(
 }
 
 /**
- * Throw if the source account cannot cover a non-EVM source quote.
+ * Throw if the source account cannot cover a quote paid from a Snap account.
  *
  * A native source must cover the source amount, network fee and reserve. A
  * token source must cover the token amount, plus the native asset for the
- * network fee and reserve.
+ * network fee and reserve. Quotes without Snap fee data are not checked.
  *
  * @param messenger - Controller messenger.
- * @param quotes - Non-EVM source quotes.
+ * @param quotes - Server quotes.
  */
 export function validateServerSnapBalance(
   messenger: TransactionPayControllerMessenger,
   quotes: TransactionPayQuote<ServerQuote>[],
 ): void {
   for (const quote of quotes) {
+    if (!quote.original.snap) {
+      continue;
+    }
+
     const detail = getShortfallDetail(messenger, quote);
 
     if (detail.length) {
