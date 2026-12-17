@@ -1,9 +1,10 @@
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
+import { hexToBigInt } from '@metamask/byte-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import { RpcEndpointType } from '@metamask/network-controller';
 import type { NetworkConfiguration } from '@metamask/network-controller';
-import type { CaipAssetType, Hex } from '@metamask/utils';
-import { hexToBigInt } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getDefaultRemoteFeatureFlagControllerState } from '../../../remote-feature-flag-controller/src/remote-feature-flag-controller.js';

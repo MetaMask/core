@@ -53,6 +53,7 @@
   },
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/client-controller": "^2.0.0",
     "@metamask/connectivity-controller": "^1.0.0",
     "@metamask/keyring-controller": "^28.3.0",

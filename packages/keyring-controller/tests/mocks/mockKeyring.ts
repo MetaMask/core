@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { EthKeyring } from '@metamask/keyring-internal-api';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 export class MockKeyring implements EthKeyring {
   static type = 'Mock Keyring';

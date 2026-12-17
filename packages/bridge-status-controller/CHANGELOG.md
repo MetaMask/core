@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
-- Bump `@metamask/transaction-pay-controller` from `^35.1.1` to `^35.1.3` ([#12215](https://github.com/MetaMask/core/pull/12215), [#12229](https://github.com/MetaMask/core/pull/12229))
+- Bump `@metamask/transaction-pay-controller` from `^35.1.1` to `^35.1.4` ([#12215](https://github.com/MetaMask/core/pull/12215), [#12229](https://github.com/MetaMask/core/pull/12229), [#12253](https://github.com/MetaMask/core/pull/12253))
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12224](https://github.com/MetaMask/core/pull/12224))
 
 ## [80.2.0]

@@ -1,10 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   LegacyGasPriceEstimate,
   GasFeeEstimates as FeeMarketGasPriceEstimate,
   EthGasPriceEstimate,
 } from '@metamask/gas-fee-controller';
 import { GAS_ESTIMATE_TYPES } from '@metamask/gas-fee-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';

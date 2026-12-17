@@ -1,6 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { Messenger } from '@metamask/messenger';
+import type { Json } from '@metamask/type-utils';
 import { isCaipChainId, KnownCaipNamespace } from '@metamask/utils';
-import type { CaipAccountId, CaipChainId, Hex, Json } from '@metamask/utils';
+import type { CaipAccountId, CaipChainId } from '@metamask/utils';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';
 import {

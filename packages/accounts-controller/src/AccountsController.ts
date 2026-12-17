@@ -99,7 +99,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'setAccountNameAndSelectAccount',
   'listAccounts',
   'listMultichainAccounts',
-  'updateAccounts',
+  'refresh',
+  'ensureReady',
   'getSelectedAccount',
   'getSelectedMultichainAccount',
   'getAccountByAddress',
@@ -674,14 +675,22 @@ export class AccountsController extends BaseController<
   }
 
   /**
-   * Updates the internal accounts list by retrieving normal and snap accounts,
-   * removing duplicates, and updating the metadata of each account.
+   * Ensures that internal accounts reflect the current keyrings. Call this
+   * after the vault is ready. Currently this always performs a full refresh.
    *
-   * @deprecated This method is deprecated and will be removed in a future version.
-   * Use `AccountTreeController`, `MultichainAccountService`, or the Keyring API v2 instead.
+   * @returns A Promise that resolves when the accounts are ready.
+   */
+  async ensureReady(): Promise<void> {
+    await this.refresh();
+  }
+
+  /**
+   * Reconciles internal accounts with the current keyrings, removing duplicates
+   * and updating account metadata. Call this after the vault is ready.
+   *
    * @returns A Promise that resolves when the accounts have been updated.
    */
-  async updateAccounts(): Promise<void> {
+  async refresh(): Promise<void> {
     log('Synchronizing accounts with keyrings...');
 
     const keyringAccountIndexes = new Map<string, number>();

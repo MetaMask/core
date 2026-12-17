@@ -2,6 +2,15 @@ import type { TypedTransaction, TypedTxData } from '@ethereumjs/tx';
 import { isValidPrivate, getBinarySize } from '@ethereumjs/util';
 import { BaseController } from '@metamask/base-controller';
 import type * as encryptorUtils from '@metamask/browser-passworder';
+import type { Hex } from '@metamask/byte-utils';
+import {
+  add0x,
+  assertIsStrictHexString,
+  bytesToHex,
+  hexToBytes,
+  isStrictHexString,
+  remove0x,
+} from '@metamask/byte-utils';
 import { HdKeyring } from '@metamask/eth-hd-keyring';
 import { HdKeyring as HdKeyringV2 } from '@metamask/eth-hd-keyring/v2';
 import { normalize as ethNormalize } from '@metamask/eth-sig-util';
@@ -24,19 +33,10 @@ import type { AtomicKeyring, AtomicUpdater } from '@metamask/keyring-sdk';
 import { isAtomicKeyring } from '@metamask/keyring-sdk';
 import type { Keyring, KeyringClass } from '@metamask/keyring-utils';
 import type { Messenger } from '@metamask/messenger';
-import type { Eip1024EncryptedData, Hex, Json } from '@metamask/utils';
-import {
-  add0x,
-  assertIsStrictHexString,
-  bytesToHex,
-  hasProperty,
-  hexToBytes,
-  isObject,
-  isStrictHexString,
-  isValidHexAddress,
-  isValidJson,
-  remove0x,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { hasProperty, isObject } from '@metamask/type-utils';
+import type { Eip1024EncryptedData } from '@metamask/utils';
+import { isValidHexAddress, isValidJson } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 import type { MutexInterface } from 'async-mutex';
 import * as ethereumjsWallet from 'ethereumjs-wallet';

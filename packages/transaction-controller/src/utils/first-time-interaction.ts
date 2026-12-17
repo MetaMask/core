@@ -1,5 +1,5 @@
+import { hexToNumber } from '@metamask/byte-utils';
 import type { TraceContext, TraceCallback } from '@metamask/controller-utils';
-import { hexToNumber } from '@metamask/utils';
 
 import { getAccountAddressRelationship } from '../api/accounts-api.js';
 import type { GetAccountAddressRelationshipRequest } from '../api/accounts-api.js';

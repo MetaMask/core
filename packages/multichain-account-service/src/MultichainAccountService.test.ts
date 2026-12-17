@@ -349,7 +349,7 @@ async function setup({
     config,
   });
 
-  await service.init();
+  await service.ensureReady();
 
   return {
     service,
@@ -360,7 +360,7 @@ async function setup({
 }
 
 describe('MultichainAccountService', () => {
-  describe('init', () => {
+  describe('ensureReady', () => {
     it('publishes initial group and wallet statuses', async () => {
       const { service, rootMessenger } = await setup({
         accounts: [MOCK_HD_ACCOUNT_1],
@@ -376,7 +376,7 @@ describe('MultichainAccountService', () => {
         walletStatusChange,
       );
 
-      await service.init();
+      await service.ensureReady();
 
       expect(groupStatusChange).toHaveBeenCalledTimes(1);
       expect(walletStatusChange).toHaveBeenCalledTimes(1);
@@ -386,6 +386,23 @@ describe('MultichainAccountService', () => {
       const group = wallet.getMultichainAccountGroup(0);
       expect(groupStatusChange).toHaveBeenCalledWith(group?.id, group?.status);
       expect(walletStatusChange).toHaveBeenCalledWith(wallet.id, 'ready');
+    });
+
+    it('rebuilds the wallet index when called again', async () => {
+      const { service, rootMessenger, mocks } = await setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+      });
+      const entropySource = MOCK_HD_ACCOUNT_1.options.entropy.id;
+      expect(
+        service.getMultichainAccountGroups({ entropySource }),
+      ).toHaveLength(1);
+
+      mocks.AccountsController.listMultichainAccounts.mockReturnValue([]);
+      await rootMessenger.call('MultichainAccountService:ensureReady');
+
+      expect(() =>
+        service.getMultichainAccountGroups({ entropySource }),
+      ).toThrow('Unknown wallet, no wallet matching this entropy source');
     });
   });
 

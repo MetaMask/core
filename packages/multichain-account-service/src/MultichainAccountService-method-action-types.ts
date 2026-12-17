@@ -6,12 +6,12 @@
 import type { MultichainAccountService } from './MultichainAccountService.js';
 
 /**
- * Initialize the service and constructs the internal reprensentation of
- * multichain accounts and wallets.
+ * Rebuilds the wallet and provider indexes from the current accounts.
+ * Call this after AccountsController has reconciled the keyring state.
  */
-export type MultichainAccountServiceInitAction = {
-  type: `MultichainAccountService:init`;
-  handler: MultichainAccountService['init'];
+export type MultichainAccountServiceEnsureReadyAction = {
+  type: `MultichainAccountService:ensureReady`;
+  handler: MultichainAccountService['ensureReady'];
 };
 
 /**
@@ -199,7 +199,7 @@ export type MultichainAccountServiceAlignWalletAction = {
  * Union of all MultichainAccountService action types.
  */
 export type MultichainAccountServiceMethodActions =
-  | MultichainAccountServiceInitAction
+  | MultichainAccountServiceEnsureReadyAction
   | MultichainAccountServiceResyncAccountsAction
   | MultichainAccountServiceGetMultichainAccountWalletAction
   | MultichainAccountServiceGetMultichainAccountWalletsAction

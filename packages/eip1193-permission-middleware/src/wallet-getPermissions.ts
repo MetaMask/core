@@ -10,11 +10,8 @@ import type {
   MethodHandler,
 } from '@metamask/json-rpc-engine';
 import type { GenericPermissionController } from '@metamask/permission-controller';
-import type {
-  Json,
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 
 import { CaveatTypes, EndowmentTypes, RestrictedMethods } from './types.js';
 

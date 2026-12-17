@@ -53,6 +53,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/contract-metadata": "^2.5.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/core-backend": "^15.0.0",

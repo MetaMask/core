@@ -4,6 +4,7 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { clientControllerSelectors } from '@metamask/client-controller';
 import type { ClientControllerStateChangeEvent } from '@metamask/client-controller';
 import {
@@ -37,7 +38,6 @@ import type {
   NetworkEnablementControllerStateChangeEvent,
 } from '@metamask/network-enablement-controller';
 import { selectEnabledNetworkMap } from '@metamask/network-enablement-controller';
-import type { Hex } from '@metamask/utils';
 import { KnownCaipNamespace } from '@metamask/utils';
 import { createSelector } from 'reselect';
 
