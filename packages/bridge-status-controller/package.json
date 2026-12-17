@@ -75,7 +75,7 @@
     "@metamask/transaction-pay-controller": "^35.1.4",
     "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
-    "bignumber.js": "^9.1.2",
+    "bignumber.js": "^11.1.5",
     "uuid": "^14.0.3"
   },
   "devDependencies": {
