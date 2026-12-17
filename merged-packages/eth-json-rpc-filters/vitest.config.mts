@@ -13,10 +13,6 @@ export default defineConfig({
     // The files to include in the test run.
     include: ['tests/**/*.test.ts'],
 
-    // The ganache-backed tests mine blocks and poll for them, so they need
-    // more than the default timeout.
-    testTimeout: 30_000,
-
     // Restore the original implementation of spied-on functions between tests,
     // so a spy cannot leak from one test into the next.
     restoreMocks: true,

@@ -80,7 +80,6 @@
     "@vitest/coverage-istanbul": "^5.1.2",
     "@yarnpkg/types": "^4.0.1",
     "eslint-plugin-n": "^18.6.0",
-    "ganache": "^7.9.2",
     "knip": "^6.51.1",
     "oxfmt": "^0.72.0",
     "oxlint": "^1.85.0",
@@ -98,18 +97,7 @@
   "packageManager": "yarn@4.17.1+sha256.471ffb15e0523663865bbf46a69e7d157ecf532412eb436c48dfab6e3f2abe88",
   "lavamoat": {
     "allowScripts": {
-      "@lavamoat/preinstall-always-fail": false,
-      "ethereumjs-util>ethereum-cryptography>keccak": false,
-      "ethereumjs-util>ethereum-cryptography>secp256k1": false,
-      "ethjs-query>babel-runtime>core-js": false,
-      "ganache>keccak": false,
-      "ganache>secp256k1": false,
-      "ganache>@trufflesuite/bigint-buffer": false,
-      "ganache>@trufflesuite/uws-js-unofficial>bufferutil": false,
-      "ganache>@trufflesuite/uws-js-unofficial>utf-8-validate": false,
-      "ganache>bufferutil": false,
-      "ganache>leveldown": false,
-      "ganache>utf-8-validate": false
+      "@lavamoat/preinstall-always-fail": false
     }
   },
   "scriptsConfig": {

@@ -3,12 +3,12 @@ import { providerAsMiddleware } from '@metamask/eth-json-rpc-middleware';
 import { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import type { Json } from '@metamask/utils';
-import Ganache from 'ganache';
 import EventEmitter from 'node:events';
 
 import createFilterMiddleware, {
   createSubscriptionMiddleware,
 } from '../src/index.js';
+import { FakeChain, createFakeChainProvider } from './fake-chain.js';
 
 /**
  * The part of a log that the tests check.
@@ -34,7 +34,6 @@ type TestSubscriptionGenerator = (
 ) => Promise<TestSubscription>;
 
 type TestSetup = {
-  ganacheProvider: InternalProvider;
   forceNextBlock: () => Promise<void>;
   engine: JsonRpcEngine;
   provider: InternalProvider;
@@ -50,17 +49,18 @@ type TestSetup = {
 
 /**
  * Create a block tracker, a provider and an engine with the filter and
- * subscription middleware, all backed by Ganache.
+ * subscription middleware, all backed by a fake chain.
  *
  * @returns The tools used by the tests.
  */
 export function createTestSetup(): TestSetup {
   // raw data source
-  const { ganacheProvider, forceNextBlock } = createEngineFromGanache();
-  // create block trackerfilterId
+  const chain = new FakeChain();
+  const chainProvider = createFakeChainProvider(chain);
+  // create block tracker
   const blockTracker = new PollingBlockTracker({
-    provider: ganacheProvider,
-    pollingInterval: 200,
+    provider: chainProvider,
+    pollingInterval: 20,
   });
   // create higher level
   const engine = new JsonRpcEngine();
@@ -78,13 +78,12 @@ export function createTestSetup(): TestSetup {
     engine.emit('notification', message),
   );
   // add data source
-  engine.push(providerAsMiddleware(ganacheProvider));
+  engine.push(providerAsMiddleware(chainProvider));
 
   // subs helper
   const subs = createSubsHelper({ provider, engine });
 
   return {
-    ganacheProvider,
     forceNextBlock,
     engine,
     provider,
@@ -93,6 +92,10 @@ export function createTestSetup(): TestSetup {
     blockTracker,
     trackNextBlock,
   };
+
+  async function forceNextBlock(): Promise<void> {
+    chain.mineBlock();
+  }
 
   async function trackNextBlock(): Promise<unknown> {
     return await new Promise((resolve) => blockTracker.once('latest', resolve));
@@ -200,25 +203,6 @@ function createNewSub({
     events,
     uninstall,
   };
-}
-
-/**
- * Create a Ganache provider, and a function that mines a block.
- *
- * @returns The provider and the function.
- */
-function createEngineFromGanache(): {
-  ganacheProvider: InternalProvider;
-  forceNextBlock: () => Promise<void>;
-} {
-  // Ganache's provider is EIP-1193 compatible, but is not an `InternalProvider`.
-  const ganacheProvider = Ganache.provider() as unknown as InternalProvider;
-  return { ganacheProvider, forceNextBlock };
-
-  async function forceNextBlock(): Promise<void> {
-    // custom ganache method
-    await ganacheProvider.request({ method: 'evm_mine', params: [] });
-  }
 }
 
 /**
