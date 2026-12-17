@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `cockatiel` from `^3.2.1` to `^4.0.0` ([#11586](https://github.com/MetaMask/core/pull/11586))
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
+- Bump `cockatiel` from `^3.2.1` to `^4.0.0` ([#11586](https://github.com/MetaMask/core/pull/11586))
 
 ## [13.1.0]
 
