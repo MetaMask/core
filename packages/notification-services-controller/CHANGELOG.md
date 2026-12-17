@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **BREAKING:** Add `resetState()` to both notification controllers to clear local state and cancel pending registration without making network requests. Delegate `NotificationServicesPushController:resetState` to `NotificationServicesController` in the client messenger ([#11971](https://github.com/MetaMask/core/pull/11971))
 - Add `PerpNotificationsService`, a `BaseDataService` that creates perp order notification subscriptions, along with its action, event and messenger types ([#11972](https://github.com/MetaMask/core/pull/11972))
   - It exposes `PerpNotificationsService:createPerpOrderNotification`, `PerpNotificationsService:invalidateQueries` and the `:cacheUpdated` events.
 
 ### Changed
 
+- **BREAKING:** `NotificationServicesPushController.isPushEnabled` now defaults to `false` and requires an FCM token and successful registration of any requested address links. A token alone does not imply push is enabled ([#11971](https://github.com/MetaMask/core/pull/11971))
 - Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `assert` from it ([#11796](https://github.com/MetaMask/core/pull/11796), [#12171](https://github.com/MetaMask/core/pull/12171))
 - **BREAKING:** `NotificationServicesController:sendPerpPlaceOrderNotification` now calls `PerpNotificationsService:createPerpOrderNotification` through the messenger ([#11972](https://github.com/MetaMask/core/pull/11972))
   - `NotificationServicesControllerMessenger` now requires the `PerpNotificationsService:createPerpOrderNotification` action. Create a `PerpNotificationsService` and delegate that action to the controller's messenger.
@@ -22,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+
+### Fixed
+
+- Allow failed push registrations to retry on unlock without blocking in-app notification activation ([#11971](https://github.com/MetaMask/core/pull/11971))
+- Share concurrent push registrations and prevent stale completions from re-enabling notifications after disable or wallet reset ([#11971](https://github.com/MetaMask/core/pull/11971))
 
 ## [30.1.2]
 

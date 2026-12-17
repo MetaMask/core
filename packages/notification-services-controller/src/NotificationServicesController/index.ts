@@ -44,4 +44,5 @@ export type {
   NotificationServicesControllerMarkMetamaskNotificationsAsReadAction,
   NotificationServicesControllerUpdateMetamaskNotificationsListAction,
   NotificationServicesControllerSendPerpPlaceOrderNotificationAction,
+  NotificationServicesControllerResetStateAction,
 } from './NotificationServicesController-method-action-types.js';
