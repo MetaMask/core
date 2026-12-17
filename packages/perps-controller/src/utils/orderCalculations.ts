@@ -209,24 +209,6 @@ export function calculateMarginRequired(params: MarginRequiredParams): string {
 }
 
 /**
- * Leverage the venue allows an order of `notional`: `leverage`, capped by the
- * margin tier the notional falls in.
- *
- * @param leverage - Requested leverage.
- * @param tiers - Margin tiers sorted by lower bound.
- * @param notional - Order notional in USD.
- * @returns The effective leverage.
- */
-function getTierCappedLeverage(
-  leverage: number,
-  tiers: HyperLiquidMarginTier[],
-  notional: number,
-): number {
-  const tier = tiers.filter((item) => notional >= item.lowerBound).pop();
-  return tier ? Math.min(leverage, tier.maxLeverage) : leverage;
-}
-
-/**
  * Largest USD order amount (market-price notional) the balance supports.
  *
  * The amount is budgeted so that the initial margin at the price the order is
@@ -287,9 +269,14 @@ export function getMaxAllowedAmount(params: MaxAllowedAmountParams): number {
   // Balance used per dollar of market-price notional at a given leverage.
   const costPerNotional = (effectiveLeverage: number): number =>
     executionPriceRatio * (1 / effectiveLeverage + fee);
-  const requiredBalance = (notional: number): number =>
-    notional *
-    costPerNotional(getTierCappedLeverage(leverage, tiers, notional));
+  // The tier the notional falls in caps the leverage.
+  const requiredBalance = (notional: number): number => {
+    const tier = tiers.filter((item) => notional >= item.lowerBound).pop();
+    return (
+      notional *
+      costPerNotional(tier ? Math.min(leverage, tier.maxLeverage) : leverage)
+    );
+  };
 
   // The largest notional any tier allows; a higher tier has a lower leverage
   // cap, so the answer can sit at the top of a lower tier.
