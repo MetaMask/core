@@ -21745,6 +21745,9 @@ export class LighterProvider implements PerpsProvider {
     if (this.#isDisconnected) {
       return NOOP_UNSUBSCRIBE;
     }
+    // Observe a wallet switch first: the cached positions may be the
+    // previous wallet's, and replaying them would read as this wallet's.
+    this.#ensureSessionBinding();
     this.#positionSubscribers.add(params);
     if (this.#lastStreamAccount === EMPTY_ACCOUNT_STATE) {
       // A venue-confirmed empty account settled earlier listeners; a

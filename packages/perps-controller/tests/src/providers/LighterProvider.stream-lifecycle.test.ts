@@ -1314,6 +1314,64 @@ describe('LighterProvider stream lifecycle', () => {
       expect(late).not.toHaveBeenCalled();
       await provider.disconnect();
     });
+
+    it("does not replay the old wallet's positions when subscribing right after a wallet switch", async () => {
+      const { provider, clientInstance, getUserAddressMock } =
+        buildStreamProvider({ configuredAccountIndex: null });
+      const accountB = { ...ACCOUNT, index: 900, l1Address: '0xbbbb' };
+      const accountsByAddress = new Map([
+        [
+          ACCOUNT.l1Address.toLowerCase(),
+          { code: 200, l1Address: ACCOUNT.l1Address, subAccounts: [ACCOUNT] },
+        ],
+        ['0xbbbb', { code: 200, l1Address: '0xbbbb', subAccounts: [accountB] }],
+      ]);
+      clientInstance.getAccountsByL1Address.mockImplementation(
+        async (address: string) => accountsByAddress.get(address.toLowerCase()),
+      );
+      provider.subscribeToOrderFills({ callback: vi.fn() });
+      await settle();
+      latestSocket().open();
+      await settle();
+      receive(latestSocket(), EMPTY_POSITIONS_SNAPSHOT);
+      const onWalletA = vi.fn();
+      provider.subscribeToPositions({ callback: onWalletA });
+      expect(onWalletA).toHaveBeenCalledWith([]);
+
+      // Wallet B is selected and the next provider call is the subscribe.
+      getUserAddressMock.mockReturnValue('0xbbbb');
+      const late = vi.fn();
+      provider.subscribeToPositions({ callback: late });
+
+      expect(late).not.toHaveBeenCalled();
+      await settle();
+      latestSocket().open();
+      await settle();
+      receive(latestSocket(), {
+        type: 'subscribed/account_all_positions',
+        channel: 'account_all_positions:900',
+        positions: {
+          '1': {
+            market_id: 1,
+            symbol: 'BTC',
+            initial_margin_fraction: '5.00',
+            open_order_count: 0,
+            sign: 1,
+            position: '0.5',
+            avg_entry_price: '60000',
+            position_value: '30000',
+            unrealized_pnl: '0',
+            realized_pnl: '0',
+            liquidation_price: '1',
+          },
+        },
+      });
+      expect(late).toHaveBeenCalledTimes(1);
+      expect(late).toHaveBeenCalledWith([
+        expect.objectContaining({ symbol: 'BTC', size: '0.5' }),
+      ]);
+      await provider.disconnect();
+    });
   });
 
   describe('idle close', () => {
