@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Always set `error_message` on failed `Perp Trade Transaction`, `Perp Position Close Transaction`, `Perp Order Cancel Transaction` and `Perp Risk Management` events ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Batch cancel and batch close failures now report the first per-item error, then the batch error. Before, they set `error_message` only when the batch threw.
+  - A failure with no usable message now reports a `<site>:<class>` code instead of dropping the property or sending `Unknown error`. Examples: `cancel_order:nullish_thrown`, `close_position:empty_error_message`, `cancel_orders_batch:all_results_failed`, `update_tpsl:empty_result_error`.
+  - Returned results, thrown errors and event names are unchanged.
 - Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
 
 ## [30.0.0]
