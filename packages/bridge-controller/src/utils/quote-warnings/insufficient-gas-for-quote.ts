@@ -33,24 +33,31 @@ export const hasSufficientGasForQuote = ({
 }): boolean => {
   const { feeData, src, gasIncluded, gasIncluded7702, gasSponsored } = quote;
 
+  // If quote is gasless, only check additional fees
   // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   const isGasless = Boolean(gasIncluded || gasSponsored || gasIncluded7702);
-  // Return early if quote is gasless
   if (isGasless && !ignoreGasLessFlags) {
-    return true;
+    // Return early if quote is gasless and has no additional fees
+    if (!additionalFeeData?.length) {
+      return true;
+    }
+    const totalFees = sumAmountsByAssetId(additionalFeeData);
+
+    // Compare total fees to the balance of the wallet
+    return balanceGte(balances, totalFees);
   }
 
-  const reserve =
-    src?.asset && !isNativeAddress(src.asset.assetId)
-      ? feeData?.reserve
-      : undefined;
+  // If a minimum post-swap balance is required, include it in the validation
+  const reserve = isNativeAddress(src?.asset?.assetId)
+    ? undefined
+    : feeData?.reserve;
+  // Include src amount in balance check if src asset is native
+  const srcAmount = isNativeAddress(src?.asset?.assetId) ? [src] : undefined;
 
   const totalFees = sumAmountsByAssetId(
     feeData?.network,
     feeData?.relayer,
-    // Include src amount in balance check if src asset is native
-    isNativeAddress(src?.asset?.assetId) ? [src] : undefined,
-    // If a minimum post-swap balance is required, include it in the validation
+    srcAmount,
     reserve,
     additionalFeeData,
   );
