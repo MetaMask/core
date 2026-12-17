@@ -77,7 +77,9 @@ const PQ_SCA_CHAINS: Record<Hex, PQScaChain> = {
       'leanSPHINCS Keyring',
       'SLH-DSA-SHA2-128s Keyring',
     ],
-    maxVerifyGas: 200_000,
+    // Matches the devnet mempool, raised from EIP-8141's 200,000 so a
+    // leanSPHINCS account can deploy itself and verify in one transaction.
+    maxVerifyGas: 1_000_000,
   },
 
   // Base PQ devnet.
