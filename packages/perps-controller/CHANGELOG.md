@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A direct provider migrates to aggregated mode when `perpsLighterProviderEnabled` is on, and `enabled: false` (or a failed version gate) restores direct mode, also on a connected session. A missing flag or flags that are not loaded yet do not trigger a rollback
   - Clients must set `minimumVersion` on `perpsLighterProviderEnabled` to the first release that no longer calls `switchProvider` automatically (see the README's multi-provider rollout prerequisites)
 
+### Fixed
+
+- Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. The live rows that replace an expired snapshot now keep its `marketKey`, `priceScale` and display fields, and `getMarkets` keeps its identity, so BTC and other shared markets no longer show up once per venue. Prices, funding, volume and open interest stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
+
 ## [31.0.0]
 
 ### Added
@@ -33,7 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. The live rows that replace an expired snapshot now keep its `marketKey`, `priceScale` and display fields, and `getMarkets` keeps its identity, so BTC and other shared markets no longer show up once per venue. Prices, funding, volume and open interest stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
 - Always set `error_message` on failed `Perp Trade Transaction`, `Perp Position Close Transaction`, `Perp Order Cancel Transaction` and `Perp Risk Management` events, keeping `failure_reason` and `price_delta_bps` on typed close rejections; a batch summary reports the first item message, then the batch error, then a code ([#12249](https://github.com/MetaMask/core/pull/12249))
   - Batch cancel and batch close failures now report the first per-item error, then the batch error. Before, they set `error_message` only when the batch threw. When the provider has no batch method, the summary classifies the raw per-item failures, so a rejection with no message reports a code rather than the `Unknown error` returned in the item.
   - A failure with no usable message now reports a `<site>:<class>` code instead of dropping the property or sending `Unknown error`. Examples: `cancel_order:nullish_thrown`, `close_position:empty_error_message`, `cancel_orders_batch:all_results_failed`, `update_tpsl:empty_result_error`.
