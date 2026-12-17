@@ -1,10 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import { SentinelChainNotSupportedError } from '@metamask/sentinel-api-service';
 import type {
   SentinelSimulationRequest,
   SentinelSimulationResponse,
 } from '@metamask/sentinel-api-service';
 import { createModuleLogger } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 
 import {

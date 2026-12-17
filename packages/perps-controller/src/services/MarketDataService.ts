@@ -852,8 +852,10 @@ export class MarketDataService {
    * Read one venue's market data. An accepted HyperLiquid snapshot replaces
    * the venue rows. A Lighter snapshot only adds display and discovery
    * fields to the venue rows, which keep Lighter's prices and trading rules.
-   * A rejected snapshot leaves the venue rows; without a snapshot context,
-   * `enrichLegacyTerminalMetadata` adds legacy Terminal metadata to them.
+   * Once a snapshot expires, live rows keep only its identity and display
+   * fields, not its volume or open interest. A rejected snapshot leaves the
+   * venue rows; without a snapshot context, `enrichLegacyTerminalMetadata`
+   * adds legacy Terminal metadata to them.
    *
    * @param provider - The venue's provider.
    * @param globalSnapshot - The venue's snapshot context, if any.
@@ -897,13 +899,22 @@ export class MarketDataService {
         this.#readCurrentGlobalSnapshot(globalSnapshot, logMethod),
       ]);
       this.#assertSnapshotCurrent(globalSnapshot);
-      if (!this.#isGlobalSnapshotFresh(snapshot)) {
+      if (!snapshot) {
         return markets;
+      }
+      // An expired snapshot still supplies the identity, so the venue keeps
+      // pairing with the others, but not its expired volume or open interest.
+      const withIdentity = (): PerpsMarketData[] =>
+        this.#mergeSnapshotMetadata(markets, snapshot.markets, {
+          liveMeasurements: true,
+        });
+      if (!this.#isGlobalSnapshotFresh(snapshot)) {
+        return withIdentity();
       }
       return {
         markets: this.#mergeSnapshotMetadata(markets, snapshot.markets),
         expiresAt: snapshot.expiresAt,
-        getFallback: async (): Promise<PerpsMarketData[]> => markets,
+        getFallback: async (): Promise<PerpsMarketData[]> => withIdentity(),
       };
     }
 
@@ -923,7 +934,11 @@ export class MarketDataService {
           this.#assertSnapshotCurrent(globalSnapshot);
           const markets = await provider.getMarketDataWithPrices();
           this.#assertSnapshotCurrent(globalSnapshot);
-          return markets;
+          // Live rows carry no `marketKey`; the expired snapshot still
+          // supplies the identity so the venue keeps pairing with the others.
+          return this.#mergeSnapshotMetadata(markets, snapshot.markets, {
+            liveMeasurements: true,
+          });
         },
       };
     }
@@ -937,15 +952,20 @@ export class MarketDataService {
    * symbol. Price, change, funding and leverage stay with the venue; a row
    * the snapshot does not list is returned unchanged. The volume and open
    * interest sort values (`numericValues`) come from the snapshot with the
-   * strings they are displayed as.
+   * strings they are displayed as, unless `liveMeasurements` keeps the
+   * venue's.
    *
    * @param markets - Rows from the venue's provider.
    * @param snapshotMarkets - Rows from the venue's snapshot.
+   * @param options - Merge options.
+   * @param options.liveMeasurements - Keep the venue's volume and open
+   * interest, for a snapshot that has expired.
    * @returns The venue rows with snapshot metadata.
    */
   #mergeSnapshotMetadata(
     markets: PerpsMarketData[],
     snapshotMarkets: PerpsMarketData[],
+    { liveMeasurements = false }: { liveMeasurements?: boolean } = {},
   ): PerpsMarketData[] {
     const snapshotBySymbol = new Map(
       snapshotMarkets.map((market) => [market.symbol, market]),
@@ -982,9 +1002,11 @@ export class MarketDataService {
       return {
         ...market,
         name,
-        volume,
-        ...(numericValues && { numericValues }),
-        ...(openInterest !== undefined && { openInterest }),
+        ...(!liveMeasurements && {
+          volume,
+          ...(numericValues && { numericValues }),
+          ...(openInterest !== undefined && { openInterest }),
+        }),
         ...(description !== undefined && { description }),
         ...(iconUrl !== undefined && { iconUrl }),
         ...(marketType !== undefined && { marketType }),
@@ -1038,7 +1060,10 @@ export class MarketDataService {
     );
     const byVenue = new Map<PerpsProviderType, Map<string, MarketInfo>>();
     for (const [venue, snapshot] of snapshots) {
-      if (this.#isGlobalSnapshotFresh(snapshot)) {
+      // Only the cross-venue identity is joined here, which does not go stale
+      // the way prices do. A snapshot that expired while the provider read was
+      // pending still keeps the venue pairing with the others.
+      if (snapshot) {
         byVenue.set(
           venue,
           new Map(snapshot.marketInfos?.map((market) => [market.name, market])),

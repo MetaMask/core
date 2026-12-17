@@ -3,10 +3,10 @@ import {
   concatBytes,
   hexToBytes,
   bytesToHex,
-  getChecksumAddress,
   add0x,
-} from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+} from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { getChecksumAddress } from '@metamask/utils';
 
 // Ethers does not export these unfortunately.
 type Coder = ReturnType<AbiCoder['_getCoder']>;

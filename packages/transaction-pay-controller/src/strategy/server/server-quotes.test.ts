@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { TransactionType } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
@@ -1200,6 +1200,66 @@ describe('server-quotes', () => {
     });
 
     expect(result[0].original.gasless).toBe(true);
+  });
+
+  it('reports network fee from gasless quote separately from provider fee', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          ...FULFILLED_RESULT_MOCK,
+          quote: {
+            ...FULFILLED_RESULT_MOCK.quote,
+            fees: { ...FULFILLED_RESULT_MOCK.quote.fees, network: '0.1' },
+            gasless: true,
+          },
+        },
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    const network = { fiat: '0.1', human: '0', raw: '0', usd: '0.1' };
+
+    expect(result[0].fees.provider).toStrictEqual({
+      fiat: '0.15',
+      usd: '0.15',
+    });
+    expect(result[0].fees.sourceNetwork).toStrictEqual({
+      estimate: network,
+      max: network,
+    });
+  });
+
+  it('caps network fee from gasless quote at provider fee', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          ...FULFILLED_RESULT_MOCK,
+          quote: {
+            ...FULFILLED_RESULT_MOCK.quote,
+            fees: { ...FULFILLED_RESULT_MOCK.quote.fees, network: '1' },
+            gasless: true,
+          },
+        },
+      ],
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(result[0].fees.provider).toStrictEqual({ fiat: '0', usd: '0' });
+    expect(result[0].fees.sourceNetwork.estimate.usd).toBe('0.25');
   });
 
   it('passes signature through to the normalized quote', async () => {

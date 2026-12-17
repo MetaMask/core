@@ -1,11 +1,13 @@
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
+import { isStrictHexString } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type {
   AuthorizationList,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { CaipAssetType, Hex } from '@metamask/utils';
-import { createModuleLogger, isStrictHexString } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
+import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import {
@@ -23,7 +25,10 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { getAssetAccount } from '../../utils/account.js';
-import { getFiatValueFromUsd } from '../../utils/amounts.js';
+import {
+  getFiatValueFromUsd,
+  getRelayerNetworkFee,
+} from '../../utils/amounts.js';
 import {
   getSlippage,
   isEIP7702Chain,
@@ -868,12 +873,26 @@ async function normalizeQuote(
 
   // Any reserved HyperLiquid activation fee is withheld from the source send,
   // so it is surfaced in the provider fee as it reduces what the user receives.
-  const provider = getFiatValueFromUsd(
-    new BigNumber(quote.fees.provider).plus(
-      quoteRequest.hyperliquidActivationFeeUsd ?? '0',
-    ),
-    usdToFiatRate,
+  const providerFeeUsd = new BigNumber(quote.fees.provider).plus(
+    quoteRequest.hyperliquidActivationFeeUsd ?? '0',
   );
+
+  // Gasless quotes have the provider pay the origin gas and recover it via the
+  // provider fee, so it is reported as the network fee.
+  const fees =
+    gasless && quote.fees.network !== undefined
+      ? getRelayerNetworkFee({
+          networkFeeUsd: new BigNumber(quote.fees.network),
+          providerFeeUsd,
+          usdToFiatRate,
+        })
+      : {
+          provider: getFiatValueFromUsd(providerFeeUsd, usdToFiatRate),
+          sourceNetwork: {
+            estimate: sourceNetwork.estimate,
+            max: sourceNetwork.max,
+          },
+        };
 
   return {
     dust: ZERO_FIAT_VALUE,
@@ -883,11 +902,8 @@ async function normalizeQuote(
         ? { isSourceGasFeeToken: true }
         : {}),
       metaMask,
-      provider,
-      sourceNetwork: {
-        estimate: sourceNetwork.estimate,
-        max: sourceNetwork.max,
-      },
+      provider: fees.provider,
+      sourceNetwork: fees.sourceNetwork,
       targetNetwork: ZERO_FIAT_VALUE,
     },
     isInputBased,

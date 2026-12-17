@@ -13,12 +13,8 @@ import {
   nullable,
   optional,
 } from '@metamask/superstruct';
-import {
-  CaipAssetTypeStruct,
-  Duration,
-  inMilliseconds,
-  Json,
-} from '@metamask/utils';
+import { Json } from '@metamask/type-utils';
+import { CaipAssetTypeStruct, Duration, inMilliseconds } from '@metamask/utils';
 import type { CancelOptions } from '@tanstack/query-core';
 import { ConstantBackoff } from 'cockatiel';
 

@@ -51,8 +51,10 @@
   },
   "dependencies": {
     "@ethersproject/abi": "^5.8.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/eth-query": "^4.0.0",
     "@metamask/ethjs-unit": "^0.3.0",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "@signinwithethereum/siwe-parser": "^4.2.1",
     "@types/bn.js": "^5.2.0",

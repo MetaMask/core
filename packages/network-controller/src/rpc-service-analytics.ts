@@ -1,13 +1,11 @@
 import type { AnalyticsTrackingEvent } from '@metamask/analytics-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { hexToNumber } from '@metamask/byte-utils';
+import { wrapError } from '@metamask/error-utils';
 import { generateDeterministicRandomNumber } from '@metamask/remote-feature-flag-controller';
-import type { Hex, Json } from '@metamask/utils';
-import {
-  hasProperty,
-  hexToNumber,
-  isObject,
-  isValidJson,
-  wrapError,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { hasProperty, isObject } from '@metamask/type-utils';
+import { isValidJson } from '@metamask/utils';
 
 import type {
   NetworkControllerMessenger,

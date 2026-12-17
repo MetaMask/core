@@ -33,6 +33,12 @@
     },
     {
       "path": "../eth-sig-util"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

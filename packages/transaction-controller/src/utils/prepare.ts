@@ -3,8 +3,8 @@ import { createCustomCommon, Hardfork, Mainnet } from '@ethereumjs/common';
 import type { Common } from '@ethereumjs/common';
 import type { TypedTransaction, TypedTxData } from '@ethereumjs/tx';
 import { createTx } from '@ethereumjs/tx';
-import { bytesToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type { TransactionParams } from '../types.js';
 

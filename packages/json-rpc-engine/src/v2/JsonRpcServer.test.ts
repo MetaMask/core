@@ -1,5 +1,5 @@
 import { rpcErrors } from '@metamask/rpc-errors';
-import { Json } from '@metamask/utils';
+import { Json } from '@metamask/type-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { JsonRpcMiddleware } from './JsonRpcEngineV2.js';

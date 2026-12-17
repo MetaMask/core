@@ -1,4 +1,5 @@
-import type { Hex, Json } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { Json } from '@metamask/type-utils';
 
 import type { EIP5792Messenger, GetCapabilitiesResult } from '../types.js';
 import { isSupportedAccount } from '../utils.js';

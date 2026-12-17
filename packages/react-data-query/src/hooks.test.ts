@@ -22,6 +22,7 @@ describe('useQuery', () => {
     expect(useQueryFromTanStack).toHaveBeenCalledWith({
       staleTime: 0,
       retry: false,
+      gcTime: 300000,
       ...options,
     });
   });
@@ -38,6 +39,7 @@ describe('useInfiniteQuery', () => {
     expect(useInfiniteQueryFromTanStack).toHaveBeenCalledWith({
       staleTime: 0,
       retry: false,
+      gcTime: 300000,
       ...options,
     });
   });
@@ -51,6 +53,7 @@ describe('useMutation', () => {
     expect(() => useMutation(options)).not.toThrow();
     expect(useMutationFromTanStack).toHaveBeenCalledWith({
       retry: false,
+      gcTime: 300000,
       ...options,
     });
   });

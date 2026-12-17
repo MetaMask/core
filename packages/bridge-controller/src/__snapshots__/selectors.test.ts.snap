@@ -28,6 +28,7 @@ exports[`Bridge Selectors > selectBridgeQuotes > should return sorted quotes wit
       "valueInCurrency": "0.014454",
     },
   },
+  "isCoercedToV2": true,
   "minToTokenAmount": {
     "amount": "1.8",
     "usd": "1.8",
@@ -170,6 +171,7 @@ exports[`Bridge Selectors > selectBridgeQuotes > should return sorted quotes wit
   },
   "chainId": "eip155:1",
   "estimatedProcessingTimeInSeconds": 300,
+  "isCoercedToV2": true,
   "namespace": "eip155",
   "quote": {
     "aggregator": "bridge1",
@@ -292,6 +294,7 @@ exports[`Bridge Selectors > selectBridgeQuotes > should return sorted quotes wit
       "valueInCurrency": "0.014454",
     },
   },
+  "isCoercedToV2": true,
   "minToTokenAmount": {
     "amount": "1.8",
     "usd": "1.8",
