@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional `capabilities` and `landingPageUrl` fields to `RegistryNetworkConfigSchema`, plus the `RegistryCapabilities` type ([#12211](https://github.com/MetaMask/core/pull/12211))
+- Add `ChainsSnapshotSchema`, `ChainsSnapshot`, and `chainsSnapshotToFallbackConfig` to validate published registry snapshot artifacts and adapt them into `ConfigRegistryController`'s `fallbackConfig` option ([#12211](https://github.com/MetaMask/core/pull/12211))
+
 ### Changed
 
 - Bump `@metamask/keyring-controller` from `^28.2.0` to `^28.3.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537), [#12033](https://github.com/MetaMask/core/pull/12033))

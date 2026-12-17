@@ -1,4 +1,7 @@
-import { ConfigRegistryController } from '@metamask/config-registry-controller';
+import {
+  ConfigRegistryController,
+  chainsSnapshotToFallbackConfig,
+} from '@metamask/config-registry-controller';
 import { Messenger } from '@metamask/messenger';
 import { describe, expect, it } from 'vitest';
 
@@ -119,6 +122,85 @@ describe('configRegistryController', () => {
 
     expect(instance.state.version).toBe('v1.0.0');
     expect(instance.state.lastFetched).toBe(12345);
+  });
+
+  it('initializes with a snapshot-derived fallbackConfig', () => {
+    const rootMessenger = getRootMessenger();
+    registerDependencies(rootMessenger);
+    const messenger = configRegistryController.getMessenger(rootMessenger);
+    const fallbackConfig = chainsSnapshotToFallbackConfig({
+      data: {
+        snapshotSchemaVersion: 1,
+        version: 'abcdef1234567890',
+        timestamp: 1700000000000,
+        chains: {
+          all: [
+            {
+              chainId: 'eip155:1',
+              name: 'Ethereum Mainnet',
+              imageUrl: 'https://example.com/eth.svg',
+              coingeckoPlatformId: 'ethereum',
+              assets: {
+                native: {
+                  assetId: 'eip155:1/slip44:60',
+                  imageUrl: 'https://example.com/eth.png',
+                  name: 'Ether',
+                  symbol: 'ETH',
+                  decimals: 18,
+                },
+              },
+              rpcProviders: {
+                default: {
+                  url: 'https://mainnet.infura.io/v3/{infuraProjectId}',
+                  type: 'infura',
+                  networkClientId: 'mainnet',
+                },
+                fallbacks: [],
+              },
+              blockExplorerUrls: {
+                default: 'https://etherscan.io',
+                fallbacks: [],
+              },
+              capabilities: {
+                supportsBatchSell: true,
+                isGasSponsored: false,
+                supportsSmartTransactions: true,
+              },
+              landingPageUrl: 'https://portfolio.metamask.io/networks/ethereum',
+              config: {
+                isActive: true,
+                isTestnet: false,
+                isDefault: true,
+                isFeatured: true,
+                isDeprecated: false,
+                isDeletable: false,
+                priority: 0,
+              },
+            },
+          ],
+          featured: [],
+          active: [],
+          default: [],
+        },
+      },
+    });
+
+    const instance = configRegistryController.init({
+      state: undefined,
+      messenger,
+      options: { fallbackConfig },
+    });
+
+    expect(instance.state.configs.networks['eip155:1']?.name).toBe(
+      'Ethereum Mainnet',
+    );
+    expect(
+      instance.state.configs.networks['eip155:1']?.capabilities,
+    ).toStrictEqual({
+      supportsBatchSell: true,
+      isGasSponsored: false,
+      supportsSmartTransactions: true,
+    });
   });
 
   it('exposes its state through the root messenger', () => {

@@ -25,11 +25,17 @@ export type {
   FetchConfigOptions,
   FetchConfigResult,
   FetchEventsConfigResult,
+  RegistryCapabilities,
   RegistryNetworkConfig,
   RegistryConfigApiResponse,
   RegistryEventsConfig,
   RegistryEventsConfigApiResponse,
 } from './config-registry-api-service/types.js';
+export type { ChainsSnapshot } from './registry-snapshot.js';
+export {
+  ChainsSnapshotSchema,
+  chainsSnapshotToFallbackConfig,
+} from './registry-snapshot.js';
 export type {
   ConfigRegistryApiServiceOptions,
   ConfigRegistryApiServiceActions,
