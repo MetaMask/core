@@ -1168,13 +1168,41 @@ describe('server-quotes', () => {
     });
   });
 
-  it('returns no quotes when a provider rejects an EVM source as insufficient', async () => {
+  it('throws an insufficient source balance quote error when a provider rejects an EVM source as insufficient', async () => {
     fetchServerQuoteMock.mockResolvedValue({
       results: [
         {
           error: { code: 'INSUFFICIENT_FUNDS', message: 'Insufficient ETH' },
           provider: 'relay',
         },
+      ],
+    });
+
+    await expect(
+      getServerQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [QUOTE_REQUEST_MOCK],
+        transaction: TRANSACTION_META_MOCK,
+      }),
+    ).rejects.toMatchObject({
+      info: {
+        detail: ['Insufficient ETH'],
+        message: 'Insufficient source balance for quote',
+        reason: 'insufficient-source-balance',
+      },
+    });
+  });
+
+  it('returns the quote when another provider quotes a source one provider rejects as insufficient', async () => {
+    fetchServerQuoteMock.mockResolvedValue({
+      results: [
+        {
+          error: { code: 'INSUFFICIENT_FUNDS', message: 'Insufficient ETH' },
+          provider: 'across',
+        },
+        FULFILLED_RESULT_MOCK,
       ],
     });
 
@@ -1186,7 +1214,7 @@ describe('server-quotes', () => {
       transaction: TRANSACTION_META_MOCK,
     });
 
-    expect(result).toStrictEqual([]);
+    expect(result).toHaveLength(1);
   });
 
   it('returns the quote when another provider quotes an amount one provider rejects as too low', async () => {

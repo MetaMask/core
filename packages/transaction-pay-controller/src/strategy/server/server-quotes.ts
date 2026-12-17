@@ -302,10 +302,7 @@ async function fetchQuotes(
 
   throwIfAmountTooLow(response, fulfilledResults);
   throwIfAmountTooHigh(response, fulfilledResults);
-
-  if (isSnapQuoteRequest(quoteRequest)) {
-    throwIfInsufficientFunds(response, fulfilledResults);
-  }
+  throwIfInsufficientFunds(response, fulfilledResults);
 
   const executionAccount = transaction.txParams.from as Hex;
   const normalized = await Promise.all(
@@ -1373,9 +1370,10 @@ function throwIfAmountTooLow(
 /**
  * Throws a quote error when no provider returned a quote because the source
  * cannot cover the amount and fees, such as a native Solana source that would
- * drop below the rent-exempt minimum. The provider checks this before Core can
- * price the Snap transaction, so without it the client would only see that no
- * quote is available.
+ * drop below the rent-exempt minimum, so clients can tell the user why there is
+ * no quote. The server returns provider errors as results rather than failing
+ * the request, so without it the client would only see that no quote is
+ * available.
  *
  * @param response - Response from the server quote API.
  * @param fulfilledResults - Provider results that returned a usable quote.
