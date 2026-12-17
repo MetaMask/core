@@ -25,7 +25,7 @@ import {
 import { SignatureController } from '@metamask/signature-controller';
 import { Json } from '@metamask/type-utils';
 import { pipeline } from 'readable-stream';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';
 import {
@@ -40,6 +40,14 @@ import { importSecretRecoveryPhrase } from './utilities.js';
 import { Wallet } from './Wallet.js';
 
 describe('Wallet', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('exposes state', async () => {
     const wallet = await setupWallet();
     const { state } = wallet;

@@ -12,7 +12,7 @@ import { assertIsJsonRpcSuccess } from '@metamask/utils';
 import type { Json, JsonRpcRequest, JsonRpcResponse } from '@metamask/utils';
 import type { Duplex } from 'readable-stream';
 import { pipeline } from 'readable-stream';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createStreamPair, setupWallet } from '../../tests/test-utils.js';
 import type { Wallet } from '../Wallet.js';
@@ -105,6 +105,14 @@ async function connect(rpcOptions?: RpcOptions): Promise<{
 }
 
 describe('connectProviderRpc', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('responds to requests on the EIP-1193 channel', async () => {
     const { requestEip1193 } = await connect();
 
