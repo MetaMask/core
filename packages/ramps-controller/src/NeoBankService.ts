@@ -9,7 +9,15 @@ import { HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
 import type { Infer, Struct } from '@metamask/superstruct';
-import { array, size, string, type, union } from '@metamask/superstruct';
+import {
+  array,
+  nullable,
+  optional,
+  size,
+  string,
+  type,
+  union,
+} from '@metamask/superstruct';
 import type { Json } from '@metamask/type-utils';
 
 import packageJson from '../package.json';
@@ -114,6 +122,33 @@ function pagedListStruct<Item>(
 }
 
 const AutorampListResponseStruct = pagedListStruct(AutorampResponseStruct);
+
+/** A saved bank account or Pix key: other fields are returned unmodified. */
+const PayoutAddressStruct = type({
+  id: size(string(), 1, Infinity),
+  status: string(),
+});
+
+const PayoutAddressListResponseStruct = pagedListStruct(PayoutAddressStruct);
+
+const PixKeyInfoResponseStruct = type({
+  name: string(),
+  bank_name: optional(nullable(string())),
+  ispb: optional(nullable(string())),
+});
+
+const WithdrawalLimitResponseStruct = type({
+  currency: string(),
+  limit: nullable(string()),
+  used: string(),
+  remaining: nullable(string()),
+});
+
+const WithdrawalQuotePreviewResponseStruct = type({
+  amount_in: type({ amount: string() }),
+  amount_out: type({ amount: string() }),
+  rate: string(),
+});
 
 const AutorampTransactionListResponseStruct = pagedListStruct(
   AutorampTransactionResponseStruct,
@@ -279,6 +314,117 @@ export type NeoBankQueryParams = Record<
   string | number | boolean | undefined | null
 >;
 
+/**
+ * A US bank account saved for withdrawals. Shape mirrors MoonPay
+ * `GET /api/addresses/fiat/{customer_id}` items and is returned unmodified.
+ * It carries full account numbers: use them to create a withdrawal, never
+ * persist them.
+ */
+export type NeoBankFiatAddress = {
+  id: string;
+  /** `RegistrationPending` until MoonPay accepts the account, then `Registered`. */
+  status: string;
+  label?: string | null;
+  /** Fiat code, e.g. `"USD"`. */
+  currency?: string;
+  bank_name?: string | null;
+  is_third_party?: boolean;
+  bank_account_identifier?: {
+    type: string;
+    routing_number?: string;
+    account_number?: string;
+  };
+  created_at?: string;
+  updated_at?: string;
+};
+
+/**
+ * A Pix key saved for withdrawals. Shape mirrors MoonPay
+ * `GET /api/addresses/pix/{customer_id}` items and is returned unmodified.
+ */
+export type NeoBankPixAddress = {
+  id: string;
+  status: string;
+  label?: string | null;
+  recipient?: {
+    account?: { type?: string; key?: string };
+    recipient?: {
+      type?: string;
+      given_name?: string;
+      family_name?: string;
+      name?: string;
+    };
+  };
+  created_at?: string;
+  updated_at?: string;
+};
+
+/** Pix key types MoonPay can look up. */
+export type NeoBankPixKeyType = 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'EVP';
+
+export type LookUpPixKeyParams = {
+  pixKeyType: NeoBankPixKeyType;
+  pixKey: string;
+};
+
+/** The holder and bank of a Pix key, from MoonPay `GET /api/pix-key-info`. */
+export type NeoBankPixKeyInfo = {
+  name: string;
+  bank_name?: string | null;
+  /** Brazilian bank identifier. */
+  ispb?: string | null;
+};
+
+/**
+ * How much the caller may still withdraw over a rolling 52 weeks, as decimal
+ * strings in `currency`. That is the currency MoonPay enforces the limit in,
+ * which can differ from the payout currency.
+ */
+export type NeoBankWithdrawalLimit = {
+  currency: string;
+  /** Null when the customer has no limit. */
+  limit: string | null;
+  used: string;
+  /** An estimate. Null when the customer has no limit. */
+  remaining: string | null;
+  period_start?: string | null;
+  period_end?: string | null;
+};
+
+/** A fiat currency a withdrawal can pay out in. */
+export type NeoBankPayoutCurrency = 'USD' | 'BRL';
+
+/**
+ * A withdrawal estimate request: exactly one of `amountIn` (mUSD to send) and
+ * `amountOut` (fiat to receive), as decimal strings.
+ */
+export type GetWithdrawalQuotePreviewParams = {
+  destinationCurrency: NeoBankPayoutCurrency;
+  isThirdParty?: boolean;
+} & (
+  | { amountIn: string; amountOut?: never }
+  | { amountOut: string; amountIn?: never }
+);
+
+/** A MoonPay amount in a fiat or crypto currency. */
+export type NeoBankAmount = {
+  amount: string;
+  currency?: NeoBankAbilityCurrency;
+};
+
+/**
+ * A withdrawal estimate. Shape mirrors MoonPay
+ * `GET /api/autoramps/quotes-preview` and is returned unmodified. The rate is
+ * only set once the deposit lands.
+ */
+export type NeoBankWithdrawalQuotePreview = {
+  amount_in: NeoBankAmount;
+  amount_out: NeoBankAmount;
+  rate: string;
+  customer_fees?: Json;
+  fee?: Json;
+};
+
 export type GetWalletRegistrationStatusParams = {
   address: string;
 };
@@ -311,12 +457,18 @@ const MESSENGER_EXPOSED_METHODS = [
   'getPixDepositInstructions',
   'getDepositInstructions',
   'listAutorampTransactions',
+  'registerFiatAddress',
+  'getFiatAddresses',
+  'getPixAddresses',
+  'lookUpPixKey',
+  'getWithdrawalLimit',
+  'getWithdrawalQuotePreview',
 ] as const;
 
 /**
- * MoonPay's maximum `page_size` for `GET /api/autoramps`.
+ * MoonPay's maximum `page_size` for its cursor lists.
  */
-const AUTORAMP_LIST_PAGE_SIZE = 100;
+const LIST_PAGE_SIZE = 100;
 
 /**
  * Invalidates cached queries for {@link NeoBankService}.
@@ -402,6 +554,50 @@ function getBaseUrl(environment: RampsEnvironment): string {
 }
 
 /**
+ * Reads the wallet an autoramp pays out to: the first non-empty string among
+ * `wallet_address`, `recipient_account.address` and `recipient.address`. A
+ * withdrawal autoramp's `recipient.address` is the bank holder's postal
+ * address object, never a wallet.
+ *
+ * @param response - Proxy autoramp body.
+ * @returns The wallet address, or undefined when none is a string.
+ */
+function readAutorampWalletAddress(
+  response: NeoBankAutorampResponse,
+): string | undefined {
+  const candidates: unknown[] = [
+    response.wallet_address,
+    response.recipient_account?.address,
+    response.recipient?.address,
+  ];
+  return candidates.find(
+    (candidate): candidate is string =>
+      typeof candidate === 'string' && candidate.length > 0,
+  );
+}
+
+/**
+ * Whether an autoramp is a withdrawal (off-ramp): a fiat destination or a
+ * crypto source. Deposit state and readiness must never see one.
+ *
+ * @param response - Proxy autoramp body.
+ * @returns Whether the autoramp pays out to fiat.
+ */
+function isWithdrawalAutoramp(response: NeoBankAutorampResponse): boolean {
+  const isType = (currency: unknown, expected: string): boolean => {
+    const value = (currency as { type?: unknown } | null | undefined)?.type;
+    return typeof value === 'string' && value.toLowerCase() === expected;
+  };
+  if (isType(response.destination_currency, 'fiat')) {
+    return true;
+  }
+  const sources: unknown[] = Array.isArray(response.source_currencies)
+    ? response.source_currencies
+    : [];
+  return sources.some((currency) => isType(currency, 'crypto'));
+}
+
+/**
  * Maps a Ramp API / MoonPay-shaped autoramp response into the local remote snapshot.
  *
  * @param response - Proxy response body.
@@ -427,11 +623,7 @@ export function mapNeoBankAutorampToRemoteSnapshot(
   return {
     id: response.id,
     customerId: response.customer_id,
-    walletAddress:
-      response.wallet_address !== undefined &&
-      response.wallet_address.length > 0
-        ? response.wallet_address
-        : (response.recipient_account?.address ?? response.recipient?.address),
+    walletAddress: readAutorampWalletAddress(response),
     status: response.status,
     depositRailsSummary,
     ...(sourceCurrency ? { sourceCurrency } : {}),
@@ -877,6 +1069,72 @@ export class NeoBankService extends BaseDataService<
   }
 
   /**
+   * Reads every page of a MoonPay cursor list at the maximum `page_size`,
+   * stopping when a cursor repeats.
+   *
+   * @param method - Service method name, for the query key.
+   * @param path - Path under `/neobank`.
+   * @param listStruct - Struct for one page.
+   * @returns The items of every page.
+   */
+  async #fetchAllPages<Item extends Json>(
+    method: string,
+    path: string,
+    listStruct: Struct<Item[] | { items: Item[] }>,
+  ): Promise<Item[]> {
+    const items: Item[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+
+    do {
+      const query: NeoBankQueryParams = { page_size: LIST_PAGE_SIZE, cursor };
+      const response = await this.fetchQuery({
+        queryKey: [`${this.name}:${method}`, toQueryKeyParams(query)],
+        staleTime: 0,
+        gcTime: 0,
+        responseStruct: listStruct,
+        queryFn: async () =>
+          await this.#getJson<Item[] | { items: Item[] }>(path, query),
+      });
+      items.push(...readPagedItems(response));
+      const nextCursor = readNextCursor(response);
+      if (nextCursor === undefined || seenCursors.has(nextCursor)) {
+        break;
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    } while (cursor !== undefined);
+
+    return items;
+  }
+
+  /**
+   * Reads every page of a list that answers 404 while the caller has no
+   * MoonPay customer yet, resolving `[]` then.
+   *
+   * @param method - Service method name, for the query key.
+   * @param path - Path under `/neobank`.
+   * @returns The items of every page.
+   */
+  async #fetchPayoutAddresses(
+    method: string,
+    path: string,
+  ): Promise<Infer<typeof PayoutAddressStruct>[]> {
+    try {
+      return await this.#fetchAllPages(
+        method,
+        path,
+        PayoutAddressListResponseStruct,
+      );
+    } catch (error) {
+      if ((error as { httpStatus?: unknown }).httpStatus === 404) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Fetches an autoramp account via neobank-proxy
    * `GET /neobank/autoramps/{autoramp_id}` (MoonPay
    * `GET /api/autoramps/{autoramp_id}`).
@@ -904,43 +1162,20 @@ export class NeoBankService extends BaseDataService<
    * Fetches the caller's autoramp accounts, following MoonPay `cursor` pages
    * until the list is complete. neobank-proxy scopes the list to the caller's
    * customer from the verified JWT. Each request uses MoonPay's maximum
-   * `page_size`.
+   * `page_size`. Withdrawal autoramps (a fiat destination or a crypto source)
+   * are left out: they are not deposit routes.
    *
-   * @returns Remote snapshots for every page.
+   * @returns Remote snapshots of the deposit autoramps on every page.
    */
   async getAutoramps(): Promise<AutorampRemoteSnapshot[]> {
-    const autoramps: AutorampResponseBody[] = [];
-    const seenCursors = new Set<string>();
-    let cursor: string | undefined;
-
-    do {
-      const query: NeoBankQueryParams = {
-        page_size: AUTORAMP_LIST_PAGE_SIZE,
-        cursor,
-      };
-      const response = await this.fetchQuery({
-        queryKey: [`${this.name}:getAutoramps`, toQueryKeyParams(query)],
-        staleTime: 0,
-        gcTime: 0,
-        responseStruct: AutorampListResponseStruct,
-        queryFn: async () =>
-          this.#getJson<Infer<typeof AutorampListResponseStruct>>(
-            'autoramps',
-            query,
-          ),
-      });
-      autoramps.push(...readPagedItems(response));
-      const nextCursor = readNextCursor(response);
-      if (nextCursor === undefined || seenCursors.has(nextCursor)) {
-        break;
-      }
-      seenCursors.add(nextCursor);
-      cursor = nextCursor;
-    } while (cursor !== undefined);
-
-    return autoramps.map((autoramp) =>
-      mapNeoBankAutorampToRemoteSnapshot(autoramp as NeoBankAutorampResponse),
+    const autoramps = await this.#fetchAllPages(
+      'getAutoramps',
+      'autoramps',
+      AutorampListResponseStruct,
     );
+    return (autoramps as NeoBankAutorampResponse[])
+      .filter((autoramp) => !isWithdrawalAutoramp(autoramp))
+      .map(mapNeoBankAutorampToRemoteSnapshot);
   }
 
   /**
@@ -1280,6 +1515,142 @@ export class NeoBankService extends BaseDataService<
         ),
     });
     return response as NeoBankCustomerAbilities;
+  }
+
+  /**
+   * Saves a US bank account for withdrawals via neobank-proxy
+   * `POST /neobank/addresses/fiat` (MoonPay `POST /api/addresses/fiat`). The
+   * proxy sets the caller's customer id and only accepts USD by ACH. A refusal
+   * throws an {@link HttpError} whose message carries the proxy's `code`.
+   *
+   * @param body - MoonPay `RegisterFiatAddressRequest` payload.
+   * @param options - Optional idempotency key.
+   * @returns The saved bank account, `RegistrationPending` until accepted.
+   */
+  async registerFiatAddress(
+    body: Record<string, unknown>,
+    options: NeoBankRequestOptions = {},
+  ): Promise<NeoBankFiatAddress> {
+    const response = await this.executeMutation({
+      mutationKey: [`${this.name}:registerFiatAddress`],
+      responseStruct: PayoutAddressStruct,
+      mutationFn: async () =>
+        await this.#postJson<Infer<typeof PayoutAddressStruct>>(
+          'addresses/fiat',
+          body,
+          options,
+        ),
+    });
+    return response;
+  }
+
+  /**
+   * Lists the caller's saved US bank accounts via neobank-proxy
+   * `GET /neobank/addresses/fiat`. A 404 means there is no customer yet and
+   * resolves `[]`.
+   *
+   * @returns Every saved bank account, unmodified.
+   */
+  async getFiatAddresses(): Promise<NeoBankFiatAddress[]> {
+    return await this.#fetchPayoutAddresses(
+      'getFiatAddresses',
+      'addresses/fiat',
+    );
+  }
+
+  /**
+   * Lists the caller's saved Pix keys via neobank-proxy
+   * `GET /neobank/addresses/pix`. A 404 means there is no customer yet and
+   * resolves `[]`.
+   *
+   * @returns Every saved Pix key, unmodified.
+   */
+  async getPixAddresses(): Promise<NeoBankPixAddress[]> {
+    return await this.#fetchPayoutAddresses('getPixAddresses', 'addresses/pix');
+  }
+
+  /**
+   * Looks up the holder and bank of a Pix key via neobank-proxy
+   * `POST /neobank/pix-key-info`, without saving it. Lookups are limited per
+   * customer, so this is never retried, and the key stays out of URLs and the
+   * query cache. A refusal throws an {@link HttpError} whose message carries
+   * the proxy's `code` (e.g. `PIX_KEY_NOT_FOUND`).
+   *
+   * @param params - The key to look up.
+   * @param params.pixKeyType - Pix key type.
+   * @param params.pixKey - The key as the user entered it.
+   * @returns The key's holder name and bank.
+   */
+  async lookUpPixKey({
+    pixKeyType,
+    pixKey,
+  }: LookUpPixKeyParams): Promise<NeoBankPixKeyInfo> {
+    const response = await this.executeMutation({
+      mutationKey: [`${this.name}:lookUpPixKey`],
+      responseStruct: PixKeyInfoResponseStruct,
+      mutationFn: async () =>
+        await this.#postJson<Infer<typeof PixKeyInfoResponseStruct>>(
+          'pix-key-info',
+          { pix_key_type: pixKeyType, pix_key: pixKey },
+          {},
+        ),
+    });
+    return response;
+  }
+
+  /**
+   * Reads how much the caller may still withdraw via neobank-proxy
+   * `GET /neobank/spending-limit`.
+   *
+   * @returns The withdrawal limit, in the currency MoonPay enforces it in.
+   */
+  async getWithdrawalLimit(): Promise<NeoBankWithdrawalLimit> {
+    const response = await this.fetchQuery({
+      queryKey: [`${this.name}:getWithdrawalLimit`],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: WithdrawalLimitResponseStruct,
+      queryFn: async () =>
+        await this.#getJson<Infer<typeof WithdrawalLimitResponseStruct>>(
+          'spending-limit',
+        ),
+    });
+    return response;
+  }
+
+  /**
+   * Estimates a withdrawal from mUSD on Monad via neobank-proxy
+   * `GET /neobank/autoramps/quotes-preview`. A refusal throws an
+   * {@link HttpError} whose message carries the proxy's `code` (e.g.
+   * `AMOUNT_TOO_LOW`).
+   *
+   * @param params - Payout currency and exactly one amount.
+   * @returns The estimate: amounts, rate and fees.
+   */
+  async getWithdrawalQuotePreview(
+    params: GetWithdrawalQuotePreviewParams,
+  ): Promise<NeoBankWithdrawalQuotePreview> {
+    const query: NeoBankQueryParams = {
+      destination_currency_code: params.destinationCurrency,
+      amount_in: params.amountIn,
+      amount_out: params.amountOut,
+      is_third_party: params.isThirdParty,
+    };
+    const response = await this.fetchQuery({
+      queryKey: [
+        `${this.name}:getWithdrawalQuotePreview`,
+        toQueryKeyParams(query),
+      ],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: WithdrawalQuotePreviewResponseStruct,
+      queryFn: async () =>
+        await this.#getJson<Infer<typeof WithdrawalQuotePreviewResponseStruct>>(
+          'autoramps/quotes-preview',
+          query,
+        ),
+    });
+    return response;
   }
 
   /**

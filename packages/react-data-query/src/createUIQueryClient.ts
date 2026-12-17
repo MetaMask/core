@@ -2,7 +2,7 @@ import type {
   DataServiceGranularCacheUpdatedEvent,
   DataServiceGranularCacheUpdatedPayload,
 } from '@metamask/base-data-service';
-import { Json, assert } from '@metamask/utils';
+import { Json, assert } from '@metamask/type-utils';
 import {
   hashKey,
   hydrate,

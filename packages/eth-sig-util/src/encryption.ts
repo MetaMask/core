@@ -1,15 +1,15 @@
+import {
+  base64ToBytes,
+  bytesToBase64,
+  bytesToString,
+  stringToBytes,
+} from '@metamask/byte-utils';
 import { getRandomBytes } from '@metamask/cryptography';
 import {
   generateKeyPair,
   getPublicKey,
   getSharedSecret,
 } from '@metamask/cryptography/x25519';
-import {
-  base64ToBytes,
-  bytesToBase64,
-  bytesToString,
-  stringToBytes,
-} from '@metamask/utils';
 import { hsalsa, xsalsa20poly1305 } from '@noble/ciphers/salsa.js';
 import { u8, u32 } from '@noble/ciphers/utils.js';
 

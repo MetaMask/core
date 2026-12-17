@@ -1,5 +1,5 @@
 import type { DecodedPermission } from '@metamask/gator-permissions-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SignatureControllerMessenger } from '../SignatureController.js';

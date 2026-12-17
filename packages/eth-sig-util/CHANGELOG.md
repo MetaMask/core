@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@noble/ciphers` from `^1.3.0` to `^2.5.0` ([#12138](https://github.com/MetaMask/core/pull/12138))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12238](https://github.com/MetaMask/core/pull/12238))
 
 ## [11.0.0]
 

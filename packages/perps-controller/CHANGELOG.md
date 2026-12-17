@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** Aggregated (multi-provider) mode now follows the version-gated `perpsLighterProviderEnabled` remote feature flag, and `perpsMultiProviderModeEnabled` is no longer read ([#12262](https://github.com/MetaMask/core/pull/12262))
+  - A direct provider migrates to aggregated mode when `perpsLighterProviderEnabled` is on, and `enabled: false` (or a failed version gate) restores direct mode, also on a connected session. A missing flag or flags that are not loaded yet do not trigger a rollback
+  - Clients must set `minimumVersion` on `perpsLighterProviderEnabled` to the first release that no longer calls `switchProvider` automatically (see the README's multi-provider rollout prerequisites)
+
 ### Fixed
 
 - Make the MetaMask tier move work against Lighter mainnet: the move now sends the `mm-base` `new_tier` value the venue accepts for the MetaMask Base tier, it runs on every wallet load and switch (once the key is ready), and it proceeds only once the account's `ApproveIntegrator` approval of the client's integrator account is confirmed — Lighter grants the private MetaMask tier only to accounts that have approved the integrator (Partner Attribution). ([#12207](https://github.com/MetaMask/core/pull/12207))

@@ -149,6 +149,8 @@ export type ServerQuotePayload = {
 /** Fee breakdown from a quote. */
 export type ServerQuoteFees = {
   metamask: string;
+  /** Origin network fee in USD covered by the provider on gasless quotes. */
+  network?: string;
   provider: string;
   subsidized: boolean;
 };

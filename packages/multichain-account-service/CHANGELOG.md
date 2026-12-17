@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** Rename `MultichainAccountService.init()` and its messenger action to `ensureReady()` ([#12174](https://github.com/MetaMask/core/pull/12174))
+  - Continue to await this call after Accounts Controller is ready. It still rebuilds the wallet and provider indexes on every call.
 - Emit `MultichainAccountService:walletStatusChange` with `'ready'` when a wallet first initializes ([#12108](https://github.com/MetaMask/core/pull/12108))
 - Bump `@metamask/eth-snap-keyring` from `^24.2.0` to `^25.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 - Bump `@metamask/keyring-utils` from `^5.0.0` to `^6.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))

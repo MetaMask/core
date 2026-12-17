@@ -127,7 +127,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'createMultichainAccountWallet',
   'resyncAccounts',
   'removeMultichainAccountWallet',
-  'init',
+  'ensureReady',
 ] as const;
 
 /**
@@ -308,10 +308,10 @@ export class MultichainAccountService {
   }
 
   /**
-   * Initialize the service and constructs the internal reprensentation of
-   * multichain accounts and wallets.
+   * Rebuilds the wallet and provider indexes from the current accounts.
+   * Call this after AccountsController has reconciled the keyring state.
    */
-  async init(): Promise<void> {
+  async ensureReady(): Promise<void> {
     log('Initializing...');
 
     this.#wallets.clear();

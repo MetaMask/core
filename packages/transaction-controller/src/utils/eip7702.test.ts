@@ -1,3 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
+import { remove0x } from '@metamask/byte-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MockAnyNamespace,
@@ -5,8 +7,6 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
-import { remove0x } from '@metamask/utils';
 import type { MockedFunction } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

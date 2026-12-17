@@ -2,8 +2,8 @@ import {
   CircuitState,
   CockatielEventEmitter,
 } from '@metamask/controller-utils';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
   JsonRpcResponse,

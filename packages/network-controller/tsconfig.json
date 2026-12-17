@@ -42,6 +42,15 @@
     },
     {
       "path": "../eth-json-rpc-infura"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../error-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "../../tests", "./src", "./tests"]

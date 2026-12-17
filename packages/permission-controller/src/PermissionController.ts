@@ -22,8 +22,8 @@ import type {
   EventConstraint,
 } from '@metamask/messenger';
 import { JsonRpcError } from '@metamask/rpc-errors';
-import { hasProperty } from '@metamask/utils';
-import type { Json, Mutable } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json, Mutable } from '@metamask/type-utils';
 import deepFreeze from 'deep-freeze-strict';
 import { castDraft, produce as immerProduce } from 'immer';
 import type { Draft } from 'immer';

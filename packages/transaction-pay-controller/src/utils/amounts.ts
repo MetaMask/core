@@ -43,3 +43,46 @@ export function getFiatValueFromUsd(
     fiat: fiatValue.toString(10),
   };
 }
+
+/**
+ * Splits the origin network fee covered by a relayer out of a provider fee.
+ *
+ * Gasless flows have a relayer pay the origin gas and recover it through the
+ * provider fee, so the covered gas is reported as the source network fee and
+ * the provider fee is reduced by the same amount. The raw and human values are
+ * zero as the gas is not paid separately from the source amount.
+ *
+ * @param request - Request parameters.
+ * @param request.networkFeeUsd - Origin network fee covered by the relayer in USD.
+ * @param request.providerFeeUsd - Provider fee in USD, including the network fee.
+ * @param request.usdToFiatRate - USD to fiat rate.
+ * @returns Provider fee and source network fee.
+ */
+export function getRelayerNetworkFee({
+  networkFeeUsd,
+  providerFeeUsd,
+  usdToFiatRate,
+}: {
+  networkFeeUsd: BigNumber;
+  providerFeeUsd: BigNumber;
+  usdToFiatRate: BigNumber;
+}): { provider: FiatValue; sourceNetwork: { estimate: Amount; max: Amount } } {
+  const networkUsd = BigNumber.minimum(
+    BigNumber.maximum(networkFeeUsd, 0),
+    BigNumber.maximum(providerFeeUsd, 0),
+  );
+
+  const network: Amount = {
+    ...getFiatValueFromUsd(networkUsd, usdToFiatRate),
+    human: '0',
+    raw: '0',
+  };
+
+  return {
+    provider: getFiatValueFromUsd(
+      providerFeeUsd.minus(networkUsd),
+      usdToFiatRate,
+    ),
+    sourceNetwork: { estimate: network, max: network },
+  };
+}
