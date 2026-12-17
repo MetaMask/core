@@ -1,7 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import { ChainId, hexToBN, toHex } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import { createModuleLogger } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import type BN from 'bn.js';
 
 import { projectLogger } from '../logger.js';

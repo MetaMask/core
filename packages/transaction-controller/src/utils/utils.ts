@@ -1,14 +1,11 @@
 import type { AccessList } from '@ethereumjs/tx';
 import type { EOACode7702AuthorizationList as AuthorizationList } from '@ethereumjs/util';
+import type { Hex } from '@metamask/byte-utils';
+import { add0x, isStrictHexString } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
-import type { Hex, Json } from '@metamask/utils';
-import {
-  add0x,
-  getKnownPropertyNames,
-  isCaipChainId,
-  isStrictHexString,
-  parseCaipChainId,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { getKnownPropertyNames } from '@metamask/type-utils';
+import { isCaipChainId, parseCaipChainId } from '@metamask/utils';
 import BN from 'bn.js';
 
 import type {

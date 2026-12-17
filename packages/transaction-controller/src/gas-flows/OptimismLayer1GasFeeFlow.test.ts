@@ -1,6 +1,6 @@
+import { hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import * as ControllerUtils from '@metamask/controller-utils';
-import { hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import type { MockedFunction } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

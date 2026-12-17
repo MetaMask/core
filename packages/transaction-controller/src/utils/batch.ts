@@ -2,6 +2,8 @@ import type {
   AcceptResultCallbacks,
   AddResult,
 } from '@metamask/approval-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { bytesToHex } from '@metamask/byte-utils';
 import {
   ApprovalType,
   ORIGIN_METAMASK,
@@ -13,8 +15,7 @@ import type {
 } from '@metamask/gas-fee-controller';
 import type { NetworkClientId } from '@metamask/network-controller';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
-import { bytesToHex, createModuleLogger } from '@metamask/utils';
+import { createModuleLogger } from '@metamask/utils';
 import { parse, v4 } from 'uuid';
 
 import { DefaultGasFeeFlow } from '../gas-flows/DefaultGasFeeFlow.js';

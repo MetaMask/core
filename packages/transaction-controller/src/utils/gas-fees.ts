@@ -1,10 +1,11 @@
+import type { Hex } from '@metamask/byte-utils';
+import { add0x } from '@metamask/byte-utils';
 import { gweiDecToWEIBN, toHex } from '@metamask/controller-utils';
 import type {
   FetchGasFeeEstimateOptions,
   GasFeeState,
 } from '@metamask/gas-fee-controller';
-import type { Hex } from '@metamask/utils';
-import { add0x, createModuleLogger } from '@metamask/utils';
+import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
