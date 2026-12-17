@@ -115,6 +115,18 @@ export type MessageParamsTyped = MessageParams & {
 };
 
 /** Information about a single state change returned by decoding api. */
+/**
+ * Whether typed data requested by a dApp must be rejected, such as data
+ * managing the keys of the signing account.
+ */
+export type TypedMessageBlockedHook = (request: {
+  /** Typed data. */
+  data: unknown;
+
+  /** Signing account. */
+  from: string;
+}) => boolean;
+
 export type DecodingDataStateChange = {
   assetType: string;
   changeType: (typeof DecodingDataChangeType)[keyof typeof DecodingDataChangeType];

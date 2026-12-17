@@ -65,15 +65,13 @@ export function decodePermissionFromRequest({
   const { delegate, delegator, authority, caveats } =
     data.message as DelegationDetails;
 
-  if (
-    !(
-      // isHexAddress requires a lowercase hex string
-      isHexAddress(delegate?.toLowerCase()) &&
-      isHexAddress(delegator?.toLowerCase()) &&
-      isStrictHexString(authority) &&
-      caveats
-    )
-  ) {
+  if (!(
+    // isHexAddress requires a lowercase hex string
+    isHexAddress(delegate?.toLowerCase()) &&
+    isHexAddress(delegator?.toLowerCase()) &&
+    isStrictHexString(authority) &&
+    caveats
+  )) {
     return undefined;
   }
 

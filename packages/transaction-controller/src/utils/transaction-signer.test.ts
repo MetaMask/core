@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionControllerMessenger } from '../TransactionController.js';
 import type { TransactionMeta } from '../types.js';
-import { PQ_CHAINS } from './pq-chain.js';
+import { PQ_DELEGATOR_ABI } from '../sca/abi.js';
+import { PQ_DELEGATOR, PQ_SIGNER_VERIFIERS } from '../sca/config.js';
+import { getPQClaimKey } from './pq-algorithm.js';
 import { rpcRequest } from './provider.js';
 import { getTransactionSigner } from './transaction-signer.js';
 
@@ -17,7 +19,7 @@ const HD_KEYRING_TYPE = 'HD Key Tree';
 const ML_DSA_65_KEYRING_TYPE = 'ML-DSA-65 Keyring';
 const SLH_DSA_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Keyring';
 const ML_DSA_65_MONAD_KEYRING_TYPE = 'ML-DSA-65 Monad Keyring';
-const FRAME_DELEGATOR = PQ_CHAINS[FRAME_CHAIN_ID].delegator;
+const FRAME_DELEGATOR = PQ_DELEGATOR;
 const DELEGATION_CODE_MOCK = `0xef0100${FRAME_DELEGATOR?.slice(2)}` as Hex;
 const ECDSA_DISABLED_CODE_MOCK = `0xef0101${FRAME_DELEGATOR?.slice(2)}` as Hex;
 
@@ -49,19 +51,27 @@ function createTransaction(
 }
 
 /**
- * Encode a Keystore actor config storage word.
+ * Encode the result of `signers()` with a keyring's key as the only signer.
  *
- * @param authenticator - Authenticator, zero if the key is not an actor.
- * @returns Storage word.
+ * @param keyringType - Keyring type, or undefined for no signers.
+ * @returns Call result.
  */
-function encodeActorConfig(authenticator: string): Hex {
-  return `0x${authenticator.slice(2).toLowerCase().padStart(64, '0')}`;
+function encodeSigners(keyringType?: string): Hex {
+  const signers = keyringType
+    ? [
+        [
+          PQ_SIGNER_VERIFIERS[keyringType],
+          getPQClaimKey(keyringType, PUBLIC_KEYS_MOCK[keyringType]),
+        ],
+      ]
+    : [];
+
+  return PQ_DELEGATOR_ABI.encodeFunctionResult('signers', [signers]) as Hex;
 }
 
 describe('getTransactionSigner', () => {
   const rpcRequestMock = vi.mocked(rpcRequest);
   let keyrings: KeyringMock[];
-  let requestedKeyringType: string | undefined;
 
   const messengerCall = vi.fn(
     async (action: string, request?: { keyringType: string }) => {
@@ -69,7 +79,6 @@ describe('getTransactionSigner', () => {
         return { keyrings };
       }
 
-      requestedKeyringType = request?.keyringType;
       const publicKey = PUBLIC_KEYS_MOCK[request?.keyringType ?? ''];
 
       if (!publicKey) {
@@ -88,36 +97,34 @@ describe('getTransactionSigner', () => {
   } as unknown as TransactionControllerMessenger;
 
   /**
-   * Mock the sender's code and the authenticators of the keys registered as
-   * its Keystore actors.
+   * Mock the sender's code, signer and ECDSA disabled flag.
    *
    * @param options - Options.
-   * @param options.chainId - Chain ID.
    * @param options.code - Code.
-   * @param options.registered - Keyring types whose key is an actor.
+   * @param options.isECDSADisabled - Whether the flag is set.
+   * @param options.registered - Keyring type whose key is the signer.
    */
   function mockAccount({
-    chainId = FRAME_CHAIN_ID,
     code = DELEGATION_CODE_MOCK,
-    registered = [ML_DSA_65_KEYRING_TYPE],
+    isECDSADisabled = false,
+    registered = ML_DSA_65_KEYRING_TYPE,
   }: {
-    chainId?: Hex;
     code?: Hex;
-    registered?: string[];
+    isECDSADisabled?: boolean;
+    registered?: string;
   } = {}): void {
-    rpcRequestMock.mockImplementation(async ({ method }) => {
+    rpcRequestMock.mockImplementation(async ({ method, params }) => {
       if (method === 'eth_getCode') {
         return code;
       }
 
-      // The config read follows the public key request of its keyring.
-      const keyringType = requestedKeyringType ?? '';
+      const { data } = (params as [{ data: Hex }])[0];
 
-      return encodeActorConfig(
-        registered.includes(keyringType)
-          ? PQ_CHAINS[chainId].authenticators[keyringType]
-          : `0x${'00'.repeat(20)}`,
-      );
+      if (data === PQ_DELEGATOR_ABI.getSighash('signers')) {
+        return encodeSigners(registered);
+      }
+
+      return `0x${(isECDSADisabled ? 1 : 0).toString(16).padStart(64, '0')}`;
     });
   }
 
@@ -127,7 +134,6 @@ describe('getTransactionSigner', () => {
       { accounts: [], type: ML_DSA_65_KEYRING_TYPE },
       { accounts: [], type: SLH_DSA_KEYRING_TYPE },
     ];
-    requestedKeyringType = undefined;
     rpcRequestMock.mockReset();
     messengerCall.mockClear();
   });
@@ -179,12 +185,13 @@ describe('getTransactionSigner', () => {
   });
 
   it.each([
-    ['delegated', DELEGATION_CODE_MOCK, false],
-    ['delegated with ECDSA disabled', ECDSA_DISABLED_CODE_MOCK, true],
+    ['delegated', DELEGATION_CODE_MOCK, false, false],
+    ['delegated with the ECDSA disabled flag', DELEGATION_CODE_MOCK, true, true],
+    ['delegated with ECDSA disabled', ECDSA_DISABLED_CODE_MOCK, false, true],
   ])(
-    'returns the keyring whose key is the Keystore actor of EOAs %s',
-    async (_title, code, isECDSADisabled) => {
-      mockAccount({ code });
+    'returns the keyring whose key is the signer of EOAs %s',
+    async (_title, code, isFlagSet, isECDSADisabled) => {
+      mockAccount({ code, isECDSADisabled: isFlagSet });
 
       expect(
         await getTransactionSigner({
@@ -192,32 +199,21 @@ describe('getTransactionSigner', () => {
           transactionMeta: createTransaction(),
         }),
       ).toStrictEqual({
-        authenticator:
-          PQ_CHAINS[FRAME_CHAIN_ID].authenticators[ML_DSA_65_KEYRING_TYPE],
         isECDSADisabled,
         isEOA: true,
         keyringType: ML_DSA_65_KEYRING_TYPE,
         publicKey: PUBLIC_KEYS_MOCK[ML_DSA_65_KEYRING_TYPE],
+        verifier: PQ_SIGNER_VERIFIERS[ML_DSA_65_KEYRING_TYPE],
       });
       expect(messengerCall).toHaveBeenCalledWith(
         'KeyringController:getSigningPublicKey',
         { from: FROM_MOCK, keyringType: ML_DSA_65_KEYRING_TYPE },
       );
-      expect(rpcRequestMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          method: 'eth_getStorageAt',
-          params: [
-            FROM_MOCK,
-            expect.stringMatching(/^0x[0-9a-f]{64}$/u),
-            'latest',
-          ],
-        }),
-      );
     },
   );
 
-  it('checks every keyring with a key for the EOA', async () => {
-    mockAccount({ registered: [SLH_DSA_KEYRING_TYPE] });
+  it('returns the keyring of the signer with SLH-DSA keys', async () => {
+    mockAccount({ registered: SLH_DSA_KEYRING_TYPE });
 
     expect(
       await getTransactionSigner({
@@ -225,17 +221,16 @@ describe('getTransactionSigner', () => {
         transactionMeta: createTransaction(),
       }),
     ).toStrictEqual({
-      authenticator:
-        PQ_CHAINS[FRAME_CHAIN_ID].authenticators[SLH_DSA_KEYRING_TYPE],
       isECDSADisabled: false,
       isEOA: true,
       keyringType: SLH_DSA_KEYRING_TYPE,
       publicKey: PUBLIC_KEYS_MOCK[SLH_DSA_KEYRING_TYPE],
+      verifier: PQ_SIGNER_VERIFIERS[SLH_DSA_KEYRING_TYPE],
     });
   });
 
-  it('returns the keyring whose key is the Keystore actor of EOAs on Base chains', async () => {
-    mockAccount({ chainId: BASE_CHAIN_ID, code: '0x' });
+  it('returns the keyring whose key is the signer of EOAs on Base chains', async () => {
+    mockAccount();
 
     expect(
       await getTransactionSigner({
@@ -243,28 +238,38 @@ describe('getTransactionSigner', () => {
         transactionMeta: createTransaction({ chainId: BASE_CHAIN_ID }),
       }),
     ).toStrictEqual({
-      authenticator:
-        PQ_CHAINS[BASE_CHAIN_ID].authenticators[ML_DSA_65_KEYRING_TYPE],
       isECDSADisabled: false,
       isEOA: true,
       keyringType: ML_DSA_65_KEYRING_TYPE,
       publicKey: PUBLIC_KEYS_MOCK[ML_DSA_65_KEYRING_TYPE],
+      verifier: PQ_SIGNER_VERIFIERS[ML_DSA_65_KEYRING_TYPE],
     });
-
-    expect(rpcRequestMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        method: 'eth_getStorageAt',
-        params: [
-          PQ_CHAINS[BASE_CHAIN_ID].keystore,
-          expect.any(String),
-          'latest',
-        ],
-      }),
-    );
   });
 
-  it('returns the EOA keyring if no key is a Keystore actor', async () => {
-    mockAccount({ registered: [] });
+  it('returns the EOA keyring if the signer is not a key of the wallet', async () => {
+    rpcRequestMock.mockImplementation(async ({ method }) =>
+      method === 'eth_getCode'
+        ? DELEGATION_CODE_MOCK
+        : PQ_DELEGATOR_ABI.encodeFunctionResult('signers', [
+            [
+              [
+                PQ_SIGNER_VERIFIERS[ML_DSA_65_KEYRING_TYPE],
+                `0x${'ab'.repeat(32)}`,
+              ],
+            ],
+          ]),
+    );
+
+    expect(
+      await getTransactionSigner({
+        messenger,
+        transactionMeta: createTransaction(),
+      }),
+    ).toStrictEqual({ isEOA: true, keyringType: HD_KEYRING_TYPE });
+  });
+
+  it('returns the EOA keyring if the account has no signers', async () => {
+    mockAccount({ registered: '' });
 
     expect(
       await getTransactionSigner({
@@ -315,7 +320,7 @@ describe('getTransactionSigner', () => {
     ],
     ['forcing ECDSA signing', { isECDSAForced: true }],
   ])(
-    'returns the EOA keyring for transactions %s despite a Keystore actor',
+    'returns the EOA keyring for transactions %s despite a signer',
     async (_title, overrides) => {
       mockAccount();
 

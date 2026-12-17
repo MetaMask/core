@@ -12,7 +12,6 @@ import {
   signEIP8430Transaction,
 } from './eip8430.js';
 import type { EIP8430Transaction } from './eip8430.js';
-import { PQ_CHAINS } from './pq-chain.js';
 
 const CHAIN_ID_MOCK = '0x509d889';
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
@@ -20,8 +19,6 @@ const TO_MOCK = `0x${'11'.repeat(20)}`;
 const ML_DSA_65_KEYRING_TYPE = 'ML-DSA-65 Keyring';
 const PUBLIC_KEY_MOCK = `0x${'ab'.repeat(1952)}`;
 const SIGNATURE_MOCK = `0x${'cd'.repeat(3309)}`;
-const AUTHENTICATOR =
-  PQ_CHAINS[CHAIN_ID_MOCK].authenticators[ML_DSA_65_KEYRING_TYPE];
 
 const TRANSACTION_MOCK: EIP8430Transaction = {
   calls: [[{ data: '0x1234', to: TO_MOCK, value: 5n }]],
@@ -81,10 +78,10 @@ describe('EIP-8430 transaction utils', () => {
         keyringType: ML_DSA_65_KEYRING_TYPE,
         publicKey: PUBLIC_KEY_MOCK,
       }),
-    ).toBe(21_000n + BigInt(16 * (20 + 1952 + 3309)) + 6500n + 100_000n);
+    ).toBe(21_000n + BigInt(16 * (20 + 2 + 1952 + 3309)) + 6500n + 100_000n);
   });
 
-  it('signs with the authenticator, public key and signature', async () => {
+  it('signs with the sender and the length-prefixed proof', async () => {
     const call = vi
       .fn()
       .mockResolvedValueOnce(PUBLIC_KEY_MOCK)
@@ -126,7 +123,7 @@ describe('EIP-8430 transaction utils', () => {
     expect(rawTx).toBe(
       serializeEIP8430Transaction(
         transaction,
-        `0x${AUTHENTICATOR.slice(2)}${PUBLIC_KEY_MOCK.slice(2)}${SIGNATURE_MOCK.slice(2)}`,
+        `${FROM_MOCK}${(1952 + 3309).toString(16).padStart(4, '0')}${PUBLIC_KEY_MOCK.slice(2)}${SIGNATURE_MOCK.slice(2)}`,
       ),
     );
 

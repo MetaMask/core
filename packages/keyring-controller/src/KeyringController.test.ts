@@ -24,6 +24,7 @@ import type {
 import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english';
 import { bytesToHex, hexToBytes, isValidHexAddress } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
 import { ml_dsa65 as mlDsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { Mutex } from 'async-mutex';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2240,9 +2241,16 @@ describe('KeyringController', () => {
       await withController(
         {
           keyringBuilders: [
-            Object.assign(() => new MLDSA65Keyring(), {
-              type: ML_DSA_65_KEYRING_TYPE,
-            }),
+            Object.assign(
+              () =>
+                new MLDSA65Keyring({
+                  getAddress: (publicKey) =>
+                    bytesToHex(keccak256(hexToBytes(publicKey)).slice(12)),
+                }),
+              {
+                type: ML_DSA_65_KEYRING_TYPE,
+              },
+            ),
           ],
         },
         async ({ controller, initialState }) => {
@@ -6719,8 +6727,7 @@ describe('KeyringController', () => {
       // getter, which reads the live keyrings without any lock.
       const observedKeyringCounts: number[] = [];
       let lockFreeReader:
-        | { getKeyringsByType: (type: string) => unknown[] }
-        | undefined;
+        { getKeyringsByType: (type: string) => unknown[] } | undefined;
 
       /**
        * A shallow keyring that records how many keyrings the lock-free

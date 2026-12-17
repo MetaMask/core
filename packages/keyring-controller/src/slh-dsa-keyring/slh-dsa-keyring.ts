@@ -1,6 +1,9 @@
 import { slh_dsa_sha2_128s as slhDsaSha2128s } from '@noble/post-quantum/slh-dsa.js';
 
-import type { PQSignatureAlgorithm } from '../pq-keyring/index.js';
+import type {
+  PQKeyringHooks,
+  PQSignatureAlgorithm,
+} from '../pq-keyring/index.js';
 import { PQKeyring, getMonadAccountAddress } from '../pq-keyring/index.js';
 
 /** SLH-DSA-SHA2-128s keyring type. */
@@ -11,9 +14,6 @@ export const SLH_DSA_MONAD_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Monad Keyring';
 
 /** SLH-DSA-SHA2-128s algorithm name. */
 export const SLH_DSA_NAME = 'SLH-DSA-SHA2-128s';
-
-/** EIP-8130 Keystore authenticator of SLH-DSA-SHA2-128s keys. */
-const SLH_DSA_AUTHENTICATOR = '0xc1B68904f30dfE493dc12BA660151eb08F7C833D';
 
 /**
  * SLH-DSA-SHA2-128s (NIST FIPS 205, security category 1, small signatures):
@@ -32,10 +32,10 @@ export const SLH_DSA_SHA2_128S: PQSignatureAlgorithm = {
 export class SLHDSAKeyring extends PQKeyring {
   static type = SLH_DSA_KEYRING_TYPE;
 
-  constructor() {
+  constructor({ getAddress }: PQKeyringHooks) {
     super({
       algorithm: SLH_DSA_SHA2_128S,
-      authenticator: SLH_DSA_AUTHENTICATOR,
+      getAddress,
       type: SLH_DSA_KEYRING_TYPE,
     });
   }

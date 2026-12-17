@@ -19,16 +19,8 @@ import {
   SLH_DSA_KEYRING_TYPE,
   SLHDSAKeyring,
 } from '../slh-dsa-keyring/index.js';
-import {
-  getPQAccountAddress,
-  getPQAccountInitCode,
-} from './account-address.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring } from './pq-keyring.js';
-
-const LEAN_SPHINCS_AUTHENTICATOR = '0xC4A8Ca7Cd1cbF6252A9750D4A6697817cD7cbEb3';
-const ML_DSA_65_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
-const SLH_DSA_AUTHENTICATOR = '0xc1B68904f30dfE493dc12BA660151eb08F7C833D';
 
 const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
 
@@ -120,60 +112,21 @@ async function withRoot<Keyring extends PQKeyring>(
  * @returns Keyring.
  */
 async function createKeyring(): Promise<PQKeyring> {
-  return await withRoot(new MLDSA65Keyring());
+  return await withRoot(new MLDSA65Keyring({ getAddress }));
 }
-
-describe('getPQAccountAddress', () => {
-  it('matches the delegation framework golden vector', () => {
-    const publicKey: Hex = `0x${'01'.repeat(32)}`;
-
-    expect(
-      bytesToHex(
-        keccak256(
-          hexToBytes(
-            getPQAccountInitCode({
-              authenticator: LEAN_SPHINCS_AUTHENTICATOR,
-              publicKey,
-            }),
-          ),
-        ),
-      ),
-    ).toBe(
-      '0x673c290f6288bc41e2de63d476ebd1d8c0553cbeeaf5b4a138e7dc460b99392a',
-    );
-    expect(
-      getPQAccountAddress({
-        authenticator: LEAN_SPHINCS_AUTHENTICATOR,
-        publicKey,
-      }),
-    ).toBe('0xc17426ad59979bea2f800e199e8b77863a56ecc1');
-  });
-
-  it('depends on the authenticator', () => {
-    expect(
-      getPQAccountAddress({
-        authenticator: ML_DSA_65_AUTHENTICATOR,
-        publicKey: '0x123456',
-      }),
-    ).not.toBe(
-      getPQAccountAddress({
-        authenticator: LEAN_SPHINCS_AUTHENTICATOR,
-        publicKey: '0x123456',
-      }),
-    );
-  });
-});
 
 describe('PQKeyring', () => {
   it('has the keyring types', () => {
     expect(MLDSA65Keyring.type).toBe(ML_DSA_65_KEYRING_TYPE);
-    expect(new MLDSA65Keyring().type).toBe(ML_DSA_65_KEYRING_TYPE);
+    expect(new MLDSA65Keyring({ getAddress }).type).toBe(
+      ML_DSA_65_KEYRING_TYPE,
+    );
     expect(LeanSPHINCSKeyring.type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
-    expect(new LeanSPHINCSKeyring({ loadWasm }).type).toBe(
+    expect(new LeanSPHINCSKeyring({ getAddress, loadWasm }).type).toBe(
       LEAN_SPHINCS_KEYRING_TYPE,
     );
     expect(SLHDSAKeyring.type).toBe(SLH_DSA_KEYRING_TYPE);
-    expect(new SLHDSAKeyring().type).toBe(SLH_DSA_KEYRING_TYPE);
+    expect(new SLHDSAKeyring({ getAddress }).type).toBe(SLH_DSA_KEYRING_TYPE);
   });
 
   it('derives the same accounts from the same root', async () => {
@@ -189,7 +142,7 @@ describe('PQKeyring', () => {
 
   it('derives different accounts from different roots', async () => {
     const first = await createKeyring();
-    const second = new MLDSA65Keyring();
+    const second = new MLDSA65Keyring({ getAddress });
     second.addRoot(
       ENTROPY_SOURCE_MOCK,
       new Uint8Array(64).fill(8),
@@ -242,7 +195,9 @@ describe('PQKeyring', () => {
 
   it('uses independent keys per algorithm', async () => {
     const mlDsa = await createKeyring();
-    const leanSPHINCS = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
+    const leanSPHINCS = await withRoot(
+      new LeanSPHINCSKeyring({ getAddress, loadWasm }),
+    );
 
     const [mlDsaAddress] = await mlDsa.addAccounts(1);
     const [leanSPHINCSAddress] = await leanSPHINCS.addAccounts(1);
@@ -251,7 +206,9 @@ describe('PQKeyring', () => {
   });
 
   it('signs with leanSPHINCS', async () => {
-    const keyring = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
+    const keyring = await withRoot(
+      new LeanSPHINCSKeyring({ getAddress, loadWasm }),
+    );
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getSigningPublicKey(address);
 
@@ -259,16 +216,11 @@ describe('PQKeyring', () => {
 
     expect(hexToBytes(publicKey)).toHaveLength(36);
     expect(hexToBytes(signature)).toHaveLength(5646);
-    expect(
-      getPQAccountAddress({
-        authenticator: LEAN_SPHINCS_AUTHENTICATOR,
-        publicKey,
-      }),
-    ).toBe(address);
+    expect(getAddress(publicKey)).toBe(address);
   });
 
   it('signs with SLH-DSA-SHA2-128s', async () => {
-    const keyring = await withRoot(new SLHDSAKeyring());
+    const keyring = await withRoot(new SLHDSAKeyring({ getAddress }));
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getSigningPublicKey(address);
 
@@ -281,12 +233,7 @@ describe('PQKeyring', () => {
         hexToBytes(publicKey),
       ),
     ).toBe(true);
-    expect(
-      getPQAccountAddress({
-        authenticator: SLH_DSA_AUTHENTICATOR,
-        publicKey,
-      }),
-    ).toBe(address);
+    expect(getAddress(publicKey)).toBe(address);
   });
 
   it('signs for HD accounts with keys independent of its accounts', async () => {
@@ -319,7 +266,7 @@ describe('PQKeyring', () => {
   });
 
   it('serializes to empty state without a root', async () => {
-    const keyring = new MLDSA65Keyring();
+    const keyring = new MLDSA65Keyring({ getAddress });
     await keyring.deserialize();
 
     expect(await keyring.serialize()).toStrictEqual({
@@ -329,7 +276,7 @@ describe('PQKeyring', () => {
   });
 
   it('drops the keys of pre-ERC-8499 serialized state', async () => {
-    const keyring = new MLDSA65Keyring();
+    const keyring = new MLDSA65Keyring({ getAddress });
     await keyring.deserialize({
       accounts: [0],
       linkedAccounts: [{ address: ADDRESS_MOCK, hdIndex: 0 }],
@@ -349,7 +296,7 @@ describe('PQKeyring', () => {
   });
 
   it('throws when adding accounts without a root', async () => {
-    const keyring = new MLDSA65Keyring();
+    const keyring = new MLDSA65Keyring({ getAddress });
 
     await expect(keyring.addAccounts(1)).rejects.toThrow(
       'PQ keyring has no root; add one from an SRP',
@@ -357,7 +304,7 @@ describe('PQKeyring', () => {
   });
 
   it('adds a root once per SRP', async () => {
-    const keyring = new MLDSA65Keyring();
+    const keyring = new MLDSA65Keyring({ getAddress });
 
     keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK, ACCOUNTS_ROOT_MOCK);
     keyring.addRoot(
@@ -384,8 +331,8 @@ describe('PQKeyring', () => {
   it('derives ERC-8499 stateless key seeds', async () => {
     const keyring = new PQKeyring({
       algorithm: SEED_ALGORITHM_MOCK,
-      authenticator: ML_DSA_65_AUTHENTICATOR,
       type: 'Test Keyring',
+      getAddress,
     });
     keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK, ACCOUNTS_ROOT_MOCK);
     const [address] = await keyring.addAccounts(1);
@@ -405,12 +352,7 @@ describe('PQKeyring', () => {
     const publicKey = await keyring.getSigningPublicKey(address);
 
     expect(hexToBytes(publicKey)).toHaveLength(1952);
-    expect(
-      getPQAccountAddress({
-        authenticator: ML_DSA_65_AUTHENTICATOR,
-        publicKey,
-      }),
-    ).toBe(address);
+    expect(getAddress(publicKey)).toBe(address);
   });
 
   it('signs a hash that verifies with the public key', async () => {
@@ -442,20 +384,15 @@ describe('PQKeyring', () => {
 
     const keyring = new PQKeyring({
       algorithm,
-      authenticator: ML_DSA_65_AUTHENTICATOR,
       type: 'Test Keyring',
+      getAddress,
     });
     await withRoot(keyring, { accounts: [accountKey(0)] });
 
     const [address] = await keyring.getAccounts();
 
     expect(keyring.type).toBe('Test Keyring');
-    expect(address).toBe(
-      getPQAccountAddress({
-        authenticator: ML_DSA_65_AUTHENTICATOR,
-        publicKey: '0x01',
-      }),
-    );
+    expect(address).toBe(getAddress('0x01'));
     expect(await keyring.getSigningPublicKey(address)).toBe('0x01');
     expect(await keyring.signTransactionHash(address, '0x03')).toBe('0x0203');
   });
@@ -473,3 +410,13 @@ describe('PQKeyring', () => {
     );
   });
 });
+
+/**
+ * Derive a mock account address from a public key.
+ *
+ * @param publicKey - Public key.
+ * @returns Address.
+ */
+function getAddress(publicKey: Hex): Hex {
+  return bytesToHex(keccak256(hexToBytes(publicKey)).slice(12));
+}

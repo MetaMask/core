@@ -1,3 +1,5 @@
+import type { Hex } from '@metamask/utils';
+
 import type {
   TransactionMeta,
   TransactionSigner,
@@ -5,21 +7,25 @@ import type {
   TransactionTypeStrategyRequest,
   TransactionTypeStrategyResult,
 } from '../types.js';
-import { cropDelegationProofs } from '../utils/delegation-proofs.js';
 import {
+  cropDelegationProofs,
   getECDSAFrameAccount,
-  signFrameTransaction,
-} from '../utils/eip8141.js';
-import { getPQ7702Account } from '../utils/metamask-sca.js';
-import { getPQAccount } from '../utils/pq-account.js';
+  getPQDelegatedFrameAccount,
+  getPQFrameAccount,
+  getPQFrameRegistration,
+  isPQFrameRegistration,
+} from '../sca/index.js';
+import { signFrameTransaction } from '../utils/eip8141.js';
 import { isPQKeyringType } from '../utils/pq-algorithm.js';
 import { PQTransactionType, getPQTransactionType } from '../utils/pq-chain.js';
+import { rpcRequest } from '../utils/provider.js';
 
 /**
  * Signs EIP-8141 frame transactions of post-quantum frame accounts, and of
- * EOAs whose EIP-8130 Keystore actor is a post-quantum key, on frame chains.
- * Also signs delegation redemptions with post-quantum delegation signatures
- * as frame transactions, with a PROOF frame per signature, for other EOAs.
+ * EOAs whose signer is a post-quantum key, on frame chains. Also signs the
+ * registration of an EOA's first post-quantum key with ECDSA disabled, and
+ * delegation redemptions with post-quantum delegation signatures, with a
+ * PROOF frame per signature, for other EOAs.
  */
 export class EIP8141TransactionTypeStrategy implements TransactionTypeStrategy {
   matchesTransaction({
@@ -29,10 +35,17 @@ export class EIP8141TransactionTypeStrategy implements TransactionTypeStrategy {
     signer: TransactionSigner;
     transactionMeta: TransactionMeta;
   }): boolean {
+    const { txParams } = transactionMeta;
+
     return (
       getPQTransactionType(transactionMeta.chainId) ===
         PQTransactionType.EIP8141 &&
       (isPQKeyringType(signer.keyringType ?? '') ||
+        isPQFrameRegistration({
+          data: txParams.data,
+          from: txParams.from,
+          to: txParams.to,
+        }) ||
         Boolean(
           cropDelegationProofs({
             chainId: transactionMeta.chainId,
@@ -48,7 +61,49 @@ export class EIP8141TransactionTypeStrategy implements TransactionTypeStrategy {
     signer,
     transactionMeta,
   }: TransactionTypeStrategyRequest): Promise<TransactionTypeStrategyResult> {
-    const { chainId } = transactionMeta;
+    const { chainId, networkClientId, txParams } = transactionMeta;
+
+    if (
+      isPQFrameRegistration({
+        data: txParams.data,
+        from: txParams.from,
+        to: txParams.to,
+      })
+    ) {
+      const from = txParams.from as Hex;
+
+      const code = (await rpcRequest({
+        messenger,
+        networkClientId,
+        method: 'eth_getCode',
+        params: [from, 'latest'],
+      })) as Hex;
+
+      const registration = await getPQFrameRegistration({
+        call: async ({ data, to }) =>
+          (await rpcRequest({
+            messenger,
+            networkClientId,
+            method: 'eth_call',
+            params: [{ data, to }, 'latest'],
+          })) as Hex,
+        chainId,
+        code,
+        data: txParams.data as Hex,
+        from,
+      });
+
+      const { rawTx } = await signFrameTransaction({
+        account: registration.account,
+        calls: registration.calls,
+        keyringType: registration.keyringType,
+        messenger,
+        transactionMeta,
+      });
+
+      return { rawTx };
+    }
+
     const keyringType = isPQKeyringType(signer.keyringType ?? '')
       ? (signer.keyringType as string)
       : undefined;
@@ -57,8 +112,8 @@ export class EIP8141TransactionTypeStrategy implements TransactionTypeStrategy {
 
     if (keyringType) {
       account = signer.isEOA
-        ? getPQ7702Account(keyringType, chainId)
-        : getPQAccount(keyringType, chainId);
+        ? getPQDelegatedFrameAccount(keyringType, chainId)
+        : getPQFrameAccount(keyringType, chainId);
     }
 
     const { rawTx } = await signFrameTransaction({

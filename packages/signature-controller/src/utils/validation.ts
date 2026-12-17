@@ -15,6 +15,7 @@ import type {
   MessageParamsTyped,
   MessageParamsTypedData,
   OriginalRequest,
+  TypedMessageBlockedHook,
 } from '../types.js';
 import { isDelegationRequest } from './delegations.js';
 
@@ -53,6 +54,8 @@ export function validatePersonalSignatureRequest(
  * @param options.request - The original request.
  * @param options.version - The version of the typed signature request.
  * @param options.decodedPermission - The decoded permission.
+ * @param options.isTypedMessageBlocked - Whether typed data requested by a
+ * dApp must be rejected, such as data managing the keys of the account.
  */
 export function validateTypedSignatureRequest({
   currentChainId,
@@ -61,6 +64,7 @@ export function validateTypedSignatureRequest({
   request,
   version,
   decodedPermission,
+  isTypedMessageBlocked,
 }: {
   currentChainId: Hex | undefined;
   internalAccounts: Hex[];
@@ -68,6 +72,7 @@ export function validateTypedSignatureRequest({
   request: OriginalRequest;
   version: SignTypedDataVersion;
   decodedPermission?: DecodedPermission;
+  isTypedMessageBlocked?: TypedMessageBlockedHook;
 }) {
   validateAddress(messageData.from, 'from');
 
@@ -80,6 +85,7 @@ export function validateTypedSignatureRequest({
       messageData,
       request,
       decodedPermission,
+      isTypedMessageBlocked,
     });
   }
 }
@@ -117,6 +123,8 @@ function validateTypedSignatureRequestV1(messageData: MessageParamsTyped) {
  * @param options.messageData - The message data to validate.
  * @param options.request - The original request.
  * @param options.decodedPermission - The decoded permission.
+ * @param options.isTypedMessageBlocked - Whether typed data requested by a
+ * dApp must be rejected.
  */
 function validateTypedSignatureRequestV3V4({
   currentChainId,
@@ -124,12 +132,14 @@ function validateTypedSignatureRequestV3V4({
   messageData,
   request,
   decodedPermission,
+  isTypedMessageBlocked,
 }: {
   currentChainId: Hex | undefined;
   internalAccounts: Hex[];
   messageData: MessageParamsTyped;
   request: OriginalRequest;
   decodedPermission?: DecodedPermission;
+  isTypedMessageBlocked?: TypedMessageBlockedHook;
 }) {
   if (
     !messageData.data ||
@@ -185,6 +195,13 @@ function validateTypedSignatureRequestV3V4({
   }
 
   const origin = request?.origin ?? messageData?.origin;
+
+  validateBlockedTypedMessage({
+    data,
+    from: messageData.from,
+    isTypedMessageBlocked,
+    origin,
+  });
 
   validateVerifyingContract({
     data,
@@ -245,6 +262,36 @@ function validateVerifyingContract({
   ) {
     throw new Error(
       `External signature requests cannot use internal accounts as the verifying contract.`,
+    );
+  }
+}
+
+/**
+ * Validate typed data requested by a dApp is not blocked, such as data
+ * managing the keys of the signing account.
+ *
+ * @param options - Options bag.
+ * @param options.data - The typed data.
+ * @param options.from - The signing account.
+ * @param options.isTypedMessageBlocked - Whether the typed data is blocked.
+ * @param options.origin - The origin of the request.
+ */
+function validateBlockedTypedMessage({
+  data,
+  from,
+  isTypedMessageBlocked,
+  origin,
+}: {
+  data: MessageParamsTypedData;
+  from: string;
+  isTypedMessageBlocked?: TypedMessageBlockedHook;
+  origin: string | undefined;
+}): void {
+  const isExternal = origin && origin !== ORIGIN_METAMASK;
+
+  if (isExternal && isTypedMessageBlocked?.({ data, from })) {
+    throw new Error(
+      'External signature requests cannot manage the keys of the account.',
     );
   }
 }

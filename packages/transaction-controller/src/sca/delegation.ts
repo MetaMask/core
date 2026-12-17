@@ -3,20 +3,30 @@ import { add0x, bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
-import type { TransactionControllerMessenger } from '../TransactionController.js';
 import type { TransactionProof } from '../types.js';
-import { getPQVerifierAddress } from './pq-algorithm.js';
-import { getPQChain } from './pq-chain.js';
-import { rpcRequest } from './provider.js';
+import {
+  getPQClaimKey,
+  getPQProof,
+  getPQVerifierAddress,
+} from '../utils/pq-algorithm.js';
+import { getMessageHash } from './abi.js';
+import {
+  getPQScaChain,
+  getPQSignerVerifier,
+  getPQSignerVerifierKeyringType,
+} from './config.js';
 
-/** Selector of the EIP-8130 Keystore `envelopeDigest(uint8,address,bytes32)`. */
-export const ENVELOPE_DIGEST_SELECTOR = '0x823268e3';
+/**
+ * lean-account's ERC-1271 claim signature, accepted when every signer of the
+ * account has a claim over the message hash in the transaction.
+ */
+const CLAIM_SIGNATURE = '01';
 
-/** Keystore signature type of a signature by an actor. */
-const ENVELOPE_SIGNATURE_TYPE_ACTOR = 1;
-
-/** Length of the Keystore envelope `0x01 || authenticator || claimKey`. */
-const ENVELOPE_LENGTH = 53;
+/**
+ * Length of the prefix of a signature from {@link getPQDelegationSignature},
+ * `0x01 || verifier || claimKey`, before the proof.
+ */
+const SIGNATURE_PREFIX_LENGTH = 53;
 
 /** Selector of `redeemDelegations(bytes[],bytes32[],bytes[])`. */
 const REDEEM_DELEGATIONS_SELECTOR = '0xcef6d209';
@@ -44,11 +54,11 @@ export type DelegationProof = {
   /** Delegator that signed the delegation. */
   delegator: Hex;
 
-  /** Proof of the key over the delegator's envelope digest. */
+  /** Proof of the key over the delegation's EIP-712 hash. */
   proof: Hex;
 
-  /** EIP-712 hash of the delegation. */
-  typedHash: Hex;
+  /** lean-account message hash of the delegation's EIP-712 hash. */
+  messageHash: Hex;
 
   /** Protocol verifier of the key's algorithm. */
   verifier: Hex;
@@ -66,23 +76,60 @@ type Delegation = {
 };
 
 /**
- * Find the post-quantum delegation signatures in the data of a
- * `redeemDelegations` call, on chains with EIP-8130 Keystore authenticators.
+ * Get the signature of a delegation, or other EIP-712 typed data, by the
+ * post-quantum key of an account, for its ERC-1271 validation in a frame
+ * transaction.
  *
- * Experimental. A post-quantum delegation signature is the Keystore envelope
- * `0x01 || authenticator || claimKey` followed by the proof of the key, as
- * returned by `eth_signTypedData_v4`. The authenticator only accepts the
- * envelope in a frame transaction with a PROOF frame of the key over the
- * delegator's envelope digest. So each signature is cropped to the envelope,
- * and its proof returned for a PROOF frame, keeping the key out of the
+ * Experimental. The PQ Lean DeleGator accepts lean-account's claim signature
+ * `0x01` when every signer of the account has a claim over the account's
+ * message hash of the hash, from {@link getMessageHash}, in the transaction.
+ * So the signature returned carries the key's proof of the message hash,
+ * `0x01 || verifier || claimKey || proof`, which the wallet crops to `0x01`
+ * and moves into a PROOF frame when redeeming, keeping the key out of the
  * execution layer.
+ *
+ * @param request - Request.
+ * @param request.chainId - Chain ID.
+ * @param request.keyringType - Type of the keyring holding the key.
+ * @param request.publicKey - Public key.
+ * @param request.signature - Signature of the message hash.
+ * @returns Signature.
+ */
+export function getPQDelegationSignature({
+  chainId,
+  keyringType,
+  publicKey,
+  signature,
+}: {
+  chainId: Hex;
+  keyringType: string;
+  publicKey: Hex;
+  signature: Hex;
+}): Hex {
+  const { proof } = getPQProof({ keyringType, publicKey, signature });
+
+  return add0x(
+    CLAIM_SIGNATURE +
+      remove0x(getPQSignerVerifier(keyringType, chainId)).toLowerCase() +
+      remove0x(getPQClaimKey(keyringType, publicKey)) +
+      remove0x(proof as Hex),
+  );
+}
+
+/**
+ * Find the post-quantum delegation signatures in the data of a
+ * `redeemDelegations` call to the DelegationManager.
+ *
+ * Experimental. Each signature from {@link getPQDelegationSignature} is
+ * cropped to the claim signature `0x01`, and its proof returned for a PROOF
+ * frame over the delegator's message hash of the delegation's EIP-712 hash.
  *
  * @param request - Request.
  * @param request.chainId - Chain ID.
  * @param request.data - Transaction data.
  * @param request.to - Recipient, the DelegationManager.
- * @returns Data with the signatures cropped to their envelope, and their
- * proofs, or undefined if the data has no post-quantum delegation signature.
+ * @returns Data with the signatures cropped, and their proofs, or undefined
+ * if the data has no post-quantum delegation signature.
  */
 export function cropDelegationProofs({
   chainId,
@@ -93,13 +140,12 @@ export function cropDelegationProofs({
   data?: string;
   to?: string;
 }): { data: Hex; proofs: DelegationProof[] } | undefined {
-  const authenticators = Object.entries(
-    getPQChain(chainId)?.authenticators ?? {},
-  );
+  const chain = getPQScaChain(chainId);
 
   if (
     !to ||
-    !authenticators.length ||
+    !chain ||
+    to.toLowerCase() !== chain.delegationManager.toLowerCase() ||
     !data?.toLowerCase().startsWith(REDEEM_DELEGATIONS_SELECTOR)
   ) {
     return undefined;
@@ -132,34 +178,36 @@ export function cropDelegationProofs({
 
     const cropped = delegations.map((delegation) => {
       const signature = remove0x(delegation.signature).toLowerCase();
-      const authenticator = add0x(signature.slice(2, 42));
-
-      const keyringType = authenticators.find(
-        ([, address]) => address.toLowerCase() === authenticator,
-      )?.[0];
+      const keyringType = getPQSignerVerifierKeyringType(
+        add0x(signature.slice(2, 42)),
+      );
 
       if (
         !keyringType ||
-        !signature.startsWith('01') ||
-        signature.length <= ENVELOPE_LENGTH * 2
+        !chain.keyringTypes.includes(keyringType) ||
+        !signature.startsWith(CLAIM_SIGNATURE) ||
+        signature.length <= SIGNATURE_PREFIX_LENGTH * 2
       ) {
         return delegation;
       }
 
+      const delegator = delegation.delegator.toLowerCase() as Hex;
+
       proofs.push({
-        claimKey: add0x(signature.slice(42, ENVELOPE_LENGTH * 2)),
-        delegator: delegation.delegator.toLowerCase() as Hex,
-        proof: add0x(signature.slice(ENVELOPE_LENGTH * 2)),
-        typedHash: keccak(
-          `0x1901${remove0x(domainHash)}${remove0x(getDelegationHash(delegation))}`,
-        ),
+        claimKey: add0x(signature.slice(42, SIGNATURE_PREFIX_LENGTH * 2)),
+        delegator,
+        messageHash: getMessageHash({
+          account: delegator,
+          chainId,
+          hash: keccak(
+            `0x1901${remove0x(domainHash)}${remove0x(getDelegationHash(delegation))}`,
+          ),
+        }),
+        proof: add0x(signature.slice(SIGNATURE_PREFIX_LENGTH * 2)),
         verifier: getPQVerifierAddress(keyringType),
       });
 
-      return {
-        ...delegation,
-        signature: add0x(signature.slice(0, ENVELOPE_LENGTH * 2)),
-      };
+      return { ...delegation, signature: add0x(CLAIM_SIGNATURE) };
     });
 
     return defaultAbiCoder.encode(
@@ -201,60 +249,22 @@ export function cropDelegationProofs({
 }
 
 /**
- * Get the extra PROOF frames of the post-quantum delegation signatures in a
- * transaction's data, each proving its delegator's envelope digest.
+ * Get the extra PROOF frames of post-quantum delegation signatures, each
+ * proving its key's claim over the delegator's message hash of the
+ * delegation's EIP-712 hash.
  *
- * @param request - Request.
- * @param request.keystore - Keystore address.
- * @param request.messenger - Controller messenger.
- * @param request.networkClientId - ID of the network client of the chain.
- * @param request.proofs - Delegation proofs.
+ * @param proofs - Delegation proofs.
  * @returns Proofs of the PROOF frames.
  */
-export async function getDelegationProofFrames({
-  keystore,
-  messenger,
-  networkClientId,
-  proofs,
-}: {
-  keystore: Hex;
-  messenger: TransactionControllerMessenger;
-  networkClientId: string;
-  proofs: DelegationProof[];
-}): Promise<TransactionProof[]> {
-  return await Promise.all(
-    proofs.map(async ({ claimKey, delegator, proof, typedHash, verifier }) => ({
-      key: claimKey,
-      message: (await rpcRequest({
-        messenger,
-        networkClientId,
-        method: 'eth_call',
-        params: [
-          { data: getEnvelopeDigestData(delegator, typedHash), to: keystore },
-          'latest',
-        ],
-      })) as Hex,
-      proof,
-      verifier,
-    })),
-  );
-}
-
-/**
- * Get the data of a call to the Keystore's `envelopeDigest`, the digest a
- * post-quantum actor key of an account signs for a hash.
- *
- * @param account - Account.
- * @param hash - Hash.
- * @returns Call data.
- */
-export function getEnvelopeDigestData(account: Hex, hash: Hex): Hex {
-  return add0x(
-    remove0x(ENVELOPE_DIGEST_SELECTOR) +
-      ENVELOPE_SIGNATURE_TYPE_ACTOR.toString(16).padStart(64, '0') +
-      remove0x(account).toLowerCase().padStart(64, '0') +
-      remove0x(hash),
-  );
+export function getDelegationProofFrames(
+  proofs: DelegationProof[],
+): TransactionProof[] {
+  return proofs.map(({ claimKey, messageHash, proof, verifier }) => ({
+    key: claimKey,
+    message: messageHash,
+    proof,
+    verifier,
+  }));
 }
 
 /**

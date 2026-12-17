@@ -3,7 +3,7 @@ import { convertHexToDecimal, toHex } from '@metamask/controller-utils';
 import type { DecodedPermission } from '@metamask/gator-permissions-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
 import type { Hex, Json } from '@metamask/utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type {
   MessageParams,
@@ -331,6 +331,59 @@ describe('Validation Utils', () => {
               version,
             }),
           ).not.toThrow();
+        });
+
+        describe('blocked typed messages', () => {
+          const FROM_MOCK = '0x3244e191f1b4903970224322180f1fbbc415696b';
+
+          it.each([
+            ['external', ORIGIN_MOCK, true],
+            ['internal', ORIGIN_METAMASK, false],
+          ])(
+            'checks %s requests with the hook',
+            (_title, origin, isRejected) => {
+              const data = JSON.parse(DATA_TYPED_MOCK);
+              const isTypedMessageBlocked = vi.fn().mockReturnValue(true);
+
+              const validateRequest = () =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: [],
+                  isTypedMessageBlocked,
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin } as OriginalRequest,
+                  version,
+                });
+
+              if (isRejected) {
+                expect(validateRequest).toThrow(
+                  'External signature requests cannot manage the keys of the account.',
+                );
+                expect(isTypedMessageBlocked).toHaveBeenCalledWith({
+                  data,
+                  from: FROM_MOCK,
+                });
+              } else {
+                expect(validateRequest).not.toThrow();
+              }
+            },
+          );
+
+          it('does not throw if the hook does not block', () => {
+            expect(() =>
+              validateTypedSignatureRequest({
+                currentChainId: CHAIN_ID_MOCK,
+                internalAccounts: [],
+                isTypedMessageBlocked: () => false,
+                messageData: {
+                  data: JSON.parse(DATA_TYPED_MOCK),
+                  from: FROM_MOCK,
+                },
+                request: REQUEST_MOCK,
+                version,
+              }),
+            ).not.toThrow();
+          });
         });
 
         describe('verifying contract', () => {

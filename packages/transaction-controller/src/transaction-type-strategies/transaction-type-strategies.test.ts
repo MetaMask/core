@@ -2,14 +2,19 @@ import type { TypedTxData } from '@ethereumjs/tx';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionControllerMessenger } from '../TransactionController.js';
+import {
+  getPQDelegatedFrameAccount,
+  getPQFrameAccount,
+  getPQFrameRegistration,
+  isPQFrameRegistration,
+} from '../sca/index.js';
 import type { TransactionMeta } from '../types.js';
 import { signAuthorizationList } from '../utils/eip7702.js';
 import { signFrameTransaction } from '../utils/eip8141.js';
 import { signEIP8430Transaction } from '../utils/eip8430.js';
 import { signFlexAuthTransaction } from '../utils/flex-auth.js';
-import { getPQ7702Account } from '../utils/metamask-sca.js';
-import { getPQAccount } from '../utils/pq-account.js';
 import { prepareTransaction, serializeTransaction } from '../utils/prepare.js';
+import { rpcRequest } from '../utils/provider.js';
 import { EIP7702TransactionTypeStrategy } from './EIP7702TransactionTypeStrategy.js';
 import { EIP8141TransactionTypeStrategy } from './EIP8141TransactionTypeStrategy.js';
 import { EIP8430TransactionTypeStrategy } from './EIP8430TransactionTypeStrategy.js';
@@ -20,9 +25,9 @@ vi.mock('../utils/eip8430.js');
 vi.mock('../utils/eip7702.js');
 vi.mock('../utils/eip8141.js');
 vi.mock('../utils/flex-auth.js');
-vi.mock('../utils/metamask-sca.js');
-vi.mock('../utils/pq-account.js');
+vi.mock('../sca/index.js');
 vi.mock('../utils/prepare.js');
+vi.mock('../utils/provider.js');
 
 const RAW_TX_MOCK = '0x1234';
 const KEYRING_TYPE_MOCK = 'ML-DSA-65 Keyring';
@@ -44,8 +49,10 @@ describe('signing strategies', () => {
     call.mockResolvedValue(SIGNED_TX_MOCK);
     vi.mocked(serializeTransaction).mockReturnValue(RAW_TX_MOCK);
     vi.mocked(prepareTransaction).mockReturnValue('unsigned' as never);
-    vi.mocked(getPQAccount).mockReturnValue(FRAME_ACCOUNT_MOCK);
-    vi.mocked(getPQ7702Account).mockReturnValue(FRAME_7702_ACCOUNT_MOCK);
+    vi.mocked(getPQFrameAccount).mockReturnValue(FRAME_ACCOUNT_MOCK);
+    vi.mocked(getPQDelegatedFrameAccount).mockReturnValue(
+      FRAME_7702_ACCOUNT_MOCK,
+    );
     vi.mocked(signFrameTransaction).mockResolvedValue({
       hash: '0x1',
       rawTx: RAW_TX_MOCK,
@@ -82,6 +89,55 @@ describe('signing strategies', () => {
       });
     },
   );
+
+  it('signs frame registrations with their frames', async () => {
+    const calls = [{ data: '0x12' as const, to: '0x1' as const }];
+
+    vi.mocked(isPQFrameRegistration).mockReturnValue(true);
+    vi.mocked(rpcRequest).mockResolvedValue('0x');
+    vi.mocked(getPQFrameRegistration).mockResolvedValue({
+      account: FRAME_7702_ACCOUNT_MOCK,
+      calls,
+      keyringType: KEYRING_TYPE_MOCK,
+    });
+
+    const transactionMeta = {
+      ...TRANSACTION_MOCK,
+      txParams: { data: '0x55a514d6', from: '0x1', to: '0x1' },
+    } as TransactionMeta;
+
+    const strategy = new EIP8141TransactionTypeStrategy();
+
+    expect(
+      strategy.matchesTransaction({
+        signer: { isEOA: true, keyringType: 'HD Key Tree' },
+        transactionMeta,
+      }),
+    ).toBe(true);
+
+    expect(
+      await strategy.signTransaction({
+        messenger,
+        signer: { isEOA: true, keyringType: 'HD Key Tree' },
+        transactionMeta,
+      }),
+    ).toStrictEqual({ rawTx: RAW_TX_MOCK });
+
+    expect(getPQFrameRegistration).toHaveBeenCalledWith({
+      call: expect.any(Function),
+      chainId: '0x539',
+      code: '0x',
+      data: '0x55a514d6',
+      from: '0x1',
+    });
+    expect(signFrameTransaction).toHaveBeenCalledWith({
+      account: FRAME_7702_ACCOUNT_MOCK,
+      calls,
+      keyringType: KEYRING_TYPE_MOCK,
+      messenger,
+      transactionMeta,
+    });
+  });
 
   it('signs Base transactions', async () => {
     expect(

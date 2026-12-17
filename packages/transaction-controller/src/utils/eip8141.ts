@@ -3,10 +3,8 @@ import type { Common } from '@ethereumjs/common-v10';
 import {
   FrameFlags,
   FrameMode,
-  SECP256K1_VERIFIER,
   createFrame8141Tx,
   createProofFrame,
-  getProtocolVerifierGas,
 } from '@ethereumjs/tx-v10';
 import type { Frame8141Tx, FrameData } from '@ethereumjs/tx-v10';
 import { add0x, bytesToHex, remove0x } from '@metamask/utils';
@@ -17,23 +15,16 @@ import type { TransactionMeta, TransactionProof } from '../types.js';
 import {
   cropDelegationProofs,
   getDelegationProofFrames,
-} from './delegation-proofs.js';
-import { getPQChain } from './pq-chain.js';
+} from '../sca/index.js';
 import { rpcRequest } from './provider.js';
 
 export { FrameFlags, FrameMode };
-
-/** Execution gas limit of the VERIFY frame of an ECDSA EOA's default code. */
-const ECDSA_VERIFY_FRAME_GAS = 10_000;
 
 /**
  * State gas limit of the SENDER frame of a transaction with extra proofs,
  * such as a delegation redemption whose caveat enforcers write storage.
  */
 const SENDER_FRAME_PROOFS_STATE_GAS = 500_000;
-
-/** Warm access charge of the verifier at PROOF frame entry. */
-const PROOF_FRAME_ACCESS_GAS = 100;
 
 /** Default gas limits for SENDER frames. */
 export const SENDER_FRAME_DEFAULT_GAS = {
@@ -80,12 +71,19 @@ export type FrameAccount = {
    * Get the proofs of the PROOF frames, placed first.
    *
    * @param request - Request.
+   * @param request.ecdsaSignature - 65-byte secp256k1 proof by the sender of
+   * the signature hash, if {@link FrameAccount.isECDSAProofRequired}, or
+   * undefined before signing.
    * @param request.publicKey - Public key of the account.
    * @param request.signature - Signature of the signature hash, or undefined
    * before signing for placeholders of the same length.
    * @returns Proofs.
    */
-  getProofs: (request: { publicKey: Hex; signature?: Hex }) => FrameProof[];
+  getProofs: (request: {
+    ecdsaSignature?: Hex;
+    publicKey: Hex;
+    signature?: Hex;
+  }) => FrameProof[];
 
   /**
    * Get the frames that deploy and validate the account, placed after the
@@ -102,6 +100,12 @@ export type FrameAccount = {
     isDeployed: boolean;
     publicKey: Hex;
   }) => FrameData[];
+
+  /**
+   * Whether the sender's secp256k1 key also proves its claim over the
+   * signature hash, such as to register its first post-quantum key.
+   */
+  isECDSAProofRequired?: boolean;
 };
 
 export type BuildFrameTransactionRequest = {
@@ -192,6 +196,8 @@ export function buildFrameTransaction(
  *
  * @param request - Request.
  * @param request.account - Frame account implementation of the sender.
+ * @param request.calls - SENDER frame calls. Defaults to the transaction's
+ * call.
  * @param request.keyringType - Type of the keyring holding the key, or
  * undefined to sign with the sender's own ECDSA key.
  * @param request.messenger - Controller messenger.
@@ -200,11 +206,13 @@ export function buildFrameTransaction(
  */
 export async function signFrameTransaction({
   account,
+  calls,
   keyringType,
   messenger,
   transactionMeta,
 }: {
   account: FrameAccount;
+  calls?: FrameCall[];
   keyringType?: string;
   messenger: TransactionControllerMessenger;
   transactionMeta: TransactionMeta;
@@ -234,30 +242,29 @@ export async function signFrameTransaction({
     to: txParams.to,
   });
 
-  const keystore = getPQChain(chainId)?.keystore;
+  const extraProofs = delegationProofs
+    ? getDelegationProofFrames(delegationProofs.proofs)
+    : [];
 
-  const extraProofs =
-    delegationProofs && keystore
-      ? await getDelegationProofFrames({
-          keystore,
-          messenger,
-          networkClientId,
-          proofs: delegationProofs.proofs,
-        })
-      : [];
+  // The estimate covers the call's execution and state gas, so it bounds both
+  // limits of a SENDER frame making a call heavier than the defaults allow,
+  // such as a deployment.
+  const estimatedGas = txParams.gas ? Number(txParams.gas) : 0;
 
   const unsigned = buildFrameTransaction({
     account,
-    calls: [
+    calls: calls ?? [
       {
         data: (extraProofs.length ? delegationProofs?.data : txParams.data) as
-          | Hex
-          | undefined,
+          Hex | undefined,
         gasLimit:
-          extraProofs.length && txParams.gas ? Number(txParams.gas) : undefined,
+          extraProofs.length ||
+          estimatedGas > SENDER_FRAME_DEFAULT_GAS.execution
+            ? estimatedGas || undefined
+            : undefined,
         stateGasLimit: extraProofs.length
           ? SENDER_FRAME_PROOFS_STATE_GAS
-          : undefined,
+          : getSenderFrameStateGas(estimatedGas),
         to: txParams.to as Hex,
         value: BigInt(txParams.value ?? 0),
       },
@@ -287,9 +294,18 @@ export async function signFrameTransaction({
         })) as Hex,
       );
 
+  const ecdsaSignature = account.isECDSAProofRequired
+    ? toECDSAProof(
+        (await messenger.call('KeyringController:signMessage', {
+          data: hash,
+          from,
+        })) as Hex,
+      )
+    : undefined;
+
   const signed = unsigned.withProofs([
     ...account
-      .getProofs({ publicKey, signature })
+      .getProofs({ ecdsaSignature, publicKey, signature })
       .map(({ proof }) => proof as Hex),
     ...extraProofs.map(({ proof }) => proof),
   ]);
@@ -297,39 +313,6 @@ export async function signFrameTransaction({
   return {
     hash: bytesToHex(signed.hash()),
     rawTx: bytesToHex(signed.serialize()),
-  };
-}
-
-/**
- * Get the frame account of an EOA proving its own ECDSA key: a secp256k1
- * PROOF frame of the EOA address, and a VERIFY frame running its default
- * code, which approves the claim.
- *
- * @returns Frame account.
- */
-export function getECDSAFrameAccount(): FrameAccount {
-  return {
-    getProofs: ({ publicKey, signature }) => [
-      {
-        gasLimit:
-          (getProtocolVerifierGas(SECP256K1_VERIFIER) ?? 0) +
-          PROOF_FRAME_ACCESS_GAS,
-        key: publicKey,
-        proof: signature ?? 65,
-        verifier: SECP256K1_VERIFIER,
-      },
-    ],
-
-    getValidationFrames: () => [
-      {
-        data: '0x',
-        flags: FrameFlags.ApproveExecutionAndPayment,
-        gasLimit: ECDSA_VERIFY_FRAME_GAS,
-        mode: FrameMode.Verify,
-        stateGasLimit: 0,
-        value: 0n,
-      },
-    ],
   };
 }
 
@@ -360,4 +343,16 @@ function getFrameCommon(chainId: Hex): Common {
     Mainnet,
     { eips: [7702, 8141], hardfork: Hardfork.Prague },
   );
+}
+
+/**
+ * Get the state gas limit of a SENDER frame making a call.
+ *
+ * @param estimatedGas - Gas estimate of the call, or 0 if unknown.
+ * @returns State gas limit, or undefined for the default.
+ */
+function getSenderFrameStateGas(estimatedGas: number): number | undefined {
+  return estimatedGas > SENDER_FRAME_DEFAULT_GAS.state
+    ? estimatedGas
+    : undefined;
 }

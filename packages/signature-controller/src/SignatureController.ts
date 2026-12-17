@@ -22,7 +22,6 @@ import type {
 import type {
   KeyringControllerSignMessageAction,
   KeyringControllerSignPersonalMessageAction,
-  KeyringControllerSignTransactionHashAction,
   KeyringControllerSignTypedMessageAction,
 } from '@metamask/keyring-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
@@ -34,7 +33,7 @@ import {
 import type { LoggingControllerAddAction } from '@metamask/logging-controller';
 import type { Messenger } from '@metamask/messenger';
 import type { NetworkControllerGetNetworkClientByIdAction } from '@metamask/network-controller';
-import type { TransactionControllerGetSignerAction } from '@metamask/transaction-controller';
+import type { TransactionControllerSignPQTypedMessageAction } from '@metamask/transaction-controller';
 import type { Hex, Json } from '@metamask/utils';
 // This package purposefully relies on Node's EventEmitter module.
 // eslint-disable-next-line import-x/no-nodejs-modules
@@ -54,6 +53,7 @@ import type {
   LegacyStateMessage,
   StateSIWEMessage,
   MessageParamsTypedData,
+  TypedMessageBlockedHook,
 } from './types.js';
 import { DECODING_API_ERRORS, decodeSignature } from './utils/decoding-api.js';
 import {
@@ -177,9 +177,8 @@ type AllowedActions =
   | NetworkControllerGetNetworkClientByIdAction
   | KeyringControllerSignMessageAction
   | KeyringControllerSignPersonalMessageAction
-  | KeyringControllerSignTransactionHashAction
   | KeyringControllerSignTypedMessageAction
-  | TransactionControllerGetSignerAction;
+  | TransactionControllerSignPQTypedMessageAction;
 
 export type GetSignatureState = ControllerGetStateAction<
   typeof controllerName,
@@ -192,8 +191,7 @@ export type SignatureStateChange = ControllerStateChangeEvent<
 >;
 
 export type SignatureControllerActions =
-  | GetSignatureState
-  | SignatureControllerMethodActions;
+  GetSignatureState | SignatureControllerMethodActions;
 
 export type SignatureControllerEvents = SignatureStateChange;
 
@@ -230,6 +228,12 @@ export type SignatureControllerOptions = {
   isDecodeSignatureRequestEnabled?: () => boolean;
 
   /**
+   * Whether typed data requested by a dApp must be rejected, such as data
+   * managing the keys of the signing account.
+   */
+  isTypedMessageBlocked?: TypedMessageBlockedHook;
+
+  /**
    * Initial state of the controller.
    */
   state?: SignatureControllerState;
@@ -254,6 +258,8 @@ export class SignatureController extends BaseController<
 
   readonly #isDecodeSignatureRequestEnabled?: () => boolean;
 
+  readonly #isTypedMessageBlocked?: TypedMessageBlockedHook;
+
   readonly #trace: TraceCallback;
 
   /**
@@ -262,6 +268,7 @@ export class SignatureController extends BaseController<
    * @param options - The controller options.
    * @param options.decodingApiUrl - Api used to get decoded data for permits.
    * @param options.isDecodeSignatureRequestEnabled - Function to check is decoding signature request is enabled.
+   * @param options.isTypedMessageBlocked - Whether typed data requested by a dApp must be rejected.
    * @param options.messenger - The restricted messenger for the sign controller.
    * @param options.state - Initial state to set on this controller.
    * @param options.trace - Callback to generate trace information.
@@ -269,6 +276,7 @@ export class SignatureController extends BaseController<
   constructor({
     decodingApiUrl,
     isDecodeSignatureRequestEnabled,
+    isTypedMessageBlocked,
     messenger,
     state,
     trace,
@@ -293,6 +301,7 @@ export class SignatureController extends BaseController<
     this.#trace = trace ?? (((_request, fn) => fn?.()) as TraceCallback);
     this.#decodingApiUrl = decodingApiUrl;
     this.#isDecodeSignatureRequestEnabled = isDecodeSignatureRequestEnabled;
+    this.#isTypedMessageBlocked = isTypedMessageBlocked;
   }
 
   /**
@@ -437,6 +446,7 @@ export class SignatureController extends BaseController<
       request,
       version,
       decodedPermission,
+      isTypedMessageBlocked: this.#isTypedMessageBlocked,
     });
 
     const normalizedMessageParams = normalizeTypedMessageParams(
@@ -830,7 +840,6 @@ export class SignatureController extends BaseController<
 
           signature =
             (await signPQTypedMessage({
-              chainId: metadata.chainId,
               messageParams: finalRequest,
               messenger: this.messenger,
               networkClientId: metadata.networkClientId,

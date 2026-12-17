@@ -1,6 +1,9 @@
 import { ml_dsa65 as mlDsa65 } from '@noble/post-quantum/ml-dsa.js';
 
-import type { PQSignatureAlgorithm } from '../pq-keyring/index.js';
+import type {
+  PQKeyringHooks,
+  PQSignatureAlgorithm,
+} from '../pq-keyring/index.js';
 import { PQKeyring, getMonadAccountAddress } from '../pq-keyring/index.js';
 
 /** ML-DSA-65 keyring type. */
@@ -11,9 +14,6 @@ export const ML_DSA_65_MONAD_KEYRING_TYPE = 'ML-DSA-65 Monad Keyring';
 
 /** ML-DSA-65 algorithm name. */
 export const ML_DSA_65_NAME = 'ML-DSA-65';
-
-/** EIP-8130 Keystore authenticator of ML-DSA-65 keys. */
-const ML_DSA_65_AUTHENTICATOR = '0xf891819cEdF11cdedDAACB18651289E9a2e28739';
 
 /** ML-DSA-65 (NIST FIPS 204, security category 3). */
 export const ML_DSA_65: PQSignatureAlgorithm = {
@@ -27,10 +27,10 @@ export const ML_DSA_65: PQSignatureAlgorithm = {
 export class MLDSA65Keyring extends PQKeyring {
   static type = ML_DSA_65_KEYRING_TYPE;
 
-  constructor() {
+  constructor({ getAddress }: PQKeyringHooks) {
     super({
       algorithm: ML_DSA_65,
-      authenticator: ML_DSA_65_AUTHENTICATOR,
+      getAddress,
       type: ML_DSA_65_KEYRING_TYPE,
     });
   }

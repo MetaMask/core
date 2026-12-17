@@ -13,16 +13,15 @@ import type { TransactionMeta, TransactionProof } from '../types.js';
 import {
   cropDelegationProofs,
   getDelegationProofFrames,
-} from './delegation-proofs.js';
+} from '../sca/delegation.js';
 import {
-  buildFrameTransaction,
   getECDSAFrameAccount,
-  signFrameTransaction,
-} from './eip8141.js';
-import { getPQ7702Account } from './metamask-sca.js';
+  getPQDelegatedFrameAccount,
+} from '../sca/frame-accounts.js';
+import { buildFrameTransaction, signFrameTransaction } from './eip8141.js';
 import { rpcRequest } from './provider.js';
 
-vi.mock('./delegation-proofs.js');
+vi.mock('../sca/delegation.js');
 vi.mock('./provider.js');
 
 const CHAIN_ID_MOCK = '0x539';
@@ -46,7 +45,10 @@ const EXTRA_PROOF_MOCK: TransactionProof = {
 };
 
 describe('Frame utils', () => {
-  const account = getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE, CHAIN_ID_MOCK);
+  const account = getPQDelegatedFrameAccount(
+    LEAN_SPHINCS_KEYRING_TYPE,
+    CHAIN_ID_MOCK,
+  );
 
   describe('buildFrameTransaction', () => {
     it('places PROOF frames with placeholder proofs before the validation frames', () => {
@@ -175,6 +177,108 @@ describe('Frame utils', () => {
           keyringType: LEAN_SPHINCS_KEYRING_TYPE,
         },
       );
+      expect(call).not.toHaveBeenCalledWith(
+        'KeyringController:signMessage',
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      [
+        'the defaults if the estimate is within them',
+        '0x5208',
+        100_000n,
+        200_000n,
+      ],
+      [
+        'the estimate if heavier than the defaults',
+        '0xa362b',
+        669_227n,
+        669_227n,
+      ],
+    ])(
+      'gives the SENDER frame %s',
+      async (_title, gas, gasLimit, stateGasLimit) => {
+        call.mockResolvedValue(ECDSA_SIGNATURE_MOCK);
+        vi.mocked(cropDelegationProofs).mockReturnValue(undefined);
+
+        const ecdsaAccount = getECDSAFrameAccount();
+
+        const { rawTx } = await signFrameTransaction({
+          account: ecdsaAccount,
+          messenger,
+          transactionMeta: {
+            chainId: CHAIN_ID_MOCK,
+            networkClientId: 'localhost',
+            txParams: {
+              data: DATA_MOCK,
+              from: FROM_MOCK,
+              gas,
+              maxFeePerGas: '0x2',
+              maxPriorityFeePerGas: '0x1',
+              nonce: '0x3',
+              to: TO_MOCK,
+            },
+          } as TransactionMeta,
+        });
+
+        const { common } = buildFrameTransaction({
+          account: ecdsaAccount,
+          calls: [{ to: TO_MOCK }],
+          chainId: CHAIN_ID_MOCK,
+          from: FROM_MOCK,
+          isDeployed: true,
+          maxFeePerGas: 0n,
+          maxPriorityFeePerGas: 0n,
+          nonce: 0n,
+          publicKey: FROM_MOCK,
+        });
+
+        const sender = createFrame8141TxFromRLP(hexToBytes(rawTx), {
+          common,
+        }).frames.at(-1);
+
+        expect(sender?.gasLimit).toBe(gasLimit);
+        expect(sender?.stateGasLimit).toBe(stateGasLimit);
+      },
+    );
+
+    it('also proves the ECDSA key of the sender if required', async () => {
+      call.mockImplementation(async (action: string) => {
+        if (action === 'KeyringController:getSigningPublicKey') {
+          return PUBLIC_KEY_MOCK;
+        }
+
+        return action === 'KeyringController:signMessage'
+          ? ECDSA_SIGNATURE_MOCK
+          : SIGNATURE_MOCK;
+      });
+
+      const getProofs = vi.fn(account.getProofs);
+
+      await signFrameTransaction({
+        account: { ...account, getProofs, isECDSAProofRequired: true },
+        calls: [{ data: '0x1234', to: FROM_MOCK }],
+        keyringType: LEAN_SPHINCS_KEYRING_TYPE,
+        messenger,
+        transactionMeta: {
+          chainId: CHAIN_ID_MOCK,
+          networkClientId: 'localhost',
+          txParams: {
+            from: FROM_MOCK,
+            maxFeePerGas: '0x2',
+            maxPriorityFeePerGas: '0x1',
+            nonce: '0x3',
+            to: TO_MOCK,
+          },
+        } as TransactionMeta,
+      });
+
+      expect(getProofs).toHaveBeenLastCalledWith({
+        ecdsaSignature: ECDSA_PROOF_MOCK,
+        publicKey: PUBLIC_KEY_MOCK,
+        signature: SIGNATURE_MOCK,
+      });
     });
 
     it('signs with the ECDSA key of the sender and moves delegation proofs to PROOF frames', async () => {
@@ -186,14 +290,14 @@ describe('Frame utils', () => {
           {
             claimKey: EXTRA_PROOF_MOCK.key,
             delegator: FROM_MOCK,
+            messageHash: `0x${'12'.repeat(32)}`,
             proof: EXTRA_PROOF_MOCK.proof,
-            typedHash: `0x${'12'.repeat(32)}`,
             verifier: EXTRA_PROOF_MOCK.verifier,
           },
         ],
       });
 
-      vi.mocked(getDelegationProofFrames).mockResolvedValue([EXTRA_PROOF_MOCK]);
+      vi.mocked(getDelegationProofFrames).mockReturnValue([EXTRA_PROOF_MOCK]);
 
       const ecdsaAccount = getECDSAFrameAccount();
 

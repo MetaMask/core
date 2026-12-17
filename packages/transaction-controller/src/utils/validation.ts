@@ -5,6 +5,7 @@ import { JsonRpcError, providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import type { Hex } from '@metamask/utils';
 import { isStrictHexString, remove0x } from '@metamask/utils';
 
+import { isPQKeyManagementTransaction } from '../sca/index.js';
 import { TransactionEnvelopeType, TransactionType } from '../types.js';
 import type {
   Authorization,
@@ -74,6 +75,12 @@ export async function validateTransactionOrigin({
 
   if (permittedAddresses && !permittedAddresses.includes(from)) {
     throw providerErrors.unauthorized({ data: { origin } });
+  }
+
+  if (isPQKeyManagementTransaction({ data, from, to })) {
+    throw rpcErrors.invalidParams(
+      'External transactions cannot manage the keys of the account',
+    );
   }
 
   if (type === TransactionType.batch) {

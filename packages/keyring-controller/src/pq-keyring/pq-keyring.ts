@@ -5,7 +5,6 @@ import type { Hex, Json } from '@metamask/utils';
 
 import { deriveErc8499Root } from '../erc-8499.js';
 import type { SRPAccountsRoot, TransactionHashKeyring } from '../types.js';
-import { getPQAccountAddress } from './account-address.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 import { derivePQKeyPair, getPQKeyType } from './derivation.js';
 import type { PQKeyRole } from './derivation.js';
@@ -16,22 +15,18 @@ const KEY_VERSION = 0;
 /** Number of HD account indices of an SRP searched for an address. */
 const HD_INDEX_SEARCH_LIMIT = 100;
 
-export type PQKeyringOptions = {
+/** Hooks of the post-quantum keyrings. */
+export type PQKeyringHooks = {
+  /**
+   * Derive the address of an account from its public key, such as the
+   * address of the smart contract account with the key as its only signer.
+   */
+  getAddress: (publicKey: Hex) => Hex;
+};
+
+export type PQKeyringOptions = PQKeyringHooks & {
   /** Signature algorithm. */
   algorithm: PQSignatureAlgorithm;
-
-  /**
-   * EIP-8130 Keystore authenticator of the algorithm, committed to by account
-   * addresses derived with the default address derivation.
-   */
-  authenticator?: Hex;
-
-  /**
-   * Derive the address of an account from its public key. Defaults to the
-   * address of the frame chain account created by the deterministic deployer
-   * with the key as its only EIP-8130 Keystore actor.
-   */
-  getAddress?: (publicKey: Hex) => Hex;
 
   /** Keyring type. */
   type: string;
@@ -102,22 +97,9 @@ export class PQKeyring implements Keyring, Required<TransactionHashKeyring> {
 
   readonly #roots: PQKeyringRoot[] = [];
 
-  constructor({
-    algorithm,
-    authenticator,
-    getAddress,
-    type,
-  }: PQKeyringOptions) {
+  constructor({ algorithm, getAddress, type }: PQKeyringOptions) {
     this.#algorithm = algorithm;
-    this.#getAddress =
-      getAddress ??
-      ((publicKey): Hex => {
-        if (!authenticator) {
-          throw new Error('PQ keyring has no authenticator');
-        }
-
-        return getPQAccountAddress({ authenticator, publicKey });
-      });
+    this.#getAddress = getAddress;
     this.type = type;
   }
 

@@ -40,6 +40,12 @@ export type {
   TransactionControllerHandleMethodDataAction,
   TransactionControllerIsAtomicBatchSupportedAction,
   TransactionControllerGetSignerAction,
+  TransactionControllerGetPQAccountAddressAction,
+  TransactionControllerGetPQAccountDeployParamsAction,
+  TransactionControllerGetPQKeyringTypesAction,
+  TransactionControllerIsKeyManagementTypedMessageAction,
+  TransactionControllerSetPQRegistrationAction,
+  TransactionControllerSignPQTypedMessageAction,
   TransactionControllerStopTransactionAction,
   TransactionControllerSpeedUpTransactionAction,
   TransactionControllerEstimateGasBufferedAction,
@@ -159,29 +165,7 @@ export type {
   AccountAddressRelationshipResult,
 } from './api/accounts-api.js';
 export { generateBatchId } from './utils/batch.js';
-export { getPQAccount } from './utils/pq-account.js';
-export {
-  getPQ7702Account,
-  getPQ7702AuthenticatorAddress,
-  getPQ7702AuthenticatorKeyringType,
-  getPQ7702ChangeSequence,
-  getPQ7702DelegatorAddress,
-  getPQ7702KeyAuthenticator,
-  getPQ7702KeyRegistrationHash,
-  getPQ7702KeystoreAddress,
-  getPQ7702RegisterKeyData,
-  getPQ7702RegisterKeyKeyringType,
-  getPQ7702RegisterKeyRecipient,
-  getPQ7702SupportedKeyringTypes,
-  isPQ7702Delegator,
-  isPQ7702DisableECDSAData,
-  isPQ7702RegisterKeyData,
-} from './utils/metamask-sca.js';
-export type {
-  PQ7702GetCode,
-  PQ7702GetStorageAt,
-} from './utils/metamask-sca.js';
-export { getEnvelopeDigestData } from './utils/delegation-proofs.js';
+export { getPQRegistrationInfo, isPQDelegator } from './sca/index.js';
 export {
   getMonadSchemeId,
   getPQAlgorithmId,

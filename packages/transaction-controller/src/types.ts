@@ -1595,15 +1595,8 @@ export type GasFeeFlow = {
 /** Key signing a transaction. */
 export type TransactionSigner = {
   /**
-   * EIP-8130 Keystore authenticator of the post-quantum key, if the sender is
-   * an EOA whose Keystore actor is the key of a post-quantum keyring.
-   */
-  authenticator?: Hex;
-
-  /**
    * Whether the sender is an EOA, rather than an account of the keyring,
-   * such as an EOA that registered the keyring's key as its EIP-8130
-   * Keystore actor.
+   * such as an EOA that registered the keyring's key as its signer.
    */
   isEOA: boolean;
 
@@ -1621,9 +1614,15 @@ export type TransactionSigner = {
 
   /**
    * Public key of the post-quantum key, if the sender is an EOA whose
-   * Keystore actor is the key of a post-quantum keyring.
+   * signer is the key of a post-quantum keyring.
    */
   publicKey?: Hex;
+
+  /**
+   * ERC-7913 verifier of the post-quantum key, if the sender is an EOA whose
+   * signer is the key of a post-quantum keyring.
+   */
+  verifier?: Hex;
 };
 
 /** Request to get the key signing for an account on a network. */

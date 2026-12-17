@@ -3,7 +3,7 @@ import type { Hex } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
-import { getPQ7702DelegatorAddress } from './metamask-sca.js';
+import { getPQDelegatorAddress } from '../sca/index.js';
 import { PQ_CHAINS } from './pq-chain.js';
 import { isValidSignature } from './signature.js';
 import { padHexToEvenLength } from './utils.js';
@@ -263,7 +263,7 @@ export function getEIP7702ContractAddresses(
   publicKey: Hex,
 ): Hex[] {
   return [
-    ...[getPQ7702DelegatorAddress(chainId)].filter((address): address is Hex =>
+    ...[getPQDelegatorAddress(chainId)].filter((address): address is Hex =>
       Boolean(address),
     ),
     ...getEIP7702Contracts(chainId, messenger)
@@ -290,7 +290,7 @@ export function getEIP7702UpgradeContractAddress(
   publicKey: Hex,
 ): Hex | undefined {
   return (
-    getPQ7702DelegatorAddress(chainId) ??
+    getPQDelegatorAddress(chainId) ??
     getEIP7702Contracts(chainId, messenger).find((contract) =>
       isContractAuthentic(contract, chainId, publicKey),
     )?.address
@@ -634,6 +634,6 @@ function getFeatureFlags(
  */
 function getPQ7702Chains(): Hex[] {
   return (Object.keys(PQ_CHAINS) as Hex[]).filter((chainId) =>
-    Boolean(getPQ7702DelegatorAddress(chainId)),
+    Boolean(getPQDelegatorAddress(chainId)),
   );
 }

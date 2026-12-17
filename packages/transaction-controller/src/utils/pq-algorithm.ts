@@ -121,6 +121,16 @@ export function getMonadSchemeId(keyringType: string): number | undefined {
 }
 
 /**
+ * Get the types of the keyrings holding the keys of Monad native post-quantum
+ * accounts.
+ *
+ * @returns Keyring types.
+ */
+export function getMonadPQKeyringTypes(): string[] {
+  return Object.keys(MONAD_SCHEME_IDS_BY_KEYRING_TYPE);
+}
+
+/**
  * Whether a keyring holds the keys of Monad native post-quantum accounts.
  *
  * @param keyringType - Keyring type.

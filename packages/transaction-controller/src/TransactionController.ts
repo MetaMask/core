@@ -98,6 +98,14 @@ import type {
   TransactionStageDependencies,
 } from './lifecycle/types.js';
 import { projectLogger as log } from './logger.js';
+import {
+  getPQAccountAddress,
+  getPQAccountDeployParams,
+  getPQKeyringTypes,
+  getPQRegistrationParams,
+  getPQTypedMessageSignature,
+  isPQKeyManagementTypedData,
+} from './sca/index.js';
 import type { TransactionControllerMethodActions } from './TransactionController-method-action-types.js';
 import type {
   AddTransactionOptions,
@@ -180,6 +188,7 @@ import {
   trimTransactionsForState,
 } from './utils/state.js';
 import { updatePostTransactionBalance } from './utils/swaps.js';
+import { PQTransactionType, getPQTransactionType } from './utils/pq-chain.js';
 import { getTransactionSigner } from './utils/transaction-signer.js';
 import { determineTransactionType } from './utils/transaction-type.js';
 import {
@@ -347,8 +356,7 @@ export type TransactionControllerGetStateAction = ControllerGetStateAction<
  * The internal actions available to the TransactionController.
  */
 export type TransactionControllerActions =
-  | TransactionControllerGetStateAction
-  | TransactionControllerMethodActions;
+  TransactionControllerGetStateAction | TransactionControllerMethodActions;
 
 /**
  * @deprecated Incoming transaction support has been removed. These options are ignored.
@@ -734,11 +742,17 @@ const MESSENGER_EXPOSED_METHODS = [
   'getGasFeeTokens',
   'getLayer1GasFee',
   'getNonceLock',
+  'getPQAccountAddress',
+  'getPQAccountDeployParams',
+  'getPQKeyringTypes',
   'getSigner',
   'getTransactions',
   'handleMethodData',
   'isAtomicBatchSupported',
+  'isKeyManagementTypedMessage',
+  'setPQRegistration',
   'setTransactionActive',
+  'signPQTypedMessage',
   'speedUpTransaction',
   'stopTransaction',
   'updateAtomicBatchData',
@@ -774,6 +788,8 @@ export class TransactionController extends BaseController<
   readonly #multichainTrackingHelper: MultichainTrackingHelper;
 
   readonly #options: Omit<TransactionControllerOptions, 'messenger' | 'state'>;
+
+  readonly #pqKeyringTypesCache = new Map<string, string[]>();
 
   readonly #skipSimulationTransactionIds: Set<string> = new Set();
 
@@ -1032,6 +1048,220 @@ export class TransactionController extends BaseController<
         networkClientId: request.networkClientId,
         txParams: { from: request.from },
       } as TransactionMeta,
+    });
+  }
+
+  /**
+   * EXPERIMENTAL. Get the address of the post-quantum account of a key, which
+   * keyrings use as the address of their accounts.
+   *
+   * @param request - Request.
+   * @param request.keyringType - Type of the keyring holding the key.
+   * @param request.publicKey - Public key.
+   * @returns Account address.
+   */
+  getPQAccountAddress(request: { keyringType: string; publicKey: Hex }): Hex {
+    return getPQAccountAddress(request);
+  }
+
+  /**
+   * EXPERIMENTAL. Get the parameters of a transaction deploying the
+   * post-quantum account of a key, sent by another account, such as one
+   * funding the deployment on chains whose mempool validation gas caps are
+   * too low for the account to deploy itself in its first transaction.
+   *
+   * @param request - Request.
+   * @param request.keyringType - Type of the keyring holding the key.
+   * @param request.publicKey - Public key.
+   * @returns Recipient and data of the deploy transaction.
+   */
+  getPQAccountDeployParams(request: { keyringType: string; publicKey: Hex }): {
+    data: Hex;
+    to: Hex;
+  } {
+    return getPQAccountDeployParams(request);
+  }
+
+  /**
+   * EXPERIMENTAL. Get the types of the post-quantum keyrings whose keys a
+   * chain supports.
+   *
+   * @param request - Request.
+   * @param request.chainId - Chain ID.
+   * @param request.isAccount - Whether to get the keyrings of post-quantum
+   * accounts, rather than of keys registered by EIP-7702 upgrades.
+   * @returns Supported keyring types.
+   */
+  async getPQKeyringTypes({
+    chainId,
+    isAccount = false,
+  }: {
+    chainId: Hex;
+    isAccount?: boolean;
+  }): Promise<string[]> {
+    const cacheKey = `${chainId}:${isAccount}`;
+    const cached = this.#pqKeyringTypesCache.get(cacheKey);
+
+    if (cached) {
+      return cached;
+    }
+
+    const keyringTypes = await getPQKeyringTypes({
+      chainId,
+      getCode: async (address) =>
+        (await rpcRequest({
+          chainId,
+          messenger: this.messenger,
+          method: 'eth_getCode',
+          params: [address, 'latest'],
+        })) as Hex,
+      isAccount,
+    });
+
+    // Not caching unsupported chains, in case the RPC request was flaky.
+    if (keyringTypes.length) {
+      this.#pqKeyringTypesCache.set(cacheKey, keyringTypes);
+    }
+
+    return keyringTypes;
+  }
+
+  /**
+   * EXPERIMENTAL. Whether EIP-712 typed data requested by a dApp would manage
+   * the keys of the signing account, such as replacing its signers, so must
+   * be rejected.
+   *
+   * @param request - Request.
+   * @param request.data - Typed data.
+   * @param request.from - Signing account.
+   * @returns True if the typed data manages the account's keys.
+   */
+  isKeyManagementTypedMessage({
+    data,
+    from,
+  }: {
+    data: unknown;
+    from: string;
+  }): boolean {
+    return isPQKeyManagementTypedData({ account: from, data });
+  }
+
+  /**
+   * EXPERIMENTAL. Set whether an unapproved EIP-7702 upgrade transaction also
+   * registers a post-quantum key of the account as its only signer, so that
+   * later transactions are sent as post-quantum transactions.
+   *
+   * The keyring of the key must exist.
+   *
+   * @param request - Request.
+   * @param request.disableECDSA - Whether to also permanently disable the
+   * account's ECDSA authority. Ignored unless a key is registered.
+   * @param request.keyringType - Type of the keyring holding the key, or
+   * undefined to not register a key.
+   * @param request.transactionId - ID of the upgrade transaction.
+   */
+  async setPQRegistration({
+    disableECDSA = false,
+    keyringType,
+    transactionId,
+  }: {
+    disableECDSA?: boolean;
+    keyringType?: string;
+    transactionId: string;
+  }): Promise<void> {
+    const transactionMeta = this.#getTransactionOrThrow(transactionId);
+    const { networkClientId } = transactionMeta;
+    const from = transactionMeta.txParams.from as Hex;
+
+    const txParams = await getPQRegistrationParams({
+      disableECDSA,
+      estimateGas: async (params) =>
+        (await this.estimateGasBuffered(params, undefined, networkClientId))
+          .gas as Hex,
+      getCode: async (address) =>
+        (await rpcRequest({
+          messenger: this.messenger,
+          method: 'eth_getCode',
+          networkClientId,
+          params: [address, 'latest'],
+        })) as Hex,
+      getPublicKey: async (type) =>
+        await this.messenger.call('KeyringController:getSigningPublicKey', {
+          from,
+          keyringType: type,
+        }),
+      keyringType,
+      signHash: async (hash, type) =>
+        await this.messenger.call('KeyringController:signTransactionHash', {
+          from,
+          hash,
+          keyringType: type,
+        }),
+      transactionMeta: transactionMeta as TransactionMeta,
+    });
+
+    if (!txParams) {
+      return;
+    }
+
+    const latestTransactionMeta = this.#getTransactionOrThrow(transactionId);
+
+    this.updateTransaction(
+      {
+        ...latestTransactionMeta,
+        txParams: {
+          ...latestTransactionMeta.txParams,
+          authorizationList: txParams.authorizationList,
+          data: txParams.data,
+          gas: txParams.gas,
+          to: txParams.to,
+        },
+      },
+      'TransactionController#setPQRegistration',
+    );
+  }
+
+  /**
+   * EXPERIMENTAL. Sign the EIP-712 hash of typed data with the post-quantum
+   * key of an EOA whose signer is the key and which disabled its ECDSA
+   * authority, on frame chains.
+   *
+   * @param request - Request.
+   * @param request.from - Signing account.
+   * @param request.hash - EIP-712 hash of the typed data.
+   * @param request.networkClientId - ID of the network client of the chain.
+   * @returns Signature followed by the key's proof, or undefined if the
+   * account does not sign with a post-quantum key.
+   */
+  async signPQTypedMessage({
+    from,
+    hash,
+    networkClientId,
+  }: {
+    from: Hex;
+    hash: Hex;
+    networkClientId: NetworkClientId;
+  }): Promise<Hex | undefined> {
+    const { chainId } = this.messenger.call(
+      'NetworkController:getNetworkClientById',
+      networkClientId,
+    ).configuration;
+
+    if (getPQTransactionType(chainId) !== PQTransactionType.EIP8141) {
+      return undefined;
+    }
+
+    return await getPQTypedMessageSignature({
+      account: from,
+      chainId,
+      hash,
+      signer: await this.getSigner({ from, networkClientId }),
+      signHash: async (signHash, keyringType) =>
+        await this.messenger.call('KeyringController:signTransactionHash', {
+          from,
+          hash: signHash,
+          keyringType,
+        }),
     });
   }
 

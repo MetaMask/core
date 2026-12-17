@@ -1,13 +1,13 @@
 import { RLP } from '@ethereumjs/rlp';
 import type { Input } from '@ethereumjs/rlp';
-import { bytesToHex, concatBytes, hexToBytes, remove0x } from '@metamask/utils';
+import { bytesToHex, concatBytes, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import type { TransactionControllerMessenger } from '../TransactionController.js';
 import type { TransactionMeta } from '../types.js';
-import { getPQ7702AuthenticatorAddress } from './metamask-sca.js';
-import { getPQSignatureLength, getPQVerifierGas } from './pq-algorithm.js';
+import { getPQSenderAuth, getPQSenderAuthLength } from '../sca/index.js';
+import { getPQVerifierGas } from './pq-algorithm.js';
 
 /** EIP-8430 transaction type, as on Base. */
 export const EIP8430_TRANSACTION_TYPE = 0x79;
@@ -20,7 +20,7 @@ const CALLDATA_GAS_PER_BYTE = 16;
 
 /**
  * Margin over the estimate and the authorization calldata and verifier gas,
- * for the Keystore and authenticator calls authenticating the sender.
+ * for the signer and verifier calls authenticating the sender.
  */
 const AUTHENTICATION_GAS_MARGIN = 100_000;
 
@@ -93,8 +93,7 @@ export function serializeEIP8430Transaction(
 /**
  * Get the gas limit of a EIP-8430 transaction authenticated with a post-quantum
  * key: the estimate, plus the calldata gas of the sender authorization, the
- * algorithm's verifier gas and a margin for the Keystore and authenticator
- * calls.
+ * algorithm's verifier gas and a margin for the signer and verifier calls.
  *
  * @param request - Request.
  * @param request.gas - Estimated gas of the call.
@@ -111,8 +110,7 @@ export function getEIP8430TransactionGasLimit({
   keyringType: string;
   publicKey: Hex;
 }): bigint {
-  const authLength =
-    20 + remove0x(publicKey).length / 2 + getPQSignatureLength(keyringType);
+  const authLength = getPQSenderAuthLength(keyringType, publicKey);
 
   return (
     gas +
@@ -125,10 +123,9 @@ export function getEIP8430TransactionGasLimit({
 }
 
 /**
- * Build, sign and serialize the EIP-8430 transaction of an EOA that registered a
- * post-quantum key as its EIP-8130 Keystore actor. The node authenticates
- * the sender with the Keystore's `authenticateActor`, with the sender
- * authorization `authenticator || pk || signature`.
+ * Build, sign and serialize the EIP-8430 transaction of an EOA whose signer
+ * is a post-quantum key. The node authenticates the sender against its
+ * signers.
  *
  * @param request - Request.
  * @param request.keyringType - Type of the keyring holding the key.
@@ -151,8 +148,6 @@ export async function signEIP8430Transaction({
   if (!txParams.to) {
     throw new Error('EIP-8430 transactions cannot create contracts');
   }
-
-  const authenticator = getPQ7702AuthenticatorAddress(keyringType, chainId);
 
   const publicKey = await messenger.call(
     'KeyringController:getSigningPublicKey',
@@ -190,13 +185,7 @@ export async function signEIP8430Transaction({
 
   const rawTx = serializeEIP8430Transaction(
     transaction,
-    bytesToHex(
-      concatBytes([
-        hexToBytes(authenticator),
-        hexToBytes(publicKey),
-        hexToBytes(signature),
-      ]),
-    ),
+    getPQSenderAuth({ from, keyringType, publicKey, signature }),
   );
 
   return { hash: bytesToHex(keccak256(hexToBytes(rawTx))), rawTx };

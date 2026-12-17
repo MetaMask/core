@@ -52,6 +52,61 @@ export type TransactionControllerGetSignerAction = {
 };
 
 /**
+ * EXPERIMENTAL. Get the address of the post-quantum account of a key, which keyrings use as
+ * the address of their accounts.
+ */
+export type TransactionControllerGetPQAccountAddressAction = {
+  type: `TransactionController:getPQAccountAddress`;
+  handler: TransactionController['getPQAccountAddress'];
+};
+
+/**
+ * EXPERIMENTAL. Get the parameters of a transaction deploying the
+ * post-quantum account of a key, sent by another account, such as one
+ * funding the deployment on chains whose mempool validation gas caps are
+ * too low for the account to deploy itself in its first transaction.
+ */
+export type TransactionControllerGetPQAccountDeployParamsAction = {
+  type: `TransactionController:getPQAccountDeployParams`;
+  handler: TransactionController['getPQAccountDeployParams'];
+};
+
+/**
+ * EXPERIMENTAL. Get the types of the post-quantum keyrings whose keys a chain supports.
+ */
+export type TransactionControllerGetPQKeyringTypesAction = {
+  type: `TransactionController:getPQKeyringTypes`;
+  handler: TransactionController['getPQKeyringTypes'];
+};
+
+/**
+ * EXPERIMENTAL. Whether EIP-712 typed data requested by a dApp would manage the keys of the
+ * signing account, so must be rejected.
+ */
+export type TransactionControllerIsKeyManagementTypedMessageAction = {
+  type: `TransactionController:isKeyManagementTypedMessage`;
+  handler: TransactionController['isKeyManagementTypedMessage'];
+};
+
+/**
+ * EXPERIMENTAL. Set whether an unapproved EIP-7702 upgrade transaction also registers a
+ * post-quantum key of the account as its only signer.
+ */
+export type TransactionControllerSetPQRegistrationAction = {
+  type: `TransactionController:setPQRegistration`;
+  handler: TransactionController['setPQRegistration'];
+};
+
+/**
+ * EXPERIMENTAL. Sign the EIP-712 hash of typed data with the post-quantum key of an EOA whose
+ * signer is the key and which disabled its ECDSA authority.
+ */
+export type TransactionControllerSignPQTypedMessageAction = {
+  type: `TransactionController:signPQTypedMessage`;
+  handler: TransactionController['signPQTypedMessage'];
+};
+
+/**
  * Add a new unapproved transaction to state. Parameters will be validated, a
  * unique transaction ID will be generated, and `gas` and `gasPrice` will be calculated
  * if not provided. A `<tx.id>:unapproved` hub event will be emitted once added.
@@ -499,6 +554,12 @@ export type TransactionControllerMethodActions =
   | TransactionControllerAddTransactionBatchAction
   | TransactionControllerIsAtomicBatchSupportedAction
   | TransactionControllerGetSignerAction
+  | TransactionControllerGetPQAccountAddressAction
+  | TransactionControllerGetPQAccountDeployParamsAction
+  | TransactionControllerGetPQKeyringTypesAction
+  | TransactionControllerIsKeyManagementTypedMessageAction
+  | TransactionControllerSetPQRegistrationAction
+  | TransactionControllerSignPQTypedMessageAction
   | TransactionControllerAddTransactionAction
   | TransactionControllerStopTransactionAction
   | TransactionControllerSpeedUpTransactionAction
