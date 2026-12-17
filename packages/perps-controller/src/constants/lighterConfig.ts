@@ -696,6 +696,16 @@ export const LIGHTER_TIER_MOVE_CONFIG = {
 } as const;
 
 /**
+ * How long an order's pre-sign warm-up waits for a tier move that is on
+ * its way for this account — the setup asked for the approval and the move
+ * follows it — so the account's first order signs with its integrator
+ * instead of integrator-less. On a decline, a wallet switch, or this
+ * deadline the order proceeds integrator-less, which the Standard tier
+ * accepts.
+ */
+export const LIGHTER_TIER_MOVE_ORDER_WAIT_MS = 10_000;
+
+/**
  * MetaMask's per-client Lighter fee collector wallets, keyed by the client
  * each belongs to. Source of truth: the Lighter partner thread with Hasan
  * Bal (Dylan Butler's message, 2026-11-12); Lighter confirmed the fee

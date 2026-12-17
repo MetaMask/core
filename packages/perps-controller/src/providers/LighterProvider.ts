@@ -120,6 +120,7 @@ import {
   LIGHTER_TX_TYPE_APPROVE_INTEGRATOR,
   isLighterIntegratorFeeEntry,
   LIGHTER_TIER_MOVE_CONFIG,
+  LIGHTER_TIER_MOVE_ORDER_WAIT_MS,
   LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
   LIGHTER_SCALE_SETTLEMENT_WINDOW_MS,
   LIGHTER_SCALE_SETTLEMENT_POLL_MS,
@@ -6865,6 +6866,15 @@ export class LighterProvider implements PerpsProvider {
    */
   readonly #integratorApprovalRefusals = new Map<number, string>();
 
+  /**
+   * Approval attempts the tier move's deferred ask will not repeat this
+   * session, keyed by the account: a declined signature or a failure. The
+   * next signer setup must not prompt the user again after one of these;
+   * the block clears when the account's approval state confirms, and the
+   * guided pre-trade session can still ask regardless.
+   */
+  readonly #tierMoveApprovalBlocks = new Map<number, string>();
+
   /** The venue's integrator fee caps, from the cached systemConfig read. */
   #integratorCaps: LighterIntegratorCaps | null = null;
 
@@ -7263,8 +7273,15 @@ export class LighterProvider implements PerpsProvider {
       approval.status !== 'approved'
     ) {
       // The approval is not confirmed — absent, pending, refused or
-      // expired. The guided pre-trade session asks for it; a read that
-      // confirms it re-kicks this move.
+      // expired. The move waits for it, and — since the guided pre-trade
+      // session that otherwise asks for it may never open (mobile) — the
+      // deferred move ASKS for it here, once per session per account: a
+      // declined or failed attempt is remembered so the next setup does
+      // not prompt again, and a read that confirms the approval re-kicks
+      // this move.
+      if (!this.#tierMoveApprovalBlocks.has(accountIndex)) {
+        this.#kickIntegratorApproval();
+      }
       this.#deps.debugLogger.log(
         '[LighterProvider] MetaMask tier move deferred: integrator approval not confirmed',
         { accountIndex, status: approval?.status ?? 'absent' },
@@ -7493,6 +7510,12 @@ export class LighterProvider implements PerpsProvider {
    * with what is known — on a MetaMask tier that decision is fail-fast
    * with a reason, never an integrator-less order the venue refuses.
    *
+   * A STANDARD account that the tier move is on its way for gets a bounded
+   * wait first, so the account's first order signs with its integrator
+   * once the move lands instead of integrator-less; on a decline, a
+   * timeout, or a wallet switch it proceeds integrator-less, which the
+   * Standard tier accepts.
+   *
    * @param accountIndex - The account about to sign.
    * @param generation - Captured session generation.
    */
@@ -7503,18 +7526,68 @@ export class LighterProvider implements PerpsProvider {
     if (this.#integratorAccountIndex === null) {
       return;
     }
+    console.log('PREWARM start', accountIndex);
     const { snapshot } = await this.#resolveAccountTier(
+      accountIndex,
+      generation,
+      true,
+    );
+    console.log('PREWARM tier', snapshot?.tier, 'fresh n/a');
+    this.#assertSession(generation);
+    if (snapshot === null) {
+      return;
+    }
+    if (snapshot.tier === 'metamask_base' || snapshot.tier === 'metamask_vip') {
+      await this.#warmMetaMaskTierState(accountIndex, generation);
+      return;
+    }
+    if (snapshot.tier !== 'standard') {
+      // Plus and Premium are never asked for the approval and never moved.
+      return;
+    }
+    // A Standard account may be MID-MOVE: the setup asked for the approval
+    // and the move follows it, and this account's first order would
+    // otherwise sign integrator-less before the move lands. Give that
+    // flow a bounded window; on a decline, a timeout, or a wallet switch
+    // the order proceeds integrator-less, which the Standard tier accepts.
+    if (this.#tierMoveApprovalBlocks.has(accountIndex)) {
+      return;
+    }
+    const record = await this.#readTierMoveRecord(accountIndex);
+    if (record?.status === 'moved' || record?.status === 'skipped') {
+      return;
+    }
+    const moved = await this.#awaitTierMoveForOrder(accountIndex, generation);
+    if (!moved) {
+      return;
+    }
+    // The account was just moved: refresh the tier and warm the approval
+    // state so the signing section prices the MetaMask tier.
+    const { snapshot: refreshed } = await this.#resolveAccountTier(
       accountIndex,
       generation,
       true,
     );
     this.#assertSession(generation);
     if (
-      snapshot === null ||
-      (snapshot.tier !== 'metamask_base' && snapshot.tier !== 'metamask_vip')
+      refreshed !== null &&
+      (refreshed.tier === 'metamask_base' || refreshed.tier === 'metamask_vip')
     ) {
-      return;
+      await this.#warmMetaMaskTierState(accountIndex, generation);
     }
+  };
+
+  /**
+   * Record the account's approval state for the signing section, reading
+   * the venue when memory has nothing confirmed for it.
+   *
+   * @param accountIndex - The bound venue account.
+   * @param generation - Captured session generation.
+   */
+  readonly #warmMetaMaskTierState = async (
+    accountIndex: number,
+    generation: number,
+  ): Promise<void> => {
     const approval = this.#integratorApprovalState;
     if (
       approval?.accountIndex === accountIndex &&
@@ -7530,6 +7603,51 @@ export class LighterProvider implements PerpsProvider {
     if (account) {
       this.#recordIntegratorApproval(account);
     }
+  };
+
+  /**
+   * Wait, bounded, for a tier move that is on its way for this account:
+   * the setup asked for the approval and the move follows it, and the
+   * account's first order would otherwise sign integrator-less before the
+   * move lands. Resolves true when the account ends up migrated (the
+   * record says so), false on a decline, a move that does not apply, a
+   * wallet switch, or the budget — the order then proceeds
+   * integrator-less, which the Standard tier accepts. The budget is a
+   * POLL COUNT derived from the wait constant, not a clock reading: the
+   * event loop's clock is not the waiter's.
+   *
+   * @param accountIndex - The account the order is for.
+   * @param generation - Captured session generation.
+   * @returns Whether the account is migrated.
+   */
+  readonly #awaitTierMoveForOrder = async (
+    accountIndex: number,
+    generation: number,
+  ): Promise<boolean> => {
+    const maxPolls = Math.max(
+      1,
+      Math.round(LIGHTER_TIER_MOVE_ORDER_WAIT_MS / 250),
+    );
+    for (let poll = 0; poll < maxPolls; poll += 1) {
+      if (this.#sessionGeneration !== generation || this.#isDisconnected) {
+        // The wallet moved on: nothing is applied for the old account.
+        return false;
+      }
+      const record = await this.#readTierMoveRecord(accountIndex);
+      if (record?.status === 'moved') {
+        return true;
+      }
+      if (record?.status === 'skipped' || record?.status === 'postponed') {
+        // The move decided it does not apply, or postponed on its own
+        // condition (a venue outage): it will not land for this order.
+        return false;
+      }
+      if (this.#tierMoveApprovalBlocks.has(accountIndex)) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return false;
   };
 
   /**
@@ -7834,7 +7952,12 @@ export class LighterProvider implements PerpsProvider {
       accountIndex,
       clientOrderIndex,
     );
+    console.log(
+      'EDIT usable-recorded called, recorded:',
+      recorded === null ? 'null' : recorded.takerFeeTicks,
+    );
     if (recorded === null) {
+      console.log('EDIT recorded null -> fresh attribution');
       return null;
     }
     if (!this.#hasIntegratorFeeStaticGate(accountIndex)) {
@@ -8032,6 +8155,9 @@ export class LighterProvider implements PerpsProvider {
       previous?.accountIndex === accountIndex &&
       previous?.status === 'approved';
     if (state.status === 'approved' && !previouslyApprovedForAccount) {
+      // A block the account's earlier decline or failure recorded no
+      // longer applies.
+      this.#tierMoveApprovalBlocks.delete(accountIndex);
       this.#kickMetaMaskTierMove();
     }
   }
@@ -8088,14 +8214,50 @@ export class LighterProvider implements PerpsProvider {
         this.#deps.debugLogger.log(
           '[LighterProvider] integrator approval declined',
         );
+        await this.#rememberTierMoveApprovalBlock(error);
         return;
       }
       try {
         const accountIndex = await this.#ensureAccountIndex();
+        await this.#rememberTierMoveApprovalBlock(error, accountIndex);
         this.#reportIntegratorApprovalFailure(error, accountIndex);
       } catch {
         this.#reportIntegratorApprovalFailure(error, -1);
       }
+    }
+  };
+
+  /**
+   * Remember an approval attempt the tier move's deferred ask will not
+   * repeat this session: a declined signature or a failure, per account,
+   * so the next signer setup does not prompt the user again. Cleared when
+   * the account's approval state confirms, and never recorded for a
+   * session that was cancelled mid-attempt — the wallet that moved on
+   * owns no outcome, and the new account must still be asked.
+   *
+   * @param error - The attempt's failure.
+   * @param accountIndex - The account the attempt was for, when known.
+   */
+  readonly #rememberTierMoveApprovalBlock = async (
+    error: unknown,
+    accountIndex?: number,
+  ): Promise<void> => {
+    if (error instanceof LighterSessionCancelledError) {
+      return;
+    }
+    let index = accountIndex;
+    if (index === undefined) {
+      try {
+        index = await this.#ensureAccountIndex();
+      } catch {
+        return;
+      }
+    }
+    if (Number.isSafeInteger(index) && index >= 0) {
+      this.#tierMoveApprovalBlocks.set(
+        index,
+        ensureError(error, 'LighterProvider.integratorApproval').message,
+      );
     }
   };
 
@@ -17031,6 +17193,7 @@ export class LighterProvider implements PerpsProvider {
       const key = `${LIGHTER_EDIT_JOURNAL_PREFIX}${JSON.stringify([scope.network, scope.wallet, accountIndex, orderId])}`;
       // Process-wide per-order ownership excludes duplicate live providers as
       // well as a restarted caller. No other operation takes this lock.
+      console.log('EDIT journal lock');
       return await withProcessMutex(key, async () => {
         let journal: LighterNativeEditJournal | null = null;
         const read = async (): Promise<LighterNativeEditJournal | null> => {
@@ -17380,6 +17543,7 @@ export class LighterProvider implements PerpsProvider {
                   accountIndex,
                   row.clientOrderIndex,
                 );
+              console.log('EDIT SITE resolved, signing modify');
               const tuple: LighterSignModifyOrderWireParams = [
                 accountIndex,
                 intent.marketIndex,

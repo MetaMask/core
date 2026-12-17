@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import { LIGHTER_TIER_MOVE_CONFIG } from '../../../src/constants/lighterConfig.js';
+import {
+  LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
+  LIGHTER_TIER_MOVE_CONFIG,
+  LIGHTER_TIER_MOVE_ORDER_WAIT_MS,
+} from '../../../src/constants/lighterConfig.js';
 import { LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES } from '../../../src/constants/lighterConfig.js';
 import { LighterApiError } from '../../../src/services/LighterClientService.js';
 import {
@@ -417,8 +421,10 @@ describe('Lighter MetaMask tier move', () => {
       await tick();
       expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
       // No second session work either: the terminal record ends the flow
-      // before the tier is read again.
+      // before the tier is read again, and an already-migrated account is
+      // never asked for the approval on a wallet load.
       expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(2);
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
       expect((await readRecord(infrastructure))?.status).toBe('moved');
     });
 
@@ -473,12 +479,15 @@ describe('Lighter MetaMask tier move', () => {
           async () => (await readRecord(infrastructure))?.status === 'skipped',
         );
         expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-        // The skip is terminal: a later session does not read the tier again.
+        // The skip is terminal: a later session does not read the tier
+        // again, and the approval is never asked for a higher tier.
+        expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
         built.fireReset();
         await runSetup(built);
         await tick();
         await tick();
         expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(1);
+        expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
       },
     );
 
@@ -653,23 +662,56 @@ describe('Lighter MetaMask tier move', () => {
       expect(approvalCalls).toHaveLength(0);
     });
 
+    it('asks a fresh Standard account for the approval and moves it without the pre-trade session', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
+      // The approval signature parks until the venue can confirm it.
+      let confirmApproval: (() => void) | undefined;
+      const signatureGate = new Promise<void>((resolve) => {
+        confirmApproval = resolve;
+      });
+      built.signPersonalMessageMock.mockImplementationOnce(() =>
+        signatureGate.then(() => `0x${'cd'.repeat(65)}`),
+      );
+      await runSetup(built);
+      // The move deferred on the unconfirmed approval and ASKED for it: the
+      // signature request is the setup's, with no pre-trade session.
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length === 1,
+      );
+      // The venue confirms the approval once the signature lands.
+      built.clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [{ ...ACCOUNT, approvedIntegrators: [TIER_MOVE_APPROVAL] }],
+      });
+      confirmApproval?.();
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
+    });
+
     it('re-kicks the deferred move when an account read confirms the approval', async () => {
       const { built, infrastructure } = buildTierMoveProvider({
         approved: false,
       });
       await runSetup(built);
+      // The move deferred on the unconfirmed approval and asked for it; the
+      // signature landed but the venue's confirm read still reports the
+      // old list, so nothing re-kicks yet.
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length === 1,
+      );
       await tick();
       await tick();
-      // The tier change waits for the confirmed approval; the move starts
-      // no signature of its own.
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
       expect(await readRecord(infrastructure)).toBeNull();
-      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
 
-      // The approval becomes visible to a normal account read — no
-      // pre-trade preparation in between: the confirmed state re-kicks the
-      // deferred move in the same session.
+      // A normal account read then confirms the approval — no pre-trade
+      // preparation in between: the transition re-kicks the deferred move
+      // in the same session.
       built.clientInstance.getAccountByIndex.mockResolvedValue({
         code: 200,
         accounts: [{ ...ACCOUNT, approvedIntegrators: [TIER_MOVE_APPROVAL] }],
@@ -681,29 +723,18 @@ describe('Lighter MetaMask tier move', () => {
       await waitFor(
         async () => (await readRecord(infrastructure))?.status === 'moved',
       );
-      // The whole flow signed nothing: the read started no signature.
-      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+      // The whole flow signed exactly once: the read started no signature.
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the move deferred when the guided approval is declined', async () => {
+    it('does not re-ask a declined approval on the next setup, and the order goes out integrator-less', async () => {
       const { built, infrastructure } = buildTierMoveProvider({
         approved: false,
       });
-      await runSetup(built);
-      await tick();
-      await tick();
-      // The move deferred on the unconfirmed approval without starting a
-      // signature.
-      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
-      expect(await readRecord(infrastructure)).toBeNull();
-
-      // The guided pre-trade session asks for the approval; the user
-      // declines it.
       built.signPersonalMessageMock.mockRejectedValueOnce(
         new Error('user rejected the request'),
       );
-      await built.provider.prepareTradingWallet();
+      await runSetup(built);
       await waitFor(
         () => built.signPersonalMessageMock.mock.calls.length === 1,
       );
@@ -712,25 +743,41 @@ describe('Lighter MetaMask tier move', () => {
       // A declined signature is the user's call: nothing reported, the
       // move stays deferred, nothing persisted.
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
       expect(await readRecord(infrastructure)).toBeNull();
       expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
-    });
 
-    it('reports the guided approval failure and keeps the move deferred', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({
-        approved: false,
-      });
+      // The next setup does not prompt again this session.
+      built.fireReset();
       await runSetup(built);
       await tick();
       await tick();
-      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-      // The guided pre-trade session asks for the approval; its signature
-      // request fails.
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
+
+      // The order proceeds integrator-less, which the Standard tier the
+      // account is still on accepts.
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+      });
+      expect(result.success).toBe(true);
+      const creates = built.calls.filter(
+        (call) => call.function === '_signCreateOrder',
+      );
+      expect(creates).toHaveLength(1);
+      const params = creates[0].params as unknown[];
+      expect(params).toHaveLength(12);
+    });
+
+    it('reports the setup approval failure and keeps the move deferred', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
       built.signPersonalMessageMock.mockRejectedValueOnce(
         new Error('venue unreachable'),
       );
-      await built.provider.prepareTradingWallet();
+      await runSetup(built);
       await waitFor(
         () => built.signPersonalMessageMock.mock.calls.length === 1,
       );
@@ -749,6 +796,141 @@ describe('Lighter MetaMask tier move', () => {
       ];
       expect(options.tags?.action).toBe('integrator_approval');
       expect(options.context?.data).toMatchObject({ accountIndex: 28 });
+      expect(await readRecord(infrastructure)).toBeNull();
+
+      // A failed attempt is remembered: the next setup does not prompt.
+      built.fireReset();
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('the first order waits for the move and signs with its integrator', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
+      let releaseSignature: (() => void) | undefined;
+      const signatureGate = new Promise<void>((resolve) => {
+        releaseSignature = resolve;
+      });
+      built.signPersonalMessageMock.mockImplementationOnce(() =>
+        signatureGate.then(() => `0x${'cd'.repeat(65)}`),
+      );
+      await runSetup(built);
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length === 1,
+      );
+      // The venue reports the moved tier from the ACCEPTANCE on.
+      built.clientInstance.changeAccountTier.mockImplementationOnce(
+        async () => {
+          built.clientInstance.getAccountLimits.mockResolvedValue({
+            code: 200,
+            userTier: 'mm-base',
+            userTierName: 'mm-base',
+            currentMakerFeeTick: 50,
+            currentTakerFeeTick: 50,
+          });
+        },
+      );
+      // The placement starts while the approval signature is parked.
+      const pending = built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+      });
+      // The approval is confirmed and the signature lands; the move
+      // follows the approval, and the order's bounded wait joins it.
+      built.clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [{ ...ACCOUNT, approvedIntegrators: [TIER_MOVE_APPROVAL] }],
+      });
+      releaseSignature?.();
+      const result = await pending;
+      expect(result.success).toBe(true);
+      const creates = built.calls.filter(
+        (call) => call.function === '_signCreateOrder',
+      );
+      expect(creates).toHaveLength(1);
+      const params = creates[0].params as unknown[];
+      expect(params[12]).toBe(TIER_MOVE_INTEGRATOR_INDEX);
+      expect(params[13]).toBe(LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS);
+      expect(params[14]).toBe(LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+    });
+
+    it('an order proceeds integrator-less when the move does not land in time', async () => {
+      const { built } = buildTierMoveProvider({
+        approved: false,
+      });
+      // The move defers on the unconfirmed approval and asks for it; the
+      // approval run then parks reading the account's approvals and never
+      // finishes, so the move cannot land — while the setup itself
+      // completes and no signature is ever requested.
+      built.clientInstance.getAccountByIndex
+        .mockResolvedValueOnce({
+          code: 200,
+          accounts: [{ ...ACCOUNT }],
+        })
+        .mockImplementation(() => new Promise<never>(() => undefined));
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+      // The order's bounded wait times out instead of waiting forever, and
+      // the order proceeds integrator-less — valid on the Standard tier.
+      vi.useFakeTimers();
+      try {
+        const pending = built.provider.placeOrder({
+          symbol: 'BTC',
+          isBuy: true,
+          orderType: 'market',
+          size: '0.001',
+        });
+        await vi.advanceTimersByTimeAsync(
+          LIGHTER_TIER_MOVE_ORDER_WAIT_MS + 1_000,
+        );
+        const result = await pending;
+        expect(result.success).toBe(true);
+        const creates = built.calls.filter(
+          (call) => call.function === '_signCreateOrder',
+        );
+        expect(creates).toHaveLength(1);
+        const params = creates[0].params as unknown[];
+        expect(params).toHaveLength(12);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('dispatches nothing for the old account when the wallet switches mid-approval', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        approved: false,
+      });
+      let releaseSignature: (() => void) | undefined;
+      const signatureGate = new Promise<void>((resolve) => {
+        releaseSignature = resolve;
+      });
+      built.signPersonalMessageMock.mockImplementationOnce(() =>
+        signatureGate.then(() => `0x${'cd'.repeat(65)}`),
+      );
+      await runSetup(built);
+      await waitFor(
+        () => built.signPersonalMessageMock.mock.calls.length === 1,
+      );
+      // The wallet switches while the approval signature is parked.
+      built.getUserAddressMock.mockReturnValue(SWITCHED_ADDRESS);
+      built.fireReset();
+      releaseSignature?.();
+      await tick();
+      await tick();
+      await tick();
+      // Nothing was dispatched or recorded for the account the signature
+      // belonged to.
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
       expect(await readRecord(infrastructure)).toBeNull();
     });
 
