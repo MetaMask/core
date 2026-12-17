@@ -1,4 +1,5 @@
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   ConfigRegistryControllerGetStateAction,
   RegistryNetworkConfig,
@@ -28,7 +29,7 @@ import {
 import { TransactionStatus } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { KnownCaipNamespace } from '@metamask/utils';
-import type { CaipChainId, CaipNamespace, Hex } from '@metamask/utils';
+import type { CaipChainId, CaipNamespace } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 

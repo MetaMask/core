@@ -1,5 +1,6 @@
 import type { LogDescription } from '@ethersproject/abi';
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type {
@@ -7,7 +8,6 @@ import type {
   SentinelSimulationResponse,
   SentinelSimulationResponseTransaction,
 } from '@metamask/sentinel-api-service';
-import type { Hex } from '@metamask/utils';
 import BN from 'bn.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

@@ -1,4 +1,5 @@
-import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 
 import type { PERPS_ERROR_CODES, PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { PerpsProviderType } from './provider.js';

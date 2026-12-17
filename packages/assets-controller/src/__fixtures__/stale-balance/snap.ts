@@ -1,4 +1,4 @@
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /** A balance row as reported by a keyring snap. */
 export type SnapBalanceRow = {

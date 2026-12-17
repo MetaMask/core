@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import {
   generateEIP7702BatchTransaction,
@@ -7,7 +8,6 @@ import type {
   TransactionMeta,
   TransactionParams,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import type { MockedFunction } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

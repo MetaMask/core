@@ -9,6 +9,7 @@ import {
   FeatureId,
   StatusTypes,
 } from '@metamask/bridge-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
@@ -20,7 +21,6 @@ import {
   TransactionStatus,
   TransactionType,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

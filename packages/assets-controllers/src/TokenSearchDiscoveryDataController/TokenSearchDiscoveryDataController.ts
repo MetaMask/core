@@ -4,8 +4,8 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { Messenger } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 
 import { formatIconUrlWithProxy } from '../assetsUtil.js';
 import type {

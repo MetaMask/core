@@ -1,7 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { BlockTracker as BaseBlockTracker } from '@metamask/eth-block-tracker';
 import type { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import type { MiddlewareContext } from '@metamask/json-rpc-engine/v2';
-import type { Hex } from '@metamask/utils';
 
 export type Provider = InternalProvider<
   MiddlewareContext<

@@ -1,8 +1,9 @@
 import { BaseDataService } from '@metamask/base-data-service';
+import type { Hex } from '@metamask/byte-utils';
 import { handleWhen, HttpError } from '@metamask/controller-utils';
 import type { TraceContext } from '@metamask/controller-utils';
 import { validate } from '@metamask/superstruct';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import {
   BASE_URL_TEMPLATE,

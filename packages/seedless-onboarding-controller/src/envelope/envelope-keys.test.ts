@@ -1,4 +1,8 @@
-import { bigIntToHex, bytesToBase64, stringToBytes } from '@metamask/utils';
+import {
+  bigIntToHex,
+  bytesToBase64,
+  stringToBytes,
+} from '@metamask/byte-utils';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { describe, expect, it } from 'vitest';
 

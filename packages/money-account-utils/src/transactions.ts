@@ -1,8 +1,9 @@
 import { Interface } from '@ethersproject/abi';
 import type { Provider } from '@ethersproject/abstract-provider';
 import { Contract } from '@ethersproject/contracts';
+import type { Hex } from '@metamask/byte-utils';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 
 import {
   MUSD_TOKEN_ADDRESS_BY_CHAIN,

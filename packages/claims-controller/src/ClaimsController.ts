@@ -4,10 +4,10 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import { detectSIWE, toHex } from '@metamask/controller-utils';
 import type { KeyringControllerSignPersonalMessageAction } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
-import { bytesToHex, stringToBytes } from '@metamask/utils';
 
 import type { ClaimsControllerMethodActions } from './ClaimsController-method-action-types.js';
 import type {

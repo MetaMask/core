@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import * as sigUtil from '@metamask/eth-sig-util';
 import type {
   JsonRpcMiddleware,
@@ -7,8 +8,9 @@ import type {
 import { createScaffoldMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { MessageRequest } from '@metamask/message-manager';
 import { rpcErrors } from '@metamask/rpc-errors';
+import type { Json } from '@metamask/type-utils';
 import { isValidHexAddress } from '@metamask/utils';
-import type { JsonRpcRequest, Json, Hex } from '@metamask/utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 
 import { createWalletGetGrantedExecutionPermissionsHandler } from './methods/wallet-get-granted-execution-permissions.js';
 import type { ProcessGetGrantedExecutionPermissionsHook } from './methods/wallet-get-granted-execution-permissions.js';

@@ -1,5 +1,5 @@
 import { BaseController } from '@metamask/base-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import {
   AbstractPollingControllerBaseMixin,

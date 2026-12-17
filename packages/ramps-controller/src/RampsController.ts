@@ -13,6 +13,7 @@ import type {
 } from '@metamask/profile-sync-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { Json } from '@metamask/type-utils';
+import { isCaipAssetType, parseCaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 import type { Draft } from 'immer';
 
@@ -1512,6 +1513,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getCountries',
   'getTokens',
   'setSelectedToken',
+  'getCanonicalAssetId',
   'getProviders',
   'getPaymentMethods',
   'getPaymentMethodsForContext',
@@ -2702,8 +2704,15 @@ export class RampsController extends BaseController<
 
   /**
    * Exact CAIP-19 match, then a case-insensitive match for `eip155` ERC-20
-   * only. Solana, Tron, and Bitcoin references stay exact: their case is
-   * part of the id. The returned token keeps the catalog's own `assetId`.
+   * only, then a native `slip44` match by chain. Solana, Tron, and Bitcoin
+   * references stay exact: their case is part of the id. The returned token
+   * keeps the catalog's own `assetId`, which is the canonical spelling.
+   *
+   * The native branch resolves a `slip44:.` placeholder (and any `slip44`
+   * reference drift, e.g. a numeric coin type that disagrees with the
+   * catalog) to the chain's native token. It works purely off the `assetId`
+   * string and never trusts a token's separate `chainId` field, so the two
+   * can never disagree on format.
    *
    * @param tokens - Region catalog from the top-tokens response.
    * @param assetId - Caller CAIP-19 id.
@@ -2716,15 +2725,65 @@ export class RampsController extends BaseController<
     const exact =
       tokens.allTokens.find((tok) => tok.assetId === assetId) ??
       tokens.topTokens.find((tok) => tok.assetId === assetId);
-    if (exact || !isEip155Erc20AssetId(assetId)) {
+    if (exact) {
       return exact;
     }
-    const target = assetId.toLowerCase();
-    const matchesEvm = (tok: RampsToken): boolean =>
-      isEip155Erc20AssetId(tok.assetId) && tok.assetId.toLowerCase() === target;
+
+    if (isEip155Erc20AssetId(assetId)) {
+      const target = assetId.toLowerCase();
+      const matchesEvm = (tok: RampsToken): boolean =>
+        isEip155Erc20AssetId(tok.assetId) &&
+        tok.assetId.toLowerCase() === target;
+      return (
+        tokens.allTokens.find(matchesEvm) ?? tokens.topTokens.find(matchesEvm)
+      );
+    }
+
+    // Native resolution. Guard the parse with `isCaipAssetType` so a
+    // structurally invalid id can never make `parseCaipAssetType` throw; this
+    // keeps `getCanonicalAssetId` a pure, non-throwing read regardless of how
+    // it is called.
+    if (!isCaipAssetType(assetId)) {
+      return undefined;
+    }
+    const { assetNamespace, chainId } = parseCaipAssetType(assetId);
+    if (assetNamespace !== 'slip44') {
+      return undefined;
+    }
+    // Match the chain's native token by its `${chain}/slip44:` prefix. The
+    // trailing `/` pins the chain, so `eip155:1/slip44:` never matches
+    // `eip155:11/...`. Assumes one native token per chain and takes the first.
+    const nativePrefix = `${chainId}/slip44:`;
+    const matchesNative = (tok: RampsToken): boolean =>
+      tok.assetId.startsWith(nativePrefix);
     return (
-      tokens.allTokens.find(matchesEvm) ?? tokens.topTokens.find(matchesEvm)
+      tokens.allTokens.find(matchesNative) ??
+      tokens.topTokens.find(matchesNative)
     );
+  }
+
+  /**
+   * Resolves an incoming CAIP-19 asset id to the canonical catalog spelling.
+   *
+   * Pure read: it never throws and never mutates state. Returns `undefined`
+   * when the id is structurally malformed (catalog-independent), when the
+   * token catalog is not yet loaded, or when the id does not resolve to a
+   * catalog token. Resolution covers exact matches, case-insensitive `eip155`
+   * ERC-20, and the native `slip44:.` placeholder (and `slip44` drift) per
+   * chain; the returned string is the catalog token's own `assetId`.
+   *
+   * @param assetId - The incoming CAIP-19 asset id, in any valid case form.
+   * @returns The canonical catalog asset id, or `undefined`.
+   */
+  getCanonicalAssetId(assetId: string): string | undefined {
+    if (!isCaipAssetType(assetId)) {
+      return undefined;
+    }
+    const tokens = this.state.tokens.data;
+    if (!tokens) {
+      return undefined;
+    }
+    return this.#findTokenForAssetId(tokens, assetId)?.assetId;
   }
 
   /**
@@ -2733,7 +2792,7 @@ export class RampsController extends BaseController<
    * fetches payment methods for that token.
    *
    * @param assetId - The asset identifier in CAIP-19 format (e.g., "eip155:1/erc20:0x..."), or undefined to clear.
-   * @throws If region is not set, tokens are not loaded, or token is not found.
+   * @throws If the asset id is structurally malformed, region is not set, tokens are not loaded, or token is not found.
    */
   setSelectedToken(assetId?: string): void {
     if (!assetId) {
@@ -2741,6 +2800,16 @@ export class RampsController extends BaseController<
         state.tokens.selected = null;
       });
       return;
+    }
+
+    // Fail closed on a structurally malformed id before any region/tokens
+    // check or lookup, so a bad id never reaches state and the native-branch
+    // parse in `#findTokenForAssetId` is always operating on a valid id. This
+    // check is catalog-independent, so it rejects even while tokens load.
+    if (!isCaipAssetType(assetId)) {
+      throw new Error(
+        `Malformed asset ID "${assetId}". Expected a CAIP-19 asset type.`,
+      );
     }
 
     this.#requireRegion();

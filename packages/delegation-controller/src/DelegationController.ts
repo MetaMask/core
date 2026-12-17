@@ -1,7 +1,7 @@
 import type { StateMetadata } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import { hexToNumber } from '@metamask/byte-utils';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import { hexToNumber } from '@metamask/utils';
 
 import type {
   DelegationControllerMessenger,

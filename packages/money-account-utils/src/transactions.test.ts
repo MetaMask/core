@@ -2,8 +2,8 @@ import type { Result } from '@ethersproject/abi';
 import { Interface } from '@ethersproject/abi';
 import type { Provider } from '@ethersproject/abstract-provider';
 import { Contract } from '@ethersproject/contracts';
+import type { Hex } from '@metamask/byte-utils';
 import { CHAIN_IDS, TransactionType } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { MockedClass } from 'vitest';
 

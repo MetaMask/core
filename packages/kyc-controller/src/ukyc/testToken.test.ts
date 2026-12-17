@@ -1,4 +1,4 @@
-import { hexToBytes, stringToBytes } from '@metamask/utils';
+import { hexToBytes, stringToBytes } from '@metamask/byte-utils';
 import { ed25519 } from '@noble/curves/ed25519';
 import { describe, expect, it } from 'vitest';
 

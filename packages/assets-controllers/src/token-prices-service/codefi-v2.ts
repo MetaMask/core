@@ -1,3 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
+import { hexToNumber, numberToHex } from '@metamask/byte-utils';
 import {
   createServicePolicy,
   DEFAULT_CIRCUIT_BREAK_DURATION,
@@ -7,13 +9,8 @@ import {
   handleFetch,
 } from '@metamask/controller-utils';
 import type { ServicePolicy } from '@metamask/controller-utils';
-import type { CaipAssetType, Hex } from '@metamask/utils';
-import {
-  hexToNumber,
-  KnownCaipNamespace,
-  numberToHex,
-  toCaipChainId,
-} from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
+import { KnownCaipNamespace, toCaipChainId } from '@metamask/utils';
 
 import type { MarketDataDetails } from '../legacy-state-types.js';
 import type {

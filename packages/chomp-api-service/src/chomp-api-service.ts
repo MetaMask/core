@@ -4,6 +4,8 @@ import type {
   DataServiceGranularCacheUpdatedEvent,
   DataServiceInvalidateQueriesAction,
 } from '@metamask/base-data-service';
+import type { Hex } from '@metamask/byte-utils';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import type { CreateServicePolicyOptions } from '@metamask/controller-utils';
 import { handleWhen, HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
@@ -22,15 +24,8 @@ import {
   type,
   unknown,
 } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
-import {
-  bytesToHex,
-  hasProperty,
-  isObject,
-  sha256,
-  stringToBytes,
-  StrictHexStruct,
-} from '@metamask/utils';
+import { hasProperty, isObject } from '@metamask/type-utils';
+import { sha256, StrictHexStruct } from '@metamask/utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import type { ChompApiServiceMethodActions } from './chomp-api-service-method-action-types.js';

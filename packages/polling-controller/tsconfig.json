@@ -1,5 +1,8 @@
 {
   "extends": "../../tsconfig.packages.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
   "references": [
     {
       "path": "../base-controller"
@@ -9,6 +12,9 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src", "../../tests"]

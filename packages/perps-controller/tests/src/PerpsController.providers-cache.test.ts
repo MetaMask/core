@@ -1196,7 +1196,9 @@ describe('PerpsController', () => {
       await controller.init();
 
       isLighterFlagEnabled = false;
-      await controller.switchProvider('aggregated');
+      // Aggregated mode follows the same flag, so an aggregated switch is now
+      // rejected. A direct switch still reinitializes and drops the error.
+      await controller.switchProvider('hyperliquid');
       const result = await controller.switchProvider('lighter');
 
       expect(result.error).toBe('Provider lighter not available');
