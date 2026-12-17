@@ -1335,7 +1335,7 @@ describe('getMfaRequirement', () => {
         delegation.caveats[1].terms = `${createERC20TransferAmountTerms({
           tokenAddress: MUSD,
           maxAmount: 1n,
-        })}00` as Hex;
+        })}00`;
 
         expect(getReason(await evaluateDelegation(delegation))).toMatch(
           MALFORMED_REASON,

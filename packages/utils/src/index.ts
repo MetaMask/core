@@ -35,3 +35,19 @@ export {
   getValueOfUnit,
   unitMap,
 } from './unitsConversion.js';
+
+// Deprecated type-only re-exports. The values for these helpers live in
+// `@metamask/byte-utils` and `@metamask/type-utils`, and new code should
+// import the types from there too. They are kept so that the type declarations
+// of packages that still import them from `@metamask/utils` keep resolving.
+export type { Bytes, Hex } from '@metamask/byte-utils';
+export type {
+  AssertionErrorConstructor,
+  Json,
+  Mutable,
+  NonEmptyArray,
+  PartialOrAbsent,
+  PublicInterface,
+  RuntimeObject,
+  RuntimeObject as PlainObject,
+} from '@metamask/type-utils';

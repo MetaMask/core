@@ -17,11 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **BREAKING:** Remove the re-exports of helpers that moved to other packages ([#12243](https://github.com/MetaMask/core/pull/12243))
-  - Import these from `@metamask/byte-utils` instead: `Bytes`, `Hex`, `HEX_REGEX`, `STRICT_HEX_REGEX`, `add0x`, `areUint8ArraysEqual`, `assertIsBytes`, `assertIsHexString`, `assertIsStrictHexString`, `base64ToBytes`, `bigIntToBytes`, `bigIntToHex`, `bytesToBase64`, `bytesToBigInt`, `bytesToHex`, `bytesToNumber`, `bytesToSignedBigInt`, `bytesToString`, `concatBytes`, `createDataView`, `hexToBigInt`, `hexToBytes`, `hexToNumber`, `isBytes`, `isHexString`, `isStrictHexString`, `numberToBytes`, `numberToHex`, `remove0x`, `signedBigIntToBytes`, `stringToBytes`, `valueToBytes`.
+- **BREAKING:** Remove the re-exports of helper functions and classes that moved to other packages ([#12243](https://github.com/MetaMask/core/pull/12243))
+  - Import these from `@metamask/byte-utils` instead: `HEX_REGEX`, `STRICT_HEX_REGEX`, `add0x`, `areUint8ArraysEqual`, `assertIsBytes`, `assertIsHexString`, `assertIsStrictHexString`, `base64ToBytes`, `bigIntToBytes`, `bigIntToHex`, `bytesToBase64`, `bytesToBigInt`, `bytesToHex`, `bytesToNumber`, `bytesToSignedBigInt`, `bytesToString`, `concatBytes`, `createDataView`, `hexToBigInt`, `hexToBytes`, `hexToNumber`, `isBytes`, `isHexString`, `isStrictHexString`, `numberToBytes`, `numberToHex`, `remove0x`, `signedBigIntToBytes`, `stringToBytes`, `valueToBytes`.
   - Import these from `@metamask/error-utils` instead: `ensureError`, `getErrorMessage`, `isErrorWithCode`, `isErrorWithMessage`, `isErrorWithStack`, `wrapError`.
-  - Import these from `@metamask/type-utils` instead: `AssertionError`, `AssertionErrorConstructor`, `Json`, `Mutable`, `NonEmptyArray`, `PartialOrAbsent`, `PlainObject` (now `RuntimeObject`), `PublicInterface`, `RuntimeObject`, `assert`, `assertExhaustive`, `getKnownPropertyNames`, `hasProperty`, `isNonEmptyArray`, `isNullOrUndefined`, `isObject`, `isPlainObject`.
+  - Import these from `@metamask/type-utils` instead: `AssertionError`, `assert`, `assertExhaustive`, `getKnownPropertyNames`, `hasProperty`, `isNonEmptyArray`, `isNullOrUndefined`, `isObject`, `isPlainObject`.
   - Import these from `@metamask/node-utils` instead of `@metamask/utils/node`: `FileSandbox`, `createSandbox`, `directoryExists`, `ensureDirectoryStructureExists`, `fileExists`, `forceRemove`, `readFile`, `readJsonFile`, `writeFile`, `writeJsonFile`.
+  - The type aliases `Bytes`, `Hex`, `AssertionErrorConstructor`, `Json`, `Mutable`, `NonEmptyArray`, `PartialOrAbsent`, `PlainObject`, `PublicInterface` and `RuntimeObject` are still exported from `@metamask/utils` as deprecated type-only re-exports, so the type declarations of packages that import them from here keep resolving. Import them from `@metamask/byte-utils` or `@metamask/type-utils` instead.
   - `@metamask/utils/node` remains but now only re-exports `@metamask/utils`.
 
 ## [12.1.0]
