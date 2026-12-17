@@ -1,4 +1,4 @@
-import { areUint8ArraysEqual } from '@metamask/utils';
+import { areUint8ArraysEqual } from '@metamask/byte-utils';
 import { ed25519 } from '@noble/curves/ed25519';
 import { describe, expect, it } from 'vitest';
 

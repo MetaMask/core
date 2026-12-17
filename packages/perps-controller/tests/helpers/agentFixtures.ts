@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import { BUILDER_FEE_CONFIG } from '../../src/constants/hyperLiquidConfig.js';
 import type {

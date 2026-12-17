@@ -14,8 +14,8 @@
  *   order-book, and candle streams, with price polling as a fallback.
  */
 
+import { hexToBytes } from '@metamask/byte-utils';
 import type { CaipAccountId } from '@metamask/utils';
-import { hexToBytes } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { CandlePeriod } from '../constants/chartConfig.js';

@@ -205,12 +205,30 @@ export type RampsControllerGetTokensAction = {
 };
 
 /**
+ * Resolves an incoming CAIP-19 asset id to the canonical catalog spelling.
+ *
+ * Pure read: it never throws and never mutates state. Returns `undefined`
+ * when the id is structurally malformed (catalog-independent), when the
+ * token catalog is not yet loaded, or when the id does not resolve to a
+ * catalog token. Resolution covers exact matches, case-insensitive `eip155`
+ * ERC-20, and the native `slip44:.` placeholder (and `slip44` drift) per
+ * chain; the returned string is the catalog token's own `assetId`.
+ *
+ * @param assetId - The incoming CAIP-19 asset id, in any valid case form.
+ * @returns The canonical catalog asset id, or `undefined`.
+ */
+export type RampsControllerGetCanonicalAssetIdAction = {
+  type: `RampsController:getCanonicalAssetId`;
+  handler: RampsController['getCanonicalAssetId'];
+};
+
+/**
  * Sets the user's selected token by asset ID.
  * Looks up the token from the current tokens in state and automatically
  * fetches payment methods for that token.
  *
  * @param assetId - The asset identifier in CAIP-19 format (e.g., "eip155:1/erc20:0x..."), or undefined to clear.
- * @throws If region is not set, tokens are not loaded, or token is not found.
+ * @throws If the asset id is structurally malformed, region is not set, tokens are not loaded, or token is not found.
  */
 export type RampsControllerSetSelectedTokenAction = {
   type: `RampsController:setSelectedToken`;
@@ -1095,6 +1113,7 @@ export type RampsControllerMethodActions =
   | RampsControllerInitAction
   | RampsControllerGetCountriesAction
   | RampsControllerGetTokensAction
+  | RampsControllerGetCanonicalAssetIdAction
   | RampsControllerSetSelectedTokenAction
   | RampsControllerGetProvidersAction
   | RampsControllerGetPaymentMethodsAction

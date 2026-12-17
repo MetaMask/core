@@ -5,9 +5,9 @@ import type {
   AccountWalletObject,
 } from '@metamask/account-tree-controller';
 import type { AccountsControllerState } from '@metamask/accounts-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { TrxScope } from '@metamask/keyring-api';
 import type { NetworkState } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { describe, expect, it } from 'vitest';
 

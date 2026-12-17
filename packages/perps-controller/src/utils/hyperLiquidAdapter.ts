@@ -1,4 +1,5 @@
-import { hasProperty, Hex, isHexString } from '@metamask/utils';
+import { Hex, isHexString } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 
 import {

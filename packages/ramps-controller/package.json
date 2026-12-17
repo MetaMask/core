@@ -1,6 +1,6 @@
 {
   "name": "@metamask/ramps-controller",
-  "version": "32.0.0",
+  "version": "33.0.0",
   "description": "A controller for managing cryptocurrency on/off ramps functionality",
   "keywords": [
     "Ethereum",
@@ -61,6 +61,7 @@
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/type-utils": "^0.1.0",
+    "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",
     "fast-deep-equal": "^3.1.3"
   },

@@ -18,8 +18,8 @@
  * comes from the messenger's selected account.
  */
 
-import { bytesToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type { PerpsControllerMessenger } from '../controller/messenger.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';

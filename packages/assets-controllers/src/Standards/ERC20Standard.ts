@@ -2,9 +2,9 @@ import { bytesToUtf8 } from '@ethereumjs/util';
 import { Contract } from '@ethersproject/contracts';
 import type { Web3Provider } from '@ethersproject/providers';
 import { decodeSingle } from '@metamask/abi-utils';
+import { assertIsStrictHexString, hexToBytes } from '@metamask/byte-utils';
 import { ERC20 } from '@metamask/controller-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
-import { assertIsStrictHexString, hexToBytes } from '@metamask/utils';
 import type BN from 'bn.js';
 
 import { ethersBigNumberToBN } from '../assetsUtil.js';

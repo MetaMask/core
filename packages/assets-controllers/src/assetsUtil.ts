@@ -1,16 +1,12 @@
 import type { BigNumber } from '@ethersproject/bignumber';
+import type { Hex } from '@metamask/byte-utils';
+import { base64ToBytes, bytesToString, remove0x } from '@metamask/byte-utils';
 import {
   convertHexToDecimal,
   timeoutFetch,
   toChecksumHexAddress,
 } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
-import {
-  base64ToBytes,
-  bytesToString,
-  isObject,
-  remove0x,
-} from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
 import BN from 'bn.js';
 import { CID } from 'multiformats/cid';
 
