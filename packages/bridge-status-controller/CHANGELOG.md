@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/bridge-controller` from `^85.0.1` to `^86.0.0` ([#12266](https://github.com/MetaMask/core/pull/12266))
+
 ## [80.2.1]
 
 ### Changed
