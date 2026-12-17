@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12237](https://github.com/MetaMask/core/pull/12237))
+- Bump `@tanstack/query-core` from `^5.108.4` to `^5.108.7` ([#12256](https://github.com/MetaMask/core/pull/12256))
 
 ## [2.5.0]
 
