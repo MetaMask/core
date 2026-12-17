@@ -1,4 +1,5 @@
-import type { AccessList, AuthorizationList } from '@ethereumjs/common';
+import type { AccessList } from '@ethereumjs/tx';
+import type { EOACode7702AuthorizationList as AuthorizationList } from '@ethereumjs/util';
 import { toHex } from '@metamask/controller-utils';
 import type { Hex, Json } from '@metamask/utils';
 import {

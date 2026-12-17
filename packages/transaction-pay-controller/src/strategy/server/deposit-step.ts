@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { ServerQuote, ServerTransactionStep } from './types.js';

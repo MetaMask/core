@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { KeyringTypes } from '@metamask/keyring-controller';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 
 export const CONTROLLER_NAME = 'TransactionPayController';
 

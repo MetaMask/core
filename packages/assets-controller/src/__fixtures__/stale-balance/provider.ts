@@ -1,5 +1,6 @@
 import { defaultAbiCoder, Interface } from '@ethersproject/abi';
-import type { Hex, Json } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { Json } from '@metamask/type-utils';
 
 import { MULTICALL3_ADDRESS } from './wallet.js';
 

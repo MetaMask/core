@@ -7,7 +7,10 @@ export {
   isInternalAccountInPermittedAccountIds,
   isCaipAccountIdInPermittedAccountIds,
   getEthAccountsForScope,
+  sortAddressesByLastSelected,
+  sortCaipAccountIdsByLastSelected,
 } from './operators/caip-permission-operator-accounts.js';
+export type { GetLastSelectedActions } from './operators/caip-permission-operator-accounts.js';
 export {
   getPermittedEthChainIds,
   addPermittedEthChainId,

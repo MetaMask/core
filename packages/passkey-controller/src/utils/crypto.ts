@@ -1,4 +1,4 @@
-import { bytesToBase64, base64ToBytes } from '@metamask/utils';
+import { bytesToBase64, base64ToBytes } from '@metamask/byte-utils';
 import { gcm } from '@noble/ciphers/aes.js';
 import { randomBytes } from '@noble/ciphers/utils.js';
 import { hkdf } from '@noble/hashes/hkdf.js';

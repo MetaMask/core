@@ -4,8 +4,10 @@ import {
 } from '@metamask/base-controller';
 import type { ControllerStateChangeEvent } from '@metamask/base-controller';
 import type { Messenger } from '@metamask/messenger';
-import { hasProperty, isValidSemVerVersion } from '@metamask/utils';
-import type { Json, SemVerVersion } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import { isValidSemVerVersion } from '@metamask/utils';
+import type { SemVerVersion } from '@metamask/utils';
 
 import type { AbstractClientConfigApiService } from './client-config-api-service/abstract-client-config-api-service.js';
 import type { RemoteFeatureFlagControllerMethodActions } from './remote-feature-flag-controller-method-action-types.js';

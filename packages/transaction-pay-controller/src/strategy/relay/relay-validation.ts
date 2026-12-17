@@ -1,9 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   TransactionMeta,
   TransactionParams,
 } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../../logger.js';
@@ -21,6 +21,7 @@ import {
   isPredictWithdraw,
 } from '../../utils/polymarket/withdraw.js';
 import {
+  addSignerAuthorization,
   build7702BatchSimulation,
   buildCallsSimulation,
   buildDelegationSimulation,
@@ -128,12 +129,19 @@ async function buildValidationSimulation(
       })
     : undefined;
 
-  return buildRelayValidationSimulation(
+  const simulation = buildRelayValidationSimulation(
     request.messenger,
     quote,
     calls,
     executeRequest,
   );
+
+  return addSignerAuthorization(simulation, {
+    authorizationList: quote.original.request.authorizationList,
+    chainId: getEvmQuoteSource(quote.request).chainId,
+    from: quote.request.from,
+    signer: request.transaction.txParams.from as Hex,
+  });
 }
 
 function buildRelayValidationSimulation(

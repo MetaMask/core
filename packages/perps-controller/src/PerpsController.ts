@@ -4,9 +4,11 @@ import type {
 } from '@metamask/authenticated-user-storage';
 import { BaseController } from '@metamask/base-controller';
 import type { StateChangeListener } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { ORIGIN_METAMASK } from '@metamask/controller-utils';
-import { hasProperty } from '@metamask/utils';
-import type { CaipAccountId, Hex, Json } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import type { CaipAccountId } from '@metamask/utils';
 import { v4 as uuidv4 } from 'uuid';
 
 import {

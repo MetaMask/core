@@ -1,9 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
-import type {
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-  Hex,
-} from '@metamask/utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 
 import type { UpgradeAccountParams } from './types.js';
 import { UpgradeAccountParamsStruct } from './types.js';

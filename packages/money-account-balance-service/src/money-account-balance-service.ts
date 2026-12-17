@@ -7,6 +7,7 @@ import type {
   DataServiceInvalidateQueriesAction,
 } from '@metamask/base-data-service';
 import { BaseDataService } from '@metamask/base-data-service';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   CreateServicePolicyOptions,
   TraceContext,
@@ -28,7 +29,7 @@ import type {
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
 import { assert, is } from '@metamask/superstruct';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { Duration, inMilliseconds, isValidHexAddress } from '@metamask/utils';
 
 import {

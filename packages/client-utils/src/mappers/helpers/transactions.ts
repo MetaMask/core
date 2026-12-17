@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import {
   ERC721,
   ERC1155,
@@ -12,7 +13,7 @@ import {
   TransactionStatus,
   TransactionType,
 } from '@metamask/transaction-controller';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import type { AssetType, Fee, Status, TokenAmount } from '../../types.js';
 import { nativeTokenDecimals } from '../constants.js';

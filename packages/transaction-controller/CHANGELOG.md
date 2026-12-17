@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
+  - Transaction types (`TypedTransaction`, `TypedTxData`, etc.) now come from `@ethereumjs/tx` v10. Consumers must upgrade `@ethereumjs/tx` and `@ethereumjs/common` to v10 and migrate to its renamed API (e.g. `createTx` in place of `TransactionFactory.fromTxData`).
+
+## [74.10.0]
+
+### Added
+
+- Add optional `isDappGasLimitTooLow` property to `TransactionMeta` and populate `originalGasEstimate` when a dapp supplies a gas limit ([#12149](https://github.com/MetaMask/core/pull/12149))
+
+### Changed
+
 - Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
@@ -3034,7 +3045,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.9.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.10.0...HEAD
+[74.10.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.9.0...@metamask/transaction-controller@74.10.0
 [74.9.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.8.0...@metamask/transaction-controller@74.9.0
 [74.8.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...@metamask/transaction-controller@74.8.0
 [74.7.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.6.0...@metamask/transaction-controller@74.7.0

@@ -1,3 +1,5 @@
+import { hexToBigInt, numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import {
   createNativeTokenStreamingTerms,
   createTimestampTerms,
@@ -9,8 +11,6 @@ import {
   CHAIN_ID,
   DELEGATOR_CONTRACTS,
 } from '@metamask/delegation-deployments';
-import { hexToBigInt, numberToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DELEGATION_FRAMEWORK_VERSION } from './constants.js';

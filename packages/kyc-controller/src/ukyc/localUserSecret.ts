@@ -1,10 +1,10 @@
+import { base64ToBytes, bytesToBase64 } from '@metamask/byte-utils';
 import { getRandomBytes } from '@metamask/cryptography';
 import type { Messenger } from '@metamask/messenger';
 import type {
   UserStorageControllerPerformGetStorageAction,
   UserStorageControllerPerformSetStorageAction,
 } from '@metamask/profile-sync-controller/user-storage';
-import { base64ToBytes, bytesToBase64 } from '@metamask/utils';
 
 import {
   UKYC_LOCAL_USER_SECRET_PATH,

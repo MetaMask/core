@@ -1,4 +1,5 @@
-import type { Json, SemVerVersion } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { SemVerVersion } from '@metamask/utils';
 
 // Define accepted values for client, distribution, and environment
 export enum ClientType {

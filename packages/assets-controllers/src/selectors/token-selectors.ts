@@ -1,12 +1,13 @@
 import type { AccountGroupId } from '@metamask/account-api';
 import type { AccountTreeControllerState } from '@metamask/account-tree-controller';
 import type { AccountsControllerState } from '@metamask/accounts-controller';
+import { hexToBigInt } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { convertHexToDecimal } from '@metamask/controller-utils';
 import { TrxScope } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { NetworkState } from '@metamask/network-controller';
-import { hexToBigInt, parseCaipAssetType } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { parseCaipAssetType } from '@metamask/utils';
 import { createSelector, weakMapMemoize } from 'reselect';
 
 import { shouldIncludeNativeToken } from '../constants.js';

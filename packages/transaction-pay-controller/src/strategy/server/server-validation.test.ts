@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import {
   generateEIP7702BatchTransaction,
@@ -7,7 +8,6 @@ import type {
   TransactionMeta,
   TransactionParams,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import type { MockedFunction } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -317,6 +317,46 @@ describe('validateServerQuotes', () => {
         },
       ],
     });
+  });
+
+  it('adds the authorization signed by the transaction account to a 7702 batch', async () => {
+    const quote = buildQuote({
+      original: {
+        authorizationList: [
+          {
+            address: DELEGATOR_MOCK,
+            chainId: 1,
+            nonce: 0,
+            r: '0xr',
+            s: '0xs',
+            yParity: 0,
+          },
+        ],
+        client: {
+          gasLimits: [71000],
+          is7702: true,
+          maxFeePerGas: undefined,
+          maxPriorityFeePerGas: undefined,
+        },
+      },
+    });
+
+    await validateServerQuotes({
+      messenger,
+      quotes: [quote],
+      transaction: {
+        ...TRANSACTION_MOCK,
+        txParams: { from: REFUND_TO_MOCK },
+      },
+    });
+
+    expect(
+      validateQuoteExecutionMock.mock.calls[0][0].simulation.transactions[0]
+        .authorizationList,
+    ).toStrictEqual([
+      { address: DELEGATOR_MOCK, from: FROM_MOCK },
+      { address: DELEGATOR_MOCK, from: REFUND_TO_MOCK },
+    ]);
   });
 
   it('simulates a single transaction directly even when 7702', async () => {

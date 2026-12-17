@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
+- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.0` ([#12204](https://github.com/MetaMask/core/pull/12204))
+- Import the moved helpers from `@metamask/byte-utils`, `@metamask/type-utils` and `@metamask/error-utils` instead of `@metamask/utils` ([#12232](https://github.com/MetaMask/core/pull/12232))
 
 ## [3.0.1]
 

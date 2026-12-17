@@ -19,7 +19,7 @@ import {
 import type { SignatureRequest } from '@metamask/signature-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { AuthorizationList } from '@metamask/transaction-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import { SignTypedDataVersion } from './constants.js';

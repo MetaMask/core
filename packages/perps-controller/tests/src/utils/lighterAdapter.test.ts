@@ -174,8 +174,8 @@ describe('lighterAdapter', () => {
       bestAskPrice: '100010',
       bestBidPrice: '100000',
       lastTradePrice: '99000',
-      // Base units: 123.45 BTC, $12,345,000 at the mark price.
-      openInterest: '123.45',
+      // USD as the venue reports it: $12,345,000 (not base units).
+      openInterest: '12345000',
       fundingRate: '0.0001',
       dailyQuoteTokenVolume: 2500000,
       dailyPriceChange: 2.5,
@@ -193,25 +193,24 @@ describe('lighterAdapter', () => {
       ).not.toHaveProperty('openInterest');
     });
 
-    it('converts WebSocket open interest to USD at the mark price', () => {
+    it('passes WebSocket open interest through as USD without converting it', () => {
       expect(adaptPriceUpdateFromLighterWsStat(stat, 1).openInterest).toBe(
         12345000,
       );
     });
 
-    it('uses the last trade price without a mark price', () => {
-      expect(
-        adaptPriceUpdateFromLighterWsStat({ ...stat, markPrice: '' }, 1)
-          .openInterest,
-      ).toBe(12221550);
-    });
-
-    it('leaves WebSocket open interest unset without a price', () => {
+    it('does not depend on a price to read WebSocket open interest', () => {
       expect(
         adaptPriceUpdateFromLighterWsStat(
           { ...stat, markPrice: '', lastTradePrice: '' },
           1,
-        ),
+        ).openInterest,
+      ).toBe(12345000);
+    });
+
+    it('leaves WebSocket open interest unset when the venue omits it', () => {
+      expect(
+        adaptPriceUpdateFromLighterWsStat({ ...stat, openInterest: '' }, 1),
       ).not.toHaveProperty('openInterest');
     });
   });

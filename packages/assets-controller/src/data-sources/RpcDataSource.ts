@@ -1,4 +1,6 @@
 import { Web3Provider } from '@ethersproject/providers';
+import { isStrictHexString, hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type { ApiPlatformClient } from '@metamask/core-backend';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
@@ -14,15 +16,12 @@ import type {
   TransactionMeta,
 } from '@metamask/transaction-controller';
 import {
-  isStrictHexString,
   isCaipChainId,
   KnownCaipNamespace,
   parseCaipAssetType,
   parseCaipChainId,
-  hexToNumber,
   toCaipChainId,
 } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 import type { AssetsControllerMessenger } from '../AssetsController.js';

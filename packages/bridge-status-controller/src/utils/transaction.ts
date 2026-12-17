@@ -17,6 +17,8 @@ import type {
   TxData,
   TxFeeGasLimits,
 } from '@metamask/bridge-controller';
+import { isStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import {
   GasFeeEstimateType,
@@ -30,8 +32,7 @@ import type {
   TransactionBatchSingleRequest,
   BatchTransactionParams,
 } from '@metamask/transaction-controller';
-import { createProjectLogger, isStrictHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { createProjectLogger } from '@metamask/utils';
 
 import { APPROVAL_DELAY_MS } from '../constants.js';
 import type { BridgeStatusControllerMessenger } from '../types.js';

@@ -1,4 +1,5 @@
 import { decodePartialCBOR } from '@levischuck/tiny-cbor';
+import { bytesToHex, remove0x, stringToBytes } from '@metamask/byte-utils';
 import type { Messenger } from '@metamask/messenger';
 import type {
   UserStorageControllerPerformDeleteStorageAction,
@@ -10,7 +11,7 @@ import {
   AuthConnection,
 } from '@metamask/seedless-onboarding-controller';
 import type { SeedlessOnboardingControllerState } from '@metamask/seedless-onboarding-controller';
-import { bytesToHex, isObject, remove0x, stringToBytes } from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { fromBase64Url } from './crypto.js';

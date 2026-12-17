@@ -1,9 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
+import { isHexString } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import { toEvmCaipChainId } from '@metamask/multichain-network-controller';
-import type { CaipChainId, CaipNamespace, Hex } from '@metamask/utils';
+import type { CaipChainId, CaipNamespace } from '@metamask/utils';
 import {
   isCaipChainId,
-  isHexString,
   KnownCaipNamespace,
   parseCaipChainId,
 } from '@metamask/utils';

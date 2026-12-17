@@ -1,6 +1,6 @@
 import { API_URLS } from '@metamask/core-backend';
+import { writeFile } from '@metamask/node-utils';
 import { KnownCaipNamespace, parseCaipAssetType } from '@metamask/utils';
-import { writeFile } from '@metamask/utils/node';
 
 import { SCAM_WALLET_ASSETS_INFO } from './scamWalletState.js';
 

@@ -1,6 +1,6 @@
 {
   "name": "@metamask/perps-controller",
-  "version": "30.0.0",
+  "version": "31.0.0",
   "description": "Controller for perpetual trading functionality in MetaMask",
   "keywords": [
     "Ethereum",
@@ -79,9 +79,11 @@
   "dependencies": {
     "@metamask/abi-utils": "^3.0.0",
     "@metamask/base-controller": "^10.1.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/superstruct": "^3.4.1",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "@nktkas/hyperliquid": "^0.33.3",
     "bignumber.js": "^9.1.2",
@@ -100,7 +102,7 @@
     "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/subscription-controller": "^19.0.0",
-    "@metamask/transaction-controller": "^74.9.0",
+    "@metamask/transaction-controller": "^74.10.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.4",
     "tsx": "^4.20.5",

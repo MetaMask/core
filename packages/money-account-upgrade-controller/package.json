@@ -62,7 +62,7 @@
     "@metamask/delegation-deployments": "^2.1.0",
     "@metamask/keyring-controller": "^28.3.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/money-account-utils": "^2.3.0",
+    "@metamask/money-account-utils": "^2.4.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/type-utils": "^0.1.0",

@@ -2,7 +2,7 @@
  * Utility functions for error handling across Perps controller code.
  * Includes generic error helpers and Perps error classification helpers.
  */
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 
 import { PerpsControllerError } from '../errors.js';
 import type { HyperLiquidErrorDetails } from '../errors.js';

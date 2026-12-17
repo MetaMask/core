@@ -15,6 +15,7 @@ import {
   isTronTrade,
   isXrplChainId,
 } from '@metamask/bridge-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { SnapController } from '@metamask/snaps-controllers';
 import {
   CHAIN_IDS,
@@ -22,7 +23,7 @@ import {
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 import { v4 as uuid } from 'uuid';
 
 import type {

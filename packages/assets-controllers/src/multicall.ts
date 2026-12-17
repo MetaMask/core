@@ -1,6 +1,6 @@
 import { Contract } from '@ethersproject/contracts';
 import type { Web3Provider } from '@ethersproject/providers';
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import BN from 'bn.js';
 
 import { reduceInBatchesSerially } from './assetsUtil.js';
