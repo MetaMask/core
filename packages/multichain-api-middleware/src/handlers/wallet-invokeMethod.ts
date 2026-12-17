@@ -32,9 +32,9 @@ import type {
 } from '@metamask/utils';
 
 import {
-  isDappTransactionErrorEnvelope,
-  isDappTransactionMethod,
-  trackDappTransactionFailed,
+  isNonEvmTransactionErrorEnvelope,
+  isNonEvmTransactionMethod,
+  trackNonEvmDappTransactionFailed,
 } from './dapp-transaction-failed-metrics.js';
 import type { Caip25Caveat } from './types.js';
 
@@ -153,7 +153,7 @@ async function handleWalletInvokeMethod(
     return next();
   }
 
-  const isDappTransaction = isDappTransactionMethod(wrappedRequest.method);
+  const isDappTransaction = isNonEvmTransactionMethod(wrappedRequest.method);
 
   try {
     const result = await messenger.call(
@@ -169,8 +169,8 @@ async function handleWalletInvokeMethod(
     );
     response.result = result;
 
-    if (isDappTransaction && isDappTransactionErrorEnvelope(result)) {
-      trackDappTransactionFailed(messenger, {
+    if (isDappTransaction && isNonEvmTransactionErrorEnvelope(result)) {
+      trackNonEvmDappTransactionFailed(messenger, {
         origin: request.originMetadata?.selfReportedOrigin || request.origin,
         scope,
         method: wrappedRequest.method,
@@ -179,7 +179,7 @@ async function handleWalletInvokeMethod(
     }
   } catch (error) {
     if (isDappTransaction) {
-      trackDappTransactionFailed(messenger, {
+      trackNonEvmDappTransactionFailed(messenger, {
         origin: request.originMetadata?.selfReportedOrigin || request.origin,
         scope,
         method: wrappedRequest.method,

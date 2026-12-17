@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import {
-  classifyDappTransactionError,
-  isDappTransactionErrorEnvelope,
-  isDappTransactionMethod,
-  trackDappTransactionFailed,
+  classifyNonEvmTransactionError,
+  isNonEvmTransactionErrorEnvelope,
+  isNonEvmTransactionMethod,
+  trackNonEvmDappTransactionFailed,
 } from './dapp-transaction-failed-metrics.js';
 
 const SCOPE = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
@@ -25,10 +25,10 @@ function createMockedMessenger(): {
   return { messenger, trackEvent };
 }
 
-describe('classifyDappTransactionError', () => {
+describe('classifyNonEvmTransactionError', () => {
   it('classifies a 4001 rejection as confirmation with user_rejected', () => {
     expect(
-      classifyDappTransactionError({ code: 4001, message: 'Rejected' }),
+      classifyNonEvmTransactionError({ code: 4001, message: 'Rejected' }),
     ).toStrictEqual({
       failurePhase: 'confirmation',
       errorCode: 'user_rejected',
@@ -37,7 +37,7 @@ describe('classifyDappTransactionError', () => {
 
   it('classifies a 4001 rejection as confirmation even when tagged with a different phase', () => {
     expect(
-      classifyDappTransactionError({
+      classifyNonEvmTransactionError({
         code: 4001,
         data: { failurePhase: 'broadcast', errorCode: 'sequence_conflict' },
       }),
@@ -49,7 +49,7 @@ describe('classifyDappTransactionError', () => {
 
   it('uses a tagged failure phase and the stringified code', () => {
     expect(
-      classifyDappTransactionError({
+      classifyNonEvmTransactionError({
         code: -32000,
         data: { failurePhase: 'broadcast' },
       }),
@@ -61,7 +61,7 @@ describe('classifyDappTransactionError', () => {
 
   it('uses the tagged error code when it is a string', () => {
     expect(
-      classifyDappTransactionError({
+      classifyNonEvmTransactionError({
         code: -32000,
         data: { failurePhase: 'snap_rpc', errorCode: 'insufficient_funds' },
       }),
@@ -73,7 +73,7 @@ describe('classifyDappTransactionError', () => {
 
   it('falls back to snap_rpc for an untagged error', () => {
     expect(
-      classifyDappTransactionError({ code: -32000, message: 'boom' }),
+      classifyNonEvmTransactionError({ code: -32000, message: 'boom' }),
     ).toStrictEqual({
       failurePhase: 'snap_rpc',
       errorCode: '-32000',
@@ -82,7 +82,7 @@ describe('classifyDappTransactionError', () => {
 
   it('falls back to snap_rpc for an invalid tagged phase', () => {
     expect(
-      classifyDappTransactionError({
+      classifyNonEvmTransactionError({
         code: -32000,
         data: { failurePhase: 'not_a_phase' },
       }),
@@ -93,7 +93,7 @@ describe('classifyDappTransactionError', () => {
   });
 
   it('classifies untagged method not found errors as validation', () => {
-    expect(classifyDappTransactionError({ code: -32601 })).toStrictEqual({
+    expect(classifyNonEvmTransactionError({ code: -32601 })).toStrictEqual({
       failurePhase: 'validation',
       errorCode: '-32601',
     });
@@ -101,7 +101,7 @@ describe('classifyDappTransactionError', () => {
 
   it('classifies untagged invalid params errors as validation', () => {
     expect(
-      classifyDappTransactionError({
+      classifyNonEvmTransactionError({
         code: -32602,
         message: 'No available account found for request.',
       }),
@@ -112,14 +112,14 @@ describe('classifyDappTransactionError', () => {
   });
 
   it('uses unknown when the error has no code', () => {
-    expect(classifyDappTransactionError(new Error('boom'))).toStrictEqual({
+    expect(classifyNonEvmTransactionError(new Error('boom'))).toStrictEqual({
       failurePhase: 'snap_rpc',
       errorCode: 'unknown',
     });
   });
 
   it('falls back to snap_rpc and unknown for a missing error', () => {
-    expect(classifyDappTransactionError(undefined)).toStrictEqual({
+    expect(classifyNonEvmTransactionError(undefined)).toStrictEqual({
       failurePhase: 'snap_rpc',
       errorCode: 'unknown',
     });
@@ -127,7 +127,7 @@ describe('classifyDappTransactionError', () => {
 
   it('uses unknown when the code is an object', () => {
     expect(
-      classifyDappTransactionError({ code: { reason: 'boom' } }),
+      classifyNonEvmTransactionError({ code: { reason: 'boom' } }),
     ).toStrictEqual({
       failurePhase: 'snap_rpc',
       errorCode: 'unknown',
@@ -135,14 +135,16 @@ describe('classifyDappTransactionError', () => {
   });
 
   it('uses a string code as the error code', () => {
-    expect(classifyDappTransactionError({ code: 'snap_error' })).toStrictEqual({
+    expect(
+      classifyNonEvmTransactionError({ code: 'snap_error' }),
+    ).toStrictEqual({
       failurePhase: 'snap_rpc',
       errorCode: 'snap_error',
     });
   });
 
   it('uses unknown when the code is an empty string', () => {
-    expect(classifyDappTransactionError({ code: '' })).toStrictEqual({
+    expect(classifyNonEvmTransactionError({ code: '' })).toStrictEqual({
       failurePhase: 'snap_rpc',
       errorCode: 'unknown',
     });
@@ -150,7 +152,7 @@ describe('classifyDappTransactionError', () => {
 
   it('classifies an SEP-43 error envelope like a thrown error', () => {
     expect(
-      classifyDappTransactionError({
+      classifyNonEvmTransactionError({
         code: -32000,
         data: { failurePhase: 'broadcast', errorCode: 'sequence_conflict' },
       }),
@@ -161,46 +163,46 @@ describe('classifyDappTransactionError', () => {
   });
 });
 
-describe('isDappTransactionMethod', () => {
+describe('isNonEvmTransactionMethod', () => {
   it('returns true for the transaction methods', () => {
-    expect(isDappTransactionMethod('signTransaction')).toBe(true);
-    expect(isDappTransactionMethod('signAndSendTransaction')).toBe(true);
-    expect(isDappTransactionMethod('signPsbt')).toBe(true);
-    expect(isDappTransactionMethod('sendTransfer')).toBe(true);
-    expect(isDappTransactionMethod('broadcastPsbt')).toBe(true);
+    expect(isNonEvmTransactionMethod('signTransaction')).toBe(true);
+    expect(isNonEvmTransactionMethod('signAndSendTransaction')).toBe(true);
+    expect(isNonEvmTransactionMethod('signPsbt')).toBe(true);
+    expect(isNonEvmTransactionMethod('sendTransfer')).toBe(true);
+    expect(isNonEvmTransactionMethod('broadcastPsbt')).toBe(true);
   });
 
   it('returns false for other methods', () => {
-    expect(isDappTransactionMethod('getAccount')).toBe(false);
-    expect(isDappTransactionMethod('eth_call')).toBe(false);
+    expect(isNonEvmTransactionMethod('getAccount')).toBe(false);
+    expect(isNonEvmTransactionMethod('eth_call')).toBe(false);
   });
 });
 
-describe('isDappTransactionErrorEnvelope', () => {
+describe('isNonEvmTransactionErrorEnvelope', () => {
   it('returns true for a result with an error object', () => {
-    expect(isDappTransactionErrorEnvelope({ error: { code: -32000 } })).toBe(
+    expect(isNonEvmTransactionErrorEnvelope({ error: { code: -32000 } })).toBe(
       true,
     );
   });
 
   it('returns false for results without an error object', () => {
-    expect(isDappTransactionErrorEnvelope(null)).toBe(false);
-    expect(isDappTransactionErrorEnvelope('error')).toBe(false);
-    expect(isDappTransactionErrorEnvelope(42)).toBe(false);
-    expect(isDappTransactionErrorEnvelope([{ error: { code: -32000 } }])).toBe(
-      false,
-    );
-    expect(isDappTransactionErrorEnvelope({ error: null })).toBe(false);
-    expect(isDappTransactionErrorEnvelope({ error: 'oops' })).toBe(false);
-    expect(isDappTransactionErrorEnvelope({ signature: '0x1' })).toBe(false);
+    expect(isNonEvmTransactionErrorEnvelope(null)).toBe(false);
+    expect(isNonEvmTransactionErrorEnvelope('error')).toBe(false);
+    expect(isNonEvmTransactionErrorEnvelope(42)).toBe(false);
+    expect(
+      isNonEvmTransactionErrorEnvelope([{ error: { code: -32000 } }]),
+    ).toBe(false);
+    expect(isNonEvmTransactionErrorEnvelope({ error: null })).toBe(false);
+    expect(isNonEvmTransactionErrorEnvelope({ error: 'oops' })).toBe(false);
+    expect(isNonEvmTransactionErrorEnvelope({ signature: '0x1' })).toBe(false);
   });
 });
 
-describe('trackDappTransactionFailed', () => {
+describe('trackNonEvmDappTransactionFailed', () => {
   it('tracks the event with the classified failure axes', () => {
     const { messenger, trackEvent } = createMockedMessenger();
 
-    trackDappTransactionFailed(messenger, {
+    trackNonEvmDappTransactionFailed(messenger, {
       origin: ORIGIN,
       scope: SCOPE,
       method: 'signAndSendTransaction',
@@ -234,7 +236,7 @@ describe('trackDappTransactionFailed', () => {
       .mockImplementation(() => undefined);
 
     expect(() =>
-      trackDappTransactionFailed(messenger, {
+      trackNonEvmDappTransactionFailed(messenger, {
         origin: ORIGIN,
         scope: SCOPE,
         method: 'signTransaction',
