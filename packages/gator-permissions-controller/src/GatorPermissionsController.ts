@@ -4,6 +4,7 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { Messenger } from '@metamask/messenger';
 import type {
   NetworkControllerFindNetworkClientIdByChainIdAction,
@@ -24,7 +25,6 @@ import type {
   TransactionControllerTransactionFailedEvent,
   TransactionControllerTransactionRejectedEvent,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 
 import { createPermissionDecodersForContracts } from './decodePermission/decoders/index.js';
 import {

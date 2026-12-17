@@ -48,6 +48,17 @@ Code: `src/types/platform.ts` `PerpsMetrics`, `PerpsPlatformDependencies`; `src/
 
 Code: `src/services/TradingService.ts` `#buildTradeIntentProperties`, `#buildSlippageProperties`, `#buildAttributionProperties`; `src/services/environmentTypeProperty.ts` `environmentTypeProperty`
 
+## Failed-event `error_message`
+
+Every `failed` Perp Trade Transaction, Perp Position Close Transaction, Perp Order Cancel Transaction and Perp Risk Management event carries a non-empty `error_message`:
+
+- The failure's own message when it has one: the thrown `Error` message or thrown string, else the result's `error`. A batch summary event uses the first failed item's `error`, then the batch `error`.
+- Otherwise a `<site>:<class>` code. Sites: `place_order`, `edit_order`, `flip_position`, `cancel_order`, `cancel_orders_batch`, `close_position`, `close_positions_batch`, `update_tpsl`, `update_margin`. Classes: `nullish_thrown`, `non_error_thrown`, `empty_error_message`, `empty_result_error`, `no_result`, and for batches `no_orders`, `no_positions`, `all_results_failed`, `no_successful_results`.
+
+The code is analytics only. Returned results and thrown errors are unchanged.
+
+Code: `src/services/failureErrorMessage.ts` `resolveFailureErrorMessage`, `resolveBatchFailureErrorMessage`
+
 ## Perp Trade Transaction
 
 `placeOrder` emits `submitted` before the provider call, then `executed` or `failed`. A partial fill also emits `partially_filled` before the final event.
@@ -103,7 +114,7 @@ Trade events send the fee as `fees` and close events send it as `fee`. This is a
 
 When Core has no local position record, the result event carries only `status`, `asset`, `order_type`, `completion_duration`, `error_message`, the slippage and attribution groups and `bulk_action_id`. It has no `direction` or `open_position_size`.
 
-`closePositions` adds one summary event with `status`, `order_type` (`market`), `completion_duration`, `bulk_action_id`, `number_positions_closed` and, on error, `error_message`.
+`closePositions` adds one summary event with `status`, `order_type` (`market`), `completion_duration`, `bulk_action_id`, `number_positions_closed` and, when `failed`, `error_message`.
 
 Core never sets `input_method` on this event.
 
