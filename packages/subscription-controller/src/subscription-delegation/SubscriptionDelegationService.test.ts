@@ -1,5 +1,6 @@
 import type { AuthenticatedUserStorageService } from '@metamask/authenticated-user-storage';
 import type { ControllerStateChangedEvent } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   ChompApiService,
   VerifyDelegationParams,
@@ -27,7 +28,6 @@ import type {
   TransactionControllerTransactionConfirmedEvent,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

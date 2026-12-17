@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToString } from '@metamask/utils';
+import { base64ToBytes, bytesToString } from '@metamask/byte-utils';
 
 /**
  * Pad a base64 string so its length is a multiple of 4.

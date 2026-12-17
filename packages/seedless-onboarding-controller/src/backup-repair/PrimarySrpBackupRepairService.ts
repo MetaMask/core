@@ -1,11 +1,11 @@
 import type { AnalyticsTrackingEvent } from '@metamask/analytics-controller';
+import { areUint8ArraysEqual } from '@metamask/byte-utils';
 import type {
   FetchedSecretDataItem,
   KeyPair,
   ToprfSecureBackup,
 } from '@metamask/toprf-secure-backup';
 import { EncAccountDataType } from '@metamask/toprf-secure-backup';
-import { areUint8ArraysEqual } from '@metamask/utils';
 
 import {
   controllerName,
