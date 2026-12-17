@@ -733,13 +733,18 @@ describe('HyperLiquidProvider', () => {
       const venuePosition = (
         coin: string,
         type: 'cross' | 'isolated',
-        values: { szi: string; positionValue: string; marginUsed: string },
+        values: {
+          szi: string;
+          positionValue: string;
+          marginUsed: string;
+          unrealizedPnl?: string;
+        },
       ): Record<string, unknown> => ({
         position: {
           coin,
-          ...values,
           entryPx: '1723.34',
           unrealizedPnl: '0.03357',
+          ...values,
           returnOnEquity: '0.011',
           liquidationPx: type === 'isolated' ? '1377.08' : null,
           leverage: { type, value: 5 },
@@ -808,8 +813,36 @@ describe('HyperLiquidProvider', () => {
           await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
         ).toStrictEqual({
           status: 'available',
-          // 323.080997 total − 51.653539 hold (Cross, Isolated and HIP-3).
+          // 323.080997 total - 51.653539 hold (Cross, Isolated and HIP-3).
           maxAdd: '271.427458',
+          maxRemove: ethMaxRemove,
+        });
+      });
+
+      it("on Unified, deducts open positions' unrealized losses, which the spot hold leaves out", async () => {
+        // testnet 17 Dec: a MAX of total - hold was refused with
+        // INSUFFICIENT_MARGIN while Cross positions were at a loss.
+        useVenue({
+          clearinghouseState: vi.fn().mockResolvedValue({
+            ...mainState,
+            assetPositions: [
+              venuePosition('BTC', 'cross', {
+                szi: '0.00082',
+                positionValue: '50.35292',
+                marginUsed: '10.070584',
+                unrealizedPnl: '-0.6',
+              }),
+              mainState.assetPositions[1],
+            ],
+          }),
+        });
+
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
+        ).toStrictEqual({
+          status: 'available',
+          // 271.427458 free spot USDC - 0.6 loss; the ETH profit is not added.
+          maxAdd: '270.827458',
           maxRemove: ethMaxRemove,
         });
       });

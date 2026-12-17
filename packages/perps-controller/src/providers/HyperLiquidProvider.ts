@@ -1038,7 +1038,8 @@ export class HyperLiquidProvider implements PerpsProvider {
    * Report how much margin an isolated position can take in and release.
    * `maxAdd` is what `updateIsolatedMargin` accepts: on Unified and Portfolio
    * Margin accounts the free spot USDC (`spendableBalance`, spot total less
-   * every margin in use, Cross included); on Standard accounts the perps
+   * every margin in use, Cross included) less the open positions' unrealized
+   * losses, which the venue's spot `hold` does not include; on Standard accounts the perps
    * `withdrawable` of the position's DEX. `maxRemove` is
    * `calculateMaxRemovableMargin`, or 0 on a market that prohibits removal.
    * An unknown market, margin mode or position figure, or a failed read, is
@@ -1114,7 +1115,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       } else {
         const maxAdd = isHyperLiquidStandardMode(mode)
           ? account.subAccountBreakdown?.[dex ?? 'main']?.withdrawableBalance
-          : account.spendableBalance;
+          : this.#unifiedMarginAddable(account.spendableBalance, positions);
         limits =
           maxAdd === undefined
             ? { status: 'unavailable', reason: 'account_unknown' }
@@ -1399,7 +1400,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         return { status: 'unavailable', reason: 'account_unknown' };
       }
       const [account, positions] = reads;
-      maxAdd = account.spendableBalance;
+      maxAdd = this.#unifiedMarginAddable(account.spendableBalance, positions);
       position = positions.find((item) => item.symbol === symbol);
     } else if (isHyperLiquidStandardMode(mode)) {
       const state = await infoClient.clearinghouseState(
@@ -1430,6 +1431,25 @@ export class HyperLiquidProvider implements PerpsProvider {
       (item) => item.name === symbol,
     );
     return this.#computeMarginAdjustmentLimits(maxAdd, position, market);
+  }
+
+  /**
+   * Margin a Unified or Portfolio Margin account can add to an isolated
+   * position. Spot `total - hold` (`spendableBalance`) counts initial margins
+   * but not unrealized losses, which the venue deducts: a MAX of the bare
+   * spendable balance was refused on testnet while positions were at a loss.
+   * Losses only, so a profit never raises the offer.
+   *
+   * @param spendable - The account's `spendableBalance`.
+   * @param positions - Open positions of the account.
+   * @returns The addable amount, never negative.
+   */
+  #unifiedMarginAddable(spendable: string, positions: Position[]): string {
+    const losses = positions.reduce((sum, item) => {
+      const pnl = new BigNumber(item.unrealizedPnl);
+      return pnl.isFinite() && pnl.lt(0) ? sum.plus(pnl) : sum;
+    }, new BigNumber(0));
+    return BigNumber.max(new BigNumber(spendable).plus(losses), 0).toFixed();
   }
 
   /**
