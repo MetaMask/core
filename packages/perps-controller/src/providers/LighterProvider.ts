@@ -106,6 +106,7 @@ import {
   LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_SYSTEM,
   LIGHTER_API_ERROR_MAX_APPROVED_INTEGRATORS,
   LIGHTER_API_ERROR_INTEGRATOR_ACCOUNT_TYPE_INVALID,
+  LIGHTER_API_ERROR_TIER_REQUIRES_INTEGRATOR,
   LIGHTER_FEE_TICK_SCALE,
   LIGHTER_FEE_TICKS_PER_BIP,
   LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
@@ -679,6 +680,7 @@ const LIGHTER_INTEGRATOR_API_ERROR_CODES = new Set<number>([
   LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_SYSTEM,
   LIGHTER_API_ERROR_INTEGRATOR_ACCOUNT_TYPE_INVALID,
   LIGHTER_API_ERROR_INTEGRATOR_FREE_TIER,
+  LIGHTER_API_ERROR_TIER_REQUIRES_INTEGRATOR,
 ]);
 
 /**
@@ -7481,6 +7483,56 @@ export class LighterProvider implements PerpsProvider {
   }
 
   /**
+   * Warm the integrator-fee state an order's signing section needs, before
+   * the venue write lock: the account's tier snapshot and — on a MetaMask
+   * tier — the account's approval of the client's collector. The signing
+   * section runs inside the account's write mutex and the bridge mutex,
+   * where neither read can run (a bridge call would deadlock), so the
+   * entry warms them while only the write mutex is held. Best-effort: a
+   * failed read leaves the state as it was, and the signing path decides
+   * with what is known — on a MetaMask tier that decision is fail-fast
+   * with a reason, never an integrator-less order the venue refuses.
+   *
+   * @param accountIndex - The account about to sign.
+   * @param generation - Captured session generation.
+   */
+  readonly #ensureIntegratorFeeStateReady = async (
+    accountIndex: number,
+    generation: number,
+  ): Promise<void> => {
+    if (this.#integratorAccountIndex === null) {
+      return;
+    }
+    const { snapshot } = await this.#resolveAccountTier(
+      accountIndex,
+      generation,
+      true,
+    );
+    this.#assertSession(generation);
+    if (
+      snapshot === null ||
+      (snapshot.tier !== 'metamask_base' && snapshot.tier !== 'metamask_vip')
+    ) {
+      return;
+    }
+    const approval = this.#integratorApprovalState;
+    if (
+      approval?.accountIndex === accountIndex &&
+      approval.status === 'approved'
+    ) {
+      return;
+    }
+    const response = await this.#clientService
+      .getAccountByIndex(accountIndex)
+      .catch(() => undefined);
+    this.#assertSession(generation);
+    const account = response?.accounts[0];
+    if (account) {
+      this.#recordIntegratorApproval(account);
+    }
+  };
+
+  /**
    * The integrator attribution one transaction signs, from state that is
    * already in memory: the account's tier snapshot, its approval state and
    * the venue's caps cache.
@@ -7488,10 +7540,18 @@ export class LighterProvider implements PerpsProvider {
    * Deliberately read-only: it never starts a network read or touches the
    * signer bridge, because every caller runs inside the account's venue
    * write lock, where a bridge-mutex re-entry would deadlock. The tier and
-   * approval state are kept current on read paths and by
-   * `prepareTradingWallet`; a snapshot missing on an unprepared session
-   * simply charges nothing, which is the safe direction — a trade must
-   * never fail because of fees.
+   * approval state are kept current on read paths, by
+   * `prepareTradingWallet` and by the order entries' pre-warm
+   * (`#ensureIntegratorFeeStateReady`).
+   *
+   * On a MetaMask tier there is NO integrator-less fallback: the venue
+   * refuses an order from such an account that does not carry its
+   * integrator with at least the venue's per-side minimum fees (62012), so
+   * a gate failure below the tier gate fails the order here, with the
+   * reason. A tier this client cannot confirm (or a non-MetaMask tier)
+   * still signs without a fee, as it always has: the venue refuses
+   * integrator fees on the free tier, and an unconfirmed tier must not
+   * gain one on a guess.
    *
    * @param accountIndex - The bound venue account about to sign.
    * @param discountBips - The discount the fee is priced from, in basis
@@ -7502,9 +7562,9 @@ export class LighterProvider implements PerpsProvider {
    * its children keep the fee the original order was priced at and never
    * inherit a concurrent operation's resolution.
    * @returns The attribution to append to the tx's arguments, or null when
-   * any gate fails: no collector, the collector itself, an account not on
-   * a MetaMask tier, an unknown or expired approval, unverifiable caps, or
-   * a cap below the venue's 1 bp per-side minimum on the MetaMask tiers.
+   * a gate fails that is compatible with an integrator-less order: no
+   * collector, the collector itself, or an account not on a MetaMask tier.
+   * On a MetaMask tier, an unresolvable attribution throws instead.
    */
   #resolveIntegratorAttribution(
     accountIndex: number,
@@ -7528,14 +7588,27 @@ export class LighterProvider implements PerpsProvider {
     ) {
       return null;
     }
+    // BELOW HERE THE ACCOUNT IS ON A META MASK TIER. The venue refuses an
+    // order from such an account that does not carry its integrator with
+    // at least the venue's per-side minimum fees, so every remaining gate
+    // failure fails the order here, with the reason, rather than sending
+    // one the venue will reject.
+    const tierRequiresAttribution = (reason: string): Error =>
+      new Error(
+        `MetaMask tier order requires integrator attribution: ${reason}`,
+      );
     const approval = this.#integratorApprovalState;
     if (
       approval === null ||
       approval.accountIndex !== accountIndex ||
-      approval.status !== 'approved' ||
-      approval.entry === null
+      approval.entry === null ||
+      approval.status !== 'approved'
     ) {
-      return null;
+      throw tierRequiresAttribution(
+        approval?.status === 'slots-full'
+          ? 'the account reached its approved-integrator limit'
+          : 'the integrator approval is not confirmed yet',
+      );
     }
     const { approvalExpiry, maxPerpsTakerFee, maxPerpsMakerFee } =
       approval.entry;
@@ -7543,7 +7616,7 @@ export class LighterProvider implements PerpsProvider {
       approvalExpiry === null ||
       approvalExpiry <= Date.now() + LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS
     ) {
-      return null;
+      throw tierRequiresAttribution('the integrator approval has expired');
     }
     const caps = this.#integratorCaps;
     const systemTakerCap =
@@ -7551,22 +7624,23 @@ export class LighterProvider implements PerpsProvider {
     const systemMakerCap =
       caps !== null && caps.makerFeeTicks !== null ? caps.makerFeeTicks : null;
     // A side whose ceiling is unknown on BOTH sources cannot be verified
-    // against the venue's rules, so it charges nothing rather than risking
-    // a fee the venue refuses.
+    // against the venue's rules, and a ceiling below the venue's per-side
+    // minimum cannot size a valid fee: either way the attribution cannot
+    // be resolved.
     const takerCap = smallerTickCeiling(maxPerpsTakerFee, systemTakerCap);
     const makerCap = smallerTickCeiling(maxPerpsMakerFee, systemMakerCap);
     if (takerCap === null || makerCap === null) {
-      return null;
+      throw tierRequiresAttribution(
+        'the integrator fee ceilings could not be verified',
+      );
     }
     if (
       takerCap < LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS ||
       makerCap < LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS
     ) {
-      // The venue refuses an attributed order below its 1 bp per-side
-      // minimum on the MetaMask tiers, and a cap below that minimum cannot
-      // size a valid fee: charge nothing rather than sign one the venue
-      // would refuse.
-      return null;
+      throw tierRequiresAttribution(
+        'the approved integrator fee ceilings are below the venue minimum',
+      );
     }
     const floor = LIGHTER_INTEGRATOR_FEE_FLOORS[tierSnapshot.tier];
     const resolvedFeeTicks = lightersIntegratorFeeTicksFromDiscount(
@@ -7582,8 +7656,12 @@ export class LighterProvider implements PerpsProvider {
       floorTicks: floor.makerFeeTicks,
       capTicks: makerCap,
     });
-    if (takerFeeTicks <= 0 && makerFeeTicks <= 0) {
-      return null;
+    if (takerFeeTicks <= 0 || makerFeeTicks <= 0) {
+      // Unreachable while the floors carry the venue minimum and the caps
+      // clear it; kept as the integrator-less fallback's guard, inverted.
+      throw tierRequiresAttribution(
+        'the resolved fee fell below the venue minimum',
+      );
     }
     return {
       integratorAccountIndex,
@@ -7705,22 +7783,50 @@ export class LighterProvider implements PerpsProvider {
   };
 
   /**
-   * The integrator attribution a native edit re-signs: exactly what the
-   * order was created with, never a new fee. The venue's order rows do
-   * not expose integrator fields, so the placement record is the only
-   * source of the original attribution, and it is honored only while the
-   * account's CURRENT approval still covers it — an edit that attached a
-   * fee the venue would refuse must fail as "no fee", never as a rejected
-   * edit.
+   * The integrator attribution a native edit re-signs. The venue's order
+   * rows do not expose integrator fields, so the placement record is the
+   * only source of the original attribution, and it is honored while the
+   * account's CURRENT approval still covers it and the venue would still
+   * accept it.
+   *
+   * On a MetaMask tier there is no integrator-less fallback — the venue
+   * refuses such an edit with 62012 — so when the recorded attribution is
+   * unusable (no record, a different collector, an approval that no longer
+   * covers it, or ticks below the venue's 1 bp per-side minimum, which
+   * records placed before that minimum can carry) the edit carries the
+   * fee the account's CURRENT resolution signs, within the approval and
+   * caps, or fails loudly when that cannot be resolved either. On any
+   * other tier the edit signs without a fee, as it always has.
    *
    * @param accountIndex - Account the order belongs to.
    * @param clientOrderIndex - The order's client identity.
-   * @returns The recorded attribution, or null when the edit signs without
-   * one (no record, a different collector, an unverifiable approval, or an
-   * attribution below the venue's 1 bp per-side minimum on the MetaMask
-   * tiers).
+   * @returns The attribution to re-sign, or null when the edit signs
+   * without one (only possible off the MetaMask tiers).
    */
   readonly #resolveEditIntegratorAttribution = async (
+    accountIndex: number,
+    clientOrderIndex: number | string,
+  ): Promise<LighterIntegratorAttribution | null> => {
+    const recorded = await this.#usableRecordedEditAttribution(
+      accountIndex,
+      clientOrderIndex,
+    );
+    if (recorded !== null) {
+      return recorded;
+    }
+    return this.#resolveIntegratorAttribution(accountIndex);
+  };
+
+  /**
+   * The recorded placement attribution, when the account's current state
+   * still covers re-signing it exactly.
+   *
+   * @param accountIndex - Account the order belongs to.
+   * @param clientOrderIndex - The order's client identity.
+   * @returns The recorded attribution, or null when it is missing or no
+   * longer usable.
+   */
+  readonly #usableRecordedEditAttribution = async (
     accountIndex: number,
     clientOrderIndex: number | string,
   ): Promise<LighterIntegratorAttribution | null> => {
@@ -7768,8 +7874,7 @@ export class LighterProvider implements PerpsProvider {
     ) {
       // An attribution recorded under the floors this client signed with
       // before the venue's 1 bp per-side minimum can sit below it on a
-      // MetaMask tier; re-signing it would have the edit refused, so the
-      // edit signs without a fee.
+      // MetaMask tier; re-signing it would have the edit refused.
       return null;
     }
     if (
@@ -12064,6 +12169,7 @@ export class LighterProvider implements PerpsProvider {
       this.#assertSession(generation);
       const prepared = await this.#prepareScaleOrder(params, generation);
       const { market, ladder, accountIndex } = prepared;
+      await this.#ensureIntegratorFeeStateReady(accountIndex, generation);
       // Compare metadata only here. Accepted reduce-only children may already
       // have reduced the position; remaining exposure is checked separately.
       const metadataIntent = (
@@ -14532,6 +14638,10 @@ export class LighterProvider implements PerpsProvider {
       await this.#ensureSignerReady();
       const accountIndex = await this.#ensureAccountIndex();
       this.#assertSession(generationAtIntent);
+      await this.#ensureIntegratorFeeStateReady(
+        accountIndex,
+        generationAtIntent,
+      );
       const attachedKey = this.#attachedKey(accountIndex);
       if (hasAttached) {
         await this.#readAttachedGroups(attachedKey);
@@ -16908,6 +17018,7 @@ export class LighterProvider implements PerpsProvider {
       const orderId = lighterEditOrderId(params.orderId);
       const accountIndex = await this.#ensureAccountIndex();
       this.#assertSession(generation);
+      await this.#ensureIntegratorFeeStateReady(accountIndex, generation);
       if (!this.#boundAddress) {
         throw new Error('Lighter native edit wallet is unbound');
       }
@@ -18268,6 +18379,10 @@ export class LighterProvider implements PerpsProvider {
       }
       const accountIndex = await this.#ensureAccountIndex();
       this.#assertSession(generationAtIntent);
+      await this.#ensureIntegratorFeeStateReady(
+        accountIndex,
+        generationAtIntent,
+      );
       const recoveryAuthority = sourceRecovery
         ? await withProcessMutex(
             `lighterVenueWrite:${this.#isTestnet ? 'testnet' : 'mainnet'}:${accountIndex}`,

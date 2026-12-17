@@ -860,6 +860,12 @@ export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_APPROVED = 21150;
 export const LIGHTER_API_ERROR_INTEGRATOR_ACCOUNT_TYPE_INVALID = 21151;
 export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_SYSTEM = 21152;
 export const LIGHTER_API_ERROR_INTEGRATOR_FREE_TIER = 21520;
+/**
+ * The venue refuses an order from a MetaMask-tier account that does not
+ * carry its integrator with at least the tier's minimum fees — there is no
+ * integrator-less order from such an account.
+ */
+export const LIGHTER_API_ERROR_TIER_REQUIRES_INTEGRATOR = 62012;
 
 /**
  * How many orders one account's integrator-fee placement record retains,
