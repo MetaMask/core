@@ -106,7 +106,34 @@ export function getPQDelegationSignature({
   publicKey: Hex;
   signature: Hex;
 }): Hex {
-  const { proof } = getPQProof({ keyringType, publicKey, signature });
+  return add0x(
+    remove0x(
+      getPQDelegationSignaturePrefix({ chainId, keyringType, publicKey }),
+    ) + remove0x(signature),
+  );
+}
+
+/**
+ * Get the part of a signature from {@link getPQDelegationSignature} before the
+ * key's signature of the message hash: `0x01 || verifier || claimKey`, then
+ * the start of the proof, such as the public key.
+ *
+ * @param request - Request.
+ * @param request.chainId - Chain ID.
+ * @param request.keyringType - Type of the keyring holding the key.
+ * @param request.publicKey - Public key.
+ * @returns Signature prefix.
+ */
+export function getPQDelegationSignaturePrefix({
+  chainId,
+  keyringType,
+  publicKey,
+}: {
+  chainId: Hex;
+  keyringType: string;
+  publicKey: Hex;
+}): Hex {
+  const { proof } = getPQProof({ keyringType, publicKey, signature: '0x' });
 
   return add0x(
     CLAIM_SIGNATURE +

@@ -1,7 +1,6 @@
 {
   "extends": "../../tsconfig.packages.json",
   "references": [
-    { "path": "../transaction-controller" },
     {
       "path": "../accounts-controller"
     },

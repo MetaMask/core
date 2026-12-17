@@ -178,17 +178,14 @@ export async function signFlexAuthTransaction({
     value: BigInt(txParams.value ?? 0),
   };
 
-  const authData = await messenger.call(
-    'KeyringController:signTransactionHash',
-    {
-      from,
-      hash: getFlexAuthTransactionSigningHash(transaction, {
-        publicKey,
-        schemeId,
-      }),
-      keyringType,
-    },
-  );
+  const authData = await messenger.call('KeyringController:signHash', {
+    from,
+    hash: getFlexAuthTransactionSigningHash(transaction, {
+      publicKey,
+      schemeId,
+    }),
+    keyringType,
+  });
 
   const auth = { authData, publicKey, schemeId };
 

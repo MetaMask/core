@@ -143,8 +143,6 @@ function createMessengerMock() {
         return networkControllerGetNetworkClientByIdMock(...args);
       case 'GatorPermissionsController:decodePermissionFromPermissionContextForOrigin':
         return decodePermissionFromPermissionContextForOriginMock(...args);
-      case 'TransactionController:signPQTypedMessage':
-        return Promise.resolve(undefined);
       default:
         throw new Error(`Messenger method not recognised: ${method}`);
     }

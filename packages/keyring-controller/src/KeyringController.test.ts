@@ -2444,7 +2444,7 @@ describe('KeyringController', () => {
       });
     });
 
-    describe('signTransactionHash', () => {
+    describe('signHash', () => {
       it('signs the hash for an account of the keyring', async () => {
         await withPQAccount(async ({ controller, pqAddress }) => {
           const publicKey = await controller.getSigningPublicKey({
@@ -2452,7 +2452,7 @@ describe('KeyringController', () => {
             keyringType: ML_DSA_65_KEYRING_TYPE,
           });
 
-          const signature = await controller.signTransactionHash({
+          const signature = await controller.signHash({
             from: pqAddress,
             hash,
             keyringType: ML_DSA_65_KEYRING_TYPE,
@@ -2470,7 +2470,7 @@ describe('KeyringController', () => {
 
       it('signs the hash with the key the keyring derives for an HD account', async () => {
         await withPQAccount(async ({ controller, hdAddress }) => {
-          const signature = await controller.signTransactionHash({
+          const signature = await controller.signHash({
             from: hdAddress,
             hash,
             keyringType: ML_DSA_65_KEYRING_TYPE,
@@ -2499,7 +2499,7 @@ describe('KeyringController', () => {
           );
 
           await expect(
-            controller.signTransactionHash({
+            controller.signHash({
               from: address,
               hash,
               keyringType: ML_DSA_65_KEYRING_TYPE,
@@ -2511,7 +2511,7 @@ describe('KeyringController', () => {
       it('throws if no keyring has the type', async () => {
         await withController(async ({ controller, initialState }) => {
           await expect(
-            controller.signTransactionHash({
+            controller.signHash({
               from: initialState.keyrings[0].accounts[0],
               hash,
               keyringType: ML_DSA_65_KEYRING_TYPE,
@@ -2523,14 +2523,12 @@ describe('KeyringController', () => {
       it('throws if the keyring does not support it for its accounts', async () => {
         await withController(async ({ controller, initialState }) => {
           await expect(
-            controller.signTransactionHash({
+            controller.signHash({
               from: initialState.keyrings[0].accounts[0],
               hash,
               keyringType: KeyringTypes.hd,
             }),
-          ).rejects.toThrow(
-            KeyringControllerErrorMessage.UnsupportedSignTransactionHash,
-          );
+          ).rejects.toThrow(KeyringControllerErrorMessage.UnsupportedSignHash);
         });
       });
 
@@ -2542,14 +2540,12 @@ describe('KeyringController', () => {
           );
 
           await expect(
-            controller.signTransactionHash({
+            controller.signHash({
               from: initialState.keyrings[0].accounts[0],
               hash,
               keyringType: KeyringTypes.simple,
             }),
-          ).rejects.toThrow(
-            KeyringControllerErrorMessage.UnsupportedSignTransactionHash,
-          );
+          ).rejects.toThrow(KeyringControllerErrorMessage.UnsupportedSignHash);
         });
       });
     });
@@ -6727,7 +6723,8 @@ describe('KeyringController', () => {
       // getter, which reads the live keyrings without any lock.
       const observedKeyringCounts: number[] = [];
       let lockFreeReader:
-        { getKeyringsByType: (type: string) => unknown[] } | undefined;
+        | { getKeyringsByType: (type: string) => unknown[] }
+        | undefined;
 
       /**
        * A shallow keyring that records how many keyrings the lock-free

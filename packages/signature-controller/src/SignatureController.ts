@@ -20,6 +20,7 @@ import type {
   DecodedPermission,
 } from '@metamask/gator-permissions-controller';
 import type {
+  KeyringControllerSignHashAction,
   KeyringControllerSignMessageAction,
   KeyringControllerSignPersonalMessageAction,
   KeyringControllerSignTypedMessageAction,
@@ -33,7 +34,6 @@ import {
 import type { LoggingControllerAddAction } from '@metamask/logging-controller';
 import type { Messenger } from '@metamask/messenger';
 import type { NetworkControllerGetNetworkClientByIdAction } from '@metamask/network-controller';
-import type { TransactionControllerSignPQTypedMessageAction } from '@metamask/transaction-controller';
 import type { Hex, Json } from '@metamask/utils';
 // This package purposefully relies on Node's EventEmitter module.
 // eslint-disable-next-line import-x/no-nodejs-modules
@@ -54,6 +54,7 @@ import type {
   StateSIWEMessage,
   MessageParamsTypedData,
   TypedMessageBlockedHook,
+  TypedMessageSigningRequestHook,
 } from './types.js';
 import { DECODING_API_ERRORS, decodeSignature } from './utils/decoding-api.js';
 import {
@@ -65,7 +66,7 @@ import {
   normalizePersonalMessageParams,
   normalizeTypedMessageParams,
 } from './utils/normalize.js';
-import { signPQTypedMessage } from './utils/pq-signature.js';
+import { signTypedMessageHash } from './utils/typed-message-hash.js';
 import {
   validatePersonalSignatureRequest,
   validateTypedSignatureRequest,
@@ -175,10 +176,10 @@ type AllowedActions =
   | LoggingControllerAddAction
   | GatorPermissionsControllerDecodePermissionFromPermissionContextForOriginAction
   | NetworkControllerGetNetworkClientByIdAction
+  | KeyringControllerSignHashAction
   | KeyringControllerSignMessageAction
   | KeyringControllerSignPersonalMessageAction
-  | KeyringControllerSignTypedMessageAction
-  | TransactionControllerSignPQTypedMessageAction;
+  | KeyringControllerSignTypedMessageAction;
 
 export type GetSignatureState = ControllerGetStateAction<
   typeof controllerName,
@@ -191,7 +192,8 @@ export type SignatureStateChange = ControllerStateChangeEvent<
 >;
 
 export type SignatureControllerActions =
-  GetSignatureState | SignatureControllerMethodActions;
+  | GetSignatureState
+  | SignatureControllerMethodActions;
 
 export type SignatureControllerEvents = SignatureStateChange;
 
@@ -228,6 +230,13 @@ export type SignatureControllerOptions = {
   isDecodeSignatureRequestEnabled?: () => boolean;
 
   /**
+   * Get how a typed message is signed when the signing account doesn't sign
+   * typed data directly, such as an account whose post-quantum key signs a
+   * hash derived from the EIP-712 hash.
+   */
+  getTypedMessageSigningRequest?: TypedMessageSigningRequestHook;
+
+  /**
    * Whether typed data requested by a dApp must be rejected, such as data
    * managing the keys of the signing account.
    */
@@ -258,6 +267,8 @@ export class SignatureController extends BaseController<
 
   readonly #isDecodeSignatureRequestEnabled?: () => boolean;
 
+  readonly #getTypedMessageSigningRequest?: TypedMessageSigningRequestHook;
+
   readonly #isTypedMessageBlocked?: TypedMessageBlockedHook;
 
   readonly #trace: TraceCallback;
@@ -267,6 +278,7 @@ export class SignatureController extends BaseController<
    *
    * @param options - The controller options.
    * @param options.decodingApiUrl - Api used to get decoded data for permits.
+   * @param options.getTypedMessageSigningRequest - Get how a typed message is signed, if not by the keyring.
    * @param options.isDecodeSignatureRequestEnabled - Function to check is decoding signature request is enabled.
    * @param options.isTypedMessageBlocked - Whether typed data requested by a dApp must be rejected.
    * @param options.messenger - The restricted messenger for the sign controller.
@@ -275,6 +287,7 @@ export class SignatureController extends BaseController<
    */
   constructor({
     decodingApiUrl,
+    getTypedMessageSigningRequest,
     isDecodeSignatureRequestEnabled,
     isTypedMessageBlocked,
     messenger,
@@ -301,6 +314,7 @@ export class SignatureController extends BaseController<
     this.#trace = trace ?? (((_request, fn) => fn?.()) as TraceCallback);
     this.#decodingApiUrl = decodingApiUrl;
     this.#isDecodeSignatureRequestEnabled = isDecodeSignatureRequestEnabled;
+    this.#getTypedMessageSigningRequest = getTypedMessageSigningRequest;
     this.#isTypedMessageBlocked = isTypedMessageBlocked;
   }
 
@@ -839,7 +853,8 @@ export class SignatureController extends BaseController<
             : messageParams;
 
           signature =
-            (await signPQTypedMessage({
+            (await signTypedMessageHash({
+              getSigningRequest: this.#getTypedMessageSigningRequest,
               messageParams: finalRequest,
               messenger: this.messenger,
               networkClientId: metadata.networkClientId,

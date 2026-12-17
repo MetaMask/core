@@ -47,8 +47,8 @@ import { KeyringControllerError } from './errors.js';
 import type { KeyringControllerMethodActions } from './KeyringController-method-action-types.js';
 import type {
   Eip7702AuthorizationParams,
-  TransactionHashParams,
-  TransactionHashKeyring,
+  SignHashParams,
+  SignHashKeyring,
   Credentials,
   PersonalMessageParams,
   TypedMessageParams,
@@ -101,7 +101,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'signMessage',
   'signEip7702Authorization',
   'getSigningPublicKey',
-  'signTransactionHash',
+  'signHash',
   'signPersonalMessage',
   'signTransaction',
   'signTypedMessage',
@@ -1613,7 +1613,7 @@ export class KeyringController<
    * @param params.from - Account address.
    * @param params.keyringType - Type of the keyring that provides the key.
    * @returns Promise resolving to the public key.
-   * @throws Will throw UnsupportedGetSigningPublicKey if the keyring does not support signing transaction hashes.
+   * @throws Will throw UnsupportedGetSigningPublicKey if the keyring does not support signing hashes.
    */
   async getSigningPublicKey({
     from,
@@ -1622,7 +1622,7 @@ export class KeyringController<
     from: string;
     keyringType: string;
   }): Promise<Hex> {
-    const keyring = this.#getTransactionHashKeyring(keyringType);
+    const keyring = this.#getSignHashKeyring(keyringType);
 
     if (!keyring.getSigningPublicKey) {
       throw new KeyringControllerError(
@@ -1634,38 +1634,39 @@ export class KeyringController<
   }
 
   /**
-   * Signs a transaction signature hash with the keyring of the given type.
+   * Signs a 32-byte hash, such as a transaction signature hash or a message
+   * hash, with the keyring of the given type.
    *
-   * @param params - TransactionHashParams object to sign.
+   * @param params - SignHashParams object to sign.
    * @returns Promise resolving to the signature.
-   * @throws Will throw UnsupportedSignTransactionHash if the keyring does not support signing transaction hashes.
+   * @throws Will throw UnsupportedSignHash if the keyring does not support signing hashes.
    */
-  async signTransactionHash(params: TransactionHashParams): Promise<Hex> {
-    const keyring = this.#getTransactionHashKeyring(params.keyringType);
+  async signHash(params: SignHashParams): Promise<Hex> {
+    const keyring = this.#getSignHashKeyring(params.keyringType);
 
-    if (!keyring.signTransactionHash) {
+    if (!keyring.signHash) {
       throw new KeyringControllerError(
-        KeyringControllerErrorMessage.UnsupportedSignTransactionHash,
+        KeyringControllerErrorMessage.UnsupportedSignHash,
       );
     }
 
-    return await keyring.signTransactionHash(
+    return await keyring.signHash(
       ethNormalize(params.from) as Hex,
       params.hash,
     );
   }
 
   /**
-   * Get the keyring of a type that signs transaction hashes.
+   * Get the keyring of a type that signs hashes.
    *
    * @param keyringType - Keyring type.
    * @returns The keyring.
    */
-  #getTransactionHashKeyring(keyringType: string): TransactionHashKeyring {
+  #getSignHashKeyring(keyringType: string): SignHashKeyring {
     this.#assertIsUnlocked();
 
     const keyring = this.getKeyringsByType(keyringType)[0] as
-      | (EthKeyring & TransactionHashKeyring)
+      | (EthKeyring & SignHashKeyring)
       | undefined;
 
     if (!keyring) {
@@ -3140,7 +3141,7 @@ export class KeyringController<
    * @param keyring - Keyring.
    */
   #addKeyringRoots(keyring: EthKeyring): void {
-    const hashKeyring = keyring as TransactionHashKeyring;
+    const hashKeyring = keyring as SignHashKeyring;
 
     for (const { keyringV2, metadata } of this.#keyrings) {
       const srpKeyring = getSRPKeyring(keyringV2);
@@ -3170,11 +3171,7 @@ export class KeyringController<
     }
 
     for (const entry of this.#keyrings) {
-      (entry.keyring as TransactionHashKeyring).addRoot?.(
-        metadata.id,
-        seed,
-        root,
-      );
+      (entry.keyring as SignHashKeyring).addRoot?.(metadata.id, seed, root);
     }
   }
 

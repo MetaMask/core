@@ -4,7 +4,7 @@ import { bytesToHex, hexToBytes, isObject } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 
 import { deriveErc8499Root } from '../erc-8499.js';
-import type { SRPAccountsRoot, TransactionHashKeyring } from '../types.js';
+import type { SRPAccountsRoot, SignHashKeyring } from '../types.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 import { derivePQKeyPair, getPQKeyType } from './derivation.js';
 import type { PQKeyRole } from './derivation.js';
@@ -83,7 +83,7 @@ type PQAccount = PQKeyPair &
  * and uses the key of that index, under a key type separate from PQ
  * accounts. HD accounts are not returned by `getAccounts`.
  */
-export class PQKeyring implements Keyring, Required<TransactionHashKeyring> {
+export class PQKeyring implements Keyring, Required<SignHashKeyring> {
   readonly type: string;
 
   readonly #algorithm: PQSignatureAlgorithm;
@@ -201,14 +201,14 @@ export class PQKeyring implements Keyring, Required<TransactionHashKeyring> {
   }
 
   /**
-   * Sign a transaction signature hash for an account, either one of the
-   * keyring's own or an HD account of one of its SRPs.
+   * Sign a 32-byte hash for an account, either one of the keyring's own or
+   * an HD account of one of its SRPs.
    *
    * @param address - Account address.
    * @param hash - 32-byte signature hash.
    * @returns Signature.
    */
-  async signTransactionHash(address: Hex, hash: Hex): Promise<Hex> {
+  async signHash(address: Hex, hash: Hex): Promise<Hex> {
     const { secretKey } = await this.#getKeyPair(address);
 
     return bytesToHex(await this.#algorithm.sign(hexToBytes(hash), secretKey));

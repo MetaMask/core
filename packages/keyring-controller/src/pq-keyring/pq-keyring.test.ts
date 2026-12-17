@@ -212,7 +212,7 @@ describe('PQKeyring', () => {
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getSigningPublicKey(address);
 
-    const signature = await keyring.signTransactionHash(address, HASH_MOCK);
+    const signature = await keyring.signHash(address, HASH_MOCK);
 
     expect(hexToBytes(publicKey)).toHaveLength(36);
     expect(hexToBytes(signature)).toHaveLength(5646);
@@ -224,7 +224,7 @@ describe('PQKeyring', () => {
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getSigningPublicKey(address);
 
-    const signature = await keyring.signTransactionHash(address, HASH_MOCK);
+    const signature = await keyring.signHash(address, HASH_MOCK);
 
     expect(
       slhDsaSha2128s.verify(
@@ -241,10 +241,7 @@ describe('PQKeyring', () => {
     const [address] = await keyring.addAccounts(1);
     const hdPublicKey = await keyring.getSigningPublicKey(hdAddress(0));
 
-    const signature = await keyring.signTransactionHash(
-      hdAddress(0),
-      HASH_MOCK,
-    );
+    const signature = await keyring.signHash(hdAddress(0), HASH_MOCK);
 
     expect(await keyring.getAccounts()).toStrictEqual([address]);
     expect(hdPublicKey).not.toBe(await keyring.getSigningPublicKey(address));
@@ -260,9 +257,9 @@ describe('PQKeyring', () => {
   it('only signs transaction hashes for its own accounts and HD accounts of its SRPs', async () => {
     const keyring = await createKeyring();
 
-    await expect(
-      keyring.signTransactionHash(ADDRESS_MOCK, HASH_MOCK),
-    ).rejects.toThrow(`PQ account not found: ${ADDRESS_MOCK}`);
+    await expect(keyring.signHash(ADDRESS_MOCK, HASH_MOCK)).rejects.toThrow(
+      `PQ account not found: ${ADDRESS_MOCK}`,
+    );
   });
 
   it('serializes to empty state without a root', async () => {
@@ -360,7 +357,7 @@ describe('PQKeyring', () => {
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getSigningPublicKey(address);
 
-    const signature = await keyring.signTransactionHash(address, HASH_MOCK);
+    const signature = await keyring.signHash(address, HASH_MOCK);
 
     expect(
       mlDsa65.verify(
@@ -394,17 +391,14 @@ describe('PQKeyring', () => {
     expect(keyring.type).toBe('Test Keyring');
     expect(address).toBe(getAddress('0x01'));
     expect(await keyring.getSigningPublicKey(address)).toBe('0x01');
-    expect(await keyring.signTransactionHash(address, '0x03')).toBe('0x0203');
+    expect(await keyring.signHash(address, '0x03')).toBe('0x0203');
   });
 
   it('throws for an unknown account', async () => {
     const keyring = await createKeyring();
 
     await expect(
-      keyring.signTransactionHash(
-        '0x0000000000000000000000000000000000000001',
-        HASH_MOCK,
-      ),
+      keyring.signHash('0x0000000000000000000000000000000000000001', HASH_MOCK),
     ).rejects.toThrow(
       'PQ account not found: 0x0000000000000000000000000000000000000001',
     );

@@ -34,15 +34,15 @@ export type Eip7702AuthorizationParams = {
 } & AbstractMessageParams;
 
 /**
- * TransactionHashParams
+ * SignHashParams
  *
- * Represents the parameters for transaction hash signing requests, for
- * transaction types whose signature hash the caller builds.
+ * Represents the parameters for hash signing requests, such as transaction
+ * signature hashes the caller builds, or message hashes.
  *
- * hash - The 32-byte transaction signature hash
+ * hash - The 32-byte hash
  * keyringType - Type of the keyring that signs
  */
-export type TransactionHashParams = {
+export type SignHashParams = {
   hash: Hex;
   keyringType: string;
 } & AbstractMessageParams;
@@ -55,7 +55,7 @@ export type SRPAccountsRoot = {
   deriveChild(index: number): { publicKey?: Uint8Array | null };
 };
 
-export type TransactionHashKeyring = {
+export type SignHashKeyring = {
   /**
    * Add an SRP the keyring derives keys from, including the keys of the
    * SRP's HD accounts, if missing.
@@ -81,14 +81,16 @@ export type TransactionHashKeyring = {
   getSigningPublicKey?(address: Hex): Promise<Hex>;
 
   /**
-   * Sign a transaction signature hash for an account, either one of the
-   * keyring's own or an HD account of its SRPs, with the keyring's algorithm.
+   * Sign a 32-byte hash for an account, either one of the keyring's own or
+   * an HD account of its SRPs, with the keyring's algorithm. Only for keyrings
+   * whose keys sign raw hashes by design, such as post-quantum keyrings, as
+   * signing raw hashes with ECDSA keys allows blind signing.
    *
    * @param address - Account address.
-   * @param hash - 32-byte signature hash.
+   * @param hash - 32-byte hash.
    * @returns Signature.
    */
-  signTransactionHash?(address: Hex, hash: Hex): Promise<Hex>;
+  signHash?(address: Hex, hash: Hex): Promise<Hex>;
 };
 
 /**

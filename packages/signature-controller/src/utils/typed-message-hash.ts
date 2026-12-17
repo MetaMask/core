@@ -1,37 +1,43 @@
 import { SignTypedDataVersion, TypedDataUtils } from '@metamask/eth-sig-util';
 import type { TypedMessage, MessageTypes } from '@metamask/eth-sig-util';
-import { bytesToHex } from '@metamask/utils';
+import { add0x, bytesToHex, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import type { SignatureControllerMessenger } from '../SignatureController.js';
-import type { MessageParamsTyped } from '../types.js';
+import type {
+  MessageParamsTyped,
+  TypedMessageSigningRequestHook,
+} from '../types.js';
 
 /**
- * Sign EIP-712 typed data with the post-quantum key of the account, if the
- * transaction controller signs for it with one, such as an EOA that disabled
- * its ECDSA authority and whose signer is the key.
+ * Sign EIP-712 typed data by signing a hash, if the signing request hook
+ * returns how, such as for an account whose post-quantum key signs a hash
+ * derived from the EIP-712 hash.
  *
  * Experimental.
  *
  * @param request - Request.
+ * @param request.getSigningRequest - Get how the typed message is signed.
  * @param request.messageParams - Typed data request.
  * @param request.messenger - Controller messenger.
  * @param request.networkClientId - ID of the network client of the chain.
  * @param request.version - Typed data version.
- * @returns Signature, or undefined to sign with the keyring.
+ * @returns Signature, or undefined to sign the typed data with the keyring.
  */
-export async function signPQTypedMessage({
+export async function signTypedMessageHash({
+  getSigningRequest,
   messageParams,
   messenger,
   networkClientId,
   version,
 }: {
+  getSigningRequest?: TypedMessageSigningRequestHook;
   messageParams: MessageParamsTyped;
   messenger: SignatureControllerMessenger;
   networkClientId: string;
   version?: string;
 }): Promise<Hex | undefined> {
-  if (version !== SignTypedDataVersion.V4) {
+  if (!getSigningRequest || version !== SignTypedDataVersion.V4) {
     return undefined;
   }
 
@@ -52,9 +58,23 @@ export async function signPQTypedMessage({
     return undefined;
   }
 
-  return await messenger.call('TransactionController:signPQTypedMessage', {
-    from: messageParams.from as Hex,
+  const from = messageParams.from as Hex;
+
+  const signingRequest = await getSigningRequest({
+    from,
     hash,
     networkClientId,
   });
+
+  if (!signingRequest) {
+    return undefined;
+  }
+
+  const signature = await messenger.call('KeyringController:signHash', {
+    from,
+    hash: signingRequest.hash,
+    keyringType: signingRequest.keyringType,
+  });
+
+  return add0x(remove0x(signingRequest.signaturePrefix) + remove0x(signature));
 }

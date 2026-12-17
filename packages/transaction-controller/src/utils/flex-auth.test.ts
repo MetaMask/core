@@ -136,7 +136,7 @@ describe('Monad transaction utils', () => {
       });
 
       expect(call).toHaveBeenLastCalledWith(
-        'KeyringController:signTransactionHash',
+        'KeyringController:signHash',
         expect.objectContaining({ hash: vector.signingHash }),
       );
       expect(result).toStrictEqual({

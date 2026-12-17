@@ -10,12 +10,12 @@ import type { Frame8141Tx, FrameData } from '@ethereumjs/tx-v10';
 import { add0x, bytesToHex, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
-import type { TransactionControllerMessenger } from '../TransactionController.js';
-import type { TransactionMeta, TransactionProof } from '../types.js';
 import {
   cropDelegationProofs,
   getDelegationProofFrames,
 } from '../sca/index.js';
+import type { TransactionControllerMessenger } from '../TransactionController.js';
+import type { TransactionMeta, TransactionProof } from '../types.js';
 import { rpcRequest } from './provider.js';
 
 export { FrameFlags, FrameMode };
@@ -256,7 +256,8 @@ export async function signFrameTransaction({
     calls: calls ?? [
       {
         data: (extraProofs.length ? delegationProofs?.data : txParams.data) as
-          Hex | undefined,
+          | Hex
+          | undefined,
         gasLimit:
           extraProofs.length ||
           estimatedGas > SENDER_FRAME_DEFAULT_GAS.execution
@@ -282,7 +283,7 @@ export async function signFrameTransaction({
   const hash = bytesToHex(unsigned.sigHash());
 
   const signature = keyringType
-    ? await messenger.call('KeyringController:signTransactionHash', {
+    ? await messenger.call('KeyringController:signHash', {
         from,
         hash,
         keyringType,

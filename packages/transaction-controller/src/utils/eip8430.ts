@@ -4,9 +4,9 @@ import { bytesToHex, concatBytes, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
+import { getPQSenderAuth, getPQSenderAuthLength } from '../sca/index.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
 import type { TransactionMeta } from '../types.js';
-import { getPQSenderAuth, getPQSenderAuthLength } from '../sca/index.js';
 import { getPQVerifierGas } from './pq-algorithm.js';
 
 /** EIP-8430 transaction type, as on Base. */
@@ -178,10 +178,11 @@ export async function signEIP8430Transaction({
     sender: from,
   };
 
-  const signature = await messenger.call(
-    'KeyringController:signTransactionHash',
-    { from, hash: getEIP8430TransactionSigningHash(transaction), keyringType },
-  );
+  const signature = await messenger.call('KeyringController:signHash', {
+    from,
+    hash: getEIP8430TransactionSigningHash(transaction),
+    keyringType,
+  });
 
   const rawTx = serializeEIP8430Transaction(
     transaction,

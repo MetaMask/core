@@ -24,12 +24,12 @@ export const signatureController: InitializationConfiguration<
         'AccountsController:getState',
         'ApprovalController:addRequest',
         'GatorPermissionsController:decodePermissionFromPermissionContextForOrigin',
+        'KeyringController:signHash',
         'KeyringController:signMessage',
         'KeyringController:signPersonalMessage',
         'KeyringController:signTypedMessage',
         'LoggingController:add',
         'NetworkController:getNetworkClientById',
-        'TransactionController:signPQTypedMessage',
       ],
     }),
 };

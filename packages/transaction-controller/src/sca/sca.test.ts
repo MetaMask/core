@@ -1,6 +1,6 @@
+import { FrameMode, SECP256K1_VERIFIER } from '@ethereumjs/tx-v10';
 import { defaultAbiCoder } from '@ethersproject/abi';
 import { _TypedDataEncoder as TypedDataEncoder } from '@ethersproject/hash';
-import { FrameMode, SECP256K1_VERIFIER } from '@ethereumjs/tx-v10';
 import { bytesToHex, concatBytes, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
@@ -19,7 +19,7 @@ import {
   getPQAccountAddress,
   getPQAccountDeployParams,
   getPQKeyringTypes,
-  getPQTypedMessageSignature,
+  getPQTypedMessageSigningRequest,
 } from './actions.js';
 import {
   DELEGATION_MANAGER,
@@ -224,12 +224,10 @@ describe('smart contract account', () => {
     });
   });
 
-  describe('getPQTypedMessageSignature', () => {
-    it('returns undefined unless an EOA disabled ECDSA', async () => {
-      const signHash = vi.fn();
-
+  describe('getPQTypedMessageSigningRequest', () => {
+    it('returns undefined unless an EOA disabled ECDSA', () => {
       expect(
-        await getPQTypedMessageSignature({
+        getPQTypedMessageSigningRequest({
           account: ACCOUNT_MOCK,
           chainId: FRAME_CHAIN_ID,
           hash: '0x01',
@@ -239,38 +237,50 @@ describe('smart contract account', () => {
             keyringType: ML_DSA_65_KEYRING_TYPE,
             publicKey: ML_DSA_65_PUBLIC_KEY,
           },
-          signHash,
         }),
       ).toBeUndefined();
-      expect(signHash).not.toHaveBeenCalled();
     });
 
-    it('signs the account message hash of the hash with the key', async () => {
-      const signHash = vi.fn().mockResolvedValue(ML_DSA_65_SIGNATURE);
+    it('returns the account message hash of the hash to sign with the key', () => {
       const hash: Hex = `0x${'01'.repeat(32)}`;
 
-      const signature = await getPQTypedMessageSignature({
+      expect(
+        getPQTypedMessageSigningRequest({
+          account: ACCOUNT_MOCK,
+          chainId: FRAME_CHAIN_ID,
+          hash,
+          signer: {
+            isECDSADisabled: true,
+            isEOA: true,
+            keyringType: ML_DSA_65_KEYRING_TYPE,
+            publicKey: ML_DSA_65_PUBLIC_KEY,
+          },
+        }),
+      ).toStrictEqual({
+        hash: getMessageHash({
+          account: ACCOUNT_MOCK,
+          chainId: FRAME_CHAIN_ID,
+          hash,
+        }),
+        keyringType: ML_DSA_65_KEYRING_TYPE,
+        signaturePrefix: expect.any(String),
+      });
+    });
+
+    it('returns the prefix of the delegation signature of the key', () => {
+      const request = getPQTypedMessageSigningRequest({
         account: ACCOUNT_MOCK,
         chainId: FRAME_CHAIN_ID,
-        hash,
+        hash: `0x${'01'.repeat(32)}`,
         signer: {
           isECDSADisabled: true,
           isEOA: true,
           keyringType: ML_DSA_65_KEYRING_TYPE,
           publicKey: ML_DSA_65_PUBLIC_KEY,
         },
-        signHash,
       });
 
-      expect(signHash).toHaveBeenCalledWith(
-        getMessageHash({
-          account: ACCOUNT_MOCK,
-          chainId: FRAME_CHAIN_ID,
-          hash,
-        }),
-        ML_DSA_65_KEYRING_TYPE,
-      );
-      expect(signature).toBe(
+      expect(`${request?.signaturePrefix}${ML_DSA_65_SIGNATURE.slice(2)}`).toBe(
         getPQDelegationSignature({
           chainId: FRAME_CHAIN_ID,
           keyringType: ML_DSA_65_KEYRING_TYPE,
@@ -344,9 +354,9 @@ describe('smart contract account', () => {
         signature: ML_DSA_65_SIGNATURE,
       });
 
-      const claimSignature = `0x01${PQ_SIGNER_VERIFIERS[
-        ML_DSA_65_KEYRING_TYPE
-      ].slice(2).toLowerCase()}${SIGNERS_MOCK[0].key.slice(2)}`;
+      const claimSignature = `0x01${PQ_SIGNER_VERIFIERS[ML_DSA_65_KEYRING_TYPE]
+        .slice(2)
+        .toLowerCase()}${SIGNERS_MOCK[0].key.slice(2)}`;
 
       expect(signature).toBe(
         `${claimSignature}${ML_DSA_65_PUBLIC_KEY.slice(2)}${ML_DSA_65_SIGNATURE.slice(2)}`,

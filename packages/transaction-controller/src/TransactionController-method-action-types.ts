@@ -52,8 +52,13 @@ export type TransactionControllerGetSignerAction = {
 };
 
 /**
- * EXPERIMENTAL. Get the address of the post-quantum account of a key, which keyrings use as
- * the address of their accounts.
+ * EXPERIMENTAL. Get the address of the post-quantum account of a key, which
+ * keyrings use as the address of their accounts.
+ *
+ * @param request - Request.
+ * @param request.keyringType - Type of the keyring holding the key.
+ * @param request.publicKey - Public key.
+ * @returns Account address.
  */
 export type TransactionControllerGetPQAccountAddressAction = {
   type: `TransactionController:getPQAccountAddress`;
@@ -65,6 +70,11 @@ export type TransactionControllerGetPQAccountAddressAction = {
  * post-quantum account of a key, sent by another account, such as one
  * funding the deployment on chains whose mempool validation gas caps are
  * too low for the account to deploy itself in its first transaction.
+ *
+ * @param request - Request.
+ * @param request.keyringType - Type of the keyring holding the key.
+ * @param request.publicKey - Public key.
+ * @returns Recipient and data of the deploy transaction.
  */
 export type TransactionControllerGetPQAccountDeployParamsAction = {
   type: `TransactionController:getPQAccountDeployParams`;
@@ -72,7 +82,14 @@ export type TransactionControllerGetPQAccountDeployParamsAction = {
 };
 
 /**
- * EXPERIMENTAL. Get the types of the post-quantum keyrings whose keys a chain supports.
+ * EXPERIMENTAL. Get the types of the post-quantum keyrings whose keys a
+ * chain supports.
+ *
+ * @param request - Request.
+ * @param request.chainId - Chain ID.
+ * @param request.isAccount - Whether to get the keyrings of post-quantum
+ * accounts, rather than of keys registered by EIP-7702 upgrades.
+ * @returns Supported keyring types.
  */
 export type TransactionControllerGetPQKeyringTypesAction = {
   type: `TransactionController:getPQKeyringTypes`;
@@ -80,8 +97,14 @@ export type TransactionControllerGetPQKeyringTypesAction = {
 };
 
 /**
- * EXPERIMENTAL. Whether EIP-712 typed data requested by a dApp would manage the keys of the
- * signing account, so must be rejected.
+ * EXPERIMENTAL. Whether EIP-712 typed data requested by a dApp would manage
+ * the keys of the signing account, such as replacing its signers, so must
+ * be rejected.
+ *
+ * @param request - Request.
+ * @param request.data - Typed data.
+ * @param request.from - Signing account.
+ * @returns True if the typed data manages the account's keys.
  */
 export type TransactionControllerIsKeyManagementTypedMessageAction = {
   type: `TransactionController:isKeyManagementTypedMessage`;
@@ -89,8 +112,18 @@ export type TransactionControllerIsKeyManagementTypedMessageAction = {
 };
 
 /**
- * EXPERIMENTAL. Set whether an unapproved EIP-7702 upgrade transaction also registers a
- * post-quantum key of the account as its only signer.
+ * EXPERIMENTAL. Set whether an unapproved EIP-7702 upgrade transaction also
+ * registers a post-quantum key of the account as its only signer, so that
+ * later transactions are sent as post-quantum transactions.
+ *
+ * The keyring of the key must exist.
+ *
+ * @param request - Request.
+ * @param request.disableECDSA - Whether to also permanently disable the
+ * account's ECDSA authority. Ignored unless a key is registered.
+ * @param request.keyringType - Type of the keyring holding the key, or
+ * undefined to not register a key.
+ * @param request.transactionId - ID of the upgrade transaction.
  */
 export type TransactionControllerSetPQRegistrationAction = {
   type: `TransactionController:setPQRegistration`;
@@ -98,12 +131,36 @@ export type TransactionControllerSetPQRegistrationAction = {
 };
 
 /**
- * EXPERIMENTAL. Sign the EIP-712 hash of typed data with the post-quantum key of an EOA whose
- * signer is the key and which disabled its ECDSA authority.
+ * EXPERIMENTAL. Get what the post-quantum key of an EOA signs for the
+ * EIP-712 hash of typed data, if the account's signer is the key and it
+ * disabled its ECDSA authority, on frame chains. The signature is the
+ * prefix returned followed by the key's signature of the hash returned.
+ *
+ * @param request - Request.
+ * @param request.from - Signing account.
+ * @param request.hash - EIP-712 hash of the typed data.
+ * @param request.networkClientId - ID of the network client of the chain.
+ * @returns The hash for the key to sign, the type of the keyring holding
+ * the key and the signature prefix, or undefined if the account does not
+ * sign with a post-quantum key.
  */
-export type TransactionControllerSignPQTypedMessageAction = {
-  type: `TransactionController:signPQTypedMessage`;
-  handler: TransactionController['signPQTypedMessage'];
+export type TransactionControllerGetPQTypedMessageSigningRequestAction = {
+  type: `TransactionController:getPQTypedMessageSigningRequest`;
+  handler: TransactionController['getPQTypedMessageSigningRequest'];
+};
+
+/**
+ * EXPERIMENTAL. Set whether an unapproved transaction is signed with the
+ * account's ECDSA key as a standard transaction, even if the account would
+ * otherwise send a post-quantum transaction.
+ *
+ * @param request - Request.
+ * @param request.enabled - Whether to force ECDSA signing.
+ * @param request.transactionId - ID of the transaction.
+ */
+export type TransactionControllerSetECDSAForcedAction = {
+  type: `TransactionController:setECDSAForced`;
+  handler: TransactionController['setECDSAForced'];
 };
 
 /**
@@ -559,7 +616,8 @@ export type TransactionControllerMethodActions =
   | TransactionControllerGetPQKeyringTypesAction
   | TransactionControllerIsKeyManagementTypedMessageAction
   | TransactionControllerSetPQRegistrationAction
-  | TransactionControllerSignPQTypedMessageAction
+  | TransactionControllerGetPQTypedMessageSigningRequestAction
+  | TransactionControllerSetECDSAForcedAction
   | TransactionControllerAddTransactionAction
   | TransactionControllerStopTransactionAction
   | TransactionControllerSpeedUpTransactionAction

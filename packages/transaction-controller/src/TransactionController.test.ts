@@ -8089,6 +8089,35 @@ describe('TransactionController', () => {
     });
   });
 
+  describe('setECDSAForced', () => {
+    it.each([true, false])(
+      'sets whether ECDSA signing is forced to %s',
+      (enabled) => {
+        const { controller } = setupController({
+          options: {
+            state: {
+              transactions: [
+                {
+                  chainId: toHex(5),
+                  id: '1',
+                  networkClientId: NETWORK_CLIENT_ID_MOCK,
+                  status: TransactionStatus.unapproved as const,
+                  time: 123456789,
+                  txParams: { from: ACCOUNT_MOCK, to: ACCOUNT_2_MOCK },
+                },
+              ],
+            },
+          },
+          updateToInitialState: true,
+        });
+
+        controller.setECDSAForced({ enabled, transactionId: '1' });
+
+        expect(controller.state.transactions[0].isECDSAForced).toBe(enabled);
+      },
+    );
+  });
+
   describe('updateEditableParams', () => {
     const transactionId = '1';
     const params = {

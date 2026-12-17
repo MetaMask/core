@@ -10,8 +10,9 @@ export {
   getPQAccountDeployParams,
   getPQKeyringTypes,
   getPQRegistrationParams,
-  getPQTypedMessageSignature,
+  getPQTypedMessageSigningRequest,
 } from './actions.js';
+export type { PQTypedMessageSigningRequest } from './actions.js';
 export type { PQSigner } from './abi.js';
 export {
   getPQScaChain,
@@ -23,6 +24,7 @@ export {
   cropDelegationProofs,
   getDelegationProofFrames,
   getPQDelegationSignature,
+  getPQDelegationSignaturePrefix,
 } from './delegation.js';
 export type { DelegationProof } from './delegation.js';
 export {

@@ -27,7 +27,7 @@ import type {
   KeyringControllerGetStateAction,
   KeyringControllerSignEip7702AuthorizationAction,
   KeyringControllerSignMessageAction,
-  KeyringControllerSignTransactionHashAction,
+  KeyringControllerSignHashAction,
   KeyringControllerSignTransactionAction,
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
@@ -103,9 +103,10 @@ import {
   getPQAccountDeployParams,
   getPQKeyringTypes,
   getPQRegistrationParams,
-  getPQTypedMessageSignature,
+  getPQTypedMessageSigningRequest,
   isPQKeyManagementTypedData,
 } from './sca/index.js';
+import type { PQTypedMessageSigningRequest } from './sca/index.js';
 import type { TransactionControllerMethodActions } from './TransactionController-method-action-types.js';
 import type {
   AddTransactionOptions,
@@ -174,6 +175,7 @@ import {
   updateTransactionLayer1GasFee,
 } from './utils/layer1-gas-fee-flow.js';
 import { getAndFormatTransactionsForNonceTracker } from './utils/nonce.js';
+import { PQTransactionType, getPQTransactionType } from './utils/pq-chain.js';
 import { prepareTransaction, serializeTransaction } from './utils/prepare.js';
 import {
   getChainId,
@@ -188,7 +190,6 @@ import {
   trimTransactionsForState,
 } from './utils/state.js';
 import { updatePostTransactionBalance } from './utils/swaps.js';
-import { PQTransactionType, getPQTransactionType } from './utils/pq-chain.js';
 import { getTransactionSigner } from './utils/transaction-signer.js';
 import { determineTransactionType } from './utils/transaction-type.js';
 import {
@@ -356,7 +357,8 @@ export type TransactionControllerGetStateAction = ControllerGetStateAction<
  * The internal actions available to the TransactionController.
  */
 export type TransactionControllerActions =
-  TransactionControllerGetStateAction | TransactionControllerMethodActions;
+  | TransactionControllerGetStateAction
+  | TransactionControllerMethodActions;
 
 /**
  * @deprecated Incoming transaction support has been removed. These options are ignored.
@@ -489,7 +491,7 @@ export type AllowedActions =
   | KeyringControllerSignEip7702AuthorizationAction
   | KeyringControllerGetSigningPublicKeyAction
   | KeyringControllerSignMessageAction
-  | KeyringControllerSignTransactionHashAction
+  | KeyringControllerSignHashAction
   | KeyringControllerSignTransactionAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetEIP1559CompatibilityAction
@@ -745,14 +747,15 @@ const MESSENGER_EXPOSED_METHODS = [
   'getPQAccountAddress',
   'getPQAccountDeployParams',
   'getPQKeyringTypes',
+  'getPQTypedMessageSigningRequest',
   'getSigner',
   'getTransactions',
   'handleMethodData',
   'isAtomicBatchSupported',
   'isKeyManagementTypedMessage',
+  'setECDSAForced',
   'setPQRegistration',
   'setTransactionActive',
-  'signPQTypedMessage',
   'speedUpTransaction',
   'stopTransaction',
   'updateAtomicBatchData',
@@ -1192,7 +1195,7 @@ export class TransactionController extends BaseController<
         }),
       keyringType,
       signHash: async (hash, type) =>
-        await this.messenger.call('KeyringController:signTransactionHash', {
+        await this.messenger.call('KeyringController:signHash', {
           from,
           hash,
           keyringType: type,
@@ -1222,18 +1225,20 @@ export class TransactionController extends BaseController<
   }
 
   /**
-   * EXPERIMENTAL. Sign the EIP-712 hash of typed data with the post-quantum
-   * key of an EOA whose signer is the key and which disabled its ECDSA
-   * authority, on frame chains.
+   * EXPERIMENTAL. Get what the post-quantum key of an EOA signs for the
+   * EIP-712 hash of typed data, if the account's signer is the key and it
+   * disabled its ECDSA authority, on frame chains. The signature is the
+   * prefix returned followed by the key's signature of the hash returned.
    *
    * @param request - Request.
    * @param request.from - Signing account.
    * @param request.hash - EIP-712 hash of the typed data.
    * @param request.networkClientId - ID of the network client of the chain.
-   * @returns Signature followed by the key's proof, or undefined if the
-   * account does not sign with a post-quantum key.
+   * @returns The hash for the key to sign, the type of the keyring holding
+   * the key and the signature prefix, or undefined if the account does not
+   * sign with a post-quantum key.
    */
-  async signPQTypedMessage({
+  async getPQTypedMessageSigningRequest({
     from,
     hash,
     networkClientId,
@@ -1241,7 +1246,7 @@ export class TransactionController extends BaseController<
     from: Hex;
     hash: Hex;
     networkClientId: NetworkClientId;
-  }): Promise<Hex | undefined> {
+  }): Promise<PQTypedMessageSigningRequest | undefined> {
     const { chainId } = this.messenger.call(
       'NetworkController:getNetworkClientById',
       networkClientId,
@@ -1251,17 +1256,32 @@ export class TransactionController extends BaseController<
       return undefined;
     }
 
-    return await getPQTypedMessageSignature({
+    return getPQTypedMessageSigningRequest({
       account: from,
       chainId,
       hash,
       signer: await this.getSigner({ from, networkClientId }),
-      signHash: async (signHash, keyringType) =>
-        await this.messenger.call('KeyringController:signTransactionHash', {
-          from,
-          hash: signHash,
-          keyringType,
-        }),
+    });
+  }
+
+  /**
+   * EXPERIMENTAL. Set whether an unapproved transaction is signed with the
+   * account's ECDSA key as a standard transaction, even if the account would
+   * otherwise send a post-quantum transaction.
+   *
+   * @param request - Request.
+   * @param request.enabled - Whether to force ECDSA signing.
+   * @param request.transactionId - ID of the transaction.
+   */
+  setECDSAForced({
+    enabled,
+    transactionId,
+  }: {
+    enabled: boolean;
+    transactionId: string;
+  }): void {
+    this.#updateTransactionInternal({ transactionId }, (transactionMeta) => {
+      transactionMeta.isECDSAForced = enabled;
     });
   }
 

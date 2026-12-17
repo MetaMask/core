@@ -5,7 +5,6 @@
     "rootDir": "./src"
   },
   "references": [
-    { "path": "../transaction-controller/tsconfig.build.json" },
     {
       "path": "../accounts-controller/tsconfig.build.json"
     },

@@ -8,8 +8,6 @@ import { bytesToHex, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { TransactionControllerMessenger } from '../TransactionController.js';
-import type { TransactionMeta, TransactionProof } from '../types.js';
 import {
   cropDelegationProofs,
   getDelegationProofFrames,
@@ -18,6 +16,8 @@ import {
   getECDSAFrameAccount,
   getPQDelegatedFrameAccount,
 } from '../sca/frame-accounts.js';
+import type { TransactionControllerMessenger } from '../TransactionController.js';
+import type { TransactionMeta, TransactionProof } from '../types.js';
 import { buildFrameTransaction, signFrameTransaction } from './eip8141.js';
 import { rpcRequest } from './provider.js';
 
@@ -169,14 +169,11 @@ describe('Frame utils', () => {
         `${PUBLIC_KEY_MOCK}${SIGNATURE_MOCK.slice(2)}`,
       );
       expect(bytesToHex(signed.hash())).toBe(hash);
-      expect(call).toHaveBeenCalledWith(
-        'KeyringController:signTransactionHash',
-        {
-          from: FROM_MOCK,
-          hash: bytesToHex(signed.sigHash()),
-          keyringType: LEAN_SPHINCS_KEYRING_TYPE,
-        },
-      );
+      expect(call).toHaveBeenCalledWith('KeyringController:signHash', {
+        from: FROM_MOCK,
+        hash: bytesToHex(signed.sigHash()),
+        keyringType: LEAN_SPHINCS_KEYRING_TYPE,
+      });
       expect(call).not.toHaveBeenCalledWith(
         'KeyringController:signMessage',
         expect.anything(),

@@ -114,7 +114,7 @@ describe('EIP-8430 transaction utils', () => {
       }),
     };
 
-    expect(call).toHaveBeenCalledWith('KeyringController:signTransactionHash', {
+    expect(call).toHaveBeenCalledWith('KeyringController:signHash', {
       from: FROM_MOCK,
       hash: getEIP8430TransactionSigningHash(transaction),
       keyringType: ML_DSA_65_KEYRING_TYPE,

@@ -244,16 +244,11 @@ export type KeyringControllerSignEip7702AuthorizationAction = {
  * Get the public key that verifies an account's transaction signatures,
  * for transaction types whose signature hash the caller builds.
  *
- * The keyring of the given type provides the key, either for one of its
- * own accounts or, for an HD account of an SRP, the key it derives for
- * that account, such as for an EOA that registered it as its EIP-8130
- * Keystore actor with an EIP-7702 upgrade.
- *
  * @param params - Parameters.
  * @param params.from - Account address.
  * @param params.keyringType - Type of the keyring that provides the key.
  * @returns Promise resolving to the public key.
- * @throws Will throw UnsupportedGetSigningPublicKey if the keyring does not support signing transaction hashes.
+ * @throws Will throw UnsupportedGetSigningPublicKey if the keyring does not support signing hashes.
  */
 export type KeyringControllerGetSigningPublicKeyAction = {
   type: `KeyringController:getSigningPublicKey`;
@@ -261,18 +256,16 @@ export type KeyringControllerGetSigningPublicKeyAction = {
 };
 
 /**
- * Signs a transaction signature hash with the keyring of the given type,
- * either for one of its own accounts or, for an HD account of an SRP, with
- * the key it derives for that account, such as for an EOA that registered
- * it as its EIP-8130 Keystore actor with an EIP-7702 upgrade.
+ * Signs a 32-byte hash, such as a transaction signature hash or a message
+ * hash, with the keyring of the given type.
  *
- * @param params - TransactionHashParams object to sign.
+ * @param params - SignHashParams object to sign.
  * @returns Promise resolving to the signature.
- * @throws Will throw UnsupportedSignTransactionHash if the keyring does not support signing transaction hashes.
+ * @throws Will throw UnsupportedSignHash if the keyring does not support signing hashes.
  */
-export type KeyringControllerSignTransactionHashAction = {
-  type: `KeyringController:signTransactionHash`;
-  handler: KeyringController['signTransactionHash'];
+export type KeyringControllerSignHashAction = {
+  type: `KeyringController:signHash`;
+  handler: KeyringController['signHash'];
 };
 
 /**
@@ -586,7 +579,7 @@ export type KeyringControllerMethodActions =
   | KeyringControllerSignMessageAction
   | KeyringControllerSignEip7702AuthorizationAction
   | KeyringControllerGetSigningPublicKeyAction
-  | KeyringControllerSignTransactionHashAction
+  | KeyringControllerSignHashAction
   | KeyringControllerSignPersonalMessageAction
   | KeyringControllerSignTypedMessageAction
   | KeyringControllerSignTransactionAction

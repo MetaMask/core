@@ -8,13 +8,13 @@ import {
   isPQKeyringType,
 } from '../utils/pq-algorithm.js';
 import { PQTransactionType, getPQTransactionType } from '../utils/pq-chain.js';
+import { getMessageHash } from './abi.js';
 import {
   DETERMINISTIC_DEPLOYER,
   PQ_DELEGATOR,
   PQ_SIGNER_VERIFIERS,
 } from './config.js';
-import { getPQDelegationSignature } from './delegation.js';
-import { getMessageHash } from './abi.js';
+import { getPQDelegationSignaturePrefix } from './delegation.js';
 import { encodePQAccountInitCode } from './frame-accounts.js';
 import { getPQRegistration, getPQRegistrationInfo } from './registration.js';
 import {
@@ -25,6 +25,18 @@ import {
 import type { PQGetCode } from './signers.js';
 
 const ZERO_SALT = new Uint8Array(32);
+
+/** What a post-quantum key signs for typed data, and how. */
+export type PQTypedMessageSigningRequest = {
+  /** Hash for the key to sign. */
+  hash: Hex;
+
+  /** Type of the keyring holding the key. */
+  keyringType: string;
+
+  /** Prefix of the typed data signature, before the key's signature. */
+  signaturePrefix: Hex;
+};
 
 /**
  * Get the address of the post-quantum account of a key: the CREATE2 address
@@ -207,15 +219,16 @@ export async function getPQRegistrationParams({
 }
 
 /**
- * Sign the EIP-712 hash of typed data with the post-quantum key of an EOA
- * that disabled its ECDSA authority and whose signer is the key, on frame
- * chains.
+ * Get what the post-quantum key of an EOA that disabled its ECDSA authority,
+ * and whose signer is the key, signs for the EIP-712 hash of typed data, on
+ * frame chains.
  *
  * The key signs the account's lean-account message hash of the hash. The
  * account only accepts the resulting claim signature in a frame transaction
  * with a PROOF frame of the key over the message hash, so the signature
- * carries the proof. The redeemer puts it in the delegation as is, and the
- * wallet sending the redemption crops it and moves the proof to a PROOF frame.
+ * carries the proof: the prefix returned followed by the key's signature. The
+ * redeemer puts it in the delegation as is, and the wallet sending the
+ * redemption crops it and moves the proof to a PROOF frame.
  *
  * @param request - Request.
  * @param request.account - The signing EOA.
@@ -226,16 +239,15 @@ export async function getPQRegistrationParams({
  * @param request.signer.isEOA - Whether the account is an EOA.
  * @param request.signer.keyringType - Type of the keyring holding the key.
  * @param request.signer.publicKey - Public key of the post-quantum key.
- * @param request.signHash - Sign a hash with the key.
- * @returns Signature followed by the proof, or undefined if the account does
- * not sign with a post-quantum key.
+ * @returns The message hash for the key to sign, the type of the keyring
+ * holding the key and the prefix of the signature, or undefined if the account
+ * does not sign with a post-quantum key.
  */
-export async function getPQTypedMessageSignature({
+export function getPQTypedMessageSigningRequest({
   account,
   chainId,
   hash,
   signer: { isECDSADisabled, isEOA, keyringType, publicKey },
-  signHash,
 }: {
   account: Hex;
   chainId: Hex;
@@ -246,8 +258,7 @@ export async function getPQTypedMessageSignature({
     keyringType?: string;
     publicKey?: Hex;
   };
-  signHash: (hash: Hex, keyringType: string) => Promise<Hex>;
-}): Promise<Hex | undefined> {
+}): PQTypedMessageSigningRequest | undefined {
   if (
     getPQTransactionType(chainId) !== PQTransactionType.EIP8141 ||
     !isEOA ||
@@ -259,15 +270,15 @@ export async function getPQTypedMessageSignature({
     return undefined;
   }
 
-  return getPQDelegationSignature({
-    chainId,
+  return {
+    hash: getMessageHash({ account, chainId, hash }),
     keyringType,
-    publicKey,
-    signature: await signHash(
-      getMessageHash({ account, chainId, hash }),
+    signaturePrefix: getPQDelegationSignaturePrefix({
+      chainId,
       keyringType,
-    ),
-  });
+      publicKey,
+    }),
+  };
 }
 
 /**

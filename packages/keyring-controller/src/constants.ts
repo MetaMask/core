@@ -18,7 +18,7 @@ export enum KeyringControllerErrorMessage {
   UnsupportedSignPersonalMessage = 'KeyringController - The keyring for the current address does not support the method signPersonalMessage.',
   UnsupportedSignEip7702Authorization = 'KeyringController - The keyring for the current address does not support the method signEip7702Authorization.',
   UnsupportedGetSigningPublicKey = 'KeyringController - The keyring for the current address does not support the method getSigningPublicKey.',
-  UnsupportedSignTransactionHash = 'KeyringController - The keyring for the current address does not support the method signTransactionHash.',
+  UnsupportedSignHash = 'KeyringController - The keyring for the current address does not support the method signHash.',
   UnsupportedGetEncryptionPublicKey = 'KeyringController - The keyring for the current address does not support the method getEncryptionPublicKey.',
   UnsupportedDecryptMessage = 'KeyringController - The keyring for the current address does not support the method decryptMessage.',
   UnsupportedSignTypedMessage = 'KeyringController - The keyring for the current address does not support the method signTypedMessage.',

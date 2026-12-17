@@ -127,6 +127,37 @@ export type TypedMessageBlockedHook = (request: {
   from: string;
 }) => boolean;
 
+/**
+ * How a typed message is signed when the signing account doesn't sign typed
+ * data directly, such as a smart contract account whose key signs a hash
+ * derived from the EIP-712 hash.
+ */
+export type TypedMessageSigningRequest = {
+  /** Hash for the key to sign. */
+  hash: Hex;
+
+  /** Type of the keyring holding the key. */
+  keyringType: string;
+
+  /** Prefix of the typed message signature, before the key's signature. */
+  signaturePrefix: Hex;
+};
+
+/**
+ * Get how a typed message is signed, from its EIP-712 hash, or undefined to
+ * sign the typed data with the account's keyring.
+ */
+export type TypedMessageSigningRequestHook = (request: {
+  /** Signing account. */
+  from: Hex;
+
+  /** EIP-712 hash of the typed data. */
+  hash: Hex;
+
+  /** ID of the network client of the chain. */
+  networkClientId: string;
+}) => Promise<TypedMessageSigningRequest | undefined>;
+
 export type DecodingDataStateChange = {
   assetType: string;
   changeType: (typeof DecodingDataChangeType)[keyof typeof DecodingDataChangeType];
