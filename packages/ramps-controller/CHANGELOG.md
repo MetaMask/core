@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `NeoBankService` methods for bank withdrawals, each exposed as a messenger action ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - `registerFiatAddress` saves a US bank account (`POST /neobank/addresses/fiat`), and `getFiatAddresses` lists the saved ones (`GET /neobank/addresses/fiat`)
+  - `getPixAddresses` lists the saved Pix keys (`GET /neobank/addresses/pix`)
+  - `lookUpPixKey` returns the holder and bank of a Pix key without saving it (`POST /neobank/pix-key-info`). It is never retried, since lookups are limited per customer
+  - `getWithdrawalLimit` returns how much the caller may still withdraw (`GET /neobank/spending-limit`)
+  - `getWithdrawalQuotePreview` estimates a withdrawal from mUSD on Monad to USD or BRL (`GET /neobank/autoramps/quotes-preview`)
+  - Both list methods follow every page and resolve `[]` when the caller has no customer yet
+- Export the `NeoBankFiatAddress`, `NeoBankPixAddress`, `NeoBankPixKeyType`, `NeoBankPixKeyInfo`, `NeoBankWithdrawalLimit`, `NeoBankPayoutCurrency`, `NeoBankAmount`, `NeoBankWithdrawalQuotePreview`, `LookUpPixKeyParams` and `GetWithdrawalQuotePreviewParams` types and the action types of the new methods ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+
 ### Fixed
 
 - `NeoBankService.getAutoramps` now leaves out withdrawal autoramps (a fiat destination or a crypto source), so they never enter `RampsController` deposit state ([#TBD](https://github.com/MetaMask/core/pull/TBD))
