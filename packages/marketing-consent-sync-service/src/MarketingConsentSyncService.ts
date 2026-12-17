@@ -198,6 +198,14 @@ export class MarketingConsentSyncService {
   #isSignedIn = false;
 
   /**
+   * Whether social identifier pairing has settled (`needsSocialPairing === false`
+   * on `AuthenticationController`, with `undefined` treated as `true`). AUS
+   * consent writes wait until pairing settles so the backend has the social
+   * identifier before consent is saved.
+   */
+  #isSocialPairingSettled = false;
+
+  /**
    * The current signed-in session.
    */
   #session: ConsentSyncSession = {};
@@ -252,9 +260,9 @@ export class MarketingConsentSyncService {
     this.#isUnlocked = this.#messenger.call(
       'KeyringController:getState',
     ).isUnlocked;
-    this.#isSignedIn = this.#messenger.call(
-      'AuthenticationController:getState',
-    ).isSignedIn;
+    const authState = this.#messenger.call('AuthenticationController:getState');
+    this.#isSignedIn = authState.isSignedIn;
+    this.#isSocialPairingSettled = authState.needsSocialPairing === false;
 
     this.#subscribe();
     this.#startSync();
@@ -403,11 +411,17 @@ export class MarketingConsentSyncService {
     this.#messenger.subscribe(
       'AuthenticationController:stateChanged',
       (state) => {
-        const changed = this.#isSignedIn !== state.isSignedIn;
+        const signInChanged = this.#isSignedIn !== state.isSignedIn;
+        const nextPairingSettled = state.needsSocialPairing === false;
+        const pairingSettled =
+          !this.#isSocialPairingSettled && nextPairingSettled;
         this.#isSignedIn = state.isSignedIn;
+        this.#isSocialPairingSettled = nextPairingSettled;
 
-        if (changed) {
+        if (signInChanged) {
           this.#session = {};
+          this.#startSync();
+        } else if (pairingSettled) {
           this.#startSync();
         }
       },
@@ -461,23 +475,33 @@ export class MarketingConsentSyncService {
   }
 
   /**
-   * Whether consent can be written to AUS: AUS must be reachable, and only a
-   * decided consent is written.
+   * Whether consent can be written to AUS: AUS must be reachable, social
+   * pairing must have settled, and a consent decision must have been made.
    *
-   * @returns True when unlocked, signed in and consent is decided.
+   * @returns True when unlocked, signed in, social pairing settled and consent
+   * is decided.
    */
   #isReady(): boolean {
-    return this.#canReachAus() && this.#getLocalConsent().decided;
+    return (
+      this.#canReachAus() &&
+      this.#isSocialPairingSettled &&
+      this.#getLocalConsent().decided
+    );
   }
 
   /**
-   * Throws if the session changed or the service stopped being ready, so a
-   * multi-step write stops before writing to a profile that signed in since.
+   * Throws if the session changed, AUS stopped being reachable, or consent
+   * became undecided, so a multi-step write stops before writing to a profile
+   * that signed in since.
    *
    * @param session - The session the write belongs to.
    */
   #assertCurrentSession(session: ConsentSyncSession): void {
-    if (session !== this.#session || !this.#isReady()) {
+    if (
+      session !== this.#session ||
+      !this.#canReachAus() ||
+      !this.#getLocalConsent().decided
+    ) {
       throw new Error('Marketing consent sync session ended');
     }
   }
@@ -551,7 +575,9 @@ export class MarketingConsentSyncService {
     if (!value) {
       await this.#turnOffMarketingNotifications(session);
     }
-    this.#assertCurrentSession(session);
+    if (session !== this.#session || !this.#isReady()) {
+      throw new Error('Marketing consent sync session ended');
+    }
     await this.#messenger.call(
       'AuthenticatedUserStorageService:putMarketingConsent',
       { marketingConsentEnabled: value },
@@ -592,8 +618,9 @@ export class MarketingConsentSyncService {
 
     if (remote === null) {
       // Without a local decision there is nothing to write; the user is asked,
-      // and that decision is written as a local change.
-      if (decided) {
+      // and that decision is written as a local change. Hold writes until
+      // social pairing has settled.
+      if (decided && this.#isSocialPairingSettled) {
         await this.#writeConsent(localValue, session);
         session.lastSynced = localValue;
       }
@@ -692,7 +719,8 @@ export class MarketingConsentSyncService {
       // after a failed one, it is the change that failed and waits for the
       // next trigger instead of retrying in a loop.
       const sessionChanged = this.#session !== startedFor;
-      const changedAfterFlush = succeeded && this.#getPendingConsent() !== null;
+      const changedAfterFlush =
+        succeeded && this.#isReady() && this.#getPendingConsent() !== null;
       if (
         this.#canReachAus() &&
         (sessionChanged ||

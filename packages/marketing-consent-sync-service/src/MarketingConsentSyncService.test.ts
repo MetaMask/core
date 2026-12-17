@@ -79,6 +79,7 @@ type RootMessenger = Messenger<
 type SetupOptions = {
   analyticsState?: Partial<AnalyticsControllerState>;
   isSignedIn?: boolean;
+  needsSocialPairing?: boolean | undefined;
   isUnlocked?: boolean;
   remoteConsent?: RemoteConsent;
   getConsent?: () => Promise<RemoteConsent>;
@@ -154,6 +155,7 @@ function toPendingConsent(state: AnalyticsControllerState): boolean | null {
  * @param options - Setup options.
  * @param options.analyticsState - Initial AnalyticsController state.
  * @param options.isSignedIn - Initial AuthenticationController sign-in state.
+ * @param options.needsSocialPairing - Initial AuthenticationController social pairing flag.
  * @param options.isUnlocked - Initial KeyringController lock state.
  * @param options.remoteConsent - Consent returned by the default AUS read.
  * @param options.getConsent - Overrides the AUS consent read.
@@ -164,18 +166,7 @@ function toPendingConsent(state: AnalyticsControllerState): boolean | null {
  * @param options.initialize - Whether to call `initialize` after constructing.
  * @returns The service, messengers, mocks and state helpers.
  */
-function setup({
-  analyticsState = UNDECIDED,
-  isSignedIn = false,
-  isUnlocked = true,
-  remoteConsent = null,
-  getConsent = async (): Promise<RemoteConsent> => remoteConsent,
-  putConsent = async (): Promise<void> => undefined,
-  getPreferences = async (): Promise<NotificationPreferences | null> => null,
-  putPreferences = async (): Promise<void> => undefined,
-  clientType = 'extension',
-  initialize = true,
-}: SetupOptions = {}): {
+function setup(options: SetupOptions = {}): {
   service: MarketingConsentSyncService;
   rootMessenger: RootMessenger;
   mocks: {
@@ -201,7 +192,23 @@ function setup({
   setAnalyticsState: (newState: Partial<AnalyticsControllerState>) => void;
   getPendingConsent: () => boolean | null;
   setSignedIn: (signedIn: boolean) => void;
+  setNeedsSocialPairing: (needsPairing: boolean) => void;
 } {
+  const {
+    analyticsState = UNDECIDED,
+    isSignedIn = false,
+    isUnlocked = true,
+    remoteConsent = null,
+    getConsent = async (): Promise<RemoteConsent> => remoteConsent,
+    putConsent = async (): Promise<void> => undefined,
+    getPreferences = async (): Promise<NotificationPreferences | null> => null,
+    putPreferences = async (): Promise<void> => undefined,
+    clientType = 'extension',
+    initialize = true,
+  } = options;
+  const needsSocialPairing =
+    'needsSocialPairing' in options ? options.needsSocialPairing : false;
+
   const rootMessenger: RootMessenger = new Messenger({
     namespace: MOCK_ANY_NAMESPACE,
   });
@@ -212,6 +219,7 @@ function setup({
   } as AnalyticsControllerState;
   let currentAuthenticationState = {
     isSignedIn,
+    ...(needsSocialPairing === undefined ? {} : { needsSocialPairing }),
   } as AuthenticationController.AuthenticationControllerState;
   const keyringState = { isUnlocked } as KeyringControllerState;
 
@@ -230,6 +238,18 @@ function setup({
     currentAuthenticationState = {
       ...currentAuthenticationState,
       isSignedIn: signedIn,
+    };
+    rootMessenger.publish(
+      'AuthenticationController:stateChanged',
+      currentAuthenticationState,
+      [],
+    );
+  };
+
+  const setNeedsSocialPairing = (needsPairing: boolean): void => {
+    currentAuthenticationState = {
+      ...currentAuthenticationState,
+      needsSocialPairing: needsPairing,
     };
     rootMessenger.publish(
       'AuthenticationController:stateChanged',
@@ -346,6 +366,7 @@ function setup({
     setAnalyticsState,
     getPendingConsent,
     setSignedIn,
+    setNeedsSocialPairing,
   };
 }
 
@@ -1696,6 +1717,123 @@ describe('MarketingConsentSyncService', () => {
         { marketingConsentEnabled: true },
         'extension',
       );
+      expect(getPendingConsent()).toBeNull();
+    });
+  });
+
+  describe('social pairing gate', () => {
+    it('holds pending consent when signed in with needsSocialPairing true and flushes once pairing settles', async () => {
+      const { mocks, getPendingConsent, setNeedsSocialPairing } = setup({
+        analyticsState: PENDING_OPT_IN,
+        isSignedIn: true,
+        needsSocialPairing: true,
+      });
+      await flushPromises();
+
+      expect(mocks.putMarketingConsent).not.toHaveBeenCalled();
+      expect(getPendingConsent()).toBe(true);
+
+      setNeedsSocialPairing(false);
+      await flushPromises();
+
+      expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
+      expect(getPendingConsent()).toBeNull();
+    });
+
+    it('treats undefined needsSocialPairing as unsettled and holds writes until false', async () => {
+      const { mocks, getPendingConsent, setNeedsSocialPairing } = setup({
+        analyticsState: PENDING_OPT_IN,
+        isSignedIn: true,
+        needsSocialPairing: undefined,
+      });
+      await flushPromises();
+
+      expect(mocks.putMarketingConsent).not.toHaveBeenCalled();
+      expect(getPendingConsent()).toBe(true);
+
+      setNeedsSocialPairing(false);
+      await flushPromises();
+
+      expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
+      expect(getPendingConsent()).toBeNull();
+    });
+
+    it('holds uploading a decided local value when AUS has no record until pairing settles', async () => {
+      const { mocks, setNeedsSocialPairing } = setup({
+        analyticsState: OPTED_IN,
+        isSignedIn: true,
+        needsSocialPairing: true,
+        remoteConsent: null,
+      });
+      await flushPromises();
+
+      expect(mocks.getMarketingConsent).toHaveBeenCalledTimes(1);
+      expect(mocks.putMarketingConsent).not.toHaveBeenCalled();
+
+      setNeedsSocialPairing(false);
+      await flushPromises();
+
+      expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
+    });
+
+    it('uploads a decided local value if pairing settles while the AUS read is in flight', async () => {
+      let resolveRead: ((value: RemoteConsent) => void) | undefined;
+      const readPromise = new Promise<RemoteConsent>((resolve) => {
+        resolveRead = resolve;
+      });
+      const { mocks, setNeedsSocialPairing } = setup({
+        analyticsState: OPTED_IN,
+        isSignedIn: true,
+        needsSocialPairing: true,
+        getConsent: async () => await readPromise,
+      });
+
+      await flushPromises();
+      expect(mocks.getMarketingConsent).toHaveBeenCalledTimes(1);
+
+      setNeedsSocialPairing(false);
+      resolveRead?.(null);
+      await flushPromises();
+
+      expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
+    });
+
+    it('still reads and applies remote AUS opt-out (and disables notifications) while pairing is unsettled', async () => {
+      const { mocks, rootMessenger } = setup({
+        analyticsState: UNDECIDED,
+        isSignedIn: true,
+        needsSocialPairing: true,
+        remoteConsent: { marketingConsentEnabled: false },
+        getPreferences: async () => NOTIFICATION_PREFERENCES,
+      });
+      await flushPromises();
+
+      expect(mocks.applyRemoteMarketingConsent).toHaveBeenCalledWith(false);
+      expect(mocks.putNotificationPreferences).toHaveBeenCalledTimes(1);
+      expect(mocks.putMarketingConsent).not.toHaveBeenCalled();
+      expect(
+        rootMessenger.call('AnalyticsController:getState').optedInToMarketing,
+      ).toBe(false);
+    });
+
+    it('applies setMarketingConsent locally as pending without writing AUS while pairing is unsettled', async () => {
+      const { service, mocks, getPendingConsent, setNeedsSocialPairing } =
+        setup({
+          analyticsState: UNDECIDED,
+          isSignedIn: true,
+          needsSocialPairing: true,
+        });
+      await flushPromises();
+
+      await service.setMarketingConsent(true);
+
+      expect(getPendingConsent()).toBe(true);
+      expect(mocks.putMarketingConsent).not.toHaveBeenCalled();
+
+      setNeedsSocialPairing(false);
+      await flushPromises();
+
+      expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
       expect(getPendingConsent()).toBeNull();
     });
   });

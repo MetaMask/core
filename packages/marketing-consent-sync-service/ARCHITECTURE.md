@@ -15,7 +15,7 @@ AUS is the source of truth. When the two disagree and there is no unsaved local 
 
 ## Readiness and sessions
 
-The service only calls AUS when it is **ready**: the wallet is unlocked, the user is signed in (`AuthenticationController.isSignedIn`), and a consent decision has been made. Sign-in happens after unlock, so the wallet can be unlocked but not signed in yet (for example during onboarding). Whether locking signs the user out depends on the client: the extension signs out on lock, mobile stays signed in, so the service tracks the lock state itself.
+The service only reads AUS when the wallet is unlocked and the user is signed in (`AuthenticationController.isSignedIn`). It only writes marketing consent to AUS when it is **ready**: unlocked, signed in, social pairing has settled (`AuthenticationController.needsSocialPairing === false`), and a consent decision has been made. Sign-in and social pairing happen after unlock, so the wallet can be unlocked or signed in while pairing is still pending (for example during onboarding or a retryable pairing failure). Whether locking signs the user out depends on the client: the extension signs out on lock, mobile stays signed in, so the service tracks the lock state itself.
 
 A **session** is one signed-in period. A new session starts whenever the signed-in status changes. Each sync run belongs to the session it started in. If the session changes or the service stops being ready while it reads AUS, the result of the read is dropped. Before each AUS write the run checks again and stops if either changed, so a multi-step write never finishes on a profile that signed in since; an unsaved change stays pending for the new session. A write request already sent is not cancelled.
 
