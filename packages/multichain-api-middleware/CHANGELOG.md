@@ -9,10 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **BREAKING:** Clients constructing `createMethodMiddleware` with this package's `methodHandlers` must now pass a `getMetricsOrigin` key in the hooks object, possibly `undefined`, as every declared hook name must be present ([#12222](https://github.com/MetaMask/core/pull/12222))
-- Add an optional `getMetricsOrigin` hook (`(origin: string) => string`) to the `wallet_invokeMethod` handler, which maps the request origin to the origin reported on the `Dapp Transaction Failed` event ([#12222](https://github.com/MetaMask/core/pull/12222))
-  - When the hook is absent or returns `undefined`, the raw request origin is reported unchanged.
-  - The hook runs inside the event's best-effort tracking path, so a hook that throws is logged and cannot change the RPC outcome.
+- Report `originMetadata.selfReportedOrigin` as the `origin` property of the `Dapp Transaction Failed` event when the request carries it, falling back to the request origin otherwise ([#12222](https://github.com/MetaMask/core/pull/12222))
 - Emit a `Dapp Transaction Failed` analytics event when the non-EVM branch of the `wallet_invokeMethod` handler fails a transaction method, either by throwing an error or by resolving with an SEP-43 `{ error }` envelope ([#12195](https://github.com/MetaMask/core/pull/12195))
   - Transaction methods are `signTransaction`, `signAndSendTransaction`, `signPsbt`, `sendTransfer` and `broadcastPsbt`. The event reports `anonymous`, `failure_phase`, `error_code`, `origin`, `chain_id_caip` and `method`.
 

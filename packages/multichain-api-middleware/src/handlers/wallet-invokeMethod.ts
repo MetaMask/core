@@ -36,7 +36,7 @@ import {
   isDappTransactionMethod,
   trackDappTransactionFailed,
 } from './dapp-transaction-failed-metrics.js';
-import type { Caip25Caveat, GetMetricsOriginHook } from './types.js';
+import type { Caip25Caveat } from './types.js';
 
 export type WalletInvokeMethodParams = {
   scope: ExternalScopeString;
@@ -46,9 +46,16 @@ export type WalletInvokeMethodParams = {
 export type WalletInvokeMethodRequest =
   JsonRpcRequest<WalletInvokeMethodParams> & {
     origin: string;
+    /**
+     * Provenance for transports whose request origin is not verifiable, e.g.
+     * WalletConnect. When present and non-empty, `selfReportedOrigin` is
+     * preferred over `origin` on analytics events.
+     */
+    originMetadata?: {
+      transport: string;
+      selfReportedOrigin: string;
+    } | null;
   };
-
-export type WalletInvokeMethodHooks = GetMetricsOriginHook;
 
 export type WalletInvokeMethodActions =
   | AnalyticsControllerTrackEventAction
@@ -67,9 +74,7 @@ export type WalletInvokeMethodActions =
  * @param response - The response object. Unused.
  * @param next - The next middleware function.
  * @param end - The end function.
- * @param hooks - The hooks object.
- * @param hooks.getMetricsOrigin - An optional function that maps the request
- * origin to the origin reported on the `Dapp Transaction Failed` event.
+ * @param _hooks - The hooks object. Unused.
  * @param messenger - The messenger.
  * @returns Nothing.
  */
@@ -78,7 +83,7 @@ async function handleWalletInvokeMethod(
   response: PendingJsonRpcResponse<Json>,
   next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
-  hooks: WalletInvokeMethodHooks,
+  _hooks: never,
   messenger: Messenger<string, WalletInvokeMethodActions>,
 ) {
   if (!isObject(request.params)) {
@@ -166,21 +171,19 @@ async function handleWalletInvokeMethod(
 
     if (isDappTransaction && isDappTransactionErrorEnvelope(result)) {
       trackDappTransactionFailed(messenger, {
-        origin: request.origin,
+        origin: request.originMetadata?.selfReportedOrigin || request.origin,
         scope,
         method: wrappedRequest.method,
         error: result.error,
-        getMetricsOrigin: hooks.getMetricsOrigin,
       });
     }
   } catch (error) {
     if (isDappTransaction) {
       trackDappTransactionFailed(messenger, {
-        origin: request.origin,
+        origin: request.originMetadata?.selfReportedOrigin || request.origin,
         scope,
         method: wrappedRequest.method,
         error,
-        getMetricsOrigin: hooks.getMetricsOrigin,
       });
     }
     return end(error);
@@ -189,7 +192,7 @@ async function handleWalletInvokeMethod(
 }
 
 export type WalletInvokeMethodHandler = MethodHandler<
-  WalletInvokeMethodHooks,
+  never,
   WalletInvokeMethodActions,
   WalletInvokeMethodParams,
   Json,
@@ -198,9 +201,6 @@ export type WalletInvokeMethodHandler = MethodHandler<
 
 export const walletInvokeMethodHandler = {
   implementation: handleWalletInvokeMethod,
-  hookNames: {
-    getMetricsOrigin: true,
-  },
   actionNames: [
     'AnalyticsController:trackEvent',
     'PermissionController:getCaveat',

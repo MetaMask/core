@@ -167,8 +167,6 @@ export function isDappTransactionErrorEnvelope(
  * @param args.method - The method of the wrapped request that failed.
  * @param args.error - The error thrown by, or the `error` envelope resolved
  * by, the non-EVM transaction request.
- * @param args.getMetricsOrigin - An optional function that maps the request
- * origin to the origin reported on the event.
  */
 export function trackDappTransactionFailed(
   messenger: DappTransactionFailedMessenger,
@@ -177,26 +175,23 @@ export function trackDappTransactionFailed(
     scope,
     method,
     error,
-    getMetricsOrigin,
   }: {
     origin: string;
     scope: string;
     method: string;
     error: unknown;
-    getMetricsOrigin?: (origin: string) => string;
   },
 ): void {
   const { failurePhase, errorCode } = classifyDappTransactionError(error);
 
   try {
-    const metricsOrigin = getMetricsOrigin?.(origin) ?? origin;
     messenger.call('AnalyticsController:trackEvent', {
       name: 'Dapp Transaction Failed',
       properties: {
         anonymous: true,
         failure_phase: failurePhase,
         error_code: errorCode,
-        origin: metricsOrigin,
+        origin,
         chain_id_caip: scope,
         method,
       },
