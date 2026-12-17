@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.0.0]
+
 ### Uncategorized
 
 - build(deps): bump the metamask-non-major group across 1 directory with 5 updates ([#12221](https://github.com/MetaMask/core/pull/12221))
@@ -818,7 +820,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release ([#5847](https://github.com/MetaMask/core/pull/5847))
   - Grouping accounts into 3 main categories: Entropy source, Snap ID, keyring types.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/account-tree-controller@11.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/account-tree-controller@12.0.0...HEAD
+[12.0.0]: https://github.com/MetaMask/core/compare/@metamask/account-tree-controller@11.2.0...@metamask/account-tree-controller@12.0.0
 [11.2.0]: https://github.com/MetaMask/core/compare/@metamask/account-tree-controller@11.1.1...@metamask/account-tree-controller@11.2.0
 [11.1.1]: https://github.com/MetaMask/core/compare/@metamask/account-tree-controller@11.1.0...@metamask/account-tree-controller@11.1.1
 [11.1.0]: https://github.com/MetaMask/core/compare/@metamask/account-tree-controller@11.0.1...@metamask/account-tree-controller@11.1.0

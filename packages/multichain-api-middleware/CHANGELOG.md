@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0]
+
 ### Uncategorized
 
 - Release 1510.0.0 ([#12099](https://github.com/MetaMask/core/pull/12099))
@@ -385,7 +387,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@6.0.0...HEAD
+[6.0.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.2.0...@metamask/multichain-api-middleware@6.0.0
 [5.2.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.3...@metamask/multichain-api-middleware@5.2.0
 [5.1.3]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.2...@metamask/multichain-api-middleware@5.1.3
 [5.1.2]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.1...@metamask/multichain-api-middleware@5.1.2

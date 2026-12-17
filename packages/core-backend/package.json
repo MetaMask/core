@@ -1,6 +1,6 @@
 {
   "name": "@metamask/core-backend",
-  "version": "15.0.0",
+  "version": "15.0.1",
   "description": "Core backend services for MetaMask",
   "keywords": [
     "Ethereum",
@@ -52,7 +52,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/account-tree-controller": "^11.2.0",
+    "@metamask/account-tree-controller": "^12.0.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/error-utils": "^0.1.0",
     "@metamask/keyring-controller": "^28.3.0",

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [85.0.1]
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
@@ -2324,7 +2326,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@85.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@85.0.1...HEAD
+[85.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@85.0.0...@metamask/bridge-controller@85.0.1
 [85.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.1...@metamask/bridge-controller@85.0.0
 [84.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.0...@metamask/bridge-controller@84.0.1
 [84.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@83.4.0...@metamask/bridge-controller@84.0.0

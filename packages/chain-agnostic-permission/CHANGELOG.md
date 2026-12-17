@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0]
+
 ### Uncategorized
 
 - chore: bump keyring-api to ^24.4.0 and keyring-internal-api to ^12.2.0 ([#12058](https://github.com/MetaMask/core/pull/12058))
@@ -298,7 +300,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@4.0.0...HEAD
+[4.0.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.1.0...@metamask/chain-agnostic-permission@4.0.0
 [3.1.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.0.1...@metamask/chain-agnostic-permission@3.1.0
 [3.0.1]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.0.0...@metamask/chain-agnostic-permission@3.0.1
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@2.1.0...@metamask/chain-agnostic-permission@3.0.0

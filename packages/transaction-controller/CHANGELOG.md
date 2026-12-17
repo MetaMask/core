@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [75.0.0]
+
 ### Changed
 
 - **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
@@ -3045,7 +3047,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.10.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@75.0.0...HEAD
+[75.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.10.0...@metamask/transaction-controller@75.0.0
 [74.10.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.9.0...@metamask/transaction-controller@74.10.0
 [74.9.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.8.0...@metamask/transaction-controller@74.9.0
 [74.8.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...@metamask/transaction-controller@74.8.0
