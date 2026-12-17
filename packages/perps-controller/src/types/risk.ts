@@ -74,6 +74,7 @@ export type PositionModifyPreviewSource = Pick<
  * resulting margin on reductions and flips. Cross previews price liquidation
  * against the account's Cross equity and maintenance, starting from the
  * position the account holds when a matching open row can be read.
+ * Lighter requires that matching row and does not fall back to the client position.
  */
 export type PositionModifyPreviewParams = {
   position: PositionModifyPreviewSource;
@@ -91,8 +92,9 @@ export type PositionModifyPreviewParams = {
   /**
    * Leverage the provider will set before placing. On Hyperliquid isolated,
    * the order margins its own size; a leverage change the existing margin
-   * cannot cover withholds margin and liquidation. On Lighter the initial
-   * fraction is at least the market minimum. Cross margins the whole result.
+   * cannot cover withholds margin and liquidation. Lighter uses the exact
+   * live fraction if placement keeps it; new fractions are rounded and
+   * floored at the market minimum. Lighter Cross margins the result at the mark.
    */
   leverage: number;
   reduceOnly?: boolean;

@@ -49,6 +49,7 @@ describe('Lighter liquidation classification', () => {
         previewLighterPositionModify({
           ...add,
           geometry: classifyPositionModify(add),
+          heldInitialMarginPercent: 10,
           market: { maintenanceFraction, minInitialFraction: 0.02 },
           crossAccount: { maintenanceMargin, accountValue },
         }),

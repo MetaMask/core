@@ -18,7 +18,7 @@ import type {
 } from '../../types/lighter-types.js';
 import {
   LIGHTER_MARGIN_FRACTION_SCALE,
-  toLighterInitialMarginFraction,
+  resolveLighterLeverageUpdate,
 } from './margin.js';
 
 export type LighterPositionAccount = LighterSubAccount & {
@@ -42,7 +42,7 @@ const DENOMINATOR_EPSILON = 1e-9;
 /**
  * Solve equity = maintenance as this position moves away from a reference
  * price. For isolated use entry and allocated collateral; for Cross use
- * the projected mark and account-wide equity and maintenance at that mark.
+ * the mark and projected account-wide equity and maintenance at that mark.
  *
  * @param params - Resulting position and account at the reference price.
  * @param params.isLong - Whether the position is long.
@@ -87,6 +87,7 @@ function liquidationAtReference(params: {
  * on reductions and flips are unverified, so neither is priced.
  * @param params - Order, geometry and validated venue inputs from one account.
  * @param params.geometry - Classification against the matching live row when available.
+ * @param params.heldInitialMarginPercent - Exact initial margin percentage of the live row.
  * @param params.allocatedMargin - Collateral of the matching isolated row.
  * @param params.market - Fractions and optional streamed mark.
  * @param params.crossAccount - Cross equity and maintenance from the same snapshot.
@@ -95,6 +96,7 @@ function liquidationAtReference(params: {
 export function previewLighterPositionModify(
   params: PositionModifyPreviewParams & {
     geometry: PositionModifyGeometry;
+    heldInitialMarginPercent: number;
     allocatedMargin?: number;
     market: LighterPreviewMarketInputs;
     crossAccount?: LighterPreviewCrossAccount;
@@ -123,19 +125,29 @@ export function previewLighterPositionModify(
   }
   const { kind, direction, size, entryPrice, signedSize } = geometry;
   const positionValue = parseFiniteNumber(position.positionValue);
-  const currentMark = isPositiveFinite(positionValue)
+  const mark = isPositiveFinite(positionValue)
     ? positionValue / Math.abs(signedSize)
     : market.markPrice;
-  const mark = geometry.fillPrice ?? currentMark;
-  const notional = mark === undefined ? undefined : size * mark;
+  const valuationPrice = isolated ? (geometry.fillPrice ?? mark) : mark;
+  const notional =
+    valuationPrice === undefined ? undefined : size * valuationPrice;
   const { maintenanceFraction, minInitialFraction } = market;
   const fee = kind === 'decrease' ? 0 : params.feeAmountUsd;
-  let margin: number | undefined;
-  if (isPositiveFinite(minInitialFraction) && isPositiveFinite(notional)) {
-    const fraction = Math.max(
-      toLighterInitialMarginFraction(leverage) / LIGHTER_MARGIN_FRACTION_SCALE,
+  const update = resolveLighterLeverageUpdate(
+    leverage,
+    position.leverage.value,
+  );
+  let fraction: number | undefined;
+  if (update === null) {
+    fraction = params.heldInitialMarginPercent / 100;
+  } else if (isPositiveFinite(minInitialFraction)) {
+    fraction = Math.max(
+      update / LIGHTER_MARGIN_FRACTION_SCALE,
       minInitialFraction,
     );
+  }
+  let margin: number | undefined;
+  if (isPositiveFinite(fraction) && isPositiveFinite(notional)) {
     if (!isolated) {
       margin = notional * fraction;
     } else if (
@@ -169,7 +181,6 @@ export function previewLighterPositionModify(
       !isolated &&
       crossAccount &&
       isPositiveFinite(mark) &&
-      isPositiveFinite(currentMark) &&
       isPositiveFinite(positionValue) &&
       isPositiveFinite(notional) &&
       isNonNegativeFinite(fee)
@@ -179,11 +190,16 @@ export function previewLighterPositionModify(
       const otherMaintenance =
         crossAccount.maintenanceMargin - positionValue * maintenanceFraction;
       if (isNonNegativeFinite(otherMaintenance)) {
+        // At the mark, the net fill realizes PnL on closed size and adds
+        // unrealized PnL on new size. Unchanged size keeps its existing PnL.
+        const signedFill = (risk.isLong ? size : -size) - signedSize;
         liquidationPrice = liquidationAtReference({
           ...risk,
           referencePrice: mark,
           equity:
-            crossAccount.accountValue + signedSize * (mark - currentMark) - fee,
+            crossAccount.accountValue +
+            signedFill * (mark - (geometry.fillPrice ?? mark)) -
+            fee,
           maintenance: otherMaintenance + notional * maintenanceFraction,
         });
       }

@@ -59,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Stop passing `useTerminalApi` to `getMarkets` and `getMarketDataWithPrices`.
   - The `useTerminalApi` tag is no longer set on the `GetMarkets` and `GetMarketDataWithPrices` traces.
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12228](https://github.com/MetaMask/core/pull/12228))
-- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. The preview uses the same rounded initial margin fraction as order placement. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown. ([#11865](https://github.com/MetaMask/core/pull/11865))
+- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Cross margin uses the mark price, and previews retain the exact live fraction when placement would skip a leverage update. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown. Previews never reuse a client position after an account read fails. ([#11865](https://github.com/MetaMask/core/pull/11865))
 
 ### Fixed
 

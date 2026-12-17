@@ -436,6 +436,7 @@ import {
 } from './lighter/depositBuilders.js';
 import {
   LIGHTER_MARGIN_FRACTION_SCALE,
+  resolveLighterLeverageUpdate,
   toLighterInitialMarginFraction,
 } from './lighter/margin.js';
 import { previewLighterPositionModify } from './lighter/positionPreview.js';
@@ -13227,18 +13228,7 @@ export class LighterProvider implements PerpsProvider {
     const held = positions.find(
       (position) => position.symbol === params.symbol,
     );
-    if (
-      held?.leverage?.value !== undefined &&
-      Math.abs(held.leverage.value - requested) < 0.5
-    ) {
-      // Requested leverage already in effect — intent satisfied.
-      return null;
-    }
-    // Otherwise sign the update inside the placement's own write lock. If
-    // the market has a position or resting order the venue rejects it with
-    // a clear error, failing the placement instead of silently trading at
-    // a leverage the caller did not ask for.
-    return toLighterInitialMarginFraction(requested);
+    return resolveLighterLeverageUpdate(requested, held?.leverage.value);
   };
 
   /**
@@ -21888,6 +21878,11 @@ export class LighterProvider implements PerpsProvider {
   #previewCrossAccount(
     account: LighterPositionAccount,
   ): LighterPreviewCrossAccount | undefined {
+    // Total collateral neither proves what backs Cross in a mixed account
+    // nor accounts for other eligible collateral in a unified account.
+    if (account.crossAssetValue === undefined) {
+      return undefined;
+    }
     const open = account.positions.filter((row) => Number(row.position) !== 0);
     if (
       open.some(
@@ -21904,21 +21899,12 @@ export class LighterProvider implements PerpsProvider {
       adaptAccountStateFromLighter(account).totalBalance,
       this.#maintenanceFractionFor,
     );
-    if (!summary) {
-      return undefined;
-    }
-    // Total collateral does not tell us how much backs Cross in a mixed account.
-    const accountValue =
-      account.crossAssetValue ??
-      (open.some((row) => row.marginMode === LIGHTER_MARGIN_MODE_ISOLATED)
-        ? undefined
-        : summary.accountValue);
-    return accountValue === undefined
-      ? undefined
-      : {
-          accountValue: Number(accountValue),
-          maintenanceMargin: Number(summary.maintenanceMargin),
-        };
+    return (
+      summary && {
+        accountValue: Number(account.crossAssetValue),
+        maintenanceMargin: Number(summary.maintenanceMargin),
+      }
+    );
   }
 
   async previewPositionModify(
@@ -21946,58 +21932,59 @@ export class LighterProvider implements PerpsProvider {
       return undefined;
     };
     try {
-      const account =
-        await this.#readPositionAccount(generation).catch(onUnavailable);
+      const account = await this.#readPositionAccount(generation).catch(
+        (error: unknown) => {
+          this.#assertSession(generation);
+          if (error instanceof LighterAccountNotFoundError) {
+            return null;
+          }
+          throw error;
+        },
+      );
       this.#assertSession(generation);
-      // The trading-account check only runs on a successful read; on a read failure the client position is used unverified, which is fine here because Cross margin does not depend on fees or account tier and liquidation is withheld without account data.
-      if (account) {
-        this.#assertTradingAccount(account.accountType);
+      if (!account) {
+        return { status: 'none' };
       }
+      this.#assertTradingAccount(account.accountType);
       const mode =
         leverage.type === 'cross'
           ? LIGHTER_MARGIN_MODE_CROSS
           : LIGHTER_MARGIN_MODE_ISOLATED;
-      const row = account?.positions.find(
+      const row = account.positions.find(
         (candidate) =>
           candidate.symbol === symbol &&
           candidate.marginMode === mode &&
           Number(candidate.position) !== 0,
       );
-      // A successful read with no matching open row means the client's
-      // snapshot is stale (closed, liquidated, or unusable margin mode):
-      // there is nothing to project. Only a failed read falls back to it.
-      if (account && !row) {
+      if (!row) {
         return { status: 'none' };
       }
-      const live =
-        row && adaptPositionFromLighter(row, params.position.maxLeverage);
-      const geometry = live
-        ? classifyPositionModify({ ...params, position: live })
-        : requested;
+      const live = adaptPositionFromLighter(row, params.position.maxLeverage);
+      const geometry = classifyPositionModify({ ...params, position: live });
       const market =
         geometry.status === 'open'
           ? await this.#previewMarket(symbol).catch(onUnavailable)
           : undefined;
       this.#assertSession(generation);
       const crossAccount =
-        account &&
-        row?.marginMode === LIGHTER_MARGIN_MODE_CROSS &&
+        row.marginMode === LIGHTER_MARGIN_MODE_CROSS &&
         market?.maintenanceFraction !== undefined
           ? this.#previewCrossAccount(account)
           : undefined;
       return previewLighterPositionModify({
         ...params,
-        position: live ?? params.position,
+        position: live,
         geometry,
-        allocatedMargin: parseStrictDecimal(live?.allocatedMargin) ?? undefined,
+        heldInitialMarginPercent: Number(row.initialMarginFraction),
+        allocatedMargin: parseStrictDecimal(live.allocatedMargin) ?? undefined,
         market: market ?? {},
         crossAccount,
       });
     } catch (error) {
-      if (error instanceof LighterSessionCancelledError) {
-        throw this.#readFailure(PERPS_ERROR_CODES.ACCOUNT_STATE_FAILED, error);
+      if (this.#mustSurfaceReadError(error)) {
+        throw error;
       }
-      throw error;
+      throw this.#readFailure(PERPS_ERROR_CODES.ACCOUNT_STATE_FAILED, error);
     }
   }
 
