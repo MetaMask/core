@@ -5,6 +5,7 @@ import type {
   DefaultEvents,
   RootMessenger,
 } from './initialization/defaults.js';
+import type { AccountTreeControllerInstanceOptions } from './initialization/instances/account-tree-controller/types.js';
 import type { AnalyticsControllerInstanceOptions } from './initialization/instances/analytics-controller/types.js';
 import type { ApprovalControllerInstanceOptions } from './initialization/instances/approval-controller/types.js';
 import type { ClaimsServiceInstanceOptions } from './initialization/instances/claims-service/types.js';
@@ -37,6 +38,7 @@ export type WalletOptions = {
 };
 
 export type InstanceSpecificOptions = {
+  accountTreeController?: AccountTreeControllerInstanceOptions;
   analyticsController: AnalyticsControllerInstanceOptions;
   approvalController?: ApprovalControllerInstanceOptions;
   claimsService: ClaimsServiceInstanceOptions;

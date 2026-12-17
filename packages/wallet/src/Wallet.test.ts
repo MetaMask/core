@@ -27,6 +27,10 @@ import { Json } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';
+import type {
+  DefaultActions,
+  DefaultEvents,
+} from './initialization/defaults.js';
 import * as initializationModule from './initialization/initialization.js';
 import { AlwaysOnlineAdapter } from './initialization/instances/connectivity-controller/always-online-adapter.js';
 import type { WalletOptions } from './types.js';
@@ -210,6 +214,69 @@ describe('Wallet', () => {
     const results = await wallet.init();
 
     expect(results).toHaveLength(11);
+  });
+
+  it('owns the account tree without building it during Wallet.init', async () => {
+    const messenger = new Messenger<'Root', DefaultActions, DefaultEvents>({
+      namespace: 'Root',
+    });
+    const userStorageMessenger = new Messenger<
+      'UserStorageController',
+      Extract<DefaultActions, { type: 'UserStorageController:getState' }>,
+      never,
+      typeof messenger
+    >({ namespace: 'UserStorageController', parent: messenger });
+    userStorageMessenger.registerActionHandler(
+      'UserStorageController:getState',
+      () => ({
+        isBackupAndSyncEnabled: false,
+        isBackupAndSyncUpdateLoading: false,
+        isAccountSyncingEnabled: false,
+        isContactSyncingEnabled: false,
+        isContactSyncingInProgress: false,
+        isRampsSyncingEnabled: false,
+      }),
+    );
+    const multichainAccountServiceMessenger = new Messenger<
+      'MultichainAccountService',
+      Extract<
+        DefaultActions,
+        { type: 'MultichainAccountService:getMultichainAccountWallets' }
+      >,
+      never,
+      typeof messenger
+    >({ namespace: 'MultichainAccountService', parent: messenger });
+    multichainAccountServiceMessenger.registerActionHandler(
+      'MultichainAccountService:getMultichainAccountWallets',
+      () => [],
+    );
+    const wallet = new Wallet({
+      messenger,
+      instanceOptions: getInstanceOptions(),
+    });
+    const initialized = vi.fn();
+    wallet.messenger.subscribe(
+      'AccountTreeController:initialized',
+      initialized,
+    );
+
+    await wallet.init();
+
+    const tree = wallet.getInstance('AccountTreeController');
+    expect(tree.isInitialized()).toBe(false);
+    expect(wallet.state.AccountTreeController).toStrictEqual(tree.state);
+    expect(wallet.controllerMetadata.AccountTreeController).toStrictEqual(
+      tree.metadata,
+    );
+    expect(initialized).not.toHaveBeenCalled();
+
+    await importSecretRecoveryPhrase(wallet, TEST_PASSWORD, TEST_SRP);
+    await wallet.messenger.call('AccountsController:ensureReady');
+    await wallet.messenger.call('AccountTreeController:ensureReady');
+
+    expect(tree.isInitialized()).toBe(true);
+    expect(tree.state.selectedAccountGroup).not.toBe('');
+    expect(initialized).toHaveBeenCalledExactlyOnceWith(tree.state);
   });
 
   it('disallows modifying the messenger', async () => {

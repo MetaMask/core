@@ -93,6 +93,9 @@
     },
     {
       "path": "../core-backend"
+    },
+    {
+      "path": "../account-tree-controller"
     }
   ],
   "include": ["../../types", "./src"]

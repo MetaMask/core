@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **BREAKING:** Wallet now constructs `AccountTreeController` ([#12177](https://github.com/MetaMask/core/pull/12177))
+  - Reuse the Wallet-owned instance instead of constructing another on the same messenger. Pass client callbacks in `instanceOptions.accountTreeController`. Continue to call `AccountTreeController:ensureReady` explicitly when the account sources are ready.
+
 ### Changed
 
 - Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))

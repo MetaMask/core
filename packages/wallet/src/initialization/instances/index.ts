@@ -1,4 +1,5 @@
 export { accountsController } from './accounts-controller/accounts-controller.js';
+export { accountTreeController } from './account-tree-controller/account-tree-controller.js';
 export { addressBookController } from './address-book-controller/address-book-controller.js';
 export { analyticsController } from './analytics-controller/analytics-controller.js';
 export { approvalController } from './approval-controller/approval-controller.js';
