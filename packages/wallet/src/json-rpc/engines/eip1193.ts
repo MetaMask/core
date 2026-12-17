@@ -93,6 +93,8 @@ export function createEip1193Engine({
 
   engine.push(
     asLegacyMiddleware(
+      // TODO: Remove this cast.
+      // Since we are mixing v1 and v2 middleware, we cannot guarantee the expected context statically.
       createNetworkClientMiddleware(
         messenger,
         true,

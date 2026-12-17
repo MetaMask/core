@@ -89,10 +89,12 @@ export function createCaipEngine({
 
   injectEngine(engine, postPermissions);
 
-  // TODO: Subscriptions
+  // TODO: Add multichain subscription logic here, this is currently handled in the clients.
 
   engine.push(
     asLegacyMiddleware(
+      // TODO: Remove this cast.
+      // Since we are mixing v1 and v2 middleware, we cannot guarantee the expected context statically.
       createNetworkClientMiddleware(messenger) as unknown as JsonRpcMiddleware<
         JsonRpcRequest,
         Json
