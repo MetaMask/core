@@ -5845,7 +5845,7 @@
   },
   "packages/ramps-controller/src/NeoBankService.ts": {
     "typescript/return-await": {
-      "count": 21
+      "count": 20
     }
   },
   "packages/ramps-controller/src/RampsController.order-syncing.test.ts": {
