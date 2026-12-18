@@ -1,6 +1,7 @@
 import { SignTypedDataVersion } from '@metamask/eth-sig-util';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 
 import { normalizeTypedMessage } from './utils/normalize.js';
 import { isValidVerifyingContract } from './utils/validation.js';

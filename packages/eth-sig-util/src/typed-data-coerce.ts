@@ -12,7 +12,7 @@ import {
   isStrictHexString,
   numberToBytes,
   remove0x,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
 
 /**
  * A `0x`-prefixed, 20-byte hex address.

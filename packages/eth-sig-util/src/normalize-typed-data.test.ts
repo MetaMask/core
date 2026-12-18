@@ -1,4 +1,4 @@
-import { bytesToHex, stringToBytes } from '@metamask/utils';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import { SignTypedDataVersion, TypedDataUtils } from './sign-typed-data.js';

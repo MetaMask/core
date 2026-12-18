@@ -1,9 +1,10 @@
+import { bytesToHex } from '@metamask/byte-utils';
 import { SignTypedDataVersion, TypedDataUtils } from '@metamask/eth-sig-util';
 import type { MessageTypes, TypedMessage } from '@metamask/eth-sig-util';
 import { JsonRpcEngineV2 } from '@metamask/json-rpc-engine/v2';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
-import { bytesToHex } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import { createHandleParams } from '../test/util/helpers.js';

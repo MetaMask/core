@@ -7,7 +7,7 @@
  * Only types are imported from `sign-typed-data.ts`, so that this module and
  * `sign-typed-data.ts` do not import each other at runtime.
  */
-import { hasProperty, isPlainObject } from '@metamask/utils';
+import { hasProperty, isPlainObject } from '@metamask/type-utils';
 
 import type {
   MessageTypeProperty,
