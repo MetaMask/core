@@ -7,13 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.3]
+
+### Changed
+
+- Bump `@metamask/eth-money-keyring` from `^5.0.2` to `^5.0.3` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/eth-money-mpc-keyring` from `^1.0.0` to `^1.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [3.0.2]
+
 ### Changed
 
 - Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
-- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^41.0.0` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/eth-money-keyring` from `^5.0.0` to `^5.0.2` ([#12092](https://github.com/MetaMask/core/pull/12092), [#12221](https://github.com/MetaMask/core/pull/12221))
 - Import the moved helpers from `@metamask/byte-utils` instead of `@metamask/utils` ([#12234](https://github.com/MetaMask/core/pull/12234))
+- Bump `@metamask/eth-money-mpc-keyring` from `^0.3.1` to `^1.0.0` ([#12257](https://github.com/MetaMask/core/pull/12257))
 
 ## [3.0.1]
 
@@ -129,7 +142,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `MoneyAccountController` ([#8361](https://github.com/MetaMask/core/pull/8361))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-controller@3.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-controller@3.0.3...HEAD
+[3.0.3]: https://github.com/MetaMask/core/compare/@metamask/money-account-controller@3.0.2...@metamask/money-account-controller@3.0.3
+[3.0.2]: https://github.com/MetaMask/core/compare/@metamask/money-account-controller@3.0.1...@metamask/money-account-controller@3.0.2
 [3.0.1]: https://github.com/MetaMask/core/compare/@metamask/money-account-controller@3.0.0...@metamask/money-account-controller@3.0.1
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-controller@2.0.0...@metamask/money-account-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-controller@1.0.0...@metamask/money-account-controller@2.0.0

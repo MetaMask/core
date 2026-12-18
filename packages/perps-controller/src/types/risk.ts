@@ -245,19 +245,35 @@ export type GetMarginAdjustmentLimitsParams = {
 };
 
 /**
- * Why margin adjustment limits cannot be reported: no isolated position on
- * the market, an account that changed or could not be read consistently, or
- * a provider (or account mode) that cannot answer.
+ * Why margin adjustment limits cannot be reported: no position on the market
+ * (`no_isolated_position`), a position that does not use isolated margin, so
+ * margin editing does not apply (`not_isolated`), an account that changed or
+ * could not be read consistently, or a provider (or account mode) that cannot
+ * answer.
  */
 export type MarginAdjustmentLimitsUnavailableReason =
   | 'no_isolated_position'
+  | 'not_isolated'
   | 'account_unknown'
   | 'provider';
 
 /**
+ * Why no margin can leave an isolated position: the market does not allow
+ * removing isolated margin, so the user has to reduce the position instead.
+ */
+export type MarginRemovalBlockedReason = 'reduce_position';
+
+/**
  * Margin the venue lets an isolated position take in (`maxAdd`) and release
- * (`maxRemove`), in USD as decimal strings.
+ * (`maxRemove`), in USD as decimal strings. `maxAdd` never exceeds the
+ * account's free margin. `removeBlockedReason` is set when the market forbids
+ * any removal.
  */
 export type MarginAdjustmentLimits =
-  | { status: 'available'; maxAdd: string; maxRemove: string }
+  | {
+      status: 'available';
+      maxAdd: string;
+      maxRemove: string;
+      removeBlockedReason?: MarginRemovalBlockedReason;
+    }
   | { status: 'unavailable'; reason: MarginAdjustmentLimitsUnavailableReason };

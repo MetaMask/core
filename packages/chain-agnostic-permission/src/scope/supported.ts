@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex, isEqualCaseInsensitive } from '@metamask/controller-utils';
-import type { CaipAccountId, CaipChainId, Hex } from '@metamask/utils';
+import type { CaipAccountId, CaipChainId } from '@metamask/utils';
 import {
   isCaipChainId,
   KnownCaipNamespace,

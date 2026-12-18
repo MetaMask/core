@@ -7,15 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [27.0.0]
+
 ### Changed
 
+- **BREAKING:** Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+  - The `keyringController.keyringBuilders` option is typed from `@metamask/keyring-controller`, which now signs with `@ethereumjs/tx` 10. Keyrings you pass must return tx 10 transactions, and clients must move to `@metamask/keyring-controller` 29 to keep their types aligned.
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/claims-controller` from `^2.0.0` to `^2.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/config-registry-controller` from `^6.0.0` to `^6.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/core-backend` from `^15.0.1` to `^15.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/passkey-controller` from `^4.1.0` to `^4.2.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.1` to `^13.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/signature-controller` from `^40.1.4` to `^40.1.5` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/subscription-controller` from `^19.1.0` to `^19.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [26.0.0]
+
+### Changed
+
+- **BREAKING:** Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+  - `AccountsController.updateAccounts` and the `AccountsController:updateAccounts` action are replaced by `ensureReady` and `refresh`.
+  - `Wallet` exposes both through `getInstance()` and the root messenger's `DefaultActions`. Consumers using the old method or action must migrate.
 - Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/logging-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/storage-service` from `^2.0.0` to `^2.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
-- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/chain-agnostic-permission` from `^3.1.0` to `^4.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/network-enablement-controller` from `^7.1.5` to `^7.2.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/shield-controller` from `^8.0.0` to `^8.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/signature-controller` from `^40.1.3` to `^40.1.4` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/subscription-controller` from `^19.0.0` to `^19.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
 
 ## [25.0.0]
 
@@ -600,7 +627,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#8838](https://github.com/MetaMask/core/pull/8838))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@25.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@27.0.0...HEAD
+[27.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@26.0.0...@metamask/wallet@27.0.0
+[26.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@25.0.0...@metamask/wallet@26.0.0
 [25.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.1...@metamask/wallet@25.0.0
 [24.2.1]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...@metamask/wallet@24.2.1
 [24.2.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.1.0...@metamask/wallet@24.2.0

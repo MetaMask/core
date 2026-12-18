@@ -1,7 +1,7 @@
 import type { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import { JsonRpcEngineV2 } from '@metamask/json-rpc-engine/v2';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import {
   assertIsJsonRpcFailure,
   assertIsJsonRpcSuccess,

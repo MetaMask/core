@@ -21,6 +21,9 @@ import { RampsEnvironment } from './RampsService.js';
 
 const STAGING_BASE = 'https://on-ramp.uat-api.cx.metamask.io';
 
+/** Query params the service adds to every request. */
+const CLIENT_QUERY = { sdk: /.+/u, controller: /.+/u, context: 'test' };
+
 type RootMessenger = Messenger<
   MockAnyNamespace,
   MessengerActions<NeoBankServiceMessenger>,
@@ -186,6 +189,30 @@ describe('NeoBankService', () => {
       ).toMatchObject({
         walletAddress: '0xfrom-recipient-field',
       });
+    });
+
+    it('ignores a recipient address that is not a string', () => {
+      const snapshot = mapNeoBankAutorampToRemoteSnapshot({
+        id: 'ar-1',
+        status: 'Approved',
+        recipient: {
+          address: { city: 'New York' } as unknown as string,
+        },
+      });
+
+      expect(snapshot.walletAddress).toBeUndefined();
+    });
+
+    it('skips an empty address for the next candidate', () => {
+      expect(
+        mapNeoBankAutorampToRemoteSnapshot({
+          id: 'ar-1',
+          status: 'Approved',
+          wallet_address: '',
+          recipient_account: { address: '' },
+          recipient: { address: '0xlast' },
+        }),
+      ).toMatchObject({ walletAddress: '0xlast' });
     });
 
     it.each([
@@ -698,6 +725,180 @@ describe('NeoBankService', () => {
         { id: 'ar-2' },
       ]);
       expect(calls).toBe(2);
+    });
+
+    it('leaves out withdrawal autoramps', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, {
+          items: [
+            {
+              id: 'deposit',
+              status: 'Approved',
+              source_currencies: [{ type: 'Fiat', code: 'USD' }],
+              destination_currency: {
+                type: 'Crypto',
+                token: 'mUSD',
+                blockchain: 'Monad',
+              },
+              wallet_address: '0xabc',
+            },
+            {
+              id: 'ach-withdrawal',
+              status: 'Approved',
+              source_currencies: [
+                { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+              ],
+              destination_currency: { type: 'Fiat', code: 'USD' },
+              recipient: { address: { city: 'New York' } },
+              deposit_rails: [{ type: 'Crypto', address: '0xdeposit' }],
+            },
+            {
+              id: 'fiat-destination-only',
+              status: 'Approved',
+              destination_currency: { type: 'fiat', code: 'BRL' },
+            },
+            {
+              id: 'crypto-source-only',
+              status: 'Approved',
+              source_currencies: [null, { type: 'CRYPTO', token: 'mUSD' }],
+            },
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(
+        (await service.getAutoramps()).map((autoramp) => autoramp.id),
+      ).toStrictEqual(['deposit']);
+    });
+
+    it('keeps an autoramp that names neither source nor destination', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, [
+          { id: 'ar-1', status: 'Approved', destination_currency: null },
+        ]);
+
+      const { service } = createService();
+
+      expect(await service.getAutoramps()).toMatchObject([{ id: 'ar-1' }]);
+    });
+  });
+
+  describe('getWithdrawalAutoramps', () => {
+    it('returns only the withdrawal autoramps, unmodified', async () => {
+      const withdrawal = {
+        id: 'ach-withdrawal',
+        status: 'Approved',
+        kind: 'Offramp',
+        source_currencies: [
+          { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+        ],
+        destination_currency: { type: 'Fiat', code: 'USD' },
+        recipient: {
+          account_identifier: {
+            type: 'ACH',
+            routing_number: '111000025',
+            account_number: '0001112223',
+          },
+        },
+        deposit_rails: [{ type: 'Crypto', address: '0xdeposit' }],
+      };
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .reply(200, {
+          items: [
+            {
+              id: 'deposit',
+              status: 'Approved',
+              source_currencies: [{ type: 'Fiat', code: 'USD' }],
+              wallet_address: '0xabc',
+            },
+            withdrawal,
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalAutoramps()).toStrictEqual([
+        withdrawal,
+      ]);
+    });
+
+    it('follows cursor pages', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .reply(200, {
+          items: [
+            {
+              id: 'w-1',
+              status: 'Approved',
+              destination_currency: { type: 'Fiat', code: 'BRL' },
+            },
+          ],
+          cursor: 'next',
+        });
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query({ ...CLIENT_QUERY, page_size: '100', cursor: 'next' })
+        .reply(200, {
+          items: [
+            {
+              id: 'w-2',
+              status: 'Created',
+              destination_currency: { type: 'Fiat', code: 'USD' },
+            },
+          ],
+          cursor: null,
+        });
+
+      const { service } = createService();
+
+      expect(
+        (await service.getWithdrawalAutoramps()).map(({ id }) => id),
+      ).toStrictEqual(['w-1', 'w-2']);
+    });
+
+    it('throws when an item has no id', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, { items: [{ status: 'Approved' }] });
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalAutoramps()).rejects.toThrow(
+        /Query function for "NeoBankService:getWithdrawalAutoramps" returned an unexpected response/u,
+      );
+    });
+
+    it('resolves an empty list on 404 (no customer yet)', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(404, 'not found');
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalAutoramps()).toStrictEqual([]);
+    });
+
+    it('throws an HttpError on any other failure', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(503, 'upstream down');
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalAutoramps()).rejects.toMatchObject({
+        httpStatus: 503,
+      });
     });
   });
 
@@ -1472,6 +1673,414 @@ describe('NeoBankService', () => {
 
       await expect(service.getCustomerAbilities()).rejects.toThrow(
         /Query function for "NeoBankService:getCustomerAbilities" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('registerFiatAddress', () => {
+    const FIAT_ADDRESSES_PATH = '/neobank/addresses/fiat';
+    const body = {
+      currency: { code: 'USD' },
+      label: 'Checking',
+      bank_details: {
+        account_identifier: {
+          type: 'ACH',
+          routing_number: '111000025',
+          account_number: '0001112223',
+        },
+      },
+    };
+
+    it('posts the bank account with bearer auth and returns it', async () => {
+      const registered = { id: 'fa-1', status: 'RegistrationPending' };
+      const scope = nock(STAGING_BASE)
+        .post(FIAT_ADDRESSES_PATH, body)
+        .query(true)
+        .matchHeader('Authorization', 'Bearer test-token')
+        .matchHeader('Content-Type', 'application/json')
+        .reply(200, registered);
+
+      const { service } = createService();
+
+      expect(await service.registerFiatAddress(body)).toStrictEqual(registered);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('forwards Idempotency-Key when provided', async () => {
+      const scope = nock(STAGING_BASE)
+        .post(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .matchHeader('Idempotency-Key', 'idem-1')
+        .reply(200, { id: 'fa-1', status: 'Registered' });
+
+      const { service } = createService();
+      await service.registerFiatAddress(body, { idempotencyKey: 'idem-1' });
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('throws an HttpError carrying the proxy error code', async () => {
+      nock(STAGING_BASE)
+        .post(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(409, { code: 'BANK_ACCOUNT_ALREADY_REGISTERED' });
+
+      const { service } = createService();
+      const result = service.registerFiatAddress(body);
+
+      await expect(result).rejects.toMatchObject({ httpStatus: 409 });
+      await expect(result).rejects.toThrow(/BANK_ACCOUNT_ALREADY_REGISTERED/u);
+    });
+
+    it('rejects a response without a status', async () => {
+      nock(STAGING_BASE)
+        .post(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(200, { id: 'fa-1' });
+
+      const { service } = createService();
+
+      await expect(service.registerFiatAddress(body)).rejects.toThrow(
+        /Mutation function for "NeoBankService:registerFiatAddress" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getFiatAddresses', () => {
+    const FIAT_ADDRESSES_PATH = '/neobank/addresses/fiat';
+
+    it('returns every bank account, following cursors', async () => {
+      const first = { id: 'fa-1', status: 'Registered', label: 'Checking' };
+      const second = { id: 'fa-2', status: 'RegistrationPending' };
+      const firstPage = nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, { items: [first], cursor: 'page-2' });
+      const secondPage = nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query({ ...CLIENT_QUERY, page_size: '100', cursor: 'page-2' })
+        .reply(200, { items: [second], cursor: null });
+
+      const { service } = createService();
+
+      expect(await service.getFiatAddresses()).toStrictEqual([first, second]);
+      expect(firstPage.isDone()).toBe(true);
+      expect(secondPage.isDone()).toBe(true);
+    });
+
+    it('resolves an empty list on 404 (no customer yet)', async () => {
+      nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(404, 'not found');
+
+      const { service } = createService();
+
+      expect(await service.getFiatAddresses()).toStrictEqual([]);
+    });
+
+    it('throws an HttpError on any other failure', async () => {
+      nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(503, 'upstream down');
+
+      const { service } = createService();
+
+      await expect(service.getFiatAddresses()).rejects.toMatchObject({
+        httpStatus: 503,
+      });
+    });
+
+    it('rejects an item without a status', async () => {
+      nock(STAGING_BASE)
+        .get(FIAT_ADDRESSES_PATH)
+        .query(true)
+        .reply(200, { items: [{ id: 'fa-1' }] });
+
+      const { service } = createService();
+
+      await expect(service.getFiatAddresses()).rejects.toThrow(
+        /Query function for "NeoBankService:getFiatAddresses" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getPixAddresses', () => {
+    const PIX_ADDRESSES_PATH = '/neobank/addresses/pix';
+
+    it('returns every Pix key', async () => {
+      const pixKey = {
+        id: 'pix-1',
+        status: 'Registered',
+        label: 'Mom',
+        recipient: { account: { type: 'EMAIL', key: 'mom@example.com' } },
+      };
+      const scope = nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, { items: [pixKey], cursor: null });
+
+      const { service } = createService();
+
+      expect(await service.getPixAddresses()).toStrictEqual([pixKey]);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('resolves an empty list on 404 (no customer yet)', async () => {
+      nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query(true)
+        .reply(404, 'not found');
+
+      const { service } = createService();
+
+      expect(await service.getPixAddresses()).toStrictEqual([]);
+    });
+
+    it('throws an HttpError on any other failure', async () => {
+      nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query(true)
+        .reply(401, 'unauthorized');
+
+      const { service } = createService();
+
+      await expect(service.getPixAddresses()).rejects.toMatchObject({
+        httpStatus: 401,
+      });
+    });
+
+    it('rejects a response that is not a list', async () => {
+      nock(STAGING_BASE)
+        .get(PIX_ADDRESSES_PATH)
+        .query(true)
+        .reply(200, { keys: [] });
+
+      const { service } = createService();
+
+      await expect(service.getPixAddresses()).rejects.toThrow(
+        /Query function for "NeoBankService:getPixAddresses" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('lookUpPixKey', () => {
+    const PIX_KEY_INFO_PATH = '/neobank/pix-key-info';
+
+    it('posts the key in the body and returns the holder and bank', async () => {
+      const info = { name: 'Maria Silva', bank_name: 'Banco X', ispb: '1234' };
+      const scope = nock(STAGING_BASE)
+        .post(PIX_KEY_INFO_PATH, {
+          pix_key_type: 'EMAIL',
+          pix_key: 'maria@example.com',
+        })
+        .query(CLIENT_QUERY)
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, info);
+
+      const { service } = createService();
+
+      expect(
+        await service.lookUpPixKey({
+          pixKeyType: 'EMAIL',
+          pixKey: 'maria@example.com',
+        }),
+      ).toStrictEqual(info);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('does not retry a rate-limited lookup', async () => {
+      const scope = nock(STAGING_BASE)
+        .post(PIX_KEY_INFO_PATH)
+        .query(true)
+        .once()
+        .reply(429, { code: 'PIX_KEY_LOOKUP_LIMIT_REACHED' });
+
+      const { service } = createService({ policyOptions: { maxRetries: 3 } });
+
+      const result = service.lookUpPixKey({
+        pixKeyType: 'CPF',
+        pixKey: '12345678909',
+      });
+
+      await expect(result).rejects.toMatchObject({ httpStatus: 429 });
+      await expect(result).rejects.toThrow(/PIX_KEY_LOOKUP_LIMIT_REACHED/u);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('rejects a response without the holder name', async () => {
+      nock(STAGING_BASE)
+        .post(PIX_KEY_INFO_PATH)
+        .query(true)
+        .reply(200, { bank_name: 'Banco X' });
+
+      const { service } = createService();
+
+      await expect(
+        service.lookUpPixKey({ pixKeyType: 'PHONE', pixKey: '+5511999999999' }),
+      ).rejects.toThrow(
+        /Mutation function for "NeoBankService:lookUpPixKey" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getWithdrawalLimit', () => {
+    const SPENDING_LIMIT_PATH = '/neobank/spending-limit';
+
+    it('returns the withdrawal limit', async () => {
+      const limit = {
+        currency: 'EUR',
+        limit: '25000.00',
+        used: '587.70',
+        remaining: '24412.30',
+        period_start: '2025-12-16T08:49:16Z',
+        period_end: '2026-12-15T08:49:16Z',
+      };
+      const scope = nock(STAGING_BASE)
+        .get(SPENDING_LIMIT_PATH)
+        .query(true)
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, limit);
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalLimit()).toStrictEqual(limit);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('accepts a customer without a limit', async () => {
+      const limit = {
+        currency: 'USD',
+        limit: null,
+        used: '0.00',
+        remaining: null,
+        period_start: null,
+        period_end: null,
+      };
+      nock(STAGING_BASE).get(SPENDING_LIMIT_PATH).query(true).reply(200, limit);
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalLimit()).toStrictEqual(limit);
+    });
+
+    it('throws an HttpError when the request fails', async () => {
+      nock(STAGING_BASE)
+        .get(SPENDING_LIMIT_PATH)
+        .query(true)
+        .reply(404, 'no customer');
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalLimit()).rejects.toMatchObject({
+        httpStatus: 404,
+      });
+    });
+
+    it('rejects a response without a currency', async () => {
+      nock(STAGING_BASE)
+        .get(SPENDING_LIMIT_PATH)
+        .query(true)
+        .reply(200, { limit: null, used: '0.00', remaining: null });
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalLimit()).rejects.toThrow(
+        /Query function for "NeoBankService:getWithdrawalLimit" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getWithdrawalQuotePreview', () => {
+    const QUOTES_PREVIEW_PATH = '/neobank/autoramps/quotes-preview';
+    const preview = {
+      amount_in: {
+        amount: '100',
+        currency: { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+      },
+      amount_out: { amount: '98.8', currency: { type: 'Fiat', code: 'USD' } },
+      rate: '1',
+    };
+
+    it('asks for an estimate from the amount sent', async () => {
+      const scope = nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query({
+          ...CLIENT_QUERY,
+          destination_currency_code: 'USD',
+          amount_in: '100',
+        })
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, preview);
+
+      const { service } = createService();
+
+      expect(
+        await service.getWithdrawalQuotePreview({
+          destinationCurrency: 'USD',
+          amountIn: '100',
+        }),
+      ).toStrictEqual(preview);
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('asks for an estimate from the amount received', async () => {
+      const scope = nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query({
+          ...CLIENT_QUERY,
+          destination_currency_code: 'BRL',
+          amount_out: '500',
+          is_third_party: 'true',
+        })
+        .reply(200, preview);
+
+      const { service } = createService();
+
+      await service.getWithdrawalQuotePreview({
+        destinationCurrency: 'BRL',
+        amountOut: '500',
+        isThirdParty: true,
+      });
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('throws an HttpError carrying the proxy error code', async () => {
+      nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query(true)
+        .reply(400, { code: 'AMOUNT_TOO_LOW' });
+
+      const { service } = createService();
+
+      const result = service.getWithdrawalQuotePreview({
+        destinationCurrency: 'USD',
+        amountIn: '0.5',
+      });
+
+      await expect(result).rejects.toMatchObject({ httpStatus: 400 });
+      await expect(result).rejects.toThrow(/AMOUNT_TOO_LOW/u);
+    });
+
+    it('rejects a response without the amount received', async () => {
+      nock(STAGING_BASE)
+        .get(QUOTES_PREVIEW_PATH)
+        .query(true)
+        .reply(200, { amount_in: preview.amount_in, rate: '1' });
+
+      const { service } = createService();
+
+      await expect(
+        service.getWithdrawalQuotePreview({
+          destinationCurrency: 'USD',
+          amountIn: '100',
+        }),
+      ).rejects.toThrow(
+        /Query function for "NeoBankService:getWithdrawalQuotePreview" returned an unexpected response/u,
       );
     });
   });

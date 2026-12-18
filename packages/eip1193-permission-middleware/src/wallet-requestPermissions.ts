@@ -17,11 +17,8 @@ import type {
   RequestedPermissions,
   ValidPermission,
 } from '@metamask/permission-controller';
-import type {
-  Json,
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 import { pick } from 'lodash-es';
 
 import { CaveatTypes, EndowmentTypes, RestrictedMethods } from './types.js';

@@ -11,9 +11,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add the optional `secondLeg` flag to `GetPaymentOverrideDataRequest`, set only when building calls for the settled amount in the non-atomic second leg ([#12218](https://github.com/MetaMask/core/pull/12218))
 
+## [35.3.0]
+
 ### Changed
 
+- Optionally ignore second-leg submission errors, returning the settlement hash so the transaction still succeeds once the funds have settled ([#12274](https://github.com/MetaMask/core/pull/12274))
+  - Applies to the second leg of the Relay, Server, and Fiat strategies.
+  - Configured per transaction type via the `confirmations_pay_extended.ignoreSecondLegError` feature flag, disabled by default.
+- Bump `@metamask/account-tree-controller` from `^12.0.0` to `^12.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/assets-controller` from `^22.1.0` to `^22.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [35.2.0]
+
+### Changed
+
+- Report origin gas covered by the provider on gasless quotes as the source network fee, rather than as part of the provider fee ([#11998](https://github.com/MetaMask/core/pull/11998))
+  - Relay strategy uses `fees.relayerGas` on execute quotes.
+  - Server strategy uses the optional `fees.network` from the quote response.
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12235](https://github.com/MetaMask/core/pull/12235))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/assets-controller` from `^22.0.2` to `^22.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-controller` from `^74.10.0` to `^75.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [35.1.4]
 
@@ -2188,7 +2209,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.3.0...HEAD
+[35.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.2.0...@metamask/transaction-pay-controller@35.3.0
+[35.2.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...@metamask/transaction-pay-controller@35.2.0
 [35.1.4]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.3...@metamask/transaction-pay-controller@35.1.4
 [35.1.3]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.2...@metamask/transaction-pay-controller@35.1.3
 [35.1.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.1...@metamask/transaction-pay-controller@35.1.2

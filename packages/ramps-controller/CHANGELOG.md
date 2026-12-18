@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `NeoBankService` methods for bank withdrawals, each exposed as a messenger action ([#12254](https://github.com/MetaMask/core/pull/12254))
+  - `registerFiatAddress` saves a US bank account (`POST /neobank/addresses/fiat`), and `getFiatAddresses` lists the saved ones (`GET /neobank/addresses/fiat`)
+  - `getPixAddresses` lists the saved Pix keys (`GET /neobank/addresses/pix`)
+  - `lookUpPixKey` returns the holder and bank of a Pix key without saving it (`POST /neobank/pix-key-info`). It is never retried, since lookups are limited per customer
+  - `getWithdrawalLimit` returns how much the caller may still withdraw (`GET /neobank/spending-limit`)
+  - `getWithdrawalQuotePreview` estimates a withdrawal from mUSD on Monad to USD or BRL (`GET /neobank/autoramps/quotes-preview`)
+  - Both list methods follow every page and resolve `[]` when the caller has no customer yet
+- Export the `NeoBankFiatAddress`, `NeoBankPixAddress`, `NeoBankPixKeyType`, `NeoBankPixKeyInfo`, `NeoBankWithdrawalLimit`, `NeoBankPayoutCurrency`, `NeoBankAmount`, `NeoBankWithdrawalQuotePreview`, `LookUpPixKeyParams` and `GetWithdrawalQuotePreviewParams` types and the action types of the new methods ([#12254](https://github.com/MetaMask/core/pull/12254))
+- Add withdrawal autoramp helpers, kept apart from the deposit ones ([#12254](https://github.com/MetaMask/core/pull/12254))
+  - `WithdrawalRecipient` and `WithdrawalAutoramp` types
+  - `readUsBankWithdrawalRecipient` and `readPixWithdrawalRecipient` read the recipient of a saved bank account or Pix key
+  - `buildWithdrawalAutorampRequest` builds the market create body: mUSD on Monad to USD (ACH) or BRL (Pix)
+  - `getWithdrawalPayoutReadiness` reads the `fiat_payout` abilities (`ach`, `pix`, plus their third-party rail for someone else's account) and whether mUSD on Monad allows `Offramp`, returning `active`, `pending`, `blocked` or `unavailable` (type `WithdrawalPayoutReadiness`)
+- Add `NeoBankService.getWithdrawalAutoramps`, exposed as a messenger action, which lists the caller's withdrawal autoramps from `GET /neobank/autoramps`, unmodified, and resolves `[]` when the caller has no customer yet (type `NeoBankWithdrawalAutorampResponse`) ([#12271](https://github.com/MetaMask/core/pull/12271))
+- Add `RampsController.refreshWithdrawalState`, exposed as a messenger action, which stores the saved US ACH bank accounts and Pix keys in the new `withdrawalAccounts` state and the withdrawal autoramps in the new `withdrawalAutoramps` state ([#12271](https://github.com/MetaMask/core/pull/12271))
+  - Neither field is persisted. `withdrawalAccounts` holds no account numbers or Pix keys (type `WithdrawalAccount`), and is left out of debug snapshots and state logs
+  - Each withdrawal autoramp carries the id of the saved account it pays out to, as `accountId` on `WithdrawalAutoramp`, matched by ACH numbers or by Pix key and type
+  - A failed list leaves both fields unchanged, and a fetch started before the state is cleared for another profile is not stored
+  - Export the `WithdrawalStateSnapshot` type and the `RampsControllerRefreshWithdrawalStateAction` and `NeoBankServiceGetWithdrawalAutorampsAction` types
+- Add `RampsController.loadWithdrawalState`, exposed as a messenger action, which loads the state a withdraw entry point needs ([#12273](https://github.com/MetaMask/core/pull/12273))
+  - Takes the payout currencies open for withdrawals, and fetches nothing when there are none
+  - Loads the saved accounts and withdrawal autoramps, the payout abilities into `vbaCustomerAbilities` and the remaining limit into the new `withdrawalLimit` state, in parallel
+  - Each part is stored as soon as it arrives. A failed part keeps its stored value and is listed in the result instead of rejecting. A 404 from the abilities or limit read means there is no customer yet: the limit becomes null and the abilities stay as they are
+  - The new `withdrawalStateFetchedAt` state is set only when every part loads. Neither new field is persisted, and `withdrawalLimit` is left out of debug snapshots and state logs
+  - Overlapping calls share one load. Clearing the VBA state for another profile in `hydrateVbaOnboarding` also clears both new fields, and a load started before that is not stored
+  - Export the `WithdrawalStateLoadResult` and `WithdrawalStatePart` types and the `RampsControllerLoadWithdrawalStateAction` type
+
+### Changed
+
+- `RampsController.applyAutorampStatusFromPush` updates only the status of a known withdrawal autoramp in `withdrawalAutoramps`, and no longer adds it to `autoramps` or publishes `autorampStatusChanged` for it ([#12271](https://github.com/MetaMask/core/pull/12271))
+- Clearing the VBA state for another profile in `hydrateVbaOnboarding` also clears `withdrawalAccounts` and `withdrawalAutoramps` ([#12271](https://github.com/MetaMask/core/pull/12271))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+### Fixed
+
+- `NeoBankService.getAutoramps` now leaves out withdrawal autoramps (a fiat destination or a crypto source), so they never enter `RampsController` deposit state ([#12254](https://github.com/MetaMask/core/pull/12254))
+- `mapNeoBankAutorampToRemoteSnapshot` now reads the wallet address only from a non-empty string, so a withdrawal autoramp's postal `recipient.address` object is never stored as a wallet ([#12254](https://github.com/MetaMask/core/pull/12254))
+
 ## [33.0.0]
 
 ### Added

@@ -37,6 +37,15 @@
     },
     {
       "path": "../eip-5792-middleware/tsconfig.lint.json"
+    },
+    {
+      "path": "../byte-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../type-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../eth-json-rpc-filters/tsconfig.lint.json"
     }
   ]
 }

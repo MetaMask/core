@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [15.0.1]
+
+### Changed
+
+- Bump `@metamask/account-api` from `^2.2.2` to `^2.2.3` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/eth-snap-keyring` from `^25.0.0` to `^25.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-internal-api` from `^12.2.0` to `^12.2.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-snap-client` from `^10.0.1` to `^10.0.4` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-utils` from `^6.0.0` to `^6.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-controllers` from `^19.0.1` to `^24.0.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-sdk` from `^11.2.0` to `^13.1.0` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-utils` from `^12.1.2` to `^12.6.6` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/snap-account-service` from `^4.1.0` to `^4.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [15.0.0]
+
 ### Added
 
 - Add `MultichainAccountGroupStatus` type and `MultichainAccountServiceGroupStatusChangeEvent` event ([#12108](https://github.com/MetaMask/core/pull/12108))
@@ -22,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** Rename `MultichainAccountService.init()` and its messenger action to `ensureReady()` ([#12174](https://github.com/MetaMask/core/pull/12174))
+  - Continue to await this call after Accounts Controller is ready. It still rebuilds the wallet and provider indexes on every call.
 - Emit `MultichainAccountService:walletStatusChange` with `'ready'` when a wallet first initializes ([#12108](https://github.com/MetaMask/core/pull/12108))
 - Bump `@metamask/eth-snap-keyring` from `^24.2.0` to `^25.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
 - Bump `@metamask/keyring-utils` from `^5.0.0` to `^6.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
@@ -32,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/eth-snap-keyring` from `^24.0.0` to `^24.2.0` ([#10732](https://github.com/MetaMask/core/pull/10732), [#10792](https://github.com/MetaMask/core/pull/10792), [#11494](https://github.com/MetaMask/core/pull/11494), [#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-api` from `^24.0.0` to `^24.4.0` ([#10717](https://github.com/MetaMask/core/pull/10717), [#10792](https://github.com/MetaMask/core/pull/10792), [#10844](https://github.com/MetaMask/core/pull/10844), [#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-snap-client` from `^10.0.0` to `^10.0.1` ([#10792](https://github.com/MetaMask/core/pull/10792))
-- Bump `@metamask/accounts-controller` from `^40.0.0` to `^40.2.2` ([#10851](https://github.com/MetaMask/core/pull/10851), [#11390](https://github.com/MetaMask/core/pull/11390), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/accounts-controller` from `^40.0.0` to `^41.0.0` ([#10851](https://github.com/MetaMask/core/pull/10851), [#11390](https://github.com/MetaMask/core/pull/11390), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/keyring-controller` from `^28.1.0` to `^28.3.0` ([#10851](https://github.com/MetaMask/core/pull/10851), [#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537), [#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/base-controller` from `^10.0.0` to `^10.1.0` ([#10864](https://github.com/MetaMask/core/pull/10864))
 - Bump `@metamask/account-api` from `^2.1.0` to `^2.2.2` ([#10694](https://github.com/MetaMask/core/pull/10694), [#12058](https://github.com/MetaMask/core/pull/12058), [#12221](https://github.com/MetaMask/core/pull/12221))
@@ -40,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/snaps-sdk` from `^11.0.0` to `^11.2.0` ([#10737](https://github.com/MetaMask/core/pull/10737))
 - Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12234](https://github.com/MetaMask/core/pull/12234))
+- Bump `@metamask/snap-account-service` from `^4.0.0` to `^4.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ### Fixed
 
@@ -694,7 +716,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `MultichainAccountService` ([#6141](https://github.com/MetaMask/core/pull/6141), [#6165](https://github.com/MetaMask/core/pull/6165))
   - This service manages multichain accounts/wallets.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@14.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@15.0.1...HEAD
+[15.0.1]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@15.0.0...@metamask/multichain-account-service@15.0.1
+[15.0.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@14.1.0...@metamask/multichain-account-service@15.0.0
 [14.1.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@14.0.0...@metamask/multichain-account-service@14.1.0
 [14.0.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@13.0.2...@metamask/multichain-account-service@14.0.0
 [13.0.2]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@13.0.1...@metamask/multichain-account-service@13.0.2

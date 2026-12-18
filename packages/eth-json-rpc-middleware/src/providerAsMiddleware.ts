@@ -6,7 +6,8 @@ import type {
   JsonRpcMiddleware,
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
-import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 
 /**
  * Creates a legacy JSON-RPC middleware that forwards requests to a provider.

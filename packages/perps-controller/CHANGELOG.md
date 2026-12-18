@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the error codes `SIGNING_HARDWARE_NOT_CONNECTED`, `SIGNING_REJECTED`, `SIGNING_BLIND_SIGNING_DISABLED`, `SIGNING_ACCOUNT_UNSUPPORTED` and `SIGNING_FAILED` for a wallet that fails to sign a HyperLiquid action ([#12250](https://github.com/MetaMask/core/pull/12250))
+  - `PERPS_ERROR_COPY` has an entry for each, telling the user what to do next. Clients that translate error codes should handle them, or keep a catch-all for unknown codes.
+- Add `attachErrorLogData` and `getErrorLogData` to `utils/errorContext`, which carry context such as the keyring type on a provider error to the layer that logs it ([#12250](https://github.com/MetaMask/core/pull/12250))
+- Add the `MarginRemovalBlockedReason` type ([#12263](https://github.com/MetaMask/core/pull/12263))
+- Lighter implements `getMarginAdjustmentLimits`: `maxAdd` is the account's available collateral (truncated to micro-USDC), `maxRemove` is the allocated margin above the position's initial margin (a conservative estimate; Lighter does not document its removal boundary), a cross position is `not_isolated` and a failed account read is `account_unknown` ([#12263](https://github.com/MetaMask/core/pull/12263))
+- `getMarginAdjustmentLimits` and `subscribeToMarginAdjustmentLimits` set `removeBlockedReason: 'reduce_position'` (with `maxRemove: '0'`) on a HyperLiquid market that does not allow removing isolated margin, so clients can tell the user to reduce the position instead ([#12263](https://github.com/MetaMask/core/pull/12263))
+
+### Changed
+
+- **BREAKING:** Aggregated (multi-provider) mode now follows the version-gated `perpsLighterProviderEnabled` remote feature flag, and `perpsMultiProviderModeEnabled` is no longer read ([#12262](https://github.com/MetaMask/core/pull/12262))
+  - A direct provider migrates to aggregated mode when `perpsLighterProviderEnabled` is on, and `enabled: false` (or a failed version gate) restores direct mode, also on a connected session. A missing flag or flags that are not loaded yet do not trigger a rollback
+  - Clients must set `minimumVersion` on `perpsLighterProviderEnabled` to the first release that no longer calls `switchProvider` automatically (see the README's multi-provider rollout prerequisites)
+- **BREAKING:** `PerpsErrorCode` adds `MARGIN_NOT_ISOLATED`, `MARGIN_ADD_EXCEEDS_AVAILABLE` and `MARGIN_REMOVE_REQUIRES_REDUCE`, with copy in `PERPS_ERROR_COPY` ([#12263](https://github.com/MetaMask/core/pull/12263))
+  - Add the three codes to any exhaustive map over `PerpsErrorCode` (`Record<PerpsErrorCode, ...>`), such as Extension's `translate-perps-error.ts` and Terminal's refusal mapper, and add their locale strings.
+- **BREAKING:** `MarginAdjustmentLimitsUnavailableReason` adds `not_isolated`. HyperLiquid `getMarginAdjustmentLimits` and `subscribeToMarginAdjustmentLimits` now report a cross-margin position as `not_isolated` instead of `no_isolated_position`, which now means only that the market has no position ([#12263](https://github.com/MetaMask/core/pull/12263))
+  - Handle `not_isolated` wherever you switch on the reason: hide or disable margin editing and explain that the position uses cross margin.
+- HyperLiquid `getMarginAdjustmentLimits` and `subscribeToMarginAdjustmentLimits` deduct open positions' unrealized losses from the Unified and Portfolio Margin `maxAdd` (free spot USDC). The spot `hold` leaves them out, and the venue refused a MAX of the bare free balance with `INSUFFICIENT_MARGIN` ([#12263](https://github.com/MetaMask/core/pull/12263))
+- HyperLiquid `getMarginAdjustmentLimits` truncates `maxAdd` to micro-USDC, so the offered maximum never exceeds the free margin ([#12263](https://github.com/MetaMask/core/pull/12263))
+- HyperLiquid `updateMargin` checks the request against the same limits before calling the venue. It returns `MARGIN_NOT_ISOLATED` for a cross position, `MARGIN_ADD_EXCEEDS_AVAILABLE` for an add above `maxAdd` (replacing the `spendableBalance` check, which did not match the venue on Standard accounts), and `MARGIN_REMOVE_REQUIRES_REDUCE` for a removal on a market that does not allow it. When the limits or market read fails or returns no limits, the venue decides as before. The amount is converted once to a signed micro-USDC integer, truncated toward zero, and that integer is both checked and sent; an amount below 0.000001 USDC is refused ([#12263](https://github.com/MetaMask/core/pull/12263))
+- Lighter `updateMargin` returns `MARGIN_NOT_ISOLATED` for a cross position and `MARGIN_ADD_EXCEEDS_AVAILABLE` for an add above available collateral, as both `error` and `errorCode`, instead of free-text errors ([#12263](https://github.com/MetaMask/core/pull/12263))
+
+### Fixed
+
+- Return empty Lighter fills, funding, ledger, and deposit/withdrawal history for confirmed unregistered wallets, including in strict mode, while preserving retryable lookup failures. ([#12268](https://github.com/MetaMask/core/pull/12268))
+- Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. The live rows that replace an expired snapshot now keep its `marketKey`, `priceScale` and display fields, and `getMarkets` keeps its identity, so BTC and other shared markets no longer show up once per venue. Prices, funding, volume and open interest stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
+- Report why the wallet failed to sign a HyperLiquid order, close, cancel, margin, TP/SL update or withdrawal instead of `UNKNOWN_ERROR` ([#12250](https://github.com/MetaMask/core/pull/12250))
+  - The HyperLiquid SDK wraps every wallet failure in "Failed to sign the typed data using the wallet" and keeps the reason in `cause`. The whole `cause` chain is now read, and the result's `error` and `errorCode` name the reason: a disconnected hardware wallet, a rejected or cancelled signature (including a cancelled QR scan), blind signing turned off, an account that cannot sign typed data, or a locked keyring (`KEYRING_LOCKED`). Any other wallet failure is `SIGNING_FAILED`.
+  - A TP/SL update or clear whose cancel of the old protection could not be signed keeps the old protection and returns that signing code instead of `TPSL_UPDATE_FAILED` or `TPSL_PROTECTION_LOST`.
+  - A declined HyperLiquid withdrawal returns `SIGNING_REJECTED`.
+  - A scale cancel whose order-ID and client-order-ID batches both failed to be signed returns the signing code. When one batch was signed and sent and the other was not, it still returns `ORDER_STRATEGY_CANCEL_INCOMPLETE`.
+  - The error logged for a signing failure now includes the `keyringType` of the account that was asked to sign, read together with the signing address before any agent lookup. It is omitted when that account is not known or the wallet's error cannot take it.
+- Report the HyperLiquid connection as `connecting` while the SDK reconnects a dropped WebSocket (lost network or unanswered keepalive ping), as `connected` once the socket reopens, and as `disconnected` once the SDK stops retrying. Before this, `getConnectionState()` and `subscribeToConnectionState` listeners stayed at `connected` through the outage and after the SDK gave up. After the SDK gives up, `disconnect()` still tears down its dead transport, so the next `initialize()` opens a new socket. ([#12252](https://github.com/MetaMask/core/pull/12252))
+- Discard a HyperLiquid reconnect that finishes after a newer `disconnect()` or reconnect: it no longer sets the connection state, publishes WebSocket clients, closes the newer connection's transport, or schedules a retry that reconnects after an intentional disconnect. A `reconnect()` whose new socket closes while subscriptions are restored now retries instead of reporting `connected`, and the provider no longer resets stream channels when a disconnect starts during that restore. ([#12252](https://github.com/MetaMask/core/pull/12252))
+
 ## [31.0.0]
 
 ### Added

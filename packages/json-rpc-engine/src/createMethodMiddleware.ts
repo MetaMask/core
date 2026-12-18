@@ -1,8 +1,8 @@
 import type { ActionConstraint } from '@metamask/messenger';
 import type { Messenger } from '@metamask/messenger';
 import { rpcErrors } from '@metamask/rpc-errors';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
   PendingJsonRpcResponse,

@@ -37,6 +37,15 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
+    },
+    {
+      "path": "../eth-json-rpc-filters"
     }
   ],
   "include": ["../../types", "./src"]

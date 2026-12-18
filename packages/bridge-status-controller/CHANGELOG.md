@@ -7,11 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [80.2.3]
+
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
-- Bump `@metamask/transaction-pay-controller` from `^35.1.1` to `^35.1.4` ([#12215](https://github.com/MetaMask/core/pull/12215), [#12229](https://github.com/MetaMask/core/pull/12229), [#12253](https://github.com/MetaMask/core/pull/12253))
+- Bump `@metamask/snaps-controllers` from `^19.0.1` to `^24.0.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/assets-controller` from `^22.1.0` to `^22.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/money-account-controller` from `^3.0.2` to `^3.0.3` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/transaction-pay-controller` from `^35.2.0` to `^35.3.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [80.2.2]
+
+### Changed
+
+- Bump `@metamask/bridge-controller` from `^85.0.1` to `^86.0.0` ([#12266](https://github.com/MetaMask/core/pull/12266))
+
+### Fixed
+
+- Fall back to an ERC-20 `balanceOf` delta when swap receipt logs have no dest-token Transfer to the wallet, and read money-account deposit amounts from the vault token on the swap EOA ([#xxxx](https://github.com/MetaMask/core/pull/xxxx))
+
+## [80.2.1]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-pay-controller` from `^35.1.1` to `^35.2.0` ([#12215](https://github.com/MetaMask/core/pull/12215), [#12229](https://github.com/MetaMask/core/pull/12229), [#12253](https://github.com/MetaMask/core/pull/12253), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12224](https://github.com/MetaMask/core/pull/12224))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/assets-controller` from `^22.0.2` to `^22.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/bridge-controller` from `^85.0.0` to `^85.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/money-account-controller` from `^3.0.1` to `^3.0.2` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/money-account-utils` from `^2.4.0` to `^2.4.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/multichain-transactions-controller` from `^9.0.0` to `^9.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [80.2.0]
 
@@ -1897,7 +1927,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.3...HEAD
+[80.2.3]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.2...@metamask/bridge-status-controller@80.2.3
+[80.2.2]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.1...@metamask/bridge-status-controller@80.2.2
+[80.2.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.0...@metamask/bridge-status-controller@80.2.1
 [80.2.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.1...@metamask/bridge-status-controller@80.2.0
 [80.1.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.0...@metamask/bridge-status-controller@80.1.1
 [80.1.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.1...@metamask/bridge-status-controller@80.1.0

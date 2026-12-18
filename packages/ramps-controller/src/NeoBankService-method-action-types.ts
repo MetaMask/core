@@ -22,13 +22,26 @@ export type NeoBankServiceGetAutorampAction = {
  * Fetches the caller's autoramp accounts, following MoonPay `cursor` pages
  * until the list is complete. neobank-proxy scopes the list to the caller's
  * customer from the verified JWT. Each request uses MoonPay's maximum
- * `page_size`.
+ * `page_size`. Withdrawal autoramps (a fiat destination or a crypto source)
+ * are left out: they are not deposit routes.
  *
- * @returns Remote snapshots for every page.
+ * @returns Remote snapshots of the deposit autoramps on every page.
  */
 export type NeoBankServiceGetAutorampsAction = {
   type: `NeoBankService:getAutoramps`;
   handler: NeoBankService['getAutoramps'];
+};
+
+/**
+ * Fetches the caller's withdrawal autoramps (a fiat destination or a crypto
+ * source) from the same list as {@link NeoBankService.getAutoramps}. A 404
+ * means there is no customer yet and resolves `[]`.
+ *
+ * @returns The withdrawal autoramps on every page, unmodified.
+ */
+export type NeoBankServiceGetWithdrawalAutorampsAction = {
+  type: `NeoBankService:getWithdrawalAutoramps`;
+  handler: NeoBankService['getWithdrawalAutoramps'];
 };
 
 /**
@@ -201,6 +214,87 @@ export type NeoBankServiceGetCustomerAbilitiesAction = {
 };
 
 /**
+ * Saves a US bank account for withdrawals via neobank-proxy
+ * `POST /neobank/addresses/fiat` (MoonPay `POST /api/addresses/fiat`). The
+ * proxy sets the caller's customer id and only accepts USD by ACH. A refusal
+ * throws an {@link HttpError} whose message carries the proxy's `code`.
+ *
+ * @param body - MoonPay `RegisterFiatAddressRequest` payload.
+ * @param options - Optional idempotency key.
+ * @returns The saved bank account, `RegistrationPending` until accepted.
+ */
+export type NeoBankServiceRegisterFiatAddressAction = {
+  type: `NeoBankService:registerFiatAddress`;
+  handler: NeoBankService['registerFiatAddress'];
+};
+
+/**
+ * Lists the caller's saved US bank accounts via neobank-proxy
+ * `GET /neobank/addresses/fiat`. A 404 means there is no customer yet and
+ * resolves `[]`.
+ *
+ * @returns Every saved bank account, unmodified.
+ */
+export type NeoBankServiceGetFiatAddressesAction = {
+  type: `NeoBankService:getFiatAddresses`;
+  handler: NeoBankService['getFiatAddresses'];
+};
+
+/**
+ * Lists the caller's saved Pix keys via neobank-proxy
+ * `GET /neobank/addresses/pix`. A 404 means there is no customer yet and
+ * resolves `[]`.
+ *
+ * @returns Every saved Pix key, unmodified.
+ */
+export type NeoBankServiceGetPixAddressesAction = {
+  type: `NeoBankService:getPixAddresses`;
+  handler: NeoBankService['getPixAddresses'];
+};
+
+/**
+ * Looks up the holder and bank of a Pix key via neobank-proxy
+ * `POST /neobank/pix-key-info`, without saving it. Lookups are limited per
+ * customer, so this is never retried, and the key stays out of URLs and the
+ * query cache. A refusal throws an {@link HttpError} whose message carries
+ * the proxy's `code` (e.g. `PIX_KEY_NOT_FOUND`).
+ *
+ * @param params - The key to look up.
+ * @param params.pixKeyType - Pix key type.
+ * @param params.pixKey - The key as the user entered it.
+ * @returns The key's holder name and bank.
+ */
+export type NeoBankServiceLookUpPixKeyAction = {
+  type: `NeoBankService:lookUpPixKey`;
+  handler: NeoBankService['lookUpPixKey'];
+};
+
+/**
+ * Reads how much the caller may still withdraw via neobank-proxy
+ * `GET /neobank/spending-limit`.
+ *
+ * @returns The withdrawal limit, in the currency MoonPay enforces it in.
+ */
+export type NeoBankServiceGetWithdrawalLimitAction = {
+  type: `NeoBankService:getWithdrawalLimit`;
+  handler: NeoBankService['getWithdrawalLimit'];
+};
+
+/**
+ * Estimates a withdrawal from mUSD on Monad via neobank-proxy
+ * `GET /neobank/autoramps/quotes-preview`. A refusal throws an
+ * {@link HttpError} whose message carries the proxy's `code` (e.g.
+ * `AMOUNT_TOO_LOW`).
+ *
+ * @param params - Payout currency and exactly one amount.
+ * @returns The estimate: amounts, rate and fees.
+ */
+export type NeoBankServiceGetWithdrawalQuotePreviewAction = {
+  type: `NeoBankService:getWithdrawalQuotePreview`;
+  handler: NeoBankService['getWithdrawalQuotePreview'];
+};
+
+/**
  * Checks whether a Monad Money Account address is already registered for the
  * caller's Iron customer.
  *
@@ -231,6 +325,7 @@ export type NeoBankServiceRegisterSelfHostedWalletAction = {
 export type NeoBankServiceMethodActions =
   | NeoBankServiceGetAutorampAction
   | NeoBankServiceGetAutorampsAction
+  | NeoBankServiceGetWithdrawalAutorampsAction
   | NeoBankServiceGetPixDepositInstructionsAction
   | NeoBankServiceGetDepositInstructionsAction
   | NeoBankServiceListAutorampTransactionsAction
@@ -243,5 +338,11 @@ export type NeoBankServiceMethodActions =
   | NeoBankServiceGetMoonpayCustomerIdAction
   | NeoBankServiceGetMicrodepositsAction
   | NeoBankServiceGetCustomerAbilitiesAction
+  | NeoBankServiceRegisterFiatAddressAction
+  | NeoBankServiceGetFiatAddressesAction
+  | NeoBankServiceGetPixAddressesAction
+  | NeoBankServiceLookUpPixKeyAction
+  | NeoBankServiceGetWithdrawalLimitAction
+  | NeoBankServiceGetWithdrawalQuotePreviewAction
   | NeoBankServiceGetWalletRegistrationStatusAction
   | NeoBankServiceRegisterSelfHostedWalletAction;

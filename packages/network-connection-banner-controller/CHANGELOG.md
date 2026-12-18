@@ -7,12 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1]
+
 ### Changed
 
 - Bump `@metamask/network-controller` from `^38.0.0` to `^38.0.2` ([#11447](https://github.com/MetaMask/core/pull/11447), [#12009](https://github.com/MetaMask/core/pull/12009))
-- Bump `@metamask/network-enablement-controller` from `^7.1.1` to `^7.1.5` ([#11447](https://github.com/MetaMask/core/pull/11447), [#11472](https://github.com/MetaMask/core/pull/11472), [#11669](https://github.com/MetaMask/core/pull/11669), [#11974](https://github.com/MetaMask/core/pull/11974))
-- Bump `@metamask/keyring-controller` from `^28.2.0` to `^28.3.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537), [#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/network-enablement-controller` from `^7.1.1` to `^7.2.0` ([#11447](https://github.com/MetaMask/core/pull/11447), [#11472](https://github.com/MetaMask/core/pull/11472), [#11669](https://github.com/MetaMask/core/pull/11669), [#11974](https://github.com/MetaMask/core/pull/11974), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/keyring-controller` from `^28.2.0` to `^29.0.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537), [#12033](https://github.com/MetaMask/core/pull/12033), [#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
+- Import the moved helpers from `@metamask/byte-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
 
 ## [1.1.0]
 
@@ -85,7 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dismissal, and switching custom RPC endpoints to an available Infura endpoint
   ([#9041](https://github.com/MetaMask/core/pull/9041))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-connection-banner-controller@1.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-connection-banner-controller@1.1.1...HEAD
+[1.1.1]: https://github.com/MetaMask/core/compare/@metamask/network-connection-banner-controller@1.1.0...@metamask/network-connection-banner-controller@1.1.1
 [1.1.0]: https://github.com/MetaMask/core/compare/@metamask/network-connection-banner-controller@1.0.0...@metamask/network-connection-banner-controller@1.1.0
 [1.0.0]: https://github.com/MetaMask/core/compare/@metamask/network-connection-banner-controller@0.2.1...@metamask/network-connection-banner-controller@1.0.0
 [0.2.1]: https://github.com/MetaMask/core/compare/@metamask/network-connection-banner-controller@0.2.0...@metamask/network-connection-banner-controller@0.2.1

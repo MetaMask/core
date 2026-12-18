@@ -196,6 +196,24 @@ describe('HyperLiquidProvider stream subscriptions', () => {
       ]);
     });
 
+    it('reports a Cross position as not_isolated', async () => {
+      const { provider, pushAccount, pushPositions } =
+        createStreamingProvider();
+      const callback = vi.fn<(limits: MarginAdjustmentLimits) => void>();
+      provider.subscribeToMarginAdjustmentLimits({ symbol: 'ETH', callback });
+      await flush();
+
+      pushAccount(account({ accountMode: 'unifiedAccount' }));
+      pushPositions([
+        { ...isolatedEth, leverage: { type: 'cross', value: 5 } },
+      ]);
+
+      expect(callback).toHaveBeenLastCalledWith({
+        status: 'unavailable',
+        reason: 'not_isolated',
+      });
+    });
+
     it('reports an account mode without isolated limits as provider', async () => {
       const { provider, pushAccount, pushPositions } =
         createStreamingProvider();

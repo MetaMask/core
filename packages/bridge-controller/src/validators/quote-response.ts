@@ -1,20 +1,19 @@
+import type { Infer, Describe, AnyStruct } from '@metamask/superstruct';
 import {
   assert,
-  Infer,
   number,
   optional,
   string,
   type,
   union,
   intersection,
-  Describe,
   nullable,
   enums,
   literal,
-  AnyStruct,
+  boolean,
 } from '@metamask/superstruct';
+import type { CaipChainId } from '@metamask/utils';
 import {
-  CaipChainId,
   CaipChainIdStruct,
   KnownCaipNamespace,
   parseCaipAssetType,
@@ -24,16 +23,18 @@ import {
 import { FeatureId } from './feature-flags.js';
 import { FloatStringSchema } from './number.js';
 import { QuoteSchemaV2 } from './quote.js';
-import {
+import type {
   BitcoinTradeData,
-  BitcoinTradeDataSchema,
   StellarTradeData,
-  StellarTradeDataSchema,
   TronTradeData,
-  TronTradeDataSchema,
   TxData,
-  TxDataSchema,
   XrplTradeData,
+} from './trade.js';
+import {
+  BitcoinTradeDataSchema,
+  StellarTradeDataSchema,
+  TronTradeDataSchema,
+  TxDataSchema,
   XrplTradeDataSchema,
 } from './trade.js';
 
@@ -62,6 +63,11 @@ const CommonQuoteResponseSchema = type({
    * @deprecated Use network feeData
    */
   l1GasFeesInHexWei: optional(StrictHexStruct),
+  /**
+   * Indicates whether the quote was received in V1 format and coerced to V2
+   * @deprecated Remove this when V2 quotes are fully enabled
+   */
+  isCoercedToV2: optional(boolean()),
 });
 
 const EvmQuoteResponseSchema = intersection([

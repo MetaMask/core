@@ -119,6 +119,13 @@ export const PERPS_ERROR_CODES = {
   // HyperLiquid agent signing, an agent that is unavailable or that the venue
   // rejected. Retryable.
   KEYRING_LOCKED: 'KEYRING_LOCKED',
+  // The wallet failed to sign before anything reached the venue. A locked
+  // keyring is KEYRING_LOCKED.
+  SIGNING_HARDWARE_NOT_CONNECTED: 'SIGNING_HARDWARE_NOT_CONNECTED', // Hardware wallet disconnected, locked or unreachable; reconnect and retry
+  SIGNING_REJECTED: 'SIGNING_REJECTED', // The user rejected or cancelled the signature (device, QR, snap or wallet)
+  SIGNING_BLIND_SIGNING_DISABLED: 'SIGNING_BLIND_SIGNING_DISABLED', // The hardware wallet app needs blind signing enabled
+  SIGNING_ACCOUNT_UNSUPPORTED: 'SIGNING_ACCOUNT_UNSUPPORTED', // The selected account's keyring cannot sign typed data
+  SIGNING_FAILED: 'SIGNING_FAILED', // The wallet failed to sign for an unrecognised reason
   INVALID_ADDRESS_FORMAT: 'INVALID_ADDRESS_FORMAT',
   // Wallet has no account on the exchange yet (HyperLiquid creates accounts
   // server-side on the first USDC credit). Actionable: the user must fund the
@@ -164,6 +171,9 @@ export const PERPS_ERROR_CODES = {
   POSITION_WOULD_FLIP: 'POSITION_WOULD_FLIP',
   POSITION_NOT_FOUND: 'POSITION_NOT_FOUND',
   MARGIN_ADJUSTMENT_FAILED: 'MARGIN_ADJUSTMENT_FAILED',
+  MARGIN_NOT_ISOLATED: 'MARGIN_NOT_ISOLATED', // Margin can only be edited on an isolated position
+  MARGIN_ADD_EXCEEDS_AVAILABLE: 'MARGIN_ADD_EXCEEDS_AVAILABLE', // The add is above the free margin getMarginAdjustmentLimits reports as maxAdd
+  MARGIN_REMOVE_REQUIRES_REDUCE: 'MARGIN_REMOVE_REQUIRES_REDUCE', // The market forbids removing isolated margin; reduce the position instead
   TPSL_UPDATE_FAILED: 'TPSL_UPDATE_FAILED',
   TPSL_PROTECTION_LOST: 'TPSL_PROTECTION_LOST',
   TPSL_LEG_REPLACE_UNSUPPORTED: 'TPSL_LEG_REPLACE_UNSUPPORTED', // The provider cannot replace one position TP/SL leg on its own

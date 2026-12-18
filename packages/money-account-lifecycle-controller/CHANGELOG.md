@@ -7,11 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.2]
+
 ### Changed
 
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
-- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.0` ([#12204](https://github.com/MetaMask/core/pull/12204))
+- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.1` ([#12204](https://github.com/MetaMask/core/pull/12204), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Import the moved helpers from `@metamask/byte-utils`, `@metamask/type-utils` and `@metamask/error-utils` instead of `@metamask/utils` ([#12232](https://github.com/MetaMask/core/pull/12232))
+- Bump `@metamask/money-account-controller` from `^3.0.1` to `^3.0.3` ([#12261](https://github.com/MetaMask/core/pull/12261), [#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/money-account-upgrade-controller` from `^8.0.0` to `^8.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [3.0.1]
 
@@ -107,7 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/money-account-upgrade-controller` from `^6.0.1` to `^7.0.0` ([#11437](https://github.com/MetaMask/core/pull/11437))
 - Bump `@metamask/subscription-controller` from `^15.2.0` to `^15.2.1` ([#11437](https://github.com/MetaMask/core/pull/11437))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@3.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@3.0.2...HEAD
+[3.0.2]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@3.0.1...@metamask/money-account-lifecycle-controller@3.0.2
 [3.0.1]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@3.0.0...@metamask/money-account-lifecycle-controller@3.0.1
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@2.0.0...@metamask/money-account-lifecycle-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/money-account-lifecycle-controller@1.1.1...@metamask/money-account-lifecycle-controller@2.0.0

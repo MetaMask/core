@@ -222,9 +222,15 @@ export type ServerValidationEnabledConfig = {
   transactionTypes?: Partial<Record<TransactionType, boolean>>;
 };
 
+export type IgnoreSecondLegErrorConfig = {
+  default?: boolean;
+  transactionTypes?: Partial<Record<TransactionType, boolean>>;
+};
+
 type FeatureFlagsExtendedRaw = {
   excludeChainIdsFromInfura?: Hex[];
   gasStationCostBuffer?: number;
+  ignoreSecondLegError?: IgnoreSecondLegErrorConfig;
   maxBalanceRefreshInterval?: MaxBalanceRefreshIntervalConfig;
   payStrategies?: {
     relay?: {
@@ -856,6 +862,37 @@ export function isAtomicMaxEnabled(
 
   return isEnabledForTransaction(
     featureFlags.payStrategies?.relay?.atomicMaxEnabled,
+    transaction,
+  );
+}
+
+/**
+ * Whether a failed second-leg submission is ignored, treating the transaction
+ * as successful once the first leg has settled the funds.
+ *
+ * Configured via the `confirmations_pay_extended.ignoreSecondLegError` flag,
+ * an object `{ default?: boolean; transactionTypes?: { [type]?: boolean } }`:
+ * `default` is the base toggle applied to all transactions (omitted = `false`);
+ * a matching `transactionTypes[type]` entry overrides `default` when the
+ * transaction, or any of its nested transactions, has that type.
+ *
+ * @param messenger - Controller messenger.
+ * @param transaction - Parent transaction. Its top-level and nested types are
+ * matched against the `transactionTypes` overrides.
+ * @returns True if second-leg errors should be ignored.
+ */
+export function isIgnoreSecondLegErrorEnabled(
+  messenger: TransactionPayControllerMessenger,
+  transaction: TransactionMeta,
+): boolean {
+  const state = messenger.call('RemoteFeatureFlagController:getState');
+  const featureFlags =
+    (state.remoteFeatureFlags?.confirmations_pay_extended as
+      | FeatureFlagsExtendedRaw
+      | undefined) ?? {};
+
+  return isEnabledForTransaction(
+    featureFlags.ignoreSecondLegError,
     transaction,
   );
 }

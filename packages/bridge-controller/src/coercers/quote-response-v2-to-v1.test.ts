@@ -1,4 +1,5 @@
-import { Failure, StructError } from '@metamask/superstruct';
+import type { Failure } from '@metamask/superstruct';
+import { StructError } from '@metamask/superstruct';
 import { KnownCaipNamespace } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
@@ -245,6 +246,7 @@ describe('quote-response-v1 compatibility', () => {
       expect(quoteResponseV2).toStrictEqual({
         ...expectedQuoteResponseV2,
         namespace: KnownCaipNamespace.Eip155,
+        isCoercedToV2: true,
         chainId: 'eip155:10',
       });
       expect(quoteResponseV2.quote.dest.minAmount).toMatchInlineSnapshot(
@@ -297,6 +299,7 @@ describe('quote-response-v1 compatibility', () => {
 
       expect(quoteResponseV2).toStrictEqual({
         ...expectedQuoteResponseV2,
+        isCoercedToV2: true,
         namespace: KnownCaipNamespace.Eip155,
         chainId: 'eip155:10',
         ...MOCK_QUOTE_METADATA,

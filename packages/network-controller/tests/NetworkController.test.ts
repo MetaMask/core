@@ -1,4 +1,5 @@
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   ChainId,
   InfuraNetworkType,
@@ -14,7 +15,6 @@ import { MockPollingBlockTracker } from '@metamask/eth-block-tracker';
 import type { MockInternalProviderStub } from '@metamask/eth-json-rpc-provider';
 import { MockInternalProvider } from '@metamask/eth-json-rpc-provider';
 import { rpcErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
 import assert from 'assert';
 import type { Patch } from 'immer';
 import { inspect, isDeepStrictEqual, promisify } from 'util';

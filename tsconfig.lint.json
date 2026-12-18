@@ -150,6 +150,9 @@
       "path": "./packages/eth-block-tracker/tsconfig.lint.json"
     },
     {
+      "path": "./packages/eth-json-rpc-filters/tsconfig.lint.json"
+    },
+    {
       "path": "./packages/eth-json-rpc-infura/tsconfig.lint.json"
     },
     {
