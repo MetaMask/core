@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
+- chore(network-controller): remove unused @types/node-fetch ([#12255](https://github.com/MetaMask/core/pull/12255))
+- chore: move eth-json-rpc-infura into packages ([#12121](https://github.com/MetaMask/core/pull/12121))
+- chore(deps-dev): bump node-fetch from 2.7.0 to 3.3.2 ([#11909](https://github.com/MetaMask/core/pull/11909))
+
 ### Changed
 
 - Bump `@metamask/eth-json-rpc-infura` from `^10.3.0` to `^11.0.0` ([#12113](https://github.com/MetaMask/core/pull/12113))
