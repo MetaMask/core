@@ -727,6 +727,74 @@ describe('Lighter MetaMask tier move', () => {
       expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
     });
 
+    it('never sets up a signer when a passive read confirms the approval on a cold session', async () => {
+      // A fresh device: the account already approved the collector
+      // elsewhere, and the user only opens the account view. The read
+      // records the approval, and the re-kicked move must not mint an auth
+      // token through a key setup (or its ChangePubKey signature).
+      const { built, infrastructure } = buildTierMoveProvider();
+      await built.provider.getAccountState();
+      await tick();
+      await tick();
+      await tick();
+      expect(
+        built.calls.some((call) => call.function === '_createClient'),
+      ).toBe(false);
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+      expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(await readRecord(infrastructure)).toBeNull();
+
+      // Once the session's own setup readies the key, the move runs.
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
+    });
+
+    it('an order does not wait when no move is on its way', async () => {
+      // The approval is refused by the venue's slot limit, so the setup's
+      // ask ends without a prompt and nothing is in flight: the order must
+      // not pay the bounded wait.
+      const { built } = buildTierMoveProvider({ approved: false });
+      built.clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [
+          {
+            ...ACCOUNT,
+            approvedIntegrators: [1, 2, 3, 4].map((index) => ({
+              ...TIER_MOVE_APPROVAL,
+              accountIndex: 700000 + index,
+            })),
+          },
+        ],
+      });
+      await runSetup(built);
+      await tick();
+      await tick();
+      await tick();
+      vi.useFakeTimers();
+      try {
+        let settled = false;
+        const pending = built.provider
+          .placeOrder({
+            symbol: 'BTC',
+            isBuy: true,
+            orderType: 'market',
+            size: '0.001',
+          })
+          .finally(() => {
+            settled = true;
+          });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(settled).toBe(true);
+        expect((await pending).success).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('does not re-ask a declined approval on the next setup, and the order goes out integrator-less', async () => {
       const { built, infrastructure } = buildTierMoveProvider({
         approved: false,

@@ -433,6 +433,11 @@ import {
   isLighterDepositAccountCreation,
   updateLighterDepositAmount,
 } from './lighter/depositBuilders.js';
+import {
+  findIntegratorAttributionError,
+  LighterIntegratorApprovalSupersededError,
+  LighterIntegratorAttributionError,
+} from './lighter/integratorErrors.js';
 
 type BatchOutcome = { success: boolean; error?: string };
 type LighterBatchIntent = {
@@ -7101,6 +7106,13 @@ export class LighterProvider implements PerpsProvider {
     }
     this.#ensureSessionBinding();
     this.#assertSession(generation);
+    if (this.#readyApiKeyIndex === null) {
+      // The move runs only on a session whose venue key is already set up:
+      // a kick from a passive read (an account view on a fresh device) must
+      // never start key registration or its ChangePubKey signature. The
+      // signer setup kicks the move again once the key is ready.
+      return;
+    }
     let accountIndex: number;
     try {
       accountIndex = await this.#ensureAccountIndex();
@@ -7165,6 +7177,7 @@ export class LighterProvider implements PerpsProvider {
         accountIndex,
         generation,
         true,
+        true,
       );
       this.#assertSession(generation);
       if (!fresh || snapshot === null || snapshot.tier === 'unknown') {
@@ -7187,7 +7200,7 @@ export class LighterProvider implements PerpsProvider {
       if (!(await this.#isTierMoveApprovalReady(accountIndex, generation))) {
         return;
       }
-      const token = await this.#getAuthToken();
+      const token = await this.#getAuthToken(accountIndex);
       this.#assertSession(generation);
       this.#recordTierMoveDispatch();
       await this.#clientService.changeAccountTier(
@@ -7201,7 +7214,7 @@ export class LighterProvider implements PerpsProvider {
       // waiting for the TTL or the next account read. A failure here only
       // delays the visible tier; the move itself is persisted.
       try {
-        await this.#resolveAccountTier(accountIndex, generation, true);
+        await this.#resolveAccountTier(accountIndex, generation, true, true);
       } catch {
         // The session moved on after the acceptance; nothing to refresh.
       }
@@ -7526,13 +7539,11 @@ export class LighterProvider implements PerpsProvider {
     if (this.#integratorAccountIndex === null) {
       return;
     }
-    console.log('PREWARM start', accountIndex);
     const { snapshot } = await this.#resolveAccountTier(
       accountIndex,
       generation,
       true,
     );
-    console.log('PREWARM tier', snapshot?.tier, 'fresh n/a');
     this.#assertSession(generation);
     if (snapshot === null) {
       return;
@@ -7628,6 +7639,7 @@ export class LighterProvider implements PerpsProvider {
       1,
       Math.round(LIGHTER_TIER_MOVE_ORDER_WAIT_MS / 250),
     );
+    let idlePolls = 0;
     for (let poll = 0; poll < maxPolls; poll += 1) {
       if (this.#sessionGeneration !== generation || this.#isDisconnected) {
         // The wallet moved on: nothing is applied for the old account.
@@ -7643,6 +7655,19 @@ export class LighterProvider implements PerpsProvider {
         return false;
       }
       if (this.#tierMoveApprovalBlocks.has(accountIndex)) {
+        return false;
+      }
+      // Wait only while the flow is actually moving: with neither the move
+      // nor the approval in flight (nor a kick queued) for two consecutive
+      // polls, nothing is on its way — an approval the slots refuse, a
+      // read that never asked — and the order must not pay the full wait.
+      const flowActive =
+        this.#tierMoveInFlight !== null ||
+        this.#tierMoveKickPending ||
+        this.#integratorApprovalInFlight !== null ||
+        this.#integratorApprovalKickPending;
+      idlePolls = flowActive ? 0 : idlePolls + 1;
+      if (idlePolls >= 2) {
         return false;
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -7710,11 +7735,12 @@ export class LighterProvider implements PerpsProvider {
     // order from such an account that does not carry its integrator with
     // at least the venue's per-side minimum fees, so every remaining gate
     // failure fails the order here, with the reason, rather than sending
-    // one the venue will reject.
-    const tierRequiresAttribution = (reason: string): Error =>
-      new Error(
-        `MetaMask tier order requires integrator attribution: ${reason}`,
-      );
+    // one the venue will reject. Each failure carries the structured code
+    // the venue's own refusal of that condition maps to.
+    const tierRequiresAttribution = (
+      reason: string,
+      code: PerpsErrorCode = PERPS_ERROR_CODES.INTEGRATOR_FEE_REJECTED,
+    ): Error => new LighterIntegratorAttributionError(reason, code);
     const approval = this.#integratorApprovalState;
     if (
       approval === null ||
@@ -7722,10 +7748,17 @@ export class LighterProvider implements PerpsProvider {
       approval.entry === null ||
       approval.status !== 'approved'
     ) {
+      if (approval?.status === 'slots-full') {
+        throw tierRequiresAttribution(
+          'the account reached its approved-integrator limit',
+          PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_SLOTS_FULL,
+        );
+      }
       throw tierRequiresAttribution(
-        approval?.status === 'slots-full'
-          ? 'the account reached its approved-integrator limit'
+        approval?.status === 'expired'
+          ? 'the integrator approval has expired'
           : 'the integrator approval is not confirmed yet',
+        PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED,
       );
     }
     const { approvalExpiry, maxPerpsTakerFee, maxPerpsMakerFee } =
@@ -7734,7 +7767,10 @@ export class LighterProvider implements PerpsProvider {
       approvalExpiry === null ||
       approvalExpiry <= Date.now() + LIGHTER_INTEGRATOR_APPROVAL_MARGIN_MS
     ) {
-      throw tierRequiresAttribution('the integrator approval has expired');
+      throw tierRequiresAttribution(
+        'the integrator approval has expired',
+        PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED,
+      );
     }
     const caps = this.#integratorCaps;
     const systemTakerCap =
@@ -7952,12 +7988,7 @@ export class LighterProvider implements PerpsProvider {
       accountIndex,
       clientOrderIndex,
     );
-    console.log(
-      'EDIT usable-recorded called, recorded:',
-      recorded === null ? 'null' : recorded.takerFeeTicks,
-    );
     if (recorded === null) {
-      console.log('EDIT recorded null -> fresh attribution');
       return null;
     }
     if (!this.#hasIntegratorFeeStaticGate(accountIndex)) {
@@ -8217,6 +8248,15 @@ export class LighterProvider implements PerpsProvider {
         await this.#rememberTierMoveApprovalBlock(error);
         return;
       }
+      if (error instanceof LighterIntegratorApprovalSupersededError) {
+        // A trade used the signed nonce while the prompt was open: nothing
+        // was dispatched, nothing is wrong, and the next explicit setup
+        // asks again.
+        this.#deps.debugLogger.log(
+          '[LighterProvider] integrator approval superseded by a venue write',
+        );
+        return;
+      }
       try {
         const accountIndex = await this.#ensureAccountIndex();
         await this.#rememberTierMoveApprovalBlock(error, accountIndex);
@@ -8282,7 +8322,11 @@ export class LighterProvider implements PerpsProvider {
     // who just declined — the decline stays retryable on the next kick.
     let declined = false;
     const settled = run.catch((error) => {
-      declined = isDeclinedRegistration(error);
+      // A superseded signature was the user's yes on a nonce a trade then
+      // used; prompting again straight away would read as a duplicate.
+      declined =
+        isDeclinedRegistration(error) ||
+        error instanceof LighterIntegratorApprovalSupersededError;
       throw error;
     });
     // The latch cleanup must be attached OUTSIDE the run, before the first
@@ -8318,6 +8362,11 @@ export class LighterProvider implements PerpsProvider {
     }
     this.#ensureSessionBinding();
     this.#assertSession(generation);
+    if (this.#readyApiKeyIndex === null) {
+      // Only a session whose venue key is already set up may ask: the
+      // approval must never become the reason a key gets registered.
+      return;
+    }
     const accountIndex = await this.#ensureAccountIndex();
     this.#assertSession(generation);
     // A fee collector must never approve its own fees.
@@ -8367,15 +8416,22 @@ export class LighterProvider implements PerpsProvider {
     const maxPerpsTakerFee = caps.takerFeeTicks;
     const maxPerpsMakerFee = caps.makerFeeTicks;
     const approvalExpiry = Date.now() + LIGHTER_INTEGRATOR_APPROVAL_EXPIRY_MS;
-    // Sign and dispatch inside the account's write lock, exactly like the
-    // L1-signed transfer: the plaintext embeds the reserved nonce, the
-    // user's L1 account signs it, and the venue key signs the transaction.
-    await this.#withVenueNonce(
+    // The approval is optional account configuration, and its L1
+    // `personal_sign` waits on the user for as long as the prompt stays
+    // open — so the prompt must NEVER sit inside the account's venue write
+    // lock, where it would queue every real order, cancel and close behind
+    // it. The plaintext embeds the nonce, so it is prepared under the lock
+    // (brief, no user interaction), the user signs it with no lock held,
+    // and the transaction is signed and dispatched under the lock again
+    // only while the nonce the user signed is still the account's next
+    // one. A write that consumed it in between supersedes the signature:
+    // nothing is dispatched, and the next kick asks again.
+    const prepared = await this.#withVenueWriteLock(
       accountIndex,
-      async (nonce, submit) => {
+      async (nextNonce) => {
         this.#assertSession(generation);
-        const bridge = this.#getSignerBridge();
-        const prepared = await bridge.execute({
+        const nonce = await nextNonce();
+        const result = await this.#getSignerBridge().execute({
           function: '_getApproveIntegratorTransaction',
           params: [
             accountIndex,
@@ -8389,16 +8445,31 @@ export class LighterProvider implements PerpsProvider {
             approvalExpiry,
           ],
         });
-        if (prepared.error || !prepared.body) {
+        if (result.error || !result.body) {
           throw new Error(
-            prepared.error ?? 'integrator approval plaintext is empty',
+            result.error ?? 'integrator approval plaintext is empty',
           );
         }
+        return { nonce, body: result.body, apiKeyIndex: this.#apiKeyIndex };
+      },
+      generation,
+    );
+    this.#assertSession(generation);
+    const l1Signature = await this.#walletService.signPersonalMessage(
+      prepared.body,
+    );
+    this.#assertSession(generation);
+    await this.#withVenueNonce(
+      accountIndex,
+      async (nonce, submit) => {
         this.#assertSession(generation);
-        const l1Signature = await this.#walletService.signPersonalMessage(
-          prepared.body,
-        );
-        this.#assertSession(generation);
+        if (
+          nonce !== prepared.nonce ||
+          this.#apiKeyIndex !== prepared.apiKeyIndex
+        ) {
+          throw new LighterIntegratorApprovalSupersededError();
+        }
+        const bridge = this.#getSignerBridge();
         const signed = await bridge.execute({
           function: '_signApproveIntegrator',
           params: [
@@ -8485,6 +8556,11 @@ export class LighterProvider implements PerpsProvider {
    * the structured error code on the failed result is the caller's signal
    * to re-place deliberately.
    *
+   * Refusal recovery never asks for the approval: the approval needs the
+   * user's L1 signature, and a prompt must only come from an explicit
+   * setup (the guided pre-trade session or the signer setup's tier-move
+   * ask), never from an order's failure path such as a rejected close.
+   *
    * @param error - The venue refusal.
    */
   readonly #onIntegratorFeeRefusal = (error: unknown): void => {
@@ -8503,7 +8579,6 @@ export class LighterProvider implements PerpsProvider {
         this.#integratorApprovalRefusals.delete(accountIndex);
       }
     }
-    this.#kickIntegratorApproval();
   };
 
   /**
@@ -8517,6 +8592,10 @@ export class LighterProvider implements PerpsProvider {
   readonly #integratorFeeErrorCode = (
     error: unknown,
   ): PerpsErrorCode | undefined => {
+    const local = findIntegratorAttributionError(error);
+    if (local !== undefined) {
+      return local.code;
+    }
     const code = findIntegratorApiErrorCode(error);
     if (code === undefined) {
       return undefined;
@@ -10730,7 +10809,7 @@ export class LighterProvider implements PerpsProvider {
           // this client's own fee state (tier or approval), so it invalidates
           // that state for every signing site — batch, protection, probe and
           // placement alike — before the caller sees the error.
-          if (this.#integratorFeeErrorCode(dispatchError) !== undefined) {
+          if (findIntegratorApiErrorCode(dispatchError) !== undefined) {
             this.#onIntegratorFeeRefusal(dispatchError);
           }
           throw dispatchError;
@@ -10929,7 +11008,7 @@ export class LighterProvider implements PerpsProvider {
       // may release these nonces; do not submit another chunk. A venue
       // integrator refusal still names this client's own fee state, so it
       // invalidates that state before the ambiguity protocol takes over.
-      if (this.#integratorFeeErrorCode(dispatchError) !== undefined) {
+      if (findIntegratorApiErrorCode(dispatchError) !== undefined) {
         this.#onIntegratorFeeRefusal(dispatchError);
       }
       return 0;
@@ -12332,6 +12411,8 @@ export class LighterProvider implements PerpsProvider {
       const prepared = await this.#prepareScaleOrder(params, generation);
       const { market, ladder, accountIndex } = prepared;
       await this.#ensureIntegratorFeeStateReady(accountIndex, generation);
+      // Attribution preflight before any rung or leverage write.
+      this.#resolveIntegratorAttribution(accountIndex);
       // Compare metadata only here. Accepted reduce-only children may already
       // have reduced the position; remaining exposure is checked separately.
       const metadataIntent = (
@@ -13169,6 +13250,9 @@ export class LighterProvider implements PerpsProvider {
    * @param force - Skip the cache and read the venue again (the quote's
    * `skipCache` contract: the account's rates can change under it, e.g.
    * after a fill or a backend tier move).
+   * @param readySignerOnly - Mint the auth token only with the signer that
+   * is already set up, never starting a key setup (the detached tier move,
+   * which a passive read can kick, must not register a venue key).
    * @returns The last known snapshot and whether it is fresh enough to
    * price with: `fresh` is true only for a snapshot read within the TTL or
    * just now, and false when the refresh failed and only an older snapshot
@@ -13178,6 +13262,7 @@ export class LighterProvider implements PerpsProvider {
     accountIndex: number,
     generation: number,
     force = false,
+    readySignerOnly = false,
   ): Promise<{ snapshot: LighterTierSnapshot | null; fresh: boolean }> => {
     const cached = this.#tierSnapshot;
     if (
@@ -13188,7 +13273,9 @@ export class LighterProvider implements PerpsProvider {
       return { snapshot: cached, fresh: true };
     }
     try {
-      const token = await this.#getAuthToken();
+      const token = await this.#getAuthToken(
+        readySignerOnly ? accountIndex : undefined,
+      );
       const limits = await this.#clientService.getAccountLimits(
         accountIndex,
         token,
@@ -14804,6 +14891,11 @@ export class LighterProvider implements PerpsProvider {
         accountIndex,
         generationAtIntent,
       );
+      // Attribution preflight before any venue write (the leverage update
+      // included): on a MetaMask tier an attribution that cannot resolve
+      // fails here, with its structured code, instead of after a committed
+      // leverage change. The signing section resolves it again.
+      this.#resolveIntegratorAttribution(accountIndex);
       const attachedKey = this.#attachedKey(accountIndex);
       if (hasAttached) {
         await this.#readAttachedGroups(attachedKey);
@@ -16904,7 +16996,11 @@ export class LighterProvider implements PerpsProvider {
   ): string {
     const integratorCode = this.#integratorFeeErrorCode(error);
     if (integratorCode !== undefined) {
-      this.#onIntegratorFeeRefusal(error);
+      // Only a VENUE refusal names stale fee state; a local attribution
+      // failure was decided from fresh state and invalidates nothing.
+      if (findIntegratorApiErrorCode(error) !== undefined) {
+        this.#onIntegratorFeeRefusal(error);
+      }
       return integratorCode;
     }
     const { message } = ensureError(error);
@@ -17193,7 +17289,6 @@ export class LighterProvider implements PerpsProvider {
       const key = `${LIGHTER_EDIT_JOURNAL_PREFIX}${JSON.stringify([scope.network, scope.wallet, accountIndex, orderId])}`;
       // Process-wide per-order ownership excludes duplicate live providers as
       // well as a restarted caller. No other operation takes this lock.
-      console.log('EDIT journal lock');
       return await withProcessMutex(key, async () => {
         let journal: LighterNativeEditJournal | null = null;
         const read = async (): Promise<LighterNativeEditJournal | null> => {
@@ -17543,7 +17638,6 @@ export class LighterProvider implements PerpsProvider {
                   accountIndex,
                   row.clientOrderIndex,
                 );
-              console.log('EDIT SITE resolved, signing modify');
               const tuple: LighterSignModifyOrderWireParams = [
                 accountIndex,
                 intent.marketIndex,
@@ -19526,6 +19620,17 @@ export class LighterProvider implements PerpsProvider {
                 `Lighter TP/SL update for ${params.symbol} refused: the existing linked OCO pair cannot be faithfully restored as a group, so it will not be cancelled`,
               );
             }
+          }
+          // ATTRIBUTION PREFLIGHT, before anything is journaled or cancelled:
+          // on a MetaMask tier the replacement cannot be signed without the
+          // integrator attribution (the venue refuses it with 62012), and a
+          // fixed-size partial replacement cancels the old protection
+          // FIRST. A failure that is already knowable here — an unconfirmed
+          // or expired approval, caps below the venue minimum — must refuse
+          // the update while the old protection is still in place. The
+          // create site resolves the attribution again before signing.
+          if (wantsReplacement) {
+            this.#resolveIntegratorAttribution(accountIndex);
           }
           // Per-attempt mutation journal, persisted incrementally.
           // RESPONSE-LOSS safety: every attempt is recorded UNKNOWN with
