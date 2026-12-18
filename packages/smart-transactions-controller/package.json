@@ -1,6 +1,6 @@
 {
   "name": "@metamask/smart-transactions-controller",
-  "version": "28.0.0",
+  "version": "28.0.1",
   "description": "Improves success rates for swaps by trialing transactions privately and finding minimum fees",
   "keywords": [
     "Ethereum",
@@ -67,7 +67,7 @@
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/sentinel-api-service": "^2.5.0",
     "@metamask/superstruct": "^3.4.1",
-    "@metamask/transaction-controller": "^74.10.0",
+    "@metamask/transaction-controller": "^75.0.0",
     "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",

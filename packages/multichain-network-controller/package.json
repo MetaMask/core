@@ -1,6 +1,6 @@
 {
   "name": "@metamask/multichain-network-controller",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "description": "Multichain network controller",
   "keywords": [
     "Ethereum",
@@ -52,7 +52,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.2",
+    "@metamask/accounts-controller": "^41.0.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/controller-utils": "^13.1.0",
