@@ -1,16 +1,28 @@
 {
+  "extends": "../../tsconfig.packages.json",
   "compilerOptions": {
-    "esModuleInterop": true,
-    "isolatedModules": true,
-    "lib": ["ES2022", "DOM"],
-    "module": "Node16",
-    "moduleResolution": "Node16",
-    "noEmit": true,
-    "resolveJsonModule": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "target": "ES2022",
-    "types": ["node"]
+    "rootDir": "../..",
+    "resolveJsonModule": true
   },
-  "include": ["./scripts", "./src", "./tests", "./vitest.config.mts"]
+  "references": [
+    {
+      "path": "../../packages/byte-utils"
+    },
+    {
+      "path": "../../packages/eth-block-tracker"
+    },
+    {
+      "path": "../../packages/eth-json-rpc-middleware"
+    },
+    {
+      "path": "../../packages/eth-json-rpc-provider"
+    },
+    {
+      "path": "../../packages/json-rpc-engine"
+    },
+    {
+      "path": "../../packages/utils"
+    }
+  ],
+  "include": ["../../types", "./src", "./tests", "./tests/data/*.json"]
 }
