@@ -17,6 +17,24 @@ export type DefaultMiddlewareContext =
   MiddlewareContext<MiddlewareContextValues>;
 
 /**
+ * A method handler that can be added to the default API. It may only use
+ * messenger actions that are available on the wallet's root messenger, and no
+ * hooks.
+ */
+export type WalletMethodHandler = MethodHandler<
+  never,
+  DefaultActions,
+  JsonRpcParams,
+  Json,
+  DefaultApiMiddlewareContext
+>;
+
+/**
+ * Additional method handlers, keyed by JSON-RPC method name.
+ */
+export type WalletMethodHandlers = Record<string, WalletMethodHandler>;
+
+/**
  * A middleware that can be used in an injected v2 engine.
  */
 export type WalletMiddleware = JsonRpcMiddleware<
@@ -104,4 +122,9 @@ export type RpcOptions = {
    * forwarded.
    */
   createEngines?: (connection: RpcConnection) => InjectedEngines;
+
+  /**
+   * Additional method handlers. These take precedence over the default implementations.
+   */
+  methodHandlers?: WalletMethodHandlers;
 };
