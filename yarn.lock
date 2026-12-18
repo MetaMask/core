@@ -6268,22 +6268,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/eth-json-rpc-filters@npm:^10.0.0":
-  version: 10.0.0
-  resolution: "@metamask/eth-json-rpc-filters@npm:10.0.0"
-  dependencies:
-    "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/eth-block-tracker": "npm:^16.1.0"
-    "@metamask/eth-query": "npm:^4.0.0"
-    "@metamask/json-rpc-engine": "npm:^11.1.0"
-    "@metamask/safe-event-emitter": "npm:^3.1.3"
-    "@metamask/utils": "npm:^12.1.0"
-    async-mutex: "npm:^0.5.0"
-  checksum: 10/8da2f9cd05f6b879e730734498d8250405d01c83a9378dc90f784661c9ea120c6f0e8f1248ee4fa246d928ff41f9b04b6f3be45ea84b13dc12e6c3107e7c9455
-  languageName: node
-  linkType: hard
-
-"@metamask/eth-json-rpc-filters@workspace:packages/eth-json-rpc-filters":
+"@metamask/eth-json-rpc-filters@npm:^10.0.0, @metamask/eth-json-rpc-filters@workspace:packages/eth-json-rpc-filters":
   version: 0.0.0-use.local
   resolution: "@metamask/eth-json-rpc-filters@workspace:packages/eth-json-rpc-filters"
   dependencies:
