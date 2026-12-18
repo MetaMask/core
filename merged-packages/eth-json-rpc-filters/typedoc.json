@@ -1,0 +1,25 @@
+{
+  "entryPoints": ["./src/index.ts"],
+  "tsconfig": "./tsconfig.build.json",
+  "excludePrivate": true,
+  "hideGenerator": true,
+  "externalSymbolLinkMappings": {
+    "@types/node": {
+      "EventEmitter.defaultMaxListeners": "https://nodejs.org/api/events.html#eventsdefaultmaxlisteners"
+    }
+  },
+  "validation": {
+    "notDocumented": true
+  },
+  "requiredToBeDocumented": [
+    "Accessor",
+    "Class",
+    "Constructor",
+    "Function",
+    "Interface",
+    "Method",
+    "TypeAlias"
+  ],
+  "treatValidationWarningsAsErrors": true,
+  "out": "docs"
+}
