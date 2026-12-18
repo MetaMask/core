@@ -1,6 +1,6 @@
 {
   "name": "@metamask/seedless-onboarding-controller",
-  "version": "13.0.1",
+  "version": "13.0.2",
   "description": "Backup and rehydrate SRP(s) using social login and password",
   "keywords": [
     "Ethereum",
@@ -62,7 +62,7 @@
     "@metamask/browser-passworder": "^6.0.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/cryptography": "^1.1.2",
-    "@metamask/keyring-controller": "^28.3.0",
+    "@metamask/keyring-controller": "^29.0.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/toprf-secure-backup": "^2.0.0",
