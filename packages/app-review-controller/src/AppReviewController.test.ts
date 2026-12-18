@@ -10,7 +10,7 @@ import {
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AppReviewController,
@@ -115,10 +115,6 @@ describe('AppReviewController', () => {
   beforeEach(() => {
     currentTime = BASE_TIME;
     vi.spyOn(Date, 'now').mockImplementation(() => currentTime);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   const advanceTime = (ms: number): void => {
