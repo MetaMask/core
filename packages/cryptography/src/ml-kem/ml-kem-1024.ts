@@ -1,8 +1,5 @@
 import type { Encapsulation } from '../types.js';
-import {
-  decapsulate as mlKemDecapsulate,
-  encapsulate as mlKemEncapsulate,
-} from './shared.js';
+import * as shared from './shared.js';
 
 const ALGORITHM = 'ML-KEM-1024';
 
@@ -16,7 +13,7 @@ const ALGORITHM = 'ML-KEM-1024';
 export async function encapsulate(
   publicKey: BufferSource,
 ): Promise<Encapsulation> {
-  return mlKemEncapsulate(ALGORITHM, publicKey);
+  return await shared.encapsulate(ALGORITHM, publicKey);
 }
 
 /**
@@ -32,5 +29,5 @@ export async function decapsulate(
   seed: BufferSource,
   ciphertext: BufferSource,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return mlKemDecapsulate(ALGORITHM, seed, ciphertext);
+  return await shared.decapsulate(ALGORITHM, seed, ciphertext);
 }
