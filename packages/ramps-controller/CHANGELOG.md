@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `readUsBankWithdrawalRecipient` and `readPixWithdrawalRecipient` read the recipient of a saved bank account or Pix key
   - `buildWithdrawalAutorampRequest` builds the market create body: mUSD on Monad to USD (ACH) or BRL (Pix)
   - `getWithdrawalPayoutReadiness` reads the `fiat_payout` abilities (`ach`, `pix`, plus their third-party rail for someone else's account) and whether mUSD on Monad allows `Offramp`, returning `active`, `pending`, `blocked` or `unavailable` (type `WithdrawalPayoutReadiness`)
-- Add `NeoBankService.getWithdrawalAutoramps`, exposed as a messenger action, which lists the caller's withdrawal autoramps from `GET /neobank/autoramps`, unmodified, and resolves `[]` when the caller has no customer yet (type `NeoBankWithdrawalAutorampResponse`) ([#TBD](https://github.com/MetaMask/core/pull/TBD))
-- Add `RampsController.refreshWithdrawalState`, exposed as a messenger action, which stores the saved US ACH bank accounts and Pix keys in the new `withdrawalAccounts` state and the withdrawal autoramps in the new `withdrawalAutoramps` state ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Add `NeoBankService.getWithdrawalAutoramps`, exposed as a messenger action, which lists the caller's withdrawal autoramps from `GET /neobank/autoramps`, unmodified, and resolves `[]` when the caller has no customer yet (type `NeoBankWithdrawalAutorampResponse`) ([#12271](https://github.com/MetaMask/core/pull/12271))
+- Add `RampsController.refreshWithdrawalState`, exposed as a messenger action, which stores the saved US ACH bank accounts and Pix keys in the new `withdrawalAccounts` state and the withdrawal autoramps in the new `withdrawalAutoramps` state ([#12271](https://github.com/MetaMask/core/pull/12271))
   - Neither field is persisted. `withdrawalAccounts` holds no account numbers or Pix keys (type `WithdrawalAccount`), and is left out of debug snapshots and state logs
   - Each withdrawal autoramp carries the id of the saved account it pays out to, as `accountId` on `WithdrawalAutoramp`, matched by ACH numbers or by Pix key and type
   - A failed list leaves both fields unchanged, and a fetch started before the state is cleared for another profile is not stored
@@ -31,8 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `RampsController.applyAutorampStatusFromPush` updates only the status of a known withdrawal autoramp in `withdrawalAutoramps`, and no longer adds it to `autoramps` or publishes `autorampStatusChanged` for it ([#TBD](https://github.com/MetaMask/core/pull/TBD))
-- Clearing the VBA state for another profile in `hydrateVbaOnboarding` also clears `withdrawalAccounts` and `withdrawalAutoramps` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- `RampsController.applyAutorampStatusFromPush` updates only the status of a known withdrawal autoramp in `withdrawalAutoramps`, and no longer adds it to `autoramps` or publishes `autorampStatusChanged` for it ([#12271](https://github.com/MetaMask/core/pull/12271))
+- Clearing the VBA state for another profile in `hydrateVbaOnboarding` also clears `withdrawalAccounts` and `withdrawalAutoramps` ([#12271](https://github.com/MetaMask/core/pull/12271))
 
 ### Fixed
 
