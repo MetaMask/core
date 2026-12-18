@@ -20059,7 +20059,7 @@ export class LighterProvider implements PerpsProvider {
         .times(marginFraction)
         .div(100);
       const maxRemove = BigNumber.max(
-        new BigNumber(row.allocatedMargin ?? '0').minus(initialMargin),
+        new BigNumber(allocated).minus(initialMargin),
         0,
       );
       return {

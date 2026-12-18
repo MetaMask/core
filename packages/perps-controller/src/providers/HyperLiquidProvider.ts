@@ -1447,6 +1447,9 @@ export class HyperLiquidProvider implements PerpsProvider {
    * spendable balance was refused on testnet while positions were at a loss.
    * Losses only, so a profit never raises the offer.
    *
+   * Deliberately includes isolated positions' negative `unrealizedPnl` as a
+   * conservative bound so `maxAdd` never over-offers relative to venue checks.
+   *
    * @param spendable - The account's `spendableBalance`.
    * @param positions - Open positions of the account.
    * @returns The addable amount, never negative.
