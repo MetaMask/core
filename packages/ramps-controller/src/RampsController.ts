@@ -50,13 +50,19 @@ import type {
   NeoBankServiceGetAutorampsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
   NeoBankServiceGetCustomerAction,
+  NeoBankServiceGetFiatAddressesAction,
+  NeoBankServiceGetPixAddressesAction,
+  NeoBankServiceGetWithdrawalAutorampsAction,
+  NeoBankServiceGetWithdrawalLimitAction,
   NeoBankServiceListAutorampTransactionsAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
 } from './NeoBankService-method-action-types.js';
 import type {
   NeoBankCustomerAbilities,
+  NeoBankPayoutCurrency,
   NeoBankServiceActions,
+  NeoBankWithdrawalLimit,
 } from './NeoBankService.js';
 import {
   areOrdersEqual,
@@ -197,6 +203,14 @@ import type {
   RegistrationStatus,
   SelfHostedRegistration,
 } from './wallet-registration-service.js';
+import type {
+  WithdrawalAccount,
+  WithdrawalAutoramp,
+} from './withdrawalAutoramp.js';
+import {
+  readWithdrawalAccounts,
+  readWithdrawalAutoramps,
+} from './withdrawalAutoramp.js';
 
 // === GENERAL ===
 
@@ -259,6 +273,10 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'NeoBankService:getWalletRegistrationStatus',
   'NeoBankService:registerSelfHostedWallet',
   'NeoBankService:getCustomerAbilities',
+  'NeoBankService:getFiatAddresses',
+  'NeoBankService:getPixAddresses',
+  'NeoBankService:getWithdrawalAutoramps',
+  'NeoBankService:getWithdrawalLimit',
 ] as const satisfies readonly (
   | RampsServiceActions['type']
   | TransakServiceActions['type']
@@ -422,6 +440,31 @@ export const VBA_PROVIDER_FLOW_STATUSES = [
 export type VbaProviderFlowStatus = (typeof VBA_PROVIDER_FLOW_STATUSES)[number];
 
 /**
+ * Result of {@link RampsController.refreshWithdrawalState}.
+ */
+export type WithdrawalStateSnapshot = {
+  accounts: WithdrawalAccount[];
+  autoramps: WithdrawalAutoramp[];
+};
+
+/**
+ * A part of the withdraw state that {@link RampsController.loadWithdrawalState}
+ * loads: the saved accounts with their withdrawal autoramps, the payout
+ * abilities, or the remaining limit.
+ */
+export type WithdrawalStatePart = 'accounts' | 'abilities' | 'limit';
+
+/**
+ * Result of {@link RampsController.loadWithdrawalState}.
+ */
+export type WithdrawalStateLoadResult = {
+  /** True when no payout currency was open, so nothing was fetched. */
+  skipped: boolean;
+  /** The parts whose fetch failed and kept their stored value. */
+  failed: WithdrawalStatePart[];
+};
+
+/**
  * Autoramp setup progress after KYC has been approved.
  *
  * `'needs_wallet_registration'` means KYC is approved, this wallet has no
@@ -547,6 +590,22 @@ function resolveVbaKycStatus(
     return 'pending';
   }
   return mapped;
+}
+
+/**
+ * Whether a withdraw state read failed. A 404 means there is no customer yet,
+ * which is an answer rather than a failure.
+ *
+ * @param result - The settled read.
+ * @returns True when the read rejected with anything but a 404.
+ */
+function isWithdrawalLoadFailure(
+  result: PromiseSettledResult<unknown>,
+): boolean {
+  return (
+    result.status === 'rejected' &&
+    (result.reason as { httpStatus?: unknown } | null)?.httpStatus !== 404
+  );
 }
 
 /**
@@ -945,6 +1004,31 @@ export type RampsControllerState = {
    */
   vbaCustomerAbilities: NeoBankCustomerAbilities | null;
   /**
+   * Saved bank accounts and Pix keys a withdrawal can pay out to, from the
+   * last {@link RampsController.refreshWithdrawalState}. Holds no account
+   * numbers or Pix keys. Not persisted.
+   */
+  withdrawalAccounts: WithdrawalAccount[];
+  /**
+   * Withdrawal autoramps from the last
+   * {@link RampsController.refreshWithdrawalState}, each linked to its saved
+   * account. Kept apart from `autoramps`, which holds deposit routes only.
+   * Not persisted.
+   */
+  withdrawalAutoramps: WithdrawalAutoramp[];
+  /**
+   * How much the customer may still withdraw, from the last
+   * {@link RampsController.loadWithdrawalState}, in the currency MoonPay
+   * enforces it in. Null before a load or when there is no customer yet.
+   * Not persisted.
+   */
+  withdrawalLimit: NeoBankWithdrawalLimit | null;
+  /**
+   * Epoch ms of the last {@link RampsController.loadWithdrawalState} in which
+   * every part loaded. Not persisted.
+   */
+  withdrawalStateFetchedAt: number | null;
+  /**
    * Whether the app chose the currently selected provider (from order
    * history or API ranking) rather than the user. When true, the UI should
    * silently switch providers on token conflict instead of showing the
@@ -1042,6 +1126,30 @@ const rampsControllerMetadata = {
     includeInStateLogs: true,
     usedInUi: true,
   },
+  withdrawalAccounts: {
+    persist: false,
+    includeInDebugSnapshot: false,
+    includeInStateLogs: false,
+    usedInUi: true,
+  },
+  withdrawalAutoramps: {
+    persist: false,
+    includeInDebugSnapshot: true,
+    includeInStateLogs: true,
+    usedInUi: true,
+  },
+  withdrawalLimit: {
+    persist: false,
+    includeInDebugSnapshot: false,
+    includeInStateLogs: false,
+    usedInUi: true,
+  },
+  withdrawalStateFetchedAt: {
+    persist: false,
+    includeInDebugSnapshot: true,
+    includeInStateLogs: false,
+    usedInUi: true,
+  },
   providerAutoSelected: {
     persist: true,
     includeInDebugSnapshot: true,
@@ -1119,6 +1227,10 @@ export function getDefaultRampsControllerState(): RampsControllerState {
     moneyAccountWalletRegistrations: [],
     vbaAutorampListFetchedAt: null,
     vbaCustomerAbilities: null,
+    withdrawalAccounts: [],
+    withdrawalAutoramps: [],
+    withdrawalLimit: null,
+    withdrawalStateFetchedAt: null,
     providerAutoSelected: false,
     userSelectedProviderId: null,
   };
@@ -1257,6 +1369,10 @@ type AllowedActions =
   | NeoBankServiceGetWalletRegistrationStatusAction
   | NeoBankServiceRegisterSelfHostedWalletAction
   | NeoBankServiceGetCustomerAbilitiesAction
+  | NeoBankServiceGetFiatAddressesAction
+  | NeoBankServiceGetPixAddressesAction
+  | NeoBankServiceGetWithdrawalAutorampsAction
+  | NeoBankServiceGetWithdrawalLimitAction
   | AuthenticationController.AuthenticationControllerGetSessionProfileAction
   | KeyringControllerSignPersonalMessageAction
   | KycControllerReadSessionStatusAction
@@ -1533,6 +1649,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'refreshAutoramps',
   'refreshAutorampTransactions',
   'refreshCustomerAbilities',
+  'refreshWithdrawalState',
+  'loadWithdrawalState',
   'startOrderPolling',
   'stopOrderPolling',
   'getBuyWidgetData',
@@ -1725,6 +1843,22 @@ export class RampsController extends BaseController<
    * applying a list that can be missing a row the other just learned.
    */
   #autorampListReplace: Promise<void> | null = null;
+
+  /**
+   * In-flight `refreshWithdrawalState` fetch, shared by overlapping calls.
+   */
+  #withdrawalStateRefresh: Promise<WithdrawalStateSnapshot> | null = null;
+
+  /**
+   * In-flight `loadWithdrawalState` run, shared by overlapping calls.
+   */
+  #withdrawalStateLoad: Promise<WithdrawalStateLoadResult> | null = null;
+
+  /**
+   * Bumped when the VBA state is cleared for another profile, so a withdrawal
+   * fetch started before that is not stored.
+   */
+  #withdrawalStateGeneration = 0;
 
   /**
    * In-flight `refreshAutorampTransactions` calls, keyed by autoramp id.
@@ -4721,12 +4855,19 @@ export class RampsController extends BaseController<
     if (session && !(await this.#isVbaSessionOwnedByCurrentProfile(session))) {
       this.messenger.call('KycController:clearState');
       this.#autorampRouteRefreshAttempted.clear();
+      this.#withdrawalStateGeneration += 1;
+      this.#withdrawalStateRefresh = null;
+      this.#withdrawalStateLoad = null;
       this.update((state) => {
         state.moneyAccountWalletRegistrations = [];
         state.autoramps = [];
         state.autorampTransactionRecords = {};
         state.vbaAutorampListFetchedAt = null;
         state.vbaCustomerAbilities = null;
+        state.withdrawalAccounts = [];
+        state.withdrawalAutoramps = [];
+        state.withdrawalLimit = null;
+        state.withdrawalStateFetchedAt = null;
       });
       return { ...EMPTY_VBA_ONBOARDING_SNAPSHOT };
     }
@@ -5136,12 +5277,24 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Applies a remote autoramp snapshot from a websocket / webhook push.
+   * Applies a remote autoramp snapshot from a websocket / webhook push. A push
+   * for a known withdrawal autoramp only updates its status in
+   * `withdrawalAutoramps`, and the deposit autoramps stay as they are.
    *
    * @param remote - Remote autoramp snapshot.
-   * @returns The updated local account.
+   * @returns The updated local account. For a withdrawal autoramp, the
+   * snapshot as an account that is not stored in `autoramps`.
    */
   applyAutorampStatusFromPush(remote: AutorampRemoteSnapshot): AutorampAccount {
+    const withdrawalIndex = this.state.withdrawalAutoramps.findIndex(
+      (autoramp) => autoramp.id === remote.id,
+    );
+    if (withdrawalIndex !== -1) {
+      this.update((state) => {
+        state.withdrawalAutoramps[withdrawalIndex].status = remote.status;
+      });
+      return applyAutorampRemoteStatus(null, remote).account;
+    }
     return this.#applyAutorampRemoteSnapshot(remote);
   }
 
@@ -5179,6 +5332,162 @@ export class RampsController extends BaseController<
       state.vbaCustomerAbilities = abilities;
     });
     return abilities;
+  }
+
+  /**
+   * Fetches the saved bank accounts, Pix keys and withdrawal autoramps, and
+   * replaces `withdrawalAccounts` and `withdrawalAutoramps` with them. Each
+   * withdrawal autoramp is linked to its saved account while the account
+   * numbers are in memory; only the account id is stored. Overlapping calls
+   * share one fetch. When any list fails, the call throws and the stored
+   * state stays as it was.
+   *
+   * @returns The stored withdrawal accounts and autoramps, empty when the
+   * state was cleared for another profile during the fetch.
+   */
+  async refreshWithdrawalState(): Promise<WithdrawalStateSnapshot> {
+    this.#assertNetworkAccessAllowed();
+    if (!this.#withdrawalStateRefresh) {
+      const refresh = this.#fetchWithdrawalState().finally(() => {
+        if (this.#withdrawalStateRefresh === refresh) {
+          this.#withdrawalStateRefresh = null;
+        }
+      });
+      this.#withdrawalStateRefresh = refresh;
+    }
+    return await this.#withdrawalStateRefresh;
+  }
+
+  /**
+   * Loads what the withdraw entry point needs when Money opens: the saved
+   * accounts and withdrawal autoramps (see
+   * {@link RampsController.refreshWithdrawalState}), the payout abilities in
+   * `vbaCustomerAbilities` and the remaining limit in `withdrawalLimit`. The
+   * parts load in parallel, and a part whose fetch fails keeps its stored
+   * value, so the call does not reject for a failed part. A 404 from the
+   * abilities or limit read means there is no customer yet and is not a
+   * failure: the limit becomes null and the abilities stay as they are.
+   * `withdrawalStateFetchedAt` is set only when every part loads. Overlapping
+   * calls share one load.
+   *
+   * @param params - Load parameters.
+   * @param params.payoutCurrencies - The payout currencies open for
+   * withdrawals. When empty, nothing is fetched. Otherwise every part loads
+   * for every currency.
+   * @returns Whether the load was skipped, and the parts that failed.
+   */
+  async loadWithdrawalState({
+    payoutCurrencies,
+  }: {
+    payoutCurrencies: readonly NeoBankPayoutCurrency[];
+  }): Promise<WithdrawalStateLoadResult> {
+    if (payoutCurrencies.length === 0) {
+      return { skipped: true, failed: [] };
+    }
+    this.#assertNetworkAccessAllowed();
+    if (!this.#withdrawalStateLoad) {
+      const load = this.#loadWithdrawalState().finally(() => {
+        if (this.#withdrawalStateLoad === load) {
+          this.#withdrawalStateLoad = null;
+        }
+      });
+      this.#withdrawalStateLoad = load;
+    }
+    return await this.#withdrawalStateLoad;
+  }
+
+  async #loadWithdrawalState(): Promise<WithdrawalStateLoadResult> {
+    const generation = this.#withdrawalStateGeneration;
+    // State cleared for another profile during the load wins.
+    const isCurrent = (): boolean =>
+      generation === this.#withdrawalStateGeneration;
+    const [accounts, abilities, limit] = await Promise.allSettled([
+      this.refreshWithdrawalState(),
+      this.#loadWithdrawalAbilities(isCurrent),
+      this.#loadWithdrawalLimit(isCurrent),
+    ]);
+    const failed: WithdrawalStatePart[] = [];
+    if (accounts.status === 'rejected') {
+      failed.push('accounts');
+    }
+    if (isWithdrawalLoadFailure(abilities)) {
+      failed.push('abilities');
+    }
+    if (limit.status === 'rejected') {
+      failed.push('limit');
+    }
+    if (failed.length === 0 && isCurrent()) {
+      this.update((state) => {
+        state.withdrawalStateFetchedAt = Date.now();
+      });
+    }
+    return { skipped: false, failed };
+  }
+
+  /**
+   * Fetches and stores the payout abilities as soon as they arrive, so a
+   * slower part of the load cannot hold them back over a newer refresh.
+   * Deposit code reads them too, so a 404 rejects and leaves them as they are.
+   *
+   * @param isCurrent - Whether the load still belongs to the current profile.
+   */
+  async #loadWithdrawalAbilities(isCurrent: () => boolean): Promise<void> {
+    const abilities = await this.messenger.call(
+      'NeoBankService:getCustomerAbilities',
+    );
+    if (isCurrent()) {
+      this.update((state) => {
+        state.vbaCustomerAbilities = abilities;
+      });
+    }
+  }
+
+  /**
+   * Fetches and stores the withdrawal limit as soon as it arrives. A 404
+   * means there is no customer yet and stores null.
+   *
+   * @param isCurrent - Whether the load still belongs to the current profile.
+   */
+  async #loadWithdrawalLimit(isCurrent: () => boolean): Promise<void> {
+    let limit: NeoBankWithdrawalLimit | null;
+    try {
+      limit = await this.messenger.call('NeoBankService:getWithdrawalLimit');
+    } catch (error) {
+      if ((error as { httpStatus?: unknown } | null)?.httpStatus !== 404) {
+        throw error;
+      }
+      limit = null;
+    }
+    if (isCurrent()) {
+      this.update((state) => {
+        state.withdrawalLimit = limit;
+      });
+    }
+  }
+
+  async #fetchWithdrawalState(): Promise<WithdrawalStateSnapshot> {
+    const generation = this.#withdrawalStateGeneration;
+    const [fiatAddresses, pixAddresses, autoramps] = await Promise.all([
+      this.messenger.call('NeoBankService:getFiatAddresses'),
+      this.messenger.call('NeoBankService:getPixAddresses'),
+      this.messenger.call('NeoBankService:getWithdrawalAutoramps'),
+    ]);
+    // State cleared for another profile during the fetch wins.
+    if (generation === this.#withdrawalStateGeneration) {
+      const accounts = readWithdrawalAccounts(fiatAddresses, pixAddresses);
+      const withdrawalAutoramps = readWithdrawalAutoramps(autoramps, {
+        fiatAddresses,
+        pixAddresses,
+      });
+      this.update((state) => {
+        state.withdrawalAccounts = accounts;
+        state.withdrawalAutoramps = withdrawalAutoramps;
+      });
+    }
+    return {
+      accounts: this.state.withdrawalAccounts,
+      autoramps: this.state.withdrawalAutoramps,
+    };
   }
 
   /**

@@ -1179,6 +1179,7 @@ describe('LighterClientService', () => {
               total_order_count: 0,
               pending_order_count: 0,
               status: 1,
+              cross_asset_value: '9500.000000',
               collateral: '10000',
               available_balance: '10000',
               positions: [
@@ -1200,12 +1201,56 @@ describe('LighterClientService', () => {
         }),
       );
       const account = await buildService().getAccountByIndex(28);
+      expect(account.accounts[0].crossAssetValue).toBe('9500.000000');
       expect(account.accounts[0].positions?.[0]).toMatchObject({
         position: '0',
       });
       expect(
         account.accounts[0].positions?.[0].initialMarginFraction,
       ).toBeUndefined();
+    });
+
+    it('decodes the account trading mode and margin assets', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          accounts: [
+            {
+              code: 200,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              account_trading_mode: 1,
+              collateral: '10000',
+              available_balance: '10000',
+              assets: [
+                {
+                  symbol: 'ETH',
+                  asset_id: 1,
+                  balance: '1.000000',
+                  locked_balance: '0.000000',
+                  margin_mode: 'enabled',
+                  margin_balance: '1.000000',
+                  multiplier: '0.800000',
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const account = await buildService().getAccountByIndex(28);
+      expect(account.accounts[0].accountTradingMode).toBe(1);
+      expect(account.accounts[0].assets).toStrictEqual([
+        expect.objectContaining({
+          symbol: 'ETH',
+          assetId: 1,
+          marginMode: 'enabled',
+        }),
+      ]);
     });
 
     it('queries the account by index', async () => {

@@ -3,7 +3,8 @@ import { vi } from 'vitest';
 
 import { flushPromises } from '../../../tests/vitest/helpers.js';
 import type { QuoteStreamCompleteData, TokenFeature } from '../src/index.js';
-import { QuoteResponseV1 } from '../src/validators/quote-response-v1.js';
+import type { QuoteResponseV1 } from '../src/validators/quote-response-v1.js';
+import type { QuoteResponse } from '../src/validators/quote-response.js';
 
 type MockSseResponse = { status: number; ok: boolean; body: ReadableStream };
 
@@ -45,7 +46,7 @@ const emitLine = (
  * @returns a delayed stream of quotes
  */
 export const mockSseEventSource = (
-  mockQuotes: QuoteResponseV1[],
+  mockQuotes: QuoteResponseV1[] | QuoteResponse[],
   delay: number = 3000,
 ): MockSseResponse => {
   return {

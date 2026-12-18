@@ -622,6 +622,21 @@ export type LighterApprovedIntegrator = {
 };
 
 /**
+ * One spot or margin asset reported on an account.
+ * https://docs.lighter.xyz/trading/multi-asset-margin
+ */
+export type LighterAccountAsset = {
+  symbol: string;
+  assetId: number;
+  balance?: string;
+  lockedBalance?: string;
+  marginBalance?: string;
+  /** `'enabled'` when the asset backs margin, otherwise `'disabled'`. */
+  marginMode: string;
+  multiplier?: string;
+};
+
+/**
  * One sub-account from `GET /api/v1/accountsByL1Address` or `account`.
  */
 export type LighterSubAccount = {
@@ -633,9 +648,15 @@ export type LighterSubAccount = {
   totalOrderCount: number;
   pendingOrderCount: number;
   status: number;
+  /** Venue trading mode: 0 Simple, 1 Unified Trading Account (UTA). */
+  accountTradingMode?: number;
+  /** Venue-reported Cross-only equity, excluding isolated collateral. */
+  crossAssetValue?: string;
   collateral: string;
   availableBalance: string;
   positions?: LighterApiPosition[];
+  /** Spot and margin assets reported by the venue. */
+  assets?: LighterAccountAsset[];
   /** Integrators this account has approved; absent until one is approved. */
   approvedIntegrators?: LighterApprovedIntegrator[];
 };

@@ -733,13 +733,18 @@ describe('HyperLiquidProvider', () => {
       const venuePosition = (
         coin: string,
         type: 'cross' | 'isolated',
-        values: { szi: string; positionValue: string; marginUsed: string },
+        values: {
+          szi: string;
+          positionValue: string;
+          marginUsed: string;
+          unrealizedPnl?: string;
+        },
       ): Record<string, unknown> => ({
         position: {
           coin,
-          ...values,
           entryPx: '1723.34',
           unrealizedPnl: '0.03357',
+          ...values,
           returnOnEquity: '0.011',
           liquidationPx: type === 'isolated' ? '1377.08' : null,
           leverage: { type, value: 5 },
@@ -808,8 +813,36 @@ describe('HyperLiquidProvider', () => {
           await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
         ).toStrictEqual({
           status: 'available',
-          // 323.080997 total − 51.653539 hold (Cross, Isolated and HIP-3).
+          // 323.080997 total - 51.653539 hold (Cross, Isolated and HIP-3).
           maxAdd: '271.427458',
+          maxRemove: ethMaxRemove,
+        });
+      });
+
+      it("on Unified, deducts open positions' unrealized losses, which the spot hold leaves out", async () => {
+        // testnet 17 Dec: a MAX of total - hold was refused with
+        // INSUFFICIENT_MARGIN while Cross positions were at a loss.
+        useVenue({
+          clearinghouseState: vi.fn().mockResolvedValue({
+            ...mainState,
+            assetPositions: [
+              venuePosition('BTC', 'cross', {
+                szi: '0.00082',
+                positionValue: '50.35292',
+                marginUsed: '10.070584',
+                unrealizedPnl: '-0.6',
+              }),
+              mainState.assetPositions[1],
+            ],
+          }),
+        });
+
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
+        ).toStrictEqual({
+          status: 'available',
+          // 271.427458 free spot USDC - 0.6 loss; the ETH profit is not added.
+          maxAdd: '270.827458',
           maxRemove: ethMaxRemove,
         });
       });
@@ -832,17 +865,36 @@ describe('HyperLiquidProvider', () => {
         },
       );
 
-      it('reports no_isolated_position for a Cross position or a flat market', async () => {
+      it('reports not_isolated for a Cross position', async () => {
         useVenue();
 
-        for (const symbol of ['BTC', 'SOL']) {
-          expect(
-            await provider.getMarginAdjustmentLimits({ symbol }),
-          ).toStrictEqual({
-            status: 'unavailable',
-            reason: 'no_isolated_position',
-          });
-        }
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'BTC' }),
+        ).toStrictEqual({ status: 'unavailable', reason: 'not_isolated' });
+      });
+
+      it('reports no_isolated_position for a flat market', async () => {
+        useVenue();
+
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'SOL' }),
+        ).toStrictEqual({
+          status: 'unavailable',
+          reason: 'no_isolated_position',
+        });
+      });
+
+      it('truncates maxAdd to micro-USDC so it never exceeds the free margin', async () => {
+        useVenue({
+          userAbstraction: vi.fn().mockResolvedValue('default'),
+          clearinghouseState: vi
+            .fn()
+            .mockResolvedValue({ ...mainState, withdrawable: '7.2234569' }),
+        });
+
+        expect(
+          await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
+        ).toMatchObject({ status: 'available', maxAdd: '7.223456' });
       });
 
       it('allows no removal on a strict isolated market', async () => {
@@ -863,7 +915,12 @@ describe('HyperLiquidProvider', () => {
 
         expect(
           await provider.getMarginAdjustmentLimits({ symbol: 'ETH' }),
-        ).toMatchObject({ status: 'available', maxRemove: '0' });
+        ).toStrictEqual({
+          status: 'available',
+          maxAdd: '271.427458',
+          maxRemove: '0',
+          removeBlockedReason: 'reduce_position',
+        });
       });
 
       it.each([
