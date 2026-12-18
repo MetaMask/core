@@ -1037,34 +1037,57 @@ describe('Feature Flags Utils', () => {
   });
 
   describe('isChompIgnoreVaultFailureEnabled', () => {
-    it('returns true when no feature flags are set', () => {
-      expect(isChompIgnoreVaultFailureEnabled(messenger)).toBe(true);
+    const MONEY_ACCOUNT_DEPOSIT_MOCK = {
+      type: TransactionType.moneyAccountDeposit,
+    } as TransactionMeta;
+
+    it('returns false when no feature flags are set', () => {
+      expect(
+        isChompIgnoreVaultFailureEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+      ).toBe(false);
     });
 
-    it('returns true when ignoreVaultFailure is true', () => {
+    it('returns the default when no transaction type override matches', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
           confirmations_pay_extended: {
-            chomp: { ignoreVaultFailure: true },
+            chomp: {
+              ignoreVaultFailure: {
+                default: true,
+                transactionTypes: {
+                  [TransactionType.membershipSubscription]: false,
+                },
+              },
+            },
           },
         },
       });
 
-      expect(isChompIgnoreVaultFailureEnabled(messenger)).toBe(true);
+      expect(
+        isChompIgnoreVaultFailureEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+      ).toBe(true);
     });
 
-    it('returns false when ignoreVaultFailure is false', () => {
+    it('returns the transaction type override when it matches', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
           confirmations_pay_extended: {
-            chomp: { ignoreVaultFailure: false },
+            chomp: {
+              ignoreVaultFailure: {
+                transactionTypes: {
+                  [TransactionType.moneyAccountDeposit]: true,
+                },
+              },
+            },
           },
         },
       });
 
-      expect(isChompIgnoreVaultFailureEnabled(messenger)).toBe(false);
+      expect(
+        isChompIgnoreVaultFailureEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+      ).toBe(true);
     });
   });
 

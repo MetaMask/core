@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Treat a failed second-leg vault deposit on CHOMP-supported flows as successful, returning the settlement hash, since CHOMP will vault the settled funds itself ([#TBD](https://github.com/MetaMask/core/pull/TBD))
-  - Applies to all second legs, including server and fiat strategies.
-  - Controlled by the `confirmations_pay_extended.chomp.ignoreVaultFailure` feature flag, enabled by default.
+- Optionally treat a failed second-leg vault deposit on CHOMP-supported flows as successful, returning the settlement hash, since CHOMP will vault the settled funds itself ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Applies to the second leg of the Relay, Server, and Fiat strategies.
+  - Configured per transaction type via the `confirmations_pay_extended.chomp.ignoreVaultFailure` feature flag, disabled by default.
 
 ## [35.2.0]
 

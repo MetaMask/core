@@ -222,9 +222,14 @@ export type ServerValidationEnabledConfig = {
   transactionTypes?: Partial<Record<TransactionType, boolean>>;
 };
 
+export type ChompIgnoreVaultFailureConfig = {
+  default?: boolean;
+  transactionTypes?: Partial<Record<TransactionType, boolean>>;
+};
+
 type FeatureFlagsExtendedRaw = {
   chomp?: {
-    ignoreVaultFailure?: boolean;
+    ignoreVaultFailure?: ChompIgnoreVaultFailureConfig;
   };
   excludeChainIdsFromInfura?: Hex[];
   gasStationCostBuffer?: number;
@@ -867,15 +872,20 @@ export function isAtomicMaxEnabled(
  * Whether a failed second-leg vault deposit on a CHOMP-supported flow is
  * treated as a success, since CHOMP will vault the settled funds itself.
  *
- * Acts as a kill switch, configured via the
- * `confirmations_pay_extended.chomp.ignoreVaultFailure` flag. Enabled by
- * default.
+ * Configured via the `confirmations_pay_extended.chomp.ignoreVaultFailure`
+ * flag, an object `{ default?: boolean; transactionTypes?: { [type]?: boolean } }`:
+ * `default` is the base toggle applied to all transactions (omitted = `false`);
+ * a matching `transactionTypes[type]` entry overrides `default` when the
+ * transaction, or any of its nested transactions, has that type.
  *
  * @param messenger - Controller messenger.
+ * @param transaction - Parent transaction. Its top-level and nested types are
+ * matched against the `transactionTypes` overrides.
  * @returns True if vault deposit failures should be ignored.
  */
 export function isChompIgnoreVaultFailureEnabled(
   messenger: TransactionPayControllerMessenger,
+  transaction: TransactionMeta,
 ): boolean {
   const state = messenger.call('RemoteFeatureFlagController:getState');
   const featureFlags =
@@ -883,7 +893,10 @@ export function isChompIgnoreVaultFailureEnabled(
       | FeatureFlagsExtendedRaw
       | undefined) ?? {};
 
-  return featureFlags.chomp?.ignoreVaultFailure ?? true;
+  return isEnabledForTransaction(
+    featureFlags.chomp?.ignoreVaultFailure,
+    transaction,
+  );
 }
 
 /**

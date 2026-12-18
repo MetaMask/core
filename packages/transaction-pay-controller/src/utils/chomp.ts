@@ -95,9 +95,9 @@ export async function findRecentChompVaultDeposit({
  * Otherwise a pre-check skips submission if CHOMP already vaulted the funds,
  * and on any submission failure a post-check returns the CHOMP hash instead of
  * surfacing the error. If CHOMP has not vaulted the funds either, the failure
- * is ignored and the settlement hash returned, since CHOMP will vault them
- * later, unless disabled via feature flag, in which case the error gets the
- * `Vault: ` prefix. CHOMP checks only run when `fromBlock` is known.
+ * is ignored and the settlement hash returned when enabled for the transaction
+ * type via feature flag, since CHOMP will vault them later. Otherwise the error
+ * gets the `Vault: ` prefix. CHOMP checks only run when `fromBlock` is known.
  *
  * @param options - Recovery options.
  * @param options.from - Money Account submitting the second leg.
@@ -167,7 +167,7 @@ export async function withChompRecovery(
       return { transactionHash: postChompHash };
     }
 
-    if (isChompIgnoreVaultFailureEnabled(messenger)) {
+    if (isChompIgnoreVaultFailureEnabled(messenger, transaction)) {
       log('Ignoring vault deposit failure as CHOMP will vault the funds', {
         error,
         settlementHash,

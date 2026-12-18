@@ -57,8 +57,10 @@ const ORDER_ID_MOCK = '/providers/transak/orders/order-123';
 const FIAT_TEST_FUNDING_SOURCE_MOCK =
   '0x3333333333333333333333333333333333333333' as Hex;
 
-const CHOMP_IGNORE_VAULT_FAILURE_DISABLED_FLAGS = {
-  confirmations_pay_extended: { chomp: { ignoreVaultFailure: false } },
+const CHOMP_IGNORE_VAULT_FAILURE_ENABLED_FLAGS = {
+  confirmations_pay_extended: {
+    chomp: { ignoreVaultFailure: { default: true } },
+  },
 };
 
 const TRANSACTION_MOCK = {
@@ -1324,7 +1326,6 @@ describe('submitFiatQuotes', () => {
             request: MUSD_QUOTE_REQUEST,
           }),
         ],
-        remoteFeatureFlags: CHOMP_IGNORE_VAULT_FAILURE_DISABLED_FLAGS,
         transaction: MUSD_TRANSACTION_MOCK,
       });
 
@@ -1343,6 +1344,7 @@ describe('submitFiatQuotes', () => {
             request: MUSD_QUOTE_REQUEST,
           }),
         ],
+        remoteFeatureFlags: CHOMP_IGNORE_VAULT_FAILURE_ENABLED_FLAGS,
         transaction: MUSD_TRANSACTION_MOCK,
       });
 
@@ -1407,9 +1409,7 @@ describe('submitFiatQuotes', () => {
         }
 
         if (action === 'RemoteFeatureFlagController:getState') {
-          return {
-            remoteFeatureFlags: CHOMP_IGNORE_VAULT_FAILURE_DISABLED_FLAGS,
-          };
+          return { remoteFeatureFlags: {} };
         }
 
         throw new Error(`Unexpected action: ${action}`);

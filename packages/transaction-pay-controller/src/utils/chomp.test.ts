@@ -376,6 +376,10 @@ describe('chomp', () => {
 
         expect(result).toStrictEqual({ transactionHash: SETTLEMENT_HASH });
         expect(rpcRequestMock).toHaveBeenCalledTimes(2);
+        expect(isChompIgnoreVaultFailureEnabledMock).toHaveBeenCalledWith(
+          expect.anything(),
+          MONEY_ACCOUNT_DEPOSIT,
+        );
       });
 
       it('prefers the CHOMP hash over the settlement hash when ignoring vault failures is enabled', async () => {
