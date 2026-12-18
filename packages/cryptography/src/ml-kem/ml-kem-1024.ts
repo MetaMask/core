@@ -1,7 +1,29 @@
-import type { Encapsulation } from '../types.js';
+import type { Encapsulation, KeyPair } from '../types.js';
 import * as shared from './shared.js';
 
 const ALGORITHM = 'ML-KEM-1024';
+
+/**
+ * Generate a new random ML-KEM-1024 key pair.
+ *
+ * @returns The 64-byte ML-KEM-1024 seed (`d || z`) as the private key, and the
+ * 1568-byte encapsulation key as the public key.
+ */
+export async function generateKeyPair(): Promise<KeyPair> {
+  return await shared.generateKeyPair(ALGORITHM);
+}
+
+/**
+ * Derive the ML-KEM-1024 encapsulation key corresponding to a seed.
+ *
+ * @param seed - The 64-byte ML-KEM-1024 seed (`d || z`).
+ * @returns The 1568-byte ML-KEM-1024 encapsulation key.
+ */
+export async function getPublicKey(
+  seed: BufferSource,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return await shared.getPublicKey(ALGORITHM, seed);
+}
 
 /**
  * Generate a shared secret and a ciphertext that encapsulates it for the

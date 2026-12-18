@@ -37,6 +37,67 @@ describe.each([
   const ciphertext = hexToBytes(vector.c);
   const sharedSecret = hexToBytes(vector.K);
 
+  describe('generateKeyPair', () => {
+    it('returns a 64-byte seed and a public key of the expected length', async () => {
+      const keyPair = await mlKem.generateKeyPair();
+
+      expect(keyPair.privateKey).toHaveLength(64);
+      expect(keyPair.publicKey).toHaveLength(publicKeyLength);
+    });
+
+    it('returns a different key pair each time', async () => {
+      const first = await mlKem.generateKeyPair();
+      const second = await mlKem.generateKeyPair();
+
+      expect(bytesToHex(first.privateKey)).not.toBe(
+        bytesToHex(second.privateKey),
+      );
+      expect(bytesToHex(first.publicKey)).not.toBe(
+        bytesToHex(second.publicKey),
+      );
+    });
+
+    it('returns a key pair that round-trips through encapsulate and decapsulate', async () => {
+      const keyPair = await mlKem.generateKeyPair();
+
+      const result = await mlKem.encapsulate(keyPair.publicKey);
+      const recovered = await mlKem.decapsulate(
+        keyPair.privateKey,
+        result.ciphertext,
+      );
+
+      expect(bytesToHex(recovered)).toBe(bytesToHex(result.sharedSecret));
+    });
+  });
+
+  describe('getPublicKey', () => {
+    it('derives the public key of a Wycheproof test case', async () => {
+      expect(bytesToHex(await mlKem.getPublicKey(seed))).toBe(
+        bytesToHex(publicKey),
+      );
+    });
+
+    it('accepts an ArrayBuffer seed', async () => {
+      expect(bytesToHex(await mlKem.getPublicKey(seed.buffer))).toBe(
+        bytesToHex(publicKey),
+      );
+    });
+
+    it('throws if the seed is too short', async () => {
+      await expect(mlKem.getPublicKey(new Uint8Array())).rejects.toThrow(
+        `Invalid seed length: Seed must be exactly 64 bytes for ${name}.`,
+      );
+    });
+
+    it('throws if the seed is too long', async () => {
+      await expect(
+        mlKem.getPublicKey(new Uint8Array(65)),
+      ).rejects.toThrow(
+        `Invalid seed length: Seed must be exactly 64 bytes for ${name}.`,
+      );
+    });
+  });
+
   describe('decapsulate', () => {
     it('recovers the shared secret of a Wycheproof test case', async () => {
       const result = await mlKem.decapsulate(seed, ciphertext);

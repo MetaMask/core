@@ -1,4 +1,5 @@
-import type { Encapsulation } from '../types.js';
+import { getRandomBytes } from '../random.js';
+import type { Encapsulation, KeyPair } from '../types.js';
 
 /**
  * The ML-KEM algorithms, named as in WebCrypto.
@@ -17,6 +18,61 @@ const ML_KEM_LENGTHS: Record<
   'ML-KEM-768': { publicKeyLength: 1184, ciphertextLength: 1088 },
   'ML-KEM-1024': { publicKeyLength: 1568, ciphertextLength: 1568 },
 };
+
+/**
+ * Generate a new random ML-KEM key pair.
+ *
+ * @param algorithm - The ML-KEM algorithm.
+ * @returns The 64-byte ML-KEM seed (`d || z`) as the private key, and the
+ * ML-KEM encapsulation key as the public key.
+ */
+export async function generateKeyPair(
+  algorithm: MlKemAlgorithm,
+): Promise<KeyPair> {
+  // TODO: Consider naming this `seed`?
+  const privateKey = getRandomBytes(ML_KEM_SEED_LENGTH);
+
+  return {
+    privateKey,
+    publicKey: await getPublicKey(algorithm, privateKey),
+  };
+}
+
+/**
+ * Derive the ML-KEM encapsulation key corresponding to a seed.
+ *
+ * @param algorithm - The ML-KEM algorithm.
+ * @param seed - The 64-byte ML-KEM seed (`d || z`).
+ * @returns The ML-KEM encapsulation key.
+ */
+export async function getPublicKey(
+  algorithm: MlKemAlgorithm,
+  seed: BufferSource,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (seed.byteLength !== ML_KEM_SEED_LENGTH) {
+    throw new Error(
+      `Invalid seed length: Seed must be exactly ${ML_KEM_SEED_LENGTH} bytes for ${algorithm}.`,
+    );
+  }
+
+  const subtleKey = await globalThis.crypto.subtle.importKey(
+    'raw-seed',
+    seed,
+    { name: algorithm },
+    true,
+    ['decapsulateBits'],
+  );
+
+  // We assume that if ML-KEM is supported, so is getPublicKey.
+  const subtlePublicKey = await globalThis.crypto.subtle.getPublicKey(
+    subtleKey,
+    ['encapsulateBits'],
+  );
+
+  return new Uint8Array(
+    await globalThis.crypto.subtle.exportKey('raw-public', subtlePublicKey),
+  );
+}
 
 /**
  * Generate a shared secret and a ciphertext that encapsulates it for the
