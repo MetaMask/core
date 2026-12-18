@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
-
 ### Changed
 
 - Replace `@metamask/utils` dependency with `@metamask/byte-utils` and `@metamask/type-utils`, importing `add0x`, `bytesToHex`, `remove0x` and `Json` from them ([#12167](https://github.com/MetaMask/core/pull/12167))

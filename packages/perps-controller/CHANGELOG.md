@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- Release/1526.0.0 ([#12272](https://github.com/MetaMask/core/pull/12272))
-- chore: bump Snaps packages and the accounts keyring packages ([#12269](https://github.com/MetaMask/core/pull/12269))
-- build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
-- Release/1524.0.0 ([#12261](https://github.com/MetaMask/core/pull/12261))
-
 ### Added
 
 - Add the error codes `SIGNING_HARDWARE_NOT_CONNECTED`, `SIGNING_REJECTED`, `SIGNING_BLIND_SIGNING_DISABLED`, `SIGNING_ACCOUNT_UNSUPPORTED` and `SIGNING_FAILED` for a wallet that fails to sign a HyperLiquid action ([#12250](https://github.com/MetaMask/core/pull/12250))

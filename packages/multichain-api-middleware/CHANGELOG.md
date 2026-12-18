@@ -7,11 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore: move eth-json-rpc-filters into packages ([#12282](https://github.com/MetaMask/core/pull/12282))
-- build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
-
 ### Changed
 
 - Bump `@metamask/eip-5792-middleware` from `^5.0.2` to `^5.0.3` ([#12266](https://github.com/MetaMask/core/pull/12266))
