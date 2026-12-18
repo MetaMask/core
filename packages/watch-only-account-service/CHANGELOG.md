@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.2.0]
+## [0.1.1]
 
 ### Added
 
@@ -24,6 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release: `WatchOnlyAccountService` with `createAccount` and `isEnabled` actions ([#10794](https://github.com/MetaMask/core/pull/10794))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/watch-only-account-service@0.2.0...HEAD
-[0.2.0]: https://github.com/MetaMask/core/compare/@metamask/watch-only-account-service@0.1.0...@metamask/watch-only-account-service@0.2.0
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/watch-only-account-service@0.1.1...HEAD
+[0.1.1]: https://github.com/MetaMask/core/compare/@metamask/watch-only-account-service@0.1.0...@metamask/watch-only-account-service@0.1.1
 [0.1.0]: https://github.com/MetaMask/core/releases/tag/@metamask/watch-only-account-service@0.1.0
