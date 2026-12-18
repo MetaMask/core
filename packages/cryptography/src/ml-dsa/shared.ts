@@ -1,3 +1,6 @@
+import { getRandomBytes } from '../random.js';
+import type { KeyPair } from '../types.js';
+
 /**
  * The ML-DSA parameter sets defined in FIPS 204.
  * https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf
@@ -19,6 +22,63 @@ const ML_DSA_SIGNATURE_LENGTHS: Record<MlDsaAlgorithm, number> = {
   'ML-DSA-65': 3309,
   'ML-DSA-87': 4627,
 };
+
+/**
+ * Generate a new random ML-DSA key pair.
+ *
+ * @param algorithm - The ML-DSA parameter set.
+ * @returns The 32-byte ML-DSA seed (private key) and the ML-DSA public key
+ * (1312, 1952, or 2592 bytes).
+ */
+export async function generateKeyPair(
+  algorithm: MlDsaAlgorithm,
+): Promise<KeyPair> {
+  const privateKey = getRandomBytes(ML_DSA_SEED_LENGTH);
+
+  // TODO: Consider if we want to expose the extended private key?
+  return {
+    privateKey,
+    publicKey: await getPublicKey(privateKey, algorithm),
+  };
+}
+
+/**
+ * Derive the ML-DSA public key corresponding to the given seed.
+ *
+ * @param seed - The 32-byte ML-DSA seed.
+ * @param algorithm - The ML-DSA parameter set.
+ * @returns The ML-DSA public key (1312, 1952, or 2592 bytes).
+ */
+export async function getPublicKey(
+  seed: BufferSource,
+  algorithm: MlDsaAlgorithm,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (seed.byteLength !== ML_DSA_SEED_LENGTH) {
+    throw new Error(
+      `Invalid seed length: Seed must be exactly ${ML_DSA_SEED_LENGTH} bytes for ML-DSA.`,
+    );
+  }
+
+  const subtlePrivateKey = await globalThis.crypto.subtle.importKey(
+    'raw-seed',
+    seed,
+    { name: algorithm },
+    true,
+    ['sign'],
+  );
+
+  const subtlePublicKey = await globalThis.crypto.subtle.getPublicKey(
+    subtlePrivateKey,
+    ['verify'],
+  );
+
+  const publicKey = await globalThis.crypto.subtle.exportKey(
+    'raw-public',
+    subtlePublicKey,
+  );
+
+  return new Uint8Array(publicKey);
+}
 
 /**
  * Sign the given data using the private key expanded from the given seed.
