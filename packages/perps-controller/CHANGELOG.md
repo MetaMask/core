@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Return empty Lighter funding, ledger, and deposit/withdrawal history for confirmed unregistered wallets in strict mode while preserving retryable lookup failures. ([#12268](https://github.com/MetaMask/core/pull/12268))
+- Return empty Lighter fills, funding, ledger, and deposit/withdrawal history for confirmed unregistered wallets, including in strict mode, while preserving retryable lookup failures. ([#12268](https://github.com/MetaMask/core/pull/12268))
 - Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. The live rows that replace an expired snapshot now keep its `marketKey`, `priceScale` and display fields, and `getMarkets` keeps its identity, so BTC and other shared markets no longer show up once per venue. Prices, funding, volume and open interest stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
 - Report why the wallet failed to sign a HyperLiquid order, close, cancel, margin, TP/SL update or withdrawal instead of `UNKNOWN_ERROR` ([#12250](https://github.com/MetaMask/core/pull/12250))
   - The HyperLiquid SDK wraps every wallet failure in "Failed to sign the typed data using the wallet" and keeps the reason in `cause`. The whole `cause` chain is now read, and the result's `error` and `errorCode` name the reason: a disconnected hardware wallet, a rejected or cancelled signature (including a cancelled QR scan), blind signing turned off, an account that cannot sign typed data, or a locked keyring (`KEYRING_LOCKED`). Any other wallet failure is `SIGNING_FAILED`.

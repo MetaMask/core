@@ -115,6 +115,8 @@ describe('LighterProvider history', () => {
     ['getFunding', 'getPositionFundings'],
     ['getUserNonFundingLedgerUpdates', 'getDepositHistory'],
     ['getUserHistory', 'getDepositHistory'],
+    ['getOrderFills', 'getTrades'],
+    ['getOrFetchFills', 'getTrades'],
   ] as const)('%s strict account lookup', (method, endpoint) => {
     it('returns empty history for a confirmed unregistered wallet', async () => {
       const { provider, clientInstance } = buildProvider({

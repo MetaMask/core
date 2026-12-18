@@ -20509,6 +20509,9 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_DATA_INTEGRITY_PREFIX} fill history pagination did not reach the requested boundary`,
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       this.#deps.debugLogger.log('[LighterProvider] getOrderFills failed', {
         error: String(error),
       });
