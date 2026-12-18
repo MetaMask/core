@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 - Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.1` ([#12204](https://github.com/MetaMask/core/pull/12204), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Import the moved helpers from `@metamask/byte-utils`, `@metamask/type-utils` and `@metamask/error-utils` instead of `@metamask/utils` ([#12232](https://github.com/MetaMask/core/pull/12232))
-- Bump `@metamask/money-account-controller` from `^3.0.1` to `^3.0.2` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/money-account-controller` from `^3.0.1` to `^3.0.3` ([#12261](https://github.com/MetaMask/core/pull/12261), [#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/money-account-upgrade-controller` from `^8.0.0` to `^8.1.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [3.0.1]
 
