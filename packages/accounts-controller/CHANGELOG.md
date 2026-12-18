@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [41.0.1]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -1001,7 +1003,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1637](https://github.com/MetaMask/core/pull/1637))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.1...HEAD
+[41.0.1]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.0...@metamask/accounts-controller@41.0.1
 [41.0.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.2...@metamask/accounts-controller@41.0.0
 [40.2.2]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.1...@metamask/accounts-controller@40.2.2
 [40.2.1]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.0...@metamask/accounts-controller@40.2.1

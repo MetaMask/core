@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.1]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -224,7 +226,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/messenger` from `^1.1.1` to `^1.2.0` ([#8632](https://github.com/MetaMask/core/pull/8632))
 - Bump `@metamask/account-tree-controller` from `^7.3.0` to `^7.4.0` ([#8783](https://github.com/MetaMask/core/pull/8783))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/snap-account-service@4.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/snap-account-service@4.1.1...HEAD
+[4.1.1]: https://github.com/MetaMask/core/compare/@metamask/snap-account-service@4.1.0...@metamask/snap-account-service@4.1.1
 [4.1.0]: https://github.com/MetaMask/core/compare/@metamask/snap-account-service@4.0.0...@metamask/snap-account-service@4.1.0
 [4.0.0]: https://github.com/MetaMask/core/compare/@metamask/snap-account-service@3.0.0...@metamask/snap-account-service@4.0.0
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/snap-account-service@2.1.2...@metamask/snap-account-service@3.0.0

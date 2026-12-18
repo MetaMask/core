@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [29.0.0]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -1168,7 +1170,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.3.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@29.0.0...HEAD
+[29.0.0]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.3.0...@metamask/keyring-controller@29.0.0
 [28.3.0]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.2.2...@metamask/keyring-controller@28.3.0
 [28.2.2]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.2.1...@metamask/keyring-controller@28.2.2
 [28.2.1]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.2.0...@metamask/keyring-controller@28.2.1

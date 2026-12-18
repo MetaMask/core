@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [15.0.2]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -607,7 +609,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Type definitions** - Comprehensive TypeScript types for transactions, balances, WebSocket messages, and service configurations
 - **Logging infrastructure** - Structured logging with module-specific loggers for debugging and monitoring
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/core-backend@15.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/core-backend@15.0.2...HEAD
+[15.0.2]: https://github.com/MetaMask/core/compare/@metamask/core-backend@15.0.1...@metamask/core-backend@15.0.2
 [15.0.1]: https://github.com/MetaMask/core/compare/@metamask/core-backend@15.0.0...@metamask/core-backend@15.0.1
 [15.0.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@14.1.0...@metamask/core-backend@15.0.0
 [14.1.0]: https://github.com/MetaMask/core/compare/@metamask/core-backend@14.0.0...@metamask/core-backend@14.1.0

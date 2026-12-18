@@ -7,11 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
-- docs(eth-json-rpc-infura): simplify original changelog link ([#12126](https://github.com/MetaMask/core/pull/12126))
-
 ### Changed
 
 - Migrate this package from the `eth-json-rpc-infura` repository into the core monorepo ([#12116](https://github.com/MetaMask/core/pull/12116), [#12121](https://github.com/MetaMask/core/pull/12121))

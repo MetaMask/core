@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [31.0.0]
+
 ### Uncategorized
 
 - chore(deps-dev): bump jsdom from 27.4.0 to 31.0.1 ([#11658](https://github.com/MetaMask/core/pull/11658))
@@ -1054,7 +1056,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@31.0.0...HEAD
+[31.0.0]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.2...@metamask/notification-services-controller@31.0.0
 [30.1.2]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.1...@metamask/notification-services-controller@30.1.2
 [30.1.1]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.0...@metamask/notification-services-controller@30.1.1
 [30.1.0]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.0.1...@metamask/notification-services-controller@30.1.0

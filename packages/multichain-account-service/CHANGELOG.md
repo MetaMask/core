@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [15.0.1]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -715,7 +717,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `MultichainAccountService` ([#6141](https://github.com/MetaMask/core/pull/6141), [#6165](https://github.com/MetaMask/core/pull/6165))
   - This service manages multichain accounts/wallets.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@15.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@15.0.1...HEAD
+[15.0.1]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@15.0.0...@metamask/multichain-account-service@15.0.1
 [15.0.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@14.1.0...@metamask/multichain-account-service@15.0.0
 [14.1.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@14.0.0...@metamask/multichain-account-service@14.1.0
 [14.0.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-account-service@13.0.2...@metamask/multichain-account-service@14.0.0

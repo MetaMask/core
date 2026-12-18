@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [114.0.1]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -3799,7 +3801,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Use Ethers for AssetsContractController ([#845](https://github.com/MetaMask/core/pull/845))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@114.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@114.0.1...HEAD
+[114.0.1]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@114.0.0...@metamask/assets-controllers@114.0.1
 [114.0.0]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.6...@metamask/assets-controllers@114.0.0
 [113.3.6]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.5...@metamask/assets-controllers@113.3.6
 [113.3.5]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.4...@metamask/assets-controllers@113.3.5

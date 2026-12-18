@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [80.2.3]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -1923,7 +1925,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.3...HEAD
+[80.2.3]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.2...@metamask/bridge-status-controller@80.2.3
 [80.2.2]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.1...@metamask/bridge-status-controller@80.2.2
 [80.2.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.0...@metamask/bridge-status-controller@80.2.1
 [80.2.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.1...@metamask/bridge-status-controller@80.2.0

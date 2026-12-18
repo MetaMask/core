@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- Bump `fast-json-patch` from `^3.1.2` to `^3.1.3` ([#12267](https://github.com/MetaMask/core/pull/12267))
-
 ## [75.0.0]
 
 ### Changed

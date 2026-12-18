@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [36.4.0]
+
 ### Uncategorized
 
 - chore: bump Snaps packages and the accounts keyring packages ([#12269](https://github.com/MetaMask/core/pull/12269))
@@ -1202,7 +1204,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.3.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.4.0...HEAD
+[36.4.0]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.3.1...@metamask/profile-sync-controller@36.4.0
 [36.3.1]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.3.0...@metamask/profile-sync-controller@36.3.1
 [36.3.0]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.2.0...@metamask/profile-sync-controller@36.3.0
 [36.2.0]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.3...@metamask/profile-sync-controller@36.2.0

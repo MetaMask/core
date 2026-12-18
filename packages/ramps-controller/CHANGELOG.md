@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
-
 ### Added
 
 - Add `NeoBankService` methods for bank withdrawals, each exposed as a messenger action ([#12254](https://github.com/MetaMask/core/pull/12254))

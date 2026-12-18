@@ -55,7 +55,7 @@
     "@metamask/analytics-controller": "^4.4.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/byte-utils": "^0.1.0",
-    "@metamask/config-registry-controller": "^6.0.0",
+    "@metamask/config-registry-controller": "^6.1.0",
     "@metamask/connectivity-controller": "^1.0.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/error-utils": "^0.1.0",

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.0.2]
+
 ### Uncategorized
 
 - build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
@@ -402,7 +404,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#7194](https://github.com/MetaMask/core/pull/7194), [#7196](https://github.com/MetaMask/core/pull/7196), [#7263](https://github.com/MetaMask/core/pull/7263))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@7.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@7.0.2...HEAD
+[7.0.2]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@7.0.1...@metamask/profile-metrics-controller@7.0.2
 [7.0.1]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@7.0.0...@metamask/profile-metrics-controller@7.0.1
 [7.0.0]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@6.0.0...@metamask/profile-metrics-controller@7.0.0
 [6.0.0]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@5.3.0...@metamask/profile-metrics-controller@6.0.0
