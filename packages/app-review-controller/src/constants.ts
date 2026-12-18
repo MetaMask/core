@@ -3,36 +3,45 @@ import { Duration, inMilliseconds } from '@metamask/utils';
 /**
  * Positive triggers that can qualify a user for an in-app store rating prompt.
  */
-export enum AppReviewTrigger {
-  SwapConfirmed = 'swap_confirmed',
-  BridgeCompleted = 'bridge_completed',
-  BuyCompleted = 'buy_completed',
-  SendConfirmed = 'send_confirmed',
-}
+// oxlint-disable-next-line no-redeclare
+export const AppReviewTrigger = {
+  SwapConfirmed: 'swap_confirmed',
+  BridgeCompleted: 'bridge_completed',
+  BuyCompleted: 'buy_completed',
+  SendConfirmed: 'send_confirmed',
+} as const;
+export type AppReviewTrigger =
+  (typeof AppReviewTrigger)[keyof typeof AppReviewTrigger];
 
 /**
  * Blockers that temporarily suppress the store rating prompt and optionally
  * reset the success counter.
  */
-export enum AppReviewBlocker {
-  TransactionFailed = 'transaction_failed',
-  BridgeOrSwapFailure = 'bridge_or_swap_failure',
-  ErrorPageOrCrash = 'error_page_or_crash',
-  VaultOrStateRecovery = 'vault_or_state_recovery',
-  SecurityAlert = 'security_alert',
-  SupportOpened = 'support_opened',
-  HardwareWalletError = 'hardware_wallet_error',
-  ExtensionUpdated = 'extension_updated',
-  CompetingPromptResponded = 'competing_prompt_responded',
-}
+// oxlint-disable-next-line no-redeclare
+export const AppReviewBlocker = {
+  TransactionFailed: 'transaction_failed',
+  BridgeOrSwapFailure: 'bridge_or_swap_failure',
+  ErrorPageOrCrash: 'error_page_or_crash',
+  VaultOrStateRecovery: 'vault_or_state_recovery',
+  SecurityAlert: 'security_alert',
+  SupportOpened: 'support_opened',
+  HardwareWalletError: 'hardware_wallet_error',
+  ExtensionUpdated: 'extension_updated',
+  CompetingPromptResponded: 'competing_prompt_responded',
+} as const;
+export type AppReviewBlocker =
+  (typeof AppReviewBlocker)[keyof typeof AppReviewBlocker];
 
 /**
  * Possible outcomes for a shown store rating prompt.
  */
-export enum AppReviewPromptOutcome {
-  Rated = 'rated',
-  Dismissed = 'dismissed',
-}
+// oxlint-disable-next-line no-redeclare
+export const AppReviewPromptOutcome = {
+  Rated: 'rated',
+  Dismissed: 'dismissed',
+} as const;
+export type AppReviewPromptOutcome =
+  (typeof AppReviewPromptOutcome)[keyof typeof AppReviewPromptOutcome];
 
 export type AppReviewBlockerConfig = {
   suppressMs: number;
