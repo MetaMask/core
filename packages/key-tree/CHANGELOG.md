@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Replace `@metamask/scure-bip39` with `@scure/bip39` ([#12291](https://github.com/MetaMask/core/pull/12291))
 - Bump `@scure/base` from `^1.2.6` to `^2.5.1` ([#10596](https://github.com/MetaMask/core/pull/10596), [#12267](https://github.com/MetaMask/core/pull/12267))
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 
