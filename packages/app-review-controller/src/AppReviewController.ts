@@ -157,8 +157,8 @@ export class AppReviewController extends BaseController<
     subscribeAppReviewIntegrations({
       messenger: this.messenger,
       actions: {
-        recordTrigger: (params) => this.recordTrigger(params),
-        recordBlocker: (blocker) => this.recordBlocker(blocker),
+        recordTrigger: this.recordTrigger.bind(this),
+        recordBlocker: this.recordBlocker.bind(this),
       },
     });
   }
