@@ -556,6 +556,9 @@ export const LIGHTER_FIRST_DEPOSIT_CAP_PERCENT = 90n;
 export const LIGHTER_MARGIN_MODE_CROSS = 0;
 export const LIGHTER_MARGIN_MODE_ISOLATED = 1;
 
+/** Account trading mode 0 (Simple); 1 is a Unified Trading Account (UTA). */
+export const LIGHTER_ACCOUNT_TRADING_MODE_SIMPLE = 0;
+
 /**
  * Scale of Lighter fee ticks: the unit every venue fee rate is expressed in
  * (`taker_fee`/`maker_fee` on trade rows, `current_*_fee_tick` on
