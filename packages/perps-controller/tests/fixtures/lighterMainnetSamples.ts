@@ -165,6 +165,37 @@ export const CAPTURED_PREMIUM_CLASS_ACCOUNT_WIRE = {
 };
 
 /**
+ * SOL row from `GET /api/v1/orderBookDetails?market_id=2` (mainnet,
+ * 2026-12-17), limited to the fields decoded by the client. This is a
+ * separate response from the account capture above.
+ */
+export const CAPTURED_SOL_ORDER_BOOK_DETAIL_WIRE = {
+  symbol: 'SOL',
+  market_id: 2,
+  market_type: 'perp',
+  status: 'active',
+  taker_fee: '0.0000',
+  maker_fee: '0.0000',
+  min_base_amount: '0.055',
+  min_quote_amount: '10.000000',
+  supported_size_decimals: 3,
+  supported_price_decimals: 3,
+  supported_quote_decimals: 6,
+  last_trade_price: 55.573,
+  default_initial_margin_fraction: 666,
+  min_initial_margin_fraction: 400,
+  maintenance_margin_fraction: 240,
+  daily_trades_count: 99553,
+  daily_base_token_volume: 647612.276,
+  daily_quote_token_volume: 35325368.108842,
+  daily_price_low: 52.962,
+  daily_price_high: 55.812,
+  daily_price_change: 0.48641122543080845,
+  open_interest: 105433.879,
+  daily_chart: {},
+};
+
+/**
  * `GET /api/v1/publicPoolsMetadata?index=281474976710654&limit=1`, the
  * staking pool row: pooled accounts report kind 2.
  */

@@ -43,6 +43,7 @@ import {
   DEFAULT_RESUME_TIMEOUT_MS,
   getStablecoins,
   isChainExcludedFromInfura,
+  isIgnoreSecondLegErrorEnabled,
   isEIP7702Chain,
   getEIP7702UpgradeContractAddress,
   isRelayExecuteEnabled,
@@ -1031,6 +1032,57 @@ describe('Feature Flags Utils', () => {
         isAtomicMaxEnabled(messenger, {
           type: TransactionType.moneyAccountDeposit,
         } as TransactionMeta),
+      ).toBe(true);
+    });
+  });
+
+  describe('isIgnoreSecondLegErrorEnabled', () => {
+    const MONEY_ACCOUNT_DEPOSIT_MOCK = {
+      type: TransactionType.moneyAccountDeposit,
+    } as TransactionMeta;
+
+    it('returns false when no feature flags are set', () => {
+      expect(
+        isIgnoreSecondLegErrorEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+      ).toBe(false);
+    });
+
+    it('returns the default when no transaction type override matches', () => {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_extended: {
+            ignoreSecondLegError: {
+              default: true,
+              transactionTypes: {
+                [TransactionType.membershipSubscription]: false,
+              },
+            },
+          },
+        },
+      });
+
+      expect(
+        isIgnoreSecondLegErrorEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+      ).toBe(true);
+    });
+
+    it('returns the transaction type override when it matches', () => {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_extended: {
+            ignoreSecondLegError: {
+              transactionTypes: {
+                [TransactionType.moneyAccountDeposit]: true,
+              },
+            },
+          },
+        },
+      });
+
+      expect(
+        isIgnoreSecondLegErrorEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
       ).toBe(true);
     });
   });

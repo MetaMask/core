@@ -54,7 +54,7 @@
   "dependencies": {
     "@ethersproject/bignumber": "^5.8.0",
     "@ethersproject/providers": "^5.8.0",
-    "@metamask/account-tree-controller": "^12.0.0",
+    "@metamask/account-tree-controller": "^12.0.1",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/keyring-api": "^24.4.2",

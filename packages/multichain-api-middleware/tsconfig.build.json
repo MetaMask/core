@@ -44,6 +44,9 @@
     },
     {
       "path": "../type-utils/tsconfig.build.json"
+    },
+    {
+      "path": "../eth-json-rpc-filters/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

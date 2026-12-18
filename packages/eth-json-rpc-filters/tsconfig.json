@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.packages.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "resolveJsonModule": true
+  },
+  "references": [
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../eth-block-tracker"
+    },
+    {
+      "path": "../eth-json-rpc-middleware"
+    },
+    {
+      "path": "../eth-json-rpc-provider"
+    },
+    {
+      "path": "../json-rpc-engine"
+    },
+    {
+      "path": "../utils"
+    }
+  ],
+  "include": ["../../types", "./src", "./tests", "./tests/data/*.json"]
+}

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Import the moved helpers from `@metamask/byte-utils`, `@metamask/error-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12227](https://github.com/MetaMask/core/pull/12227))
 - Bump `@scure/base` from `^2.4.0` to `^2.5.1` ([#12267](https://github.com/MetaMask/core/pull/12267))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [6.1.0]
 

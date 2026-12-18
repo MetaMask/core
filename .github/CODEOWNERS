@@ -332,6 +332,14 @@
 /packages/eth-block-tracker/typedoc.json       @MetaMask/core-platform
 /packages/eth-block-tracker/vitest.config.*    @MetaMask/core-platform
 
+### eth-json-rpc-filters
+/packages/eth-json-rpc-filters                    @MetaMask/core-platform
+/packages/eth-json-rpc-filters/CHANGELOG.md       @MetaMask/core-platform
+/packages/eth-json-rpc-filters/package.json       @MetaMask/core-platform
+/packages/eth-json-rpc-filters/tsconfig.*         @MetaMask/core-platform
+/packages/eth-json-rpc-filters/typedoc.json       @MetaMask/core-platform
+/packages/eth-json-rpc-filters/vitest.config.*    @MetaMask/core-platform
+
 ### eth-json-rpc-infura
 /packages/eth-json-rpc-infura                    @MetaMask/core-platform
 /packages/eth-json-rpc-infura/CHANGELOG.md       @MetaMask/core-platform

@@ -1758,20 +1758,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@contentful/rich-text-html-renderer@npm:^16.6.10":
-  version: 16.6.10
-  resolution: "@contentful/rich-text-html-renderer@npm:16.6.10"
+"@contentful/rich-text-html-renderer@npm:^17.3.0":
+  version: 17.3.0
+  resolution: "@contentful/rich-text-html-renderer@npm:17.3.0"
   dependencies:
-    "@contentful/rich-text-types": "npm:^16.8.5"
-    escape-html: "npm:^1.0.3"
-  checksum: 10/fdf5121524355c96cd8a4628b2cc50a61b9b9d37da167dd983cc8fa24fa822427809d00064ebca9b85b8f40d92719f0b86f0e4ea4eaa8d078656ed56c51df6bb
-  languageName: node
-  linkType: hard
-
-"@contentful/rich-text-types@npm:^16.8.5":
-  version: 16.8.5
-  resolution: "@contentful/rich-text-types@npm:16.8.5"
-  checksum: 10/7c1ec7088cc39bbd8f5edc14867ed3d59d06a55f2c92e6c62913aa2312056e920528e6ca6d59780b32c6fe2ab89c429b9f0bce9a52f456be7260f458527ccc3b
+    "@contentful/rich-text-types": "npm:^17.2.7"
+  checksum: 10/32d45679e5c77d869157a0c385d0952811e9b956af973f2ddf3dfe7cd38ac78cacb3c8334c1d56edba951975f0032694698c09e56d0ff6f5150998626497d7a9
   languageName: node
   linkType: hard
 
@@ -5038,20 +5030,20 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/account-tree-controller@npm:^12.0.0, @metamask/account-tree-controller@workspace:packages/account-tree-controller":
+"@metamask/account-tree-controller@npm:^12.0.1, @metamask/account-tree-controller@workspace:packages/account-tree-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/account-tree-controller@workspace:packages/account-tree-controller"
   dependencies:
     "@metamask/account-api": "npm:^2.2.3"
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/eth-hd-keyring": "npm:^17.0.1"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/multichain-account-service": "npm:^15.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/multichain-account-service": "npm:^15.0.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^13.1.0"
@@ -5075,7 +5067,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/accounts-controller@npm:^41.0.0, @metamask/accounts-controller@workspace:packages/accounts-controller":
+"@metamask/accounts-controller@npm:^41.0.1, @metamask/accounts-controller@workspace:packages/accounts-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/accounts-controller@workspace:packages/accounts-controller"
   dependencies:
@@ -5086,7 +5078,7 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-snap-keyring": "npm:^25.0.1"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/keyring-sdk": "npm:^5.0.1"
     "@metamask/keyring-utils": "npm:^6.0.1"
@@ -5197,7 +5189,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/config-registry-controller": "npm:^6.0.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -5322,28 +5314,28 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/assets-controller@npm:^22.1.0, @metamask/assets-controller@workspace:packages/assets-controller":
+"@metamask/assets-controller@npm:^22.1.1, @metamask/assets-controller@workspace:packages/assets-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/assets-controller@workspace:packages/assets-controller"
   dependencies:
     "@ethereumjs/util": "npm:^10.1.3"
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
-    "@metamask/account-tree-controller": "npm:^12.0.0"
-    "@metamask/accounts-controller": "npm:^41.0.0"
-    "@metamask/assets-controllers": "npm:^114.0.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
+    "@metamask/accounts-controller": "npm:^41.0.1"
+    "@metamask/assets-controllers": "npm:^114.0.1"
     "@metamask/authenticated-user-storage": "npm:^4.3.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/client-controller": "npm:^2.0.0"
-    "@metamask/config-registry-controller": "npm:^6.0.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/core-backend": "npm:^15.0.1"
+    "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/error-utils": "npm:^0.1.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.1.0"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/keyring-snap-client": "npm:^10.0.4"
     "@metamask/messenger": "npm:^3.0.0"
@@ -5376,7 +5368,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/assets-controllers@npm:^114.0.0, @metamask/assets-controllers@workspace:packages/assets-controllers":
+"@metamask/assets-controllers@npm:^114.0.1, @metamask/assets-controllers@workspace:packages/assets-controllers":
   version: 0.0.0-use.local
   resolution: "@metamask/assets-controllers@workspace:packages/assets-controllers"
   dependencies:
@@ -5389,19 +5381,19 @@ __metadata:
     "@ethersproject/providers": "npm:^5.8.0"
     "@metamask/abi-utils": "npm:^3.0.0"
     "@metamask/account-api": "npm:^2.2.3"
-    "@metamask/account-tree-controller": "npm:^12.0.0"
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/approval-controller": "npm:^10.1.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/core-backend": "npm:^15.0.1"
+    "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/eth-block-tracker": "npm:^16.1.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.1.0"
     "@metamask/ethjs-provider-http": "npm:^0.3.0"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/keyring-snap-client": "npm:^10.0.4"
     "@metamask/messenger": "npm:^3.0.0"
@@ -5596,9 +5588,9 @@ __metadata:
     "@ethersproject/constants": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
-    "@metamask/accounts-controller": "npm:^41.0.0"
-    "@metamask/assets-controller": "npm:^22.1.0"
-    "@metamask/assets-controllers": "npm:^114.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
+    "@metamask/assets-controller": "npm:^22.1.1"
+    "@metamask/assets-controllers": "npm:^114.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
@@ -5611,7 +5603,7 @@ __metadata:
     "@metamask/multichain-network-controller": "npm:^4.2.0"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -5637,9 +5629,9 @@ __metadata:
   resolution: "@metamask/bridge-status-controller@workspace:packages/bridge-status-controller"
   dependencies:
     "@ethersproject/providers": "npm:^5.8.0"
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/approval-controller": "npm:^10.1.0"
-    "@metamask/assets-controller": "npm:^22.1.0"
+    "@metamask/assets-controller": "npm:^22.1.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/bridge-controller": "npm:^86.0.0"
@@ -5647,19 +5639,19 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.1.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/money-account-controller": "npm:^3.0.2"
+    "@metamask/money-account-controller": "npm:^3.0.3"
     "@metamask/money-account-utils": "npm:^2.4.1"
     "@metamask/multichain-transactions-controller": "npm:^9.0.1"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
-    "@metamask/transaction-pay-controller": "npm:^35.2.0"
+    "@metamask/transaction-pay-controller": "npm:^35.3.0"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -5723,7 +5715,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/chain-agnostic-permission@workspace:packages/chain-agnostic-permission"
   dependencies:
-    "@metamask/account-tree-controller": "npm:^12.0.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
     "@metamask/api-specs": "npm:^0.15.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
@@ -5769,7 +5761,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/claims-controller@npm:^2.0.0, @metamask/claims-controller@workspace:packages/claims-controller":
+"@metamask/claims-controller@npm:^2.0.1, @metamask/claims-controller@workspace:packages/claims-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/claims-controller@workspace:packages/claims-controller"
   dependencies:
@@ -5778,9 +5770,9 @@ __metadata:
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@tanstack/query-core": "npm:^5.108.4"
@@ -5820,7 +5812,7 @@ __metadata:
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/contract-metadata": "npm:^2.5.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/core-backend": "npm:^15.0.1"
+    "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/keyring-api": "npm:^24.4.2"
     "@metamask/slip44": "npm:^4.6.0"
     "@metamask/transaction-controller": "npm:^75.0.0"
@@ -5877,7 +5869,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/config-registry-controller@npm:^6.0.0, @metamask/config-registry-controller@workspace:packages/config-registry-controller":
+"@metamask/config-registry-controller@npm:^6.0.1, @metamask/config-registry-controller@workspace:packages/config-registry-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/config-registry-controller@workspace:packages/config-registry-controller"
   dependencies:
@@ -5886,7 +5878,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
@@ -5967,18 +5959,18 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/core-backend@npm:^15.0.1, @metamask/core-backend@workspace:packages/core-backend":
+"@metamask/core-backend@npm:^15.0.2, @metamask/core-backend@workspace:packages/core-backend":
   version: 0.0.0-use.local
   resolution: "@metamask/core-backend@workspace:packages/core-backend"
   dependencies:
-    "@metamask/account-tree-controller": "npm:^12.0.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/error-utils": "npm:^0.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -6031,7 +6023,7 @@ __metadata:
     "@yarnpkg/types": "npm:^4.0.1"
     async-mutex: "npm:^0.5.0"
     bats: "npm:^1.13.0"
-    comment-json: "npm:^4.6.2"
+    comment-json: "npm:^5.0.0"
     eslint-plugin-n: "npm:^18.6.0"
     execa: "npm:^10.2.1"
     ignore: "npm:^7.0.17"
@@ -6101,14 +6093,14 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/delegation-controller@npm:^4.1.0, @metamask/delegation-controller@workspace:packages/delegation-controller":
+"@metamask/delegation-controller@npm:^4.1.1, @metamask/delegation-controller@workspace:packages/delegation-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/delegation-controller@workspace:packages/delegation-controller"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -6145,7 +6137,7 @@ __metadata:
   dependencies:
     "@ethersproject/bignumber": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
-    "@metamask/account-tree-controller": "npm:^12.0.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
@@ -6172,7 +6164,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/bridge-controller": "npm:^86.0.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/preferences-controller": "npm:^24.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
@@ -6300,20 +6292,28 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/eth-json-rpc-filters@npm:^10.0.0":
-  version: 10.0.0
-  resolution: "@metamask/eth-json-rpc-filters@npm:10.0.0"
+"@metamask/eth-json-rpc-filters@npm:^10.0.0, @metamask/eth-json-rpc-filters@workspace:packages/eth-json-rpc-filters":
+  version: 0.0.0-use.local
+  resolution: "@metamask/eth-json-rpc-filters@workspace:packages/eth-json-rpc-filters"
   dependencies:
+    "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/eth-block-tracker": "npm:^16.1.0"
+    "@metamask/eth-json-rpc-middleware": "npm:^26.1.0"
+    "@metamask/eth-json-rpc-provider": "npm:^7.1.0"
     "@metamask/eth-query": "npm:^4.0.0"
     "@metamask/json-rpc-engine": "npm:^11.1.0"
     "@metamask/safe-event-emitter": "npm:^3.1.3"
     "@metamask/utils": "npm:^12.1.0"
+    "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
-  checksum: 10/8da2f9cd05f6b879e730734498d8250405d01c83a9378dc90f784661c9ea120c6f0e8f1248ee4fa246d928ff41f9b04b6f3be45ea84b13dc12e6c3107e7c9455
-  languageName: node
-  linkType: hard
+    rimraf: "npm:^6.1.5"
+    typedoc: "npm:^0.28.20"
+    typescript: "npm:@typescript/typescript6@^6.0.2"
+    vite: "npm:^8.4.3"
+    vitest: "npm:^5.1.2"
+  languageName: unknown
+  linkType: soft
 
 "@metamask/eth-json-rpc-infura@npm:^11.0.0, @metamask/eth-json-rpc-infura@workspace:packages/eth-json-rpc-infura":
   version: 0.0.0-use.local
@@ -6617,7 +6617,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     nock: "npm:^15.0.7"
     rimraf: "npm:^6.1.5"
-    tar: "npm:^8.1.8"
+    tar: "npm:^8.1.9"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
@@ -6848,7 +6848,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/keyring-controller@npm:^28.3.0, @metamask/keyring-controller@workspace:packages/keyring-controller":
+"@metamask/keyring-controller@npm:^29.0.0, @metamask/keyring-controller@workspace:packages/keyring-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/keyring-controller@workspace:packages/keyring-controller"
   dependencies:
@@ -6998,7 +6998,7 @@ __metadata:
     "@metamask/error-utils": "npm:^0.1.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -7063,9 +7063,9 @@ __metadata:
     "@metamask/authenticated-user-storage": "npm:^4.3.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
@@ -7180,8 +7180,8 @@ __metadata:
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
-    "@metamask/seedless-onboarding-controller": "npm:^13.0.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -7287,18 +7287,18 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/money-account-controller@npm:^3.0.2, @metamask/money-account-controller@workspace:packages/money-account-controller":
+"@metamask/money-account-controller@npm:^3.0.3, @metamask/money-account-controller@workspace:packages/money-account-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-controller@workspace:packages/money-account-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/eth-money-keyring": "npm:^5.0.3"
     "@metamask/eth-money-mpc-keyring": "npm:^1.0.1"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-utils": "npm:^6.0.1"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -7321,10 +7321,10 @@ __metadata:
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/chomp-api-service": "npm:^8.0.0"
     "@metamask/error-utils": "npm:^0.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/money-account-controller": "npm:^3.0.2"
-    "@metamask/money-account-upgrade-controller": "npm:^8.0.0"
+    "@metamask/money-account-controller": "npm:^3.0.3"
+    "@metamask/money-account-upgrade-controller": "npm:^8.0.1"
     "@metamask/money-account-utils": "npm:^2.4.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -7349,7 +7349,7 @@ __metadata:
     "@metamask/abi-utils": "npm:^3.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/delegation-controller": "npm:^4.1.0"
+    "@metamask/delegation-controller": "npm:^4.1.1"
     "@metamask/delegation-core": "npm:^3.0.0"
     "@metamask/delegation-deployments": "npm:^2.1.0"
     "@metamask/messenger": "npm:^3.0.0"
@@ -7368,7 +7368,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/money-account-upgrade-controller@npm:^8.0.0, @metamask/money-account-upgrade-controller@workspace:packages/money-account-upgrade-controller":
+"@metamask/money-account-upgrade-controller@npm:^8.0.1, @metamask/money-account-upgrade-controller@workspace:packages/money-account-upgrade-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-upgrade-controller@workspace:packages/money-account-upgrade-controller"
   dependencies:
@@ -7378,10 +7378,10 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/chomp-api-service": "npm:^8.0.0"
-    "@metamask/delegation-controller": "npm:^4.1.0"
+    "@metamask/delegation-controller": "npm:^4.1.1"
     "@metamask/delegation-core": "npm:^3.0.0"
     "@metamask/delegation-deployments": "npm:^2.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-utils": "npm:^2.4.1"
     "@metamask/network-controller": "npm:^38.0.2"
@@ -7428,13 +7428,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/multichain-account-service@npm:^15.0.0, @metamask/multichain-account-service@workspace:packages/multichain-account-service":
+"@metamask/multichain-account-service@npm:^15.0.1, @metamask/multichain-account-service@workspace:packages/multichain-account-service":
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-account-service@workspace:packages/multichain-account-service"
   dependencies:
     "@ethereumjs/util": "npm:^10.1.3"
     "@metamask/account-api": "npm:^2.2.3"
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
@@ -7443,13 +7443,13 @@ __metadata:
     "@metamask/eth-snap-keyring": "npm:^25.0.1"
     "@metamask/key-tree": "npm:^11.0.0"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/keyring-snap-client": "npm:^10.0.4"
     "@metamask/keyring-utils": "npm:^6.0.1"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/providers": "npm:^22.1.1"
-    "@metamask/snap-account-service": "npm:^4.1.0"
+    "@metamask/snap-account-service": "npm:^4.1.1"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^13.1.0"
     "@metamask/snaps-utils": "npm:^12.6.6"
@@ -7478,7 +7478,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-api-middleware@workspace:packages/multichain-api-middleware"
   dependencies:
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/analytics-controller": "npm:^4.4.0"
     "@metamask/api-specs": "npm:^0.15.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
@@ -7514,13 +7514,13 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-network-controller@workspace:packages/multichain-network-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
@@ -7545,12 +7545,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-transactions-controller@workspace:packages/multichain-transactions-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/core-backend": "npm:^15.0.1"
+    "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/keyring-snap-client": "npm:^10.0.4"
     "@metamask/messenger": "npm:^3.0.0"
@@ -7601,7 +7601,7 @@ __metadata:
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/client-controller": "npm:^2.0.0"
     "@metamask/connectivity-controller": "npm:^1.0.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/network-enablement-controller": "npm:^7.2.0"
@@ -7626,7 +7626,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/config-registry-controller": "npm:^6.0.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/connectivity-controller": "npm:^1.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/error-utils": "npm:^0.1.0"
@@ -7675,7 +7675,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/config-registry-controller": "npm:^6.0.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-api": "npm:^24.4.2"
     "@metamask/messenger": "npm:^3.0.0"
@@ -7727,7 +7727,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/notification-services-controller@workspace:packages/notification-services-controller"
   dependencies:
-    "@contentful/rich-text-html-renderer": "npm:^16.6.10"
+    "@contentful/rich-text-html-renderer": "npm:^17.3.0"
     "@lavamoat/allow-scripts": "npm:^5.1.1"
     "@lavamoat/preinstall-always-fail": "npm:^3.0.2"
     "@metamask/analytics-controller": "npm:^4.4.0"
@@ -7736,9 +7736,9 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/type-utils": "npm:^0.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@types/readable-stream": "npm:^4.0.25"
@@ -7850,7 +7850,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/passkey-controller@npm:^4.1.0, @metamask/passkey-controller@workspace:packages/passkey-controller":
+"@metamask/passkey-controller@npm:^4.2.0, @metamask/passkey-controller@workspace:packages/passkey-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/passkey-controller@workspace:packages/passkey-controller"
   dependencies:
@@ -7858,7 +7858,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^2.5.0"
@@ -7931,7 +7931,7 @@ __metadata:
   resolution: "@metamask/perps-controller@workspace:packages/perps-controller"
   dependencies:
     "@metamask/abi-utils": "npm:^3.0.0"
-    "@metamask/account-tree-controller": "npm:^12.0.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
     "@metamask/authenticated-user-storage": "npm:^4.3.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
@@ -7939,13 +7939,13 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
-    "@metamask/subscription-controller": "npm:^19.1.0"
+    "@metamask/subscription-controller": "npm:^19.1.1"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -8084,7 +8084,7 @@ __metadata:
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -8102,15 +8102,15 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/profile-metrics-controller@workspace:packages/profile-metrics-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^13.1.0"
     "@metamask/snaps-utils": "npm:^12.6.6"
@@ -8130,7 +8130,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/profile-sync-controller@npm:^36.3.1, @metamask/profile-sync-controller@workspace:packages/profile-sync-controller":
+"@metamask/profile-sync-controller@npm:^36.3.2, @metamask/profile-sync-controller@workspace:packages/profile-sync-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/profile-sync-controller@workspace:packages/profile-sync-controller"
   dependencies:
@@ -8146,12 +8146,12 @@ __metadata:
     "@metamask/eth-hd-keyring": "npm:^17.0.1"
     "@metamask/key-tree": "npm:^11.0.0"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/rpc-errors": "npm:^7.0.3"
-    "@metamask/seedless-onboarding-controller": "npm:^13.0.1"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@noble/curves": "npm:^1.9.7"
@@ -8206,7 +8206,7 @@ __metadata:
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -8350,7 +8350,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/seedless-onboarding-controller@npm:^13.0.1, @metamask/seedless-onboarding-controller@workspace:packages/seedless-onboarding-controller":
+"@metamask/seedless-onboarding-controller@npm:^13.0.2, @metamask/seedless-onboarding-controller@workspace:packages/seedless-onboarding-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/seedless-onboarding-controller@workspace:packages/seedless-onboarding-controller"
   dependencies:
@@ -8363,7 +8363,7 @@ __metadata:
     "@metamask/browser-passworder": "npm:^6.0.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/toprf-secure-backup": "npm:^2.0.0"
@@ -8450,8 +8450,8 @@ __metadata:
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
-    "@metamask/signature-controller": "npm:^40.1.4"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
+    "@metamask/signature-controller": "npm:^40.1.5"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -8469,11 +8469,11 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/signature-controller@npm:^40.1.4, @metamask/signature-controller@workspace:packages/signature-controller":
+"@metamask/signature-controller@npm:^40.1.5, @metamask/signature-controller@workspace:packages/signature-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/signature-controller@workspace:packages/signature-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/approval-controller": "npm:^10.1.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
@@ -8481,7 +8481,7 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-sig-util": "npm:^11.0.0"
     "@metamask/gator-permissions-controller": "npm:^6.1.3"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/logging-controller": "npm:^10.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
@@ -8553,16 +8553,16 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/snap-account-service@npm:^4.1.0, @metamask/snap-account-service@workspace:packages/snap-account-service":
+"@metamask/snap-account-service@npm:^4.1.1, @metamask/snap-account-service@workspace:packages/snap-account-service":
   version: 0.0.0-use.local
   resolution: "@metamask/snap-account-service@workspace:packages/snap-account-service"
   dependencies:
     "@metamask/account-api": "npm:^2.2.3"
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/eth-snap-keyring": "npm:^25.0.1"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/keyring-internal-snap-client": "npm:^11.1.4"
     "@metamask/keyring-snap-sdk": "npm:^10.0.3"
     "@metamask/keyring-utils": "npm:^6.0.1"
@@ -8710,9 +8710,9 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/core-backend": "npm:^15.0.1"
+    "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8782,7 +8782,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/subscription-controller@npm:^19.1.0, @metamask/subscription-controller@workspace:packages/subscription-controller":
+"@metamask/subscription-controller@npm:^19.1.1, @metamask/subscription-controller@workspace:packages/subscription-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/subscription-controller@workspace:packages/subscription-controller"
   dependencies:
@@ -8794,19 +8794,19 @@ __metadata:
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/chomp-api-service": "npm:^8.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/delegation-controller": "npm:^4.1.0"
+    "@metamask/delegation-controller": "npm:^4.1.1"
     "@metamask/delegation-core": "npm:^3.0.0"
     "@metamask/delegation-deployments": "npm:^2.1.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-balance-service": "npm:^3.2.4"
-    "@metamask/money-account-upgrade-controller": "npm:^8.0.0"
+    "@metamask/money-account-upgrade-controller": "npm:^8.0.1"
     "@metamask/money-account-utils": "npm:^2.4.1"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.3.1"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
-    "@metamask/seedless-onboarding-controller": "npm:^13.0.1"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -8868,14 +8868,14 @@ __metadata:
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/wallet": "npm:^5.8.0"
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/approval-controller": "npm:^10.1.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/connectivity-controller": "npm:^1.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/core-backend": "npm:^15.0.1"
+    "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/eth-block-tracker": "npm:^16.0.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.1.0"
     "@metamask/ethjs-provider-http": "npm:^0.3.0"
@@ -8915,22 +8915,22 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/transaction-pay-controller@npm:^35.2.0, @metamask/transaction-pay-controller@workspace:packages/transaction-pay-controller":
+"@metamask/transaction-pay-controller@npm:^35.3.0, @metamask/transaction-pay-controller@workspace:packages/transaction-pay-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/transaction-pay-controller@workspace:packages/transaction-pay-controller"
   dependencies:
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
-    "@metamask/account-tree-controller": "npm:^12.0.0"
-    "@metamask/accounts-controller": "npm:^41.0.0"
-    "@metamask/assets-controller": "npm:^22.1.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
+    "@metamask/accounts-controller": "npm:^41.0.1"
+    "@metamask/assets-controller": "npm:^22.1.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/metamask-eth-abis": "npm:^3.1.1"
     "@metamask/network-controller": "npm:^38.0.2"
@@ -8959,8 +8959,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/transaction-pay-middleware@workspace:packages/transaction-pay-middleware"
   dependencies:
-    "@metamask/account-tree-controller": "npm:^12.0.0"
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/account-tree-controller": "npm:^12.0.1"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
@@ -9083,7 +9083,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/wallet@workspace:packages/wallet"
   dependencies:
-    "@metamask/accounts-controller": "npm:^41.0.0"
+    "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/address-book-controller": "npm:^8.1.0"
     "@metamask/analytics-controller": "npm:^4.4.0"
     "@metamask/approval-controller": "npm:^10.1.0"
@@ -9092,31 +9092,31 @@ __metadata:
     "@metamask/browser-passworder": "npm:^6.0.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/chain-agnostic-permission": "npm:^4.0.0"
-    "@metamask/claims-controller": "npm:^2.0.0"
+    "@metamask/claims-controller": "npm:^2.0.1"
     "@metamask/client-controller": "npm:^2.0.0"
-    "@metamask/config-registry-controller": "npm:^6.0.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/connectivity-controller": "npm:^1.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/core-backend": "npm:^15.0.1"
+    "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/json-rpc-engine": "npm:^11.1.0"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/logging-controller": "npm:^10.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/network-enablement-controller": "npm:^7.2.0"
-    "@metamask/passkey-controller": "npm:^4.1.0"
+    "@metamask/passkey-controller": "npm:^4.2.0"
     "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/scure-bip39": "npm:^2.1.1"
-    "@metamask/seedless-onboarding-controller": "npm:^13.0.1"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/selected-network-controller": "npm:^27.1.2"
     "@metamask/shield-controller": "npm:^8.0.1"
-    "@metamask/signature-controller": "npm:^40.1.4"
+    "@metamask/signature-controller": "npm:^40.1.5"
     "@metamask/storage-service": "npm:^2.1.0"
-    "@metamask/subscription-controller": "npm:^19.1.0"
+    "@metamask/subscription-controller": "npm:^19.1.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -9137,7 +9137,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/keyring-api": "npm:^24.4.2"
-    "@metamask/keyring-controller": "npm:^28.3.0"
+    "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.5"
@@ -15107,13 +15107,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"comment-json@npm:^4.6.2":
-  version: 4.6.2
-  resolution: "comment-json@npm:4.6.2"
+"comment-json@npm:^5.0.0":
+  version: 5.0.0
+  resolution: "comment-json@npm:5.0.0"
   dependencies:
     array-timsort: "npm:^1.0.3"
     esprima: "npm:^4.0.1"
-  checksum: 10/2f6e79b7ae81a919a0dd5fc2fac84e9ebdaa501a5f3ffe5b9f2fd5dbe94d686d8ee9a6bddf5bae364bce104dbb1c599a9d4184aeb211aaf4a283b8900438d242
+  checksum: 10/c3c17487b4e92eb358205ef44d8250c9facb07b344f3d0477678a88763a0f540df1f366e45bcb453b5f1942127abe74fae0c3e94bb56ae559f90d3e2d373e5e6
   languageName: node
   linkType: hard
 
@@ -25638,10 +25638,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:^8.1.8":
-  version: 8.1.8
-  resolution: "tar@npm:8.1.8"
-  checksum: 10/4ab2a73c7fed82dd59b716f6df90fccd683186fe7a6e7bcfb2e446846862a2061476f5801c76525f412d51b1709c2b510d2c2de1fad69e96f13ce543310b61e2
+"tar@npm:^8.1.9":
+  version: 8.1.9
+  resolution: "tar@npm:8.1.9"
+  checksum: 10/79a84535f1b7d84bcae0575194b04d24e46529fc002488c95b347e996929d1c23cca76995382c3f001652327ed48a9bb90bb0bf5527dfb382da89a9ff69185a7
   languageName: node
   linkType: hard
 

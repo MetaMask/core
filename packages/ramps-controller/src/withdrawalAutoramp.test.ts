@@ -4,12 +4,16 @@ import type {
   NeoBankAbilityStatus,
   NeoBankCustomerAbilities,
   NeoBankFiatAddress,
+  NeoBankPixAddress,
+  NeoBankWithdrawalAutorampResponse,
 } from './NeoBankService.js';
 import {
   buildWithdrawalAutorampRequest,
   getWithdrawalPayoutReadiness,
   readPixWithdrawalRecipient,
   readUsBankWithdrawalRecipient,
+  readWithdrawalAccounts,
+  readWithdrawalAutoramps,
 } from './withdrawalAutoramp.js';
 
 const cryptoOn = (
@@ -42,6 +46,43 @@ const usBankAccount: NeoBankFiatAddress = {
     type: 'ACH',
     routing_number: '111000025',
     account_number: '0001112223',
+  },
+};
+
+const pixAddress: NeoBankPixAddress = {
+  id: 'pix-1',
+  status: 'Registered',
+  label: 'Mom',
+  recipient: {
+    account: { type: 'EMAIL', key: 'someone@example.com' },
+    recipient: { type: 'Individual', given_name: 'Ana', family_name: 'Silva' },
+  },
+};
+
+const usdWithdrawalAutoramp: NeoBankWithdrawalAutorampResponse = {
+  id: 'ar-usd',
+  status: 'Approved',
+  kind: 'Offramp',
+  destination_currency: { type: 'Fiat', code: 'USD' },
+  deposit_rails: [{ type: 'Crypto', chain: 'Monad', address: '0xdeposit' }],
+  recipient: {
+    type: 'BankAccount',
+    account_identifier: {
+      type: 'ACH',
+      routing_number: '111000025',
+      account_number: '0001112223',
+    },
+  },
+};
+
+const brlWithdrawalAutoramp: NeoBankWithdrawalAutorampResponse = {
+  id: 'ar-brl',
+  status: 'Created',
+  kind: 'Offramp',
+  destination_currency: { type: 'Fiat', code: 'BRL' },
+  recipient: {
+    type: 'Pix',
+    account: { type: 'EMAIL', key: 'someone@example.com' },
   },
 };
 
@@ -267,6 +308,232 @@ describe('withdrawalAutoramp', () => {
       } as unknown as NeoBankCustomerAbilities;
 
       expect(getWithdrawalPayoutReadiness(abilities, 'USD')).toBe('active');
+    });
+  });
+  describe('readWithdrawalAccounts', () => {
+    it('reads a saved US bank account without its numbers', () => {
+      expect(
+        readWithdrawalAccounts(
+          [
+            {
+              ...usBankAccount,
+              label: 'Checking',
+              bank_name: 'Test Bank',
+              is_third_party: false,
+            },
+          ],
+          [],
+        ),
+      ).toStrictEqual([
+        {
+          id: 'fa-1',
+          currency: 'USD',
+          status: 'Registered',
+          label: 'Checking',
+          bankName: 'Test Bank',
+          isThirdParty: false,
+          accountNumberLast4: '2223',
+        },
+      ]);
+    });
+
+    it('reads a third-party US bank account', () => {
+      expect(
+        readWithdrawalAccounts(
+          [{ ...usBankAccount, is_third_party: true }],
+          [],
+        )[0]?.isThirdParty,
+      ).toBe(true);
+    });
+
+    it('leaves out a missing label, bank name or account number', () => {
+      expect(
+        readWithdrawalAccounts(
+          [
+            {
+              id: 'fa-2',
+              status: 'RegistrationPending',
+              currency: 'usd',
+              label: null,
+              bank_name: '',
+            },
+          ],
+          [],
+        ),
+      ).toStrictEqual([
+        {
+          id: 'fa-2',
+          currency: 'USD',
+          status: 'RegistrationPending',
+          isThirdParty: false,
+        },
+      ]);
+    });
+
+    it('skips a saved bank account in another currency', () => {
+      expect(
+        readWithdrawalAccounts(
+          [usBankAccount, { ...usBankAccount, id: 'fa-eur', currency: 'EUR' }],
+          [],
+        ).map(({ id }) => id),
+      ).toStrictEqual(['fa-1']);
+    });
+
+    it('skips a saved US bank account that is not ACH', () => {
+      expect(
+        readWithdrawalAccounts(
+          [
+            usBankAccount,
+            {
+              ...usBankAccount,
+              id: 'fa-wire',
+              bank_account_identifier: {
+                type: 'WIRE',
+                routing_number: '111000025',
+                account_number: '0009998887',
+              },
+            },
+          ],
+          [],
+        ).map(({ id }) => id),
+      ).toStrictEqual(['fa-1']);
+    });
+
+    it('reads a saved Pix key without the key', () => {
+      expect(readWithdrawalAccounts([], [pixAddress])).toStrictEqual([
+        {
+          id: 'pix-1',
+          currency: 'BRL',
+          status: 'Registered',
+          label: 'Mom',
+          isThirdParty: false,
+          pixKeyType: 'EMAIL',
+        },
+      ]);
+    });
+
+    it('reads a saved Pix key that has no key details', () => {
+      expect(
+        readWithdrawalAccounts([], [{ id: 'pix-2', status: 'Registered' }]),
+      ).toStrictEqual([
+        {
+          id: 'pix-2',
+          currency: 'BRL',
+          status: 'Registered',
+          isThirdParty: false,
+        },
+      ]);
+    });
+  });
+
+  describe('readWithdrawalAutoramps', () => {
+    const saved = {
+      fiatAddresses: [usBankAccount],
+      pixAddresses: [pixAddress],
+    };
+
+    it('links a USD withdrawal autoramp to the account with its numbers', () => {
+      expect(
+        readWithdrawalAutoramps([usdWithdrawalAutoramp], saved),
+      ).toStrictEqual([
+        {
+          id: 'ar-usd',
+          status: 'Approved',
+          currency: 'USD',
+          depositAddress: '0xdeposit',
+          accountId: 'fa-1',
+        },
+      ]);
+    });
+
+    it('links a BRL withdrawal autoramp to the Pix key with its key and type', () => {
+      expect(
+        readWithdrawalAutoramps([brlWithdrawalAutoramp], saved),
+      ).toStrictEqual([
+        {
+          id: 'ar-brl',
+          status: 'Created',
+          currency: 'BRL',
+          accountId: 'pix-1',
+        },
+      ]);
+    });
+
+    it('leaves the account out when no saved account matches', () => {
+      const [usd, brl] = readWithdrawalAutoramps(
+        [
+          {
+            ...usdWithdrawalAutoramp,
+            recipient: {
+              account_identifier: {
+                type: 'ACH',
+                routing_number: '111000025',
+                account_number: '9999999999',
+              },
+            },
+          },
+          {
+            ...brlWithdrawalAutoramp,
+            recipient: {
+              account: { type: 'PHONE', key: 'someone@example.com' },
+            },
+          },
+        ],
+        saved,
+      );
+
+      expect(usd).not.toHaveProperty('accountId');
+      expect(brl).not.toHaveProperty('accountId');
+    });
+
+    it('does not link a Pix autoramp without a key', () => {
+      expect(
+        readWithdrawalAutoramps(
+          [{ ...brlWithdrawalAutoramp, recipient: { account: {} } }],
+          { fiatAddresses: [], pixAddresses: [{ id: 'pix-3', status: 'x' }] },
+        )[0],
+      ).not.toHaveProperty('accountId');
+    });
+
+    it('reads the deposit address only from a crypto rail', () => {
+      const [withoutRails, fiatRail, emptyAddress] = readWithdrawalAutoramps(
+        [
+          { ...usdWithdrawalAutoramp, deposit_rails: undefined },
+          {
+            ...usdWithdrawalAutoramp,
+            deposit_rails: [{ type: 'Ach', address: 'not-crypto' }],
+          },
+          {
+            ...usdWithdrawalAutoramp,
+            deposit_rails: [{ type: 'crypto', address: '' }],
+          },
+        ],
+        saved,
+      );
+
+      expect(withoutRails).not.toHaveProperty('depositAddress');
+      expect(fiatRail).not.toHaveProperty('depositAddress');
+      expect(emptyAddress).not.toHaveProperty('depositAddress');
+    });
+
+    it('reads a currency code in any case and skips other currencies', () => {
+      expect(
+        readWithdrawalAutoramps(
+          [
+            {
+              ...brlWithdrawalAutoramp,
+              destination_currency: { type: 'Fiat', code: 'brl' },
+            },
+            {
+              ...usdWithdrawalAutoramp,
+              id: 'ar-eur',
+              destination_currency: { type: 'Fiat', code: 'EUR' },
+            },
+            { id: 'ar-none', status: 'Created' },
+          ],
+          saved,
+        ).map(({ id, currency }) => ({ id, currency })),
+      ).toStrictEqual([{ id: 'ar-brl', currency: 'BRL' }]);
     });
   });
 });

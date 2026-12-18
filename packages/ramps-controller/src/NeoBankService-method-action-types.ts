@@ -33,6 +33,18 @@ export type NeoBankServiceGetAutorampsAction = {
 };
 
 /**
+ * Fetches the caller's withdrawal autoramps (a fiat destination or a crypto
+ * source) from the same list as {@link NeoBankService.getAutoramps}. A 404
+ * means there is no customer yet and resolves `[]`.
+ *
+ * @returns The withdrawal autoramps on every page, unmodified.
+ */
+export type NeoBankServiceGetWithdrawalAutorampsAction = {
+  type: `NeoBankService:getWithdrawalAutoramps`;
+  handler: NeoBankService['getWithdrawalAutoramps'];
+};
+
+/**
  * Loads PIX deposit instructions for an autoramp.
  *
  * Calls `GET /neobank/autoramps/{id}` and reads the `type: Pix` rail
@@ -313,6 +325,7 @@ export type NeoBankServiceRegisterSelfHostedWalletAction = {
 export type NeoBankServiceMethodActions =
   | NeoBankServiceGetAutorampAction
   | NeoBankServiceGetAutorampsAction
+  | NeoBankServiceGetWithdrawalAutorampsAction
   | NeoBankServiceGetPixDepositInstructionsAction
   | NeoBankServiceGetDepositInstructionsAction
   | NeoBankServiceListAutorampTransactionsAction
