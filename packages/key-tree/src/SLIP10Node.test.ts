@@ -423,6 +423,38 @@ describe('SLIP10Node', () => {
         expect(node.publicKey).toBe(publicKey);
       });
 
+      it('keeps the network of a testnet private key', async () => {
+        const extendedKey =
+          'tprv8ZgxMBicQKsPctApesa5pSgtbDeXGwawgfkzsWBPXjjgEXF92BQTYA9RXGe2FsQL5zm3ACoXUjzyrEtDev8rFURWNsuntNWBd8G1qtZpCpE';
+
+        const node = await SLIP10Node.fromExtendedKey(extendedKey);
+
+        expect(node.network).toBe('testnet');
+        expect(node.extendedKey).toBe(extendedKey);
+
+        const childNode = await node.derive(['bip32:0']);
+        expect(childNode.network).toBe('testnet');
+        expect(childNode.extendedKey).toBe(
+          'tprv8cTy44gVjuSkhrHSZReGT641bV6n3h1EopVst2NqPYVwfdFVcCuUGm6GvWB8213fybfNUMQoEtBeyX8au2qLjVu3LNH7JjQ9P97hptzZG3J',
+        );
+      });
+
+      it('keeps the network of a testnet public key', async () => {
+        const extendedKey =
+          'tpubD6NzVbkrYhZ4WMCcYXEgDrM1AFATSGmrFyMnA2Dgx1Y551VueaE3iemHhRjLgGo3u6oYvwRT8jBRgoG7ZX7PdcG9MXnqjSHJgzHZk9NYnre';
+
+        const node = await SLIP10Node.fromExtendedKey(extendedKey);
+
+        expect(node.network).toBe('testnet');
+        expect(node.extendedKey).toBe(extendedKey);
+
+        const childNode = await node.derive(['bip32:0']);
+        expect(childNode.network).toBe('testnet');
+        expect(childNode.extendedKey).toBe(
+          'tpubD9A1CUijtH8RbKKET5JrrVi8AWciD2C9P86fAYR8opJLW7WGEbj4TFi96gCEFwSvwKFAxToWo3tk3hxWFpS5dBj9zc6fG5jZbso5MJnVtK8',
+        );
+      });
+
       it('throws if the extended key is invalid', async () => {
         await expect(SLIP10Node.fromExtendedKey('foo')).rejects.toThrow(
           'Invalid extended key: Value is not base58-encoded, or the checksum is invalid.',
