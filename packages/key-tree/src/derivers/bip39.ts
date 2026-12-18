@@ -181,10 +181,7 @@ export async function getDerivationPathWithSeed({
     }
 
     case 'cip3': {
-      const seed = mnemonicToEntropy(
-        decodedMnemonicPhrase,
-        englishWordlist,
-      ) as Uint8Array<ArrayBuffer>;
+      const seed = mnemonicToEntropy(decodedMnemonicPhrase, englishWordlist);
 
       return [seed, ...rest];
     }

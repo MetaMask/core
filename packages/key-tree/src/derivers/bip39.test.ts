@@ -278,10 +278,7 @@ describe('Cip3', () => {
       'derives the correct child key for ed25519Bip32 curve from mnemonic',
       async (fixture) => {
         const result = await deriveChildKey({
-          path: mnemonicToEntropy(
-            fixture.mnemonic,
-            wordlist,
-          ) as Uint8Array<ArrayBuffer>,
+          path: mnemonicToEntropy(fixture.mnemonic, wordlist),
           curve: ed25519Bip32,
         });
 
