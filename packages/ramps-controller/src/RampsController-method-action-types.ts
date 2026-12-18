@@ -582,10 +582,13 @@ export type RampsControllerMarkAutorampAsNotifiedAction = {
 };
 
 /**
- * Applies a remote autoramp snapshot from a websocket / webhook push.
+ * Applies a remote autoramp snapshot from a websocket / webhook push. A push
+ * for a known withdrawal autoramp only updates its status in
+ * `withdrawalAutoramps`, and the deposit autoramps stay as they are.
  *
  * @param remote - Remote autoramp snapshot.
- * @returns The updated local account.
+ * @returns The updated local account. For a withdrawal autoramp, the
+ * snapshot as an account that is not stored in `autoramps`.
  */
 export type RampsControllerApplyAutorampStatusFromPushAction = {
   type: `RampsController:applyAutorampStatusFromPush`;
@@ -616,6 +619,22 @@ export type RampsControllerRefreshAutorampAction = {
 export type RampsControllerRefreshCustomerAbilitiesAction = {
   type: `RampsController:refreshCustomerAbilities`;
   handler: RampsController['refreshCustomerAbilities'];
+};
+
+/**
+ * Fetches the saved bank accounts, Pix keys and withdrawal autoramps, and
+ * replaces `withdrawalAccounts` and `withdrawalAutoramps` with them. Each
+ * withdrawal autoramp is linked to its saved account while the account
+ * numbers are in memory; only the account id is stored. Overlapping calls
+ * share one fetch. When any list fails, the call throws and the stored
+ * state stays as it was.
+ *
+ * @returns The stored withdrawal accounts and autoramps, empty when the
+ * state was cleared for another profile during the fetch.
+ */
+export type RampsControllerRefreshWithdrawalStateAction = {
+  type: `RampsController:refreshWithdrawalState`;
+  handler: RampsController['refreshWithdrawalState'];
 };
 
 /**
@@ -1133,6 +1152,7 @@ export type RampsControllerMethodActions =
   | RampsControllerApplyAutorampStatusFromPushAction
   | RampsControllerRefreshAutorampAction
   | RampsControllerRefreshCustomerAbilitiesAction
+  | RampsControllerRefreshWithdrawalStateAction
   | RampsControllerRefreshAutorampsAction
   | RampsControllerRefreshAutorampTransactionsAction
   | RampsControllerStartOrderPollingAction
