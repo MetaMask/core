@@ -1,4 +1,4 @@
-const DAY = 24 * 60 * 60 * 1000;
+import { Duration, inMilliseconds } from '@metamask/utils';
 
 /**
  * Positive triggers that can qualify a user for an in-app store rating prompt.
@@ -48,39 +48,39 @@ export const APP_REVIEW_BLOCKER_REGISTRY: Record<
   AppReviewBlockerConfig
 > = {
   [AppReviewBlocker.TransactionFailed]: {
-    suppressMs: 7 * DAY,
+    suppressMs: inMilliseconds(7, Duration.Day),
     resetsCount: true,
   },
   [AppReviewBlocker.BridgeOrSwapFailure]: {
-    suppressMs: 14 * DAY,
+    suppressMs: inMilliseconds(14, Duration.Day),
     resetsCount: true,
   },
   [AppReviewBlocker.ErrorPageOrCrash]: {
-    suppressMs: 14 * DAY,
+    suppressMs: inMilliseconds(14, Duration.Day),
     resetsCount: true,
   },
   [AppReviewBlocker.VaultOrStateRecovery]: {
-    suppressMs: 30 * DAY,
+    suppressMs: inMilliseconds(30, Duration.Day),
     resetsCount: true,
   },
   [AppReviewBlocker.SecurityAlert]: {
-    suppressMs: 14 * DAY,
+    suppressMs: inMilliseconds(14, Duration.Day),
     resetsCount: false,
   },
   [AppReviewBlocker.SupportOpened]: {
-    suppressMs: 14 * DAY,
+    suppressMs: inMilliseconds(14, Duration.Day),
     resetsCount: false,
   },
   [AppReviewBlocker.HardwareWalletError]: {
-    suppressMs: 7 * DAY,
+    suppressMs: inMilliseconds(7, Duration.Day),
     resetsCount: false,
   },
   [AppReviewBlocker.ExtensionUpdated]: {
-    suppressMs: 3 * DAY,
+    suppressMs: inMilliseconds(3, Duration.Day),
     resetsCount: false,
   },
   [AppReviewBlocker.CompetingPromptResponded]: {
-    suppressMs: 7 * DAY,
+    suppressMs: inMilliseconds(7, Duration.Day),
     resetsCount: false,
   },
 };
@@ -89,12 +89,12 @@ export const APP_REVIEW_BLOCKER_REGISTRY: Record<
  * Default thresholds and limits for the store rating prompt.
  */
 export const APP_REVIEW_DEFAULTS = {
-  minOnboardingAgeMs: 2 * DAY,
+  minOnboardingAgeMs: inMilliseconds(2, Duration.Day),
   minSuccessCount: 2,
-  pendingTriggerTtlMs: DAY,
-  cooldownMs: 90 * DAY,
+  pendingTriggerTtlMs: inMilliseconds(1, Duration.Day),
+  cooldownMs: inMilliseconds(90, Duration.Day),
   maxDismissals: 2,
   maxShowings: 3,
   maxDedupeKeys: 100,
-  defaultMutualExclusionMs: 7 * DAY,
+  defaultMutualExclusionMs: inMilliseconds(7, Duration.Day),
 } as const;

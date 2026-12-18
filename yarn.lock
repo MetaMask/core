@@ -5247,6 +5247,7 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/ramps-controller": "npm:^32.0.0"
     "@metamask/transaction-controller": "npm:^74.9.0"
+    "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     reselect: "npm:^5.3.0"
     rimraf: "npm:^6.1.4"
