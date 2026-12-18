@@ -54,7 +54,7 @@
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
     "@metamask/bridge-controller": "^86.0.0",
-    "@metamask/bridge-status-controller": "^80.2.2",
+    "@metamask/bridge-status-controller": "^80.2.3",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/ramps-controller": "^33.0.0",
