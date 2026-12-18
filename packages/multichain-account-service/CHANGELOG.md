@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/snaps-controllers` from `^19.0.1` to `^24.0.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
 - Bump `@metamask/snaps-sdk` from `^11.2.0` to `^13.1.0` ([#12269](https://github.com/MetaMask/core/pull/12269))
 - Bump `@metamask/snaps-utils` from `^12.1.2` to `^12.6.6` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Delete EVM accounts through the v2 `deleteAccounts` batch API ([#12284](https://github.com/MetaMask/core/pull/12284))
+  - `EvmAccountProvider` now deletes accounts with a single `Keyring.deleteAccounts` call instead of looping over `deleteAccount`.
+  - `EvmAccountProvider` declares `version: KeyringVersion.V2` in its capabilities.
 
 ## [15.0.0]
 

@@ -8816,6 +8816,7 @@ describe('KeyringController atomic keyring support', () => {
         },
         createAccounts: async () => [],
         deleteAccount: async () => undefined,
+        deleteAccounts: async () => ({ failures: null }),
         submitRequest: async (): Promise<never> => {
           throw new Error(
             'FakeAtomicKeyringV2 - submitRequest is not supported',
