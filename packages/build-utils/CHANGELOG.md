@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `hasProperty` from it ([#12166](https://github.com/MetaMask/core/pull/12166))
+- Bump `@types/eslint` from `^8.44.7` to `^9.6.1` ([#12287](https://github.com/MetaMask/core/pull/12287))
 
 ## [4.1.0]
 
