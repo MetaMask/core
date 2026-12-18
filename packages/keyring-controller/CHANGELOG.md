@@ -9,10 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [29.0.0]
 
-### Uncategorized
-
-- build(deps): bump the external-non-major group across 1 directory with 15 updates ([#12267](https://github.com/MetaMask/core/pull/12267))
-
 ### Changed
 
 - **BREAKING:** Bump `@metamask/eth-hd-keyring` from `^16.0.1` to `^17.0.0`, `@metamask/eth-simple-keyring` from `^13.0.4` to `^14.0.0` and `@metamask/keyring-sdk` from `^4.3.1` to `^5.0.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
