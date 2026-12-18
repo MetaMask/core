@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Optionally ignore second-leg submission errors, returning the settlement hash so the transaction still succeeds once the funds have settled ([#12274](https://github.com/MetaMask/core/pull/12274))
+  - Applies to the second leg of the Relay, Server, and Fiat strategies.
+  - Configured per transaction type via the `confirmations_pay_extended.ignoreSecondLegError` feature flag, disabled by default.
+
 ## [35.2.0]
 
 ### Changed
