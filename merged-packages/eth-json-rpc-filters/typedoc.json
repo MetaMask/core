@@ -1,6 +1,5 @@
 {
   "entryPoints": ["./src/index.ts"],
-  "tsconfig": "./tsconfig.build.json",
   "excludePrivate": true,
   "hideGenerator": true,
   "externalSymbolLinkMappings": {
@@ -21,5 +20,6 @@
     "TypeAlias"
   ],
   "treatValidationWarningsAsErrors": true,
-  "out": "docs"
+  "out": "api-docs",
+  "tsconfig": "./tsconfig.build.json"
 }
