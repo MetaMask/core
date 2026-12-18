@@ -12,6 +12,8 @@ import type {
   ControllerGetStateAction,
   StateMetadata,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
+import { remove0x } from '@metamask/byte-utils';
 import {
   safelyExecute,
   handleFetch,
@@ -41,8 +43,6 @@ import {
 } from '@metamask/phishing-controller';
 import type { PreferencesControllerStateChangeEvent } from '@metamask/preferences-controller';
 import { rpcErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
-import { remove0x } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 import BN from 'bn.js';
 import { v4 as random } from 'uuid';

@@ -1,6 +1,7 @@
+import { hexToNumber } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { Caveat } from '@metamask/delegation-core';
-import { getChecksumAddress, hexToNumber } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { getChecksumAddress } from '@metamask/utils';
 
 /**
  * Extracts the expiry timestamp from TimestampEnforcer caveat terms.

@@ -1,7 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { StructError } from '@metamask/superstruct';
 import { KnownCaipNamespace } from '@metamask/utils';
-import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 
 import { toQuoteResponseV2 } from '../coercers/quote-response-v1-to-v2.js';
 import { toQuoteResponseV1 } from '../coercers/quote-response-v2-to-v1.js';

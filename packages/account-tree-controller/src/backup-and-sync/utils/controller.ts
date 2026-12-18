@@ -113,15 +113,15 @@ export function createStateSnapshot(
 /**
  * Restores state using an update callback.
  * Restores both persisted metadata and the complete account tree structure.
- * Uses the controller's init() method to rebuild internal maps correctly.
+ * Ensures the controller has initialized if it has not already done so.
  *
  * @param context - The backup and sync context containing controller and messenger.
  * @param snapshot - The state snapshot to restore.
  */
-export function restoreStateFromSnapshot(
+export async function restoreStateFromSnapshot(
   context: BackupAndSyncContext,
   snapshot: StateSnapshot,
-): void {
+): Promise<void> {
   context.controllerStateUpdateFn((state) => {
     state.accountGroupsMetadata = snapshot.accountGroupsMetadata;
     state.accountWalletsMetadata = snapshot.accountWalletsMetadata;
@@ -129,8 +129,5 @@ export function restoreStateFromSnapshot(
     state.accountTree.wallets = snapshot.accountTreeWallets;
   });
 
-  // Use init() to rebuild the internal maps from the restored account tree state
-  // This ensures that the internal maps (#accountIdToContext and #groupIdToWalletId)
-  // are correctly synchronized with the restored account tree structure
-  context.controller.init();
+  await context.controller.ensureReady();
 }

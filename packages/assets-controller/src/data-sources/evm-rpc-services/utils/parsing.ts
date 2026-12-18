@@ -1,10 +1,7 @@
-import {
-  isCaipChainId,
-  isStrictHexString,
-  numberToHex,
-  parseCaipChainId,
-} from '@metamask/utils';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import { isStrictHexString, numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { isCaipChainId, parseCaipChainId } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 import type { ChainId } from '../types/index.js';

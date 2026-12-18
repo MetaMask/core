@@ -1,5 +1,5 @@
 import type { AccountGroupId, AccountWalletId } from '@metamask/account-api';
-import { assert } from '@metamask/utils';
+import { assert } from '@metamask/type-utils';
 
 import type {
   AccountGroupPayloadId,

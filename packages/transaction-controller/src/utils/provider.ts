@@ -1,10 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   NetworkClient,
   NetworkClientId,
   Provider,
 } from '@metamask/network-controller';
 import { NetworkClientType } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 
 import { createModuleLogger, projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';

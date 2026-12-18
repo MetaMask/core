@@ -119,6 +119,13 @@ export const PERPS_ERROR_CODES = {
   // HyperLiquid agent signing, an agent that is unavailable or that the venue
   // rejected. Retryable.
   KEYRING_LOCKED: 'KEYRING_LOCKED',
+  // The wallet failed to sign before anything reached the venue. A locked
+  // keyring is KEYRING_LOCKED.
+  SIGNING_HARDWARE_NOT_CONNECTED: 'SIGNING_HARDWARE_NOT_CONNECTED', // Hardware wallet disconnected, locked or unreachable; reconnect and retry
+  SIGNING_REJECTED: 'SIGNING_REJECTED', // The user rejected or cancelled the signature (device, QR, snap or wallet)
+  SIGNING_BLIND_SIGNING_DISABLED: 'SIGNING_BLIND_SIGNING_DISABLED', // The hardware wallet app needs blind signing enabled
+  SIGNING_ACCOUNT_UNSUPPORTED: 'SIGNING_ACCOUNT_UNSUPPORTED', // The selected account's keyring cannot sign typed data
+  SIGNING_FAILED: 'SIGNING_FAILED', // The wallet failed to sign for an unrecognised reason
   INVALID_ADDRESS_FORMAT: 'INVALID_ADDRESS_FORMAT',
   // Wallet has no account on the exchange yet (HyperLiquid creates accounts
   // server-side on the first USDC credit). Actionable: the user must fund the

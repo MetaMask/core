@@ -1,5 +1,5 @@
 import type { FeatureFlags } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { parseCaipChainId } from '@metamask/utils';
 
 import type { ChainId } from '../types.js';

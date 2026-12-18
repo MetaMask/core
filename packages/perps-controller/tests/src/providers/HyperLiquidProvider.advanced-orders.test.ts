@@ -480,6 +480,7 @@ describe('HyperLiquidProvider', () => {
         .mockReturnValue('0x1234567890123456789012345678901234567890'),
       isMainAccountSignerReady: vi.fn().mockReturnValue(true),
       requiresSignatureConfirmation: vi.fn().mockReturnValue(false),
+      getSelectedKeyringType: vi.fn().mockReturnValue('HD Key Tree'),
     } as Partial<HyperLiquidWalletService> as Mocked<HyperLiquidWalletService>;
 
     mockSubscriptionService = {

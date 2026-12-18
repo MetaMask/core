@@ -6,12 +6,9 @@ import type {
 } from '@metamask/json-rpc-engine';
 import { invalidParams } from '@metamask/permission-controller';
 import type { GenericPermissionController } from '@metamask/permission-controller';
-import { isNonEmptyArray } from '@metamask/utils';
-import type {
-  Json,
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-} from '@metamask/utils';
+import { isNonEmptyArray } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 
 import { EndowmentTypes, RestrictedMethods } from './types.js';
 

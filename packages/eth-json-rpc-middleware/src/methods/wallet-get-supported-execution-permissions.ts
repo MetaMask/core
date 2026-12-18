@@ -2,8 +2,9 @@ import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import { rpcErrors } from '@metamask/rpc-errors';
 import type { Infer } from '@metamask/superstruct';
 import { array, object, record, string } from '@metamask/superstruct';
+import type { Json } from '@metamask/type-utils';
 import { StrictHexStruct } from '@metamask/utils';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 
 import { NoParamsStruct } from '../utils/structs.js';
 import { validateParams } from '../utils/validation.js';

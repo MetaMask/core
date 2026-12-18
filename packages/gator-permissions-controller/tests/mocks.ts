@@ -4,7 +4,7 @@ import type {
   NativeTokenPeriodicPermission,
   NativeTokenStreamPermission,
 } from '@metamask/7715-permission-types';
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type {
   DelegationDeploymentsEnforcerAddressesByName,

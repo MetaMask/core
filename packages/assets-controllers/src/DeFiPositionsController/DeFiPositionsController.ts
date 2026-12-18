@@ -7,13 +7,13 @@ import type {
   ControllerStateChangeEvent,
   StateMetadata,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { isEvmAccountType } from '@metamask/keyring-api';
 import type { KeyringControllerLockEvent } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Messenger } from '@metamask/messenger';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import type { TransactionControllerTransactionConfirmedEvent } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 
 import { calculateDeFiPositionMetrics } from './calculate-defi-metrics.js';
 import type { DeFiPositionsControllerMethodActions } from './DeFiPositionsController-method-action-types.js';

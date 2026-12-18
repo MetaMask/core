@@ -5,7 +5,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAccountId } from '@metamask/utils';
 import type { SpotClearinghouseStateResponse } from '@nktkas/hyperliquid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
@@ -5016,6 +5017,38 @@ describe('HyperLiquidSubscriptionService', () => {
   });
 
   describe('Subscription Race Guards (#28141)', () => {
+    it('closes a webData3 subscription that opens after its last subscriber unsubscribes', async () => {
+      const late = createDeferred<MockSubscription>();
+      const lateSub: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      const nextSub: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      mockSubscriptionClient.webData3
+        .mockImplementationOnce(() => late.promise)
+        .mockImplementationOnce(() => Promise.resolve(nextSub));
+
+      const unsubscribe = service.subscribeToOICaps({ callback: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockSubscriptionClient.webData3).toHaveBeenCalledOnce();
+      unsubscribe();
+
+      late.resolve(lateSub);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(lateSub.unsubscribe).toHaveBeenCalledOnce();
+
+      // The late handle was not stored: the next subscriber opens its own,
+      // and its cleanup closes only that one.
+      const unsubscribeNext = service.subscribeToOICaps({ callback: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockSubscriptionClient.webData3).toHaveBeenCalledTimes(2);
+      unsubscribeNext();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(nextSub.unsubscribe).toHaveBeenCalledOnce();
+      expect(lateSub.unsubscribe).toHaveBeenCalledOnce();
+    });
+
     it('unsubscribes stale assetCtxs when a newer pending promise exists', async () => {
       vi.mocked(parseAssetName).mockImplementation((symbol: string) => ({
         symbol,

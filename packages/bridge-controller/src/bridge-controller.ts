@@ -1114,13 +1114,15 @@ export class BridgeController extends StaticIntervalPollingController<BridgePoll
           this.#trackQuoteValidationFailures(validationFailures, featureId),
         onValidQuoteReceived: async (quote: QuoteResponse) => {
           const feeAppendPromise = (async () => {
-            const quotesWithFees = await appendFeesToQuotes(
-              quote.chainId,
-              [quote],
-              this.messenger,
-              this.#getLayer1GasFee,
-              selectedAccount,
-            );
+            const quotesWithFees = quote.isCoercedToV2
+              ? await appendFeesToQuotes(
+                  quote.chainId,
+                  [quote],
+                  this.messenger,
+                  this.#getLayer1GasFee,
+                  selectedAccount,
+                )
+              : [quote];
             if (quotesWithFees.length > 0) {
               validQuotesCounter += 1;
               traceProviderFirstResult(quote.quote);

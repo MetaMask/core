@@ -1,7 +1,7 @@
 import { serializeError } from '@metamask/rpc-errors';
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcFailure,
   JsonRpcParams,
   JsonRpcRequest,

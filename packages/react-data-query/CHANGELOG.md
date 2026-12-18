@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Import the moved helpers from `@metamask/type-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
+- Set `gcTime` to TanStack Query's default of 5 minutes in the defaults applied by `useQuery`, `useInfiniteQuery` and `useMutation`, so it no longer depends on other default query client options ([#12265](https://github.com/MetaMask/core/pull/12265))
+
 ## [2.1.0]
 
 ### Added

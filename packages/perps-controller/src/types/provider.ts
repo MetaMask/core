@@ -1,4 +1,5 @@
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAccountId } from '@metamask/utils';
 
 import type { CandlePeriod } from '../constants/chartConfig.js';
 import type { PerpsErrorDetails } from '../errors.js';

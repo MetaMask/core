@@ -1,5 +1,6 @@
 import { publicToAddress } from '@ethereumjs/util';
 import { isBip44Account } from '@metamask/account-api';
+import { add0x, bytesToHex } from '@metamask/byte-utils';
 import { HdKeyring as LegacyHdKeyring } from '@metamask/eth-hd-keyring';
 import { AccountCreationType, EthScope } from '@metamask/keyring-api';
 import type {
@@ -14,7 +15,6 @@ import type {
   AutoManagedNetworkClient,
   CustomNetworkClientConfiguration,
 } from '@metamask/network-controller';
-import { add0x, bytesToHex } from '@metamask/utils';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

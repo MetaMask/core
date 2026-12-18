@@ -1,4 +1,5 @@
-import { bytesToString, isObject } from '@metamask/utils';
+import { bytesToString } from '@metamask/byte-utils';
+import { isObject } from '@metamask/type-utils';
 
 import { base64UrlToBytes } from './encoding.js';
 

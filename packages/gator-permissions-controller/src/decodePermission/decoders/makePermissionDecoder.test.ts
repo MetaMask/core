@@ -1,12 +1,12 @@
 import type { PermissionDecoderConfig } from '@metamask/7715-permission-types';
 import { Rule } from '@metamask/7715-permission-types';
+import type { Hex } from '@metamask/byte-utils';
 import type { Caveat } from '@metamask/delegation-core';
 import {
   CHAIN_ID,
   DELEGATOR_CONTRACTS,
 } from '@metamask/delegation-deployments';
 import { getChecksumAddress } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { randomBytes } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 

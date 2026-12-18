@@ -7,22 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [22.1.0]
+
 ### Added
 
 - Add Ripple mainnet (`xrpl:0`) native asset to `NATIVE_ASSETS` and XRPL zero-balance metadata for natives/IOUs ([#12025](https://github.com/MetaMask/core/pull/12025))
 
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.10.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040), [#12208](https://github.com/MetaMask/core/pull/12208))
-- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^75.0.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040), [#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^41.0.0` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
-- Bump `@metamask/network-enablement-controller` from `^7.1.4` to `^7.1.5` ([#11974](https://github.com/MetaMask/core/pull/11974))
+- Bump `@metamask/network-enablement-controller` from `^7.1.4` to `^7.2.0` ([#11974](https://github.com/MetaMask/core/pull/11974), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Import the moved helpers from `@metamask/byte-utils`, `@metamask/type-utils` and `@metamask/error-utils` instead of `@metamask/utils` ([#12231](https://github.com/MetaMask/core/pull/12231))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/assets-controllers` from `^113.3.6` to `^114.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/multichain-transactions-controller` from `^9.0.0` to `^9.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/phishing-controller` from `^18.3.2` to `^18.3.3` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ### Fixed
 
@@ -1389,7 +1397,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Refactor `RpcDataSource` to delegate polling to `BalanceFetcher` and `TokenDetector` services ([#7709](https://github.com/MetaMask/core/pull/7709))
 - Refactor `BalanceFetcher` and `TokenDetector` to extend `StaticIntervalPollingControllerOnly` for independent polling management ([#7709](https://github.com/MetaMask/core/pull/7709))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controller@22.0.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controller@22.1.0...HEAD
+[22.1.0]: https://github.com/MetaMask/core/compare/@metamask/assets-controller@22.0.2...@metamask/assets-controller@22.1.0
 [22.0.2]: https://github.com/MetaMask/core/compare/@metamask/assets-controller@22.0.1...@metamask/assets-controller@22.0.2
 [22.0.1]: https://github.com/MetaMask/core/compare/@metamask/assets-controller@22.0.0...@metamask/assets-controller@22.0.1
 [22.0.0]: https://github.com/MetaMask/core/compare/@metamask/assets-controller@21.0.0...@metamask/assets-controller@22.0.0

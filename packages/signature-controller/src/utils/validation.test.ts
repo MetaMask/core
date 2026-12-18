@@ -1,8 +1,9 @@
 import { ORIGIN_METAMASK } from '@metamask/approval-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { convertHexToDecimal, toHex } from '@metamask/controller-utils';
 import type { DecodedPermission } from '@metamask/gator-permissions-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { describe, expect, it } from 'vitest';
 
 import type {

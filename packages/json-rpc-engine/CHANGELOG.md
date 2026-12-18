@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Allow omitting `hooks` in `createMethodMiddleware` when no handler(s) require hooks ([#12151](https://github.com/MetaMask/core/pull/12151))
 
+### Changed
+
+- Import the moved helpers from `@metamask/type-utils` instead of `@metamask/utils` ([#12238](https://github.com/MetaMask/core/pull/12238))
+
 ## [11.1.0]
 
 ### Added

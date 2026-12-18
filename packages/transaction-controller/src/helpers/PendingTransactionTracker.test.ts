@@ -1,5 +1,5 @@
 import type { BlockTracker } from '@metamask/network-controller';
-import { Json } from '@metamask/utils';
+import { Json } from '@metamask/type-utils';
 import { freeze } from 'immer';
 import type { Mock, Mocked } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

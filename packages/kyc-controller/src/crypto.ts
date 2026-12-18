@@ -19,13 +19,13 @@
  * unchanged on mobile, extension, and web.
  */
 
+import { bytesToHex, hexToBytes, remove0x } from '@metamask/byte-utils';
 import { decrypt } from '@metamask/cryptography/aes-gcm';
 import { hkdfSha256 } from '@metamask/cryptography/hkdf';
 import {
   getSharedSecret,
   generateKeyPair as nativeGenerateKeyPair,
 } from '@metamask/cryptography/x25519';
-import { bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 
 import { base64UrlToBytes } from './encoding.js';
 

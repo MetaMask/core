@@ -2,6 +2,7 @@ import { defaultAbiCoder } from '@ethersproject/abi';
 import * as ProviderModule from '@ethersproject/providers';
 import type { AccountTreeControllerStateChangeEvent } from '@metamask/account-tree-controller';
 import type { ControllerStateChangedEvent } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { clientControllerSelectors } from '@metamask/client-controller';
 import type { KeyringControllerMessenger } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
@@ -19,7 +20,6 @@ import type {
   NetworkState,
 } from '@metamask/network-controller';
 import type { FeatureFlags } from '@metamask/remote-feature-flag-controller';
-import type { Hex } from '@metamask/utils';
 import { vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 

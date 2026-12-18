@@ -1,9 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 import { getCapabilities as getEip5792Capabilities } from '@metamask/eip-5792-middleware';
 import type {
   EIP5792Messenger,
   GetCapabilitiesHooks,
 } from '@metamask/eip-5792-middleware';
-import type { Hex } from '@metamask/utils';
 
 import type { GetCapabilitiesHook } from './handlers/types.js';
 

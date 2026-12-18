@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 import type { Token } from '../legacy-state-types.js';
 import type { EvmAssetWithMarketData } from '../token-prices-service/abstract-token-prices-service.js';

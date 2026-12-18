@@ -2,21 +2,18 @@ import type {
   AccountTreeControllerGetAccountContextByAddressAction,
   AccountTreeControllerGetAccountGroupObjectAction,
 } from '@metamask/account-tree-controller';
+import { assertIsStrictHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { isEqualCaseInsensitive } from '@metamask/controller-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Messenger } from '@metamask/messenger';
-import {
-  assertIsStrictHexString,
-  KnownCaipNamespace,
-  parseCaipAccountId,
-} from '@metamask/utils';
+import { KnownCaipNamespace, parseCaipAccountId } from '@metamask/utils';
 import type {
   CaipAccountAddress,
   CaipAccountId,
   CaipChainId,
   CaipNamespace,
   CaipReference,
-  Hex,
 } from '@metamask/utils';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';

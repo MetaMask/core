@@ -2,7 +2,7 @@ import type {
   AnalyticsContext,
   AnalyticsTrackingEvent,
 } from '@metamask/analytics-controller';
-import { bytesToHex, stringToBytes } from '@metamask/utils';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 

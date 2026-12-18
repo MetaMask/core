@@ -29,6 +29,11 @@ export enum FeeType {
   TX_FEE = 'txFee',
   NETWORK = 'network',
   RELAYER = 'relayer',
+  /**
+   * This is defined when the bridge-api returns a reserve amount.
+   * Otherwise, clients populate it.
+   */
+  RESERVE = 'reserve',
 }
 
 export enum DiscountType {
@@ -185,9 +190,9 @@ export const QuoteSchemaV2 = intersection([
        */
       [FeeType.NETWORK]: optional(array(AmountsAndAssetSchema)),
       /**
-       * The native balance that must remain in the source account.
+       * The native balance that must remain in the source account after the swap.
        */
-      reserve: optional(array(AmountsAndAssetSchema)),
+      [FeeType.RESERVE]: optional(array(AmountsAndAssetSchema)),
       /**
        * The relayer or provider fees for the quote,
        */

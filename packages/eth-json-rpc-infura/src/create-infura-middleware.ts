@@ -2,11 +2,8 @@ import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine';
 import { createAsyncMiddleware } from '@metamask/json-rpc-engine';
 import type { JsonRpcError } from '@metamask/rpc-errors';
 import { rpcErrors } from '@metamask/rpc-errors';
-import type {
-  Json,
-  JsonRpcParams,
-  PendingJsonRpcResponse,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcParams, PendingJsonRpcResponse } from '@metamask/utils';
 
 import { fetchConfigFromReq } from './fetch-config-from-req.js';
 import { projectLogger, createModuleLogger } from './logging-utils.js';

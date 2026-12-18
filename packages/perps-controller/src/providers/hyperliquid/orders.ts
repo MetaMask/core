@@ -1,5 +1,5 @@
-import { hasProperty } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
 import { HyperliquidError } from '@nktkas/hyperliquid';
 
 import { PERPS_ERROR_CODES } from '../../perpsErrorCodes.js';
@@ -74,6 +74,8 @@ export type CancelOrderBatchOutcome = {
   responseComplete: boolean;
   // KEYRING_LOCKED when the signer could not sign the request. The venue
   // reports it per entry, so entries it did cancel still count as cancelled.
+  // A wallet that failed to sign before dispatch gives its signing failure,
+  // and nothing was cancelled.
   signerFailure?: Error;
 };
 

@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { Infer } from '@metamask/superstruct';
 import { object, optional } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 import { HexChecksumAddressStruct, StrictHexStruct } from '@metamask/utils';
 
 // Superstruct validation schemas

@@ -1,5 +1,7 @@
-import { CaipAccountId, hasProperty, isHexString } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { isHexString } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
+import { CaipAccountId } from '@metamask/utils';
 import type {
   ExchangeClient,
   InfoClient,
@@ -74,6 +76,11 @@ import type { HyperLiquidWalletParams } from '../services/HyperLiquidClientServi
 import { HyperLiquidSubscriptionService } from '../services/HyperLiquidSubscriptionService.js';
 import type { RestingOrderAckContext } from '../services/HyperLiquidSubscriptionService.js';
 import { HyperLiquidWalletService } from '../services/HyperLiquidWalletService.js';
+import {
+  getSigningFailureCode,
+  getSigningKeyringType,
+  isSigningFailureCode,
+} from '../services/signingErrors.js';
 import {
   TradingReadinessCache,
   PerpsSigningCache,
@@ -220,7 +227,9 @@ import {
   PERPS_ERROR_COMPONENT,
   PERPS_ERROR_OPERATION,
   attachProviderErrorCause,
+  attachErrorLogData,
   createPerpsErrorContext,
+  getErrorLogData,
 } from '../utils/errorContext.js';
 import type {
   PerpsErrorTags,
@@ -1777,11 +1786,22 @@ export class HyperLiquidProvider implements PerpsProvider {
       // Set reconnection callback to restore subscriptions after successful reconnection
       // This is called in handleConnectionDrop() after the WebSocket reconnects successfully
       this.#clientService.setOnReconnectCallback(async () => {
+        const lifecycleGeneration = this.#lifecycleGeneration;
         try {
           this.#deps.debugLogger.log(
             '[HyperLiquidProvider] WebSocket reconnected, restoring subscriptions',
           );
           await this.#subscriptionService.restoreSubscriptions();
+          // A disconnect that began during the restore owns the channels now:
+          // resetting them would reopen the client's streams after teardown.
+          if (
+            !this.#isCacheWriteLifecycleCurrent(
+              lifecycleGeneration,
+              'restoreSubscriptions',
+            )
+          ) {
+            return;
+          }
           this.#deps.streamManager.clearAllChannels();
         } catch (restoreError) {
           this.#deps.debugLogger.log(
@@ -2192,6 +2212,24 @@ export class HyperLiquidProvider implements PerpsProvider {
       isAgentSignerUnavailableError(error)
       ? new Error(PERPS_ERROR_CODES.KEYRING_LOCKED)
       : undefined;
+  }
+
+  /**
+   * Classify a cancel batch that failed before it was sent because its signer
+   * could not sign it: a locked or rejected-agent signer as
+   * `#classifySignerFailure` does, else the wallet's signing failure.
+   *
+   * @param error - The caught error.
+   * @returns The failure to report, or undefined when the signer signed.
+   */
+  async #classifyCancelSignerFailure(
+    error: unknown,
+  ): Promise<Error | undefined> {
+    const signerFailure = await this.#classifySignerFailure(error);
+    if (signerFailure) {
+      return signerFailure;
+    }
+    return getSigningFailureCode(error) ? this.#mapError(error) : undefined;
   }
 
   /**
@@ -4926,7 +4964,16 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @returns The result of the operation.
    */
   #mapError(error: unknown): Error {
-    return normalizeHyperLiquidError(error);
+    const mappedError = normalizeHyperLiquidError(error);
+    if (isSigningFailureCode(mappedError.errorCode)) {
+      // Whichever layer logs a signing failure reports the keyring that was
+      // asked to sign; it is omitted when that keyring is unknown.
+      const keyringType = getSigningKeyringType(error);
+      if (keyringType) {
+        attachErrorLogData(mappedError, { keyringType });
+      }
+    }
+    return mappedError;
   }
 
   /**
@@ -5022,7 +5069,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     context?: { name: string; data: Record<string, unknown> };
     extras?: Record<string, unknown>;
   }> {
-    const contextExtra = { ...extra };
+    const contextExtra = { ...extra, ...getErrorLogData(error) };
     if (this.#isMappedAccountModeExchangeError(error)) {
       try {
         const userAddress =
@@ -10732,10 +10779,15 @@ export class HyperLiquidProvider implements PerpsProvider {
       orderIds: remaining,
       clientOrderIds: remainingClientOrderIds,
     });
-    // The signer could not sign a cancel: retryable, not a defect.
+    // The signer could not sign a cancel: retryable, not a defect. When the
+    // other batch was signed and sent, it may have cancelled rungs, so the
+    // group is reported incomplete rather than as a signer failure.
     const signerFailure =
       orderCancellation.signerFailure ?? cloidCancellation.signerFailure;
-    if (signerFailure) {
+    const siblingBatchSent =
+      (cancelRequests.length > 0 && !orderCancellation.signerFailure) ||
+      (cancelByCloidRequests.length > 0 && !cloidCancellation.signerFailure);
+    if (signerFailure && !siblingBatchSent) {
       this.#logRetryableSignerFailure('cancelOrder', {
         orderId: params.orderId,
         orderType: params.orderType,
@@ -11019,7 +11071,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         return await classifyStatuses(statuses, getVenueAnswer(error));
       }
       // The signer could not sign, so nothing was cancelled.
-      const signerFailure = await this.#classifySignerFailure(error);
+      const signerFailure = await this.#classifyCancelSignerFailure(error);
       if (signerFailure) {
         return {
           remainingClientOrderIds: requests.map((request) => request.cloid),
@@ -11114,7 +11166,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         return await classifyStatuses(statuses, getVenueAnswer(error));
       }
       // The signer could not sign, so nothing was cancelled.
-      const signerFailure = await this.#classifySignerFailure(error);
+      const signerFailure = await this.#classifyCancelSignerFailure(error);
       if (signerFailure) {
         return {
           remainingOrderIds: requests.map((request) => request.o),

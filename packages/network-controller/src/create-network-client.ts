@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { CONNECTIVITY_STATUSES } from '@metamask/connectivity-controller';
 import type { CockatielFailureReason } from '@metamask/controller-utils';
 import {
@@ -27,8 +28,9 @@ import type {
   JsonRpcMiddleware,
   MiddlewareContext,
 } from '@metamask/json-rpc-engine/v2';
+import type { Json } from '@metamask/type-utils';
 import { inMilliseconds, Duration } from '@metamask/utils';
-import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 import type { Logger } from 'loglevel';
 
 import type {

@@ -1,4 +1,4 @@
-import { numberToHex } from '@metamask/utils';
+import { numberToHex } from '@metamask/byte-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 

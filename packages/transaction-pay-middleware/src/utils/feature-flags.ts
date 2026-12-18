@@ -7,7 +7,7 @@ import {
   string,
   type,
 } from '@metamask/superstruct';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /**
  * Lists which transaction types each dapp origin may request through

@@ -1,6 +1,7 @@
 import { Interface } from '@ethersproject/abi';
 import { getDefaultAssetsControllerState } from '@metamask/assets-controller';
 import type { AssetsControllerGetStateAction } from '@metamask/assets-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import { NetworkClientType } from '@metamask/network-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
@@ -11,7 +12,6 @@ import {
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { TransactionControllerState } from '@metamask/transaction-controller';
 import type { TransactionControllerStateChangeEvent } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { noop } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';

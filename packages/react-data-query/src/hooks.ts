@@ -5,6 +5,7 @@
  */
 
 import { QueryKey, MutationKey } from '@metamask/base-data-service';
+import { Duration, inMilliseconds } from '@metamask/utils';
 import {
   useQuery as useQueryFromTanStack,
   useInfiniteQuery as useInfiniteQueryFromTanStack,
@@ -26,13 +27,17 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { createUIQueryClient } from './createUIQueryClient.js';
 
+const DEFAULT_GC_TIME = inMilliseconds(5, Duration.Minute);
+
 const DATA_SERVICE_QUERY_DEFAULTS = {
   staleTime: 0,
   retry: false,
+  gcTime: DEFAULT_GC_TIME,
 };
 
 const DATA_SERVICE_MUTATION_DEFAULTS = {
   retry: false,
+  gcTime: DEFAULT_GC_TIME,
 };
 
 /**

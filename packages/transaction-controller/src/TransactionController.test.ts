@@ -8,6 +8,7 @@ import type {
   AddResult,
 } from '@metamask/approval-controller';
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   ChainId,
   NetworkType,
@@ -38,7 +39,6 @@ import {
   getDefaultNetworkControllerState,
 } from '@metamask/network-controller';
 import { errorCodes, providerErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
 import { createDeferredPromise } from '@metamask/utils';
 import assert from 'assert';
 import { v1 as uuidV1 } from 'uuid';

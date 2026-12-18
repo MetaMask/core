@@ -1,8 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import { TransactionStatus } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { BatchTransaction } from '@metamask/transaction-controller';
-import type { CaipAccountId, CaipAssetType, Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { CaipAccountId, CaipAssetType } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
