@@ -6272,8 +6272,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/eth-json-rpc-filters@workspace:packages/eth-json-rpc-filters"
   dependencies:
-    "@lavamoat/allow-scripts": "npm:^5.1.1"
-    "@lavamoat/preinstall-always-fail": "npm:^3.0.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/eth-block-tracker": "npm:^16.1.0"
