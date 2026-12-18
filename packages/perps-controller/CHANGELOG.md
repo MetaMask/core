@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Lighter Chase snapshots omit `restingPrice` and `distanceChasedBps` until a child has been observed on the venue, and report the price of the most recently observed child instead of a pending or refused reprice, matching the `ChaseOrder` contract and the HyperLiquid snapshot. ([#12125](https://github.com/MetaMask/core/pull/12125))
-
 ### Added
 
 - Add the error codes `SIGNING_HARDWARE_NOT_CONNECTED`, `SIGNING_REJECTED`, `SIGNING_BLIND_SIGNING_DISABLED`, `SIGNING_ACCOUNT_UNSUPPORTED` and `SIGNING_FAILED` for a wallet that fails to sign a HyperLiquid action ([#12250](https://github.com/MetaMask/core/pull/12250))
@@ -125,6 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Lighter Chase snapshots omit `restingPrice` and `distanceChasedBps` until a child has been observed on the venue, and report the price of the most recently observed child instead of a pending or refused reprice, matching the `ChaseOrder` contract and the HyperLiquid snapshot. ([#12125](https://github.com/MetaMask/core/pull/12125))
 - Notify only the ticking symbol's price subscribers on a Hyperliquid best bid and offer tick, and only when it changes the published quote. Each tick used to redeliver every subscribed price. ([#12061](https://github.com/MetaMask/core/pull/12061))
 - Apply Lighter order book deltas in place and select the best levels without sorting the whole book, building one book per requested depth. Busy Lighter markets no longer saturate the JS thread. ([#12061](https://github.com/MetaMask/core/pull/12061))
 
