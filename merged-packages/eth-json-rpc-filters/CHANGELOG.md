@@ -11,3 +11,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Migrate this package from the `eth-json-rpc-filters` repository into the core monorepo ([#12277](https://github.com/MetaMask/core/pull/12277), [#12282](https://github.com/MetaMask/core/pull/12282))
   - See the [original changelog](https://github.com/MetaMask/eth-json-rpc-filters/blob/main/CHANGELOG.md) for previous releases.
+
+[Unreleased]: https://github.com/MetaMask/core/
