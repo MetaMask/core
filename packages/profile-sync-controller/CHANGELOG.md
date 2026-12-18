@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace `@metamask/utils` dependency with `@metamask/byte-utils`, `@metamask/error-utils` and `@metamask/type-utils`, importing `Hex`, `Json`, `PublicInterface`, `assert`, `bytesToHex`, `concatBytes`, `createDataView`, `getErrorMessage`, `hexToBytes`, `remove0x` and `stringToBytes` from them ([#12169](https://github.com/MetaMask/core/pull/12169))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^29.0.0` ([#12033](https://github.com/MetaMask/core/pull/12033), [#12272](https://github.com/MetaMask/core/pull/12272))
-- Bump `@metamask/seedless-onboarding-controller` from `^13.0.0` to `^13.1.0` ([#12043](https://github.com/MetaMask/core/pull/12043), [#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.0` to `^13.0.2` ([#12043](https://github.com/MetaMask/core/pull/12043), [#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 
