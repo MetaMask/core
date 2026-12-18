@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@metamask/type-utils": "^0.1.0",
-    "@types/eslint": "^8.44.7"
+    "@types/eslint": "^9.6.1"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
