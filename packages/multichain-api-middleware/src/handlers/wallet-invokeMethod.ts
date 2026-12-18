@@ -1,3 +1,4 @@
+import type { AnalyticsControllerTrackEventAction } from '@metamask/analytics-controller';
 import { numberToHex } from '@metamask/byte-utils';
 import type {
   ExternalScopeString,
@@ -32,6 +33,11 @@ import type {
   PendingJsonRpcResponse,
 } from '@metamask/utils';
 
+import {
+  isNonEvmTransactionErrorEnvelope,
+  isNonEvmTransactionMethod,
+  trackNonEvmDappTransactionFailed,
+} from './dapp-transaction-failed-metrics.js';
 import type { Caip25Caveat } from './types.js';
 
 export type WalletInvokeMethodParams = {
@@ -42,9 +48,19 @@ export type WalletInvokeMethodParams = {
 export type WalletInvokeMethodRequest =
   JsonRpcRequest<WalletInvokeMethodParams> & {
     origin: string;
+    /**
+     * Provenance for transports whose request origin is not verifiable, e.g.
+     * WalletConnect. When present and non-empty, `selfReportedOrigin` is
+     * preferred over `origin` on analytics events.
+     */
+    originMetadata?: {
+      transport: string;
+      selfReportedOrigin: string;
+    } | null;
   };
 
 export type WalletInvokeMethodActions =
+  | AnalyticsControllerTrackEventAction
   | PermissionControllerGetCaveatAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetStateAction
@@ -139,8 +155,10 @@ async function handleWalletInvokeMethod(
     return next();
   }
 
+  const isDappTransaction = isNonEvmTransactionMethod(wrappedRequest.method);
+
   try {
-    response.result = await messenger.call(
+    const result = await messenger.call(
       'MultichainRoutingService:handleRequest',
       {
         connectedAddresses: scopeObject.accounts,
@@ -151,8 +169,26 @@ async function handleWalletInvokeMethod(
         request: unwrappedRequest,
       },
     );
-  } catch (err) {
-    return end(err);
+    response.result = result;
+
+    if (isDappTransaction && isNonEvmTransactionErrorEnvelope(result)) {
+      trackNonEvmDappTransactionFailed(messenger, {
+        origin: request.originMetadata?.selfReportedOrigin ?? request.origin,
+        scope,
+        method: wrappedRequest.method,
+        error: result.error,
+      });
+    }
+  } catch (error) {
+    if (isDappTransaction) {
+      trackNonEvmDappTransactionFailed(messenger, {
+        origin: request.originMetadata?.selfReportedOrigin ?? request.origin,
+        scope,
+        method: wrappedRequest.method,
+        error,
+      });
+    }
+    return end(error);
   }
   return end();
 }
@@ -168,6 +204,7 @@ export type WalletInvokeMethodHandler = MethodHandler<
 export const walletInvokeMethodHandler = {
   implementation: handleWalletInvokeMethod,
   actionNames: [
+    'AnalyticsController:trackEvent',
     'PermissionController:getCaveat',
     'NetworkController:findNetworkClientIdByChainId',
     'NetworkController:getState',
