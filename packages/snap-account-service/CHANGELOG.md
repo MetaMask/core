@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/account-api` from `^2.2.2` to `^2.2.3` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/eth-snap-keyring` from `^25.0.0` to `^25.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-internal-snap-client` from `^11.1.1` to `^11.1.4` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-snap-sdk` from `^10.0.1` to `^10.0.3` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-controllers` from `^19.0.1` to `^24.0.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-sdk` from `^11.2.0` to `^13.1.0` ([#12269](https://github.com/MetaMask/core/pull/12269))
+
 ## [4.1.0]
 
 ### Added

@@ -788,6 +788,120 @@ describe('NeoBankService', () => {
     });
   });
 
+  describe('getWithdrawalAutoramps', () => {
+    it('returns only the withdrawal autoramps, unmodified', async () => {
+      const withdrawal = {
+        id: 'ach-withdrawal',
+        status: 'Approved',
+        kind: 'Offramp',
+        source_currencies: [
+          { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+        ],
+        destination_currency: { type: 'Fiat', code: 'USD' },
+        recipient: {
+          account_identifier: {
+            type: 'ACH',
+            routing_number: '111000025',
+            account_number: '0001112223',
+          },
+        },
+        deposit_rails: [{ type: 'Crypto', address: '0xdeposit' }],
+      };
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .reply(200, {
+          items: [
+            {
+              id: 'deposit',
+              status: 'Approved',
+              source_currencies: [{ type: 'Fiat', code: 'USD' }],
+              wallet_address: '0xabc',
+            },
+            withdrawal,
+          ],
+        });
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalAutoramps()).toStrictEqual([
+        withdrawal,
+      ]);
+    });
+
+    it('follows cursor pages', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query({ ...CLIENT_QUERY, page_size: '100' })
+        .reply(200, {
+          items: [
+            {
+              id: 'w-1',
+              status: 'Approved',
+              destination_currency: { type: 'Fiat', code: 'BRL' },
+            },
+          ],
+          cursor: 'next',
+        });
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query({ ...CLIENT_QUERY, page_size: '100', cursor: 'next' })
+        .reply(200, {
+          items: [
+            {
+              id: 'w-2',
+              status: 'Created',
+              destination_currency: { type: 'Fiat', code: 'USD' },
+            },
+          ],
+          cursor: null,
+        });
+
+      const { service } = createService();
+
+      expect(
+        (await service.getWithdrawalAutoramps()).map(({ id }) => id),
+      ).toStrictEqual(['w-1', 'w-2']);
+    });
+
+    it('throws when an item has no id', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(200, { items: [{ status: 'Approved' }] });
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalAutoramps()).rejects.toThrow(
+        /Query function for "NeoBankService:getWithdrawalAutoramps" returned an unexpected response/u,
+      );
+    });
+
+    it('resolves an empty list on 404 (no customer yet)', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(404, 'not found');
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalAutoramps()).toStrictEqual([]);
+    });
+
+    it('throws an HttpError on any other failure', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps')
+        .query(true)
+        .reply(503, 'upstream down');
+
+      const { service } = createService();
+
+      await expect(service.getWithdrawalAutoramps()).rejects.toMatchObject({
+        httpStatus: 503,
+      });
+    });
+  });
+
   describe('getPixDepositInstructions', () => {
     it('reads the PIX rail from the autoramp', async () => {
       nock(STAGING_BASE)
