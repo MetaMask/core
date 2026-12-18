@@ -43,10 +43,7 @@ export type AppReviewBlockerConfig = {
  * Registry of blockers, their suppression durations, and whether they reset
  * the success count.
  */
-export const APP_REVIEW_BLOCKER_REGISTRY: Record<
-  AppReviewBlocker,
-  AppReviewBlockerConfig
-> = {
+export const APP_REVIEW_BLOCKER_REGISTRY = {
   [AppReviewBlocker.TransactionFailed]: {
     suppressMs: inMilliseconds(7, Duration.Day),
     resetsCount: true,
@@ -83,7 +80,7 @@ export const APP_REVIEW_BLOCKER_REGISTRY: Record<
     suppressMs: inMilliseconds(7, Duration.Day),
     resetsCount: false,
   },
-};
+} as const satisfies Record<AppReviewBlocker, AppReviewBlockerConfig>;
 
 /**
  * Default thresholds and limits for the store rating prompt.
