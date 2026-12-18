@@ -5167,9 +5167,6 @@
   "packages/perps-controller/tests/src/services/LighterChaseService.units.test.ts": {
     "typescript/consistent-type-imports": {
       "count": 1
-    },
-    "vitest/no-conditional-in-test": {
-      "count": 2
     }
   },
   "packages/perps-controller/tests/src/services/LighterClientService.test.ts": {
