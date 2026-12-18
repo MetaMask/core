@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^29.0.0` ([#12033](https://github.com/MetaMask/core/pull/12033), [#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `firebase` from `^13.4.0` to `^13.5.0` ([#12267](https://github.com/MetaMask/core/pull/12267))
+- Bump `@contentful/rich-text-html-renderer` from `^16.6.10` to `^17.3.0` ([#12289](https://github.com/MetaMask/core/pull/12289))
 
 ## [30.1.2]
 

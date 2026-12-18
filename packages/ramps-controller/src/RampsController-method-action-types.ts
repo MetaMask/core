@@ -638,6 +638,29 @@ export type RampsControllerRefreshWithdrawalStateAction = {
 };
 
 /**
+ * Loads what the withdraw entry point needs when Money opens: the saved
+ * accounts and withdrawal autoramps (see
+ * {@link RampsController.refreshWithdrawalState}), the payout abilities in
+ * `vbaCustomerAbilities` and the remaining limit in `withdrawalLimit`. The
+ * parts load in parallel, and a part whose fetch fails keeps its stored
+ * value, so the call does not reject for a failed part. A 404 from the
+ * abilities or limit read means there is no customer yet and is not a
+ * failure: the limit becomes null and the abilities stay as they are.
+ * `withdrawalStateFetchedAt` is set only when every part loads. Overlapping
+ * calls share one load.
+ *
+ * @param params - Load parameters.
+ * @param params.payoutCurrencies - The payout currencies open for
+ * withdrawals. When empty, nothing is fetched. Otherwise every part loads
+ * for every currency.
+ * @returns Whether the load was skipped, and the parts that failed.
+ */
+export type RampsControllerLoadWithdrawalStateAction = {
+  type: `RampsController:loadWithdrawalState`;
+  handler: RampsController['loadWithdrawalState'];
+};
+
+/**
  * Refreshes all known local autoramps from MoonPay.
  * Intended for app resume / unlock catch-up when webhooks were missed.
  *
@@ -1153,6 +1176,7 @@ export type RampsControllerMethodActions =
   | RampsControllerRefreshAutorampAction
   | RampsControllerRefreshCustomerAbilitiesAction
   | RampsControllerRefreshWithdrawalStateAction
+  | RampsControllerLoadWithdrawalStateAction
   | RampsControllerRefreshAutorampsAction
   | RampsControllerRefreshAutorampTransactionsAction
   | RampsControllerStartOrderPollingAction
