@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@noble/curves` from `^1.9.7` to `^2.5.0` ([#12288](https://github.com/MetaMask/core/pull/12288))
+
 ## [36.3.2]
 
 ### Changed
