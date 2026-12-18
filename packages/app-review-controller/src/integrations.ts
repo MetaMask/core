@@ -179,7 +179,7 @@ export function handleBridgeStatusUpdate(
   if (item.status === StatusTypes.COMPLETE) {
     actions.recordTrigger({
       trigger: AppReviewTrigger.BridgeCompleted,
-      dedupeKey: `bridge:${item.id}`,
+      dedupeKey: `tx:${item.id}`,
     });
     return;
   }

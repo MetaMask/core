@@ -211,7 +211,7 @@ describe('app-review integrations', () => {
 
       expect(actions.recordTrigger).toHaveBeenCalledWith({
         trigger: AppReviewTrigger.BridgeCompleted,
-        dedupeKey: 'bridge:bridge-1',
+        dedupeKey: 'tx:bridge-1',
       });
       expect(actions.recordBlocker).toHaveBeenCalledWith(
         AppReviewBlocker.BridgeOrSwapFailure,

@@ -238,10 +238,53 @@ describe('AppReviewController', () => {
       );
 
       expect(controller.state.successCount).toBe(1);
-      expect(controller.state.dedupeKeys).toContain('bridge:tx-bridge-1');
+      expect(controller.state.dedupeKeys).toContain('tx:tx-bridge-1');
       expect(controller.state.pendingTrigger?.trigger).toBe(
         AppReviewTrigger.BridgeCompleted,
       );
+    });
+
+    it('counts a same-chain swap only once when both tx and bridge paths fire', () => {
+      const { controller, rootMessenger } = createController();
+      const swapId = 'tx-swap-1';
+
+      rootMessenger.publish('TransactionController:transactionStatusUpdated', {
+        transactionMeta: {
+          id: swapId,
+          origin: ORIGIN_METAMASK,
+          type: TransactionType.swap,
+          status: TransactionStatus.confirmed,
+        } as TransactionMeta,
+      });
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        {
+          txHistory: {
+            'bridge-item-1': {
+              txMetaId: swapId,
+              status: { status: StatusTypes.PENDING },
+            },
+          },
+        } as unknown as BridgeStatusControllerState,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        {
+          txHistory: {
+            'bridge-item-1': {
+              txMetaId: swapId,
+              status: { status: StatusTypes.COMPLETE },
+            },
+          },
+        } as unknown as BridgeStatusControllerState,
+        [],
+      );
+
+      expect(controller.state.successCount).toBe(1);
+      expect(controller.state.dedupeKeys).toStrictEqual([`tx:${swapId}`]);
+      expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
     it('falls back to bridge history id when txMetaId is missing', () => {
@@ -279,9 +322,7 @@ describe('AppReviewController', () => {
         [],
       );
 
-      expect(controller.state.dedupeKeys).toContain(
-        'bridge:bridge-fallback-id',
-      );
+      expect(controller.state.dedupeKeys).toContain('tx:bridge-fallback-id');
     });
 
     it('ignores pre-existing terminal bridge entries on first stateChange after restart', () => {
@@ -355,7 +396,7 @@ describe('AppReviewController', () => {
       );
 
       expect(controller.state.successCount).toBe(1);
-      expect(controller.state.dedupeKeys).toStrictEqual(['bridge:tx-bridge-1']);
+      expect(controller.state.dedupeKeys).toStrictEqual(['tx:tx-bridge-1']);
     });
 
     it('records BuyCompleted from ramps order status changes', () => {
