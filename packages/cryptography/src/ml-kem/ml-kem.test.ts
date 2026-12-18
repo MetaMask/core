@@ -1,8 +1,7 @@
-import { bytesToHex, hexToBytes } from '@metamask/utils';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { bytesToHex, hexToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
+import wpVectors from '../../tests/ml-kem-wycheproof-vectors.json';
 import * as mlKem768 from './ml-kem-768.js';
 import * as mlKem1024 from './ml-kem-1024.js';
 
@@ -16,12 +15,7 @@ type WycheproofVector = {
 // Test case 2 (the first valid case) of each Wycheproof ML-KEM test file,
 // `mlkem_768_test.json` and `mlkem_1024_test.json`:
 // https://github.com/C2SP/wycheproof/tree/main/testvectors_v1
-const vectors: Record<string, WycheproofVector> = JSON.parse(
-  readFileSync(
-    join(import.meta.dirname, '../../tests/fixtures/ml-kem-wycheproof.json'),
-    'utf8',
-  ),
-);
+const vectors = wpVectors as Record<string, WycheproofVector>;
 
 describe.each([
   {
@@ -37,7 +31,7 @@ describe.each([
     ciphertextLength: 1568,
   },
 ])('$name', ({ name, mlKem, publicKeyLength, ciphertextLength }) => {
-  const vector = vectors[name] as WycheproofVector;
+  const vector = vectors[name];
   const seed = hexToBytes(vector.seed);
   const publicKey = hexToBytes(vector.ek);
   const ciphertext = hexToBytes(vector.c);
