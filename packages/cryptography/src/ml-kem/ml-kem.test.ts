@@ -90,9 +90,7 @@ describe.each([
     });
 
     it('throws if the seed is too long', async () => {
-      await expect(
-        mlKem.getPublicKey(new Uint8Array(65)),
-      ).rejects.toThrow(
+      await expect(mlKem.getPublicKey(new Uint8Array(65))).rejects.toThrow(
         `Invalid seed length: Seed must be exactly 64 bytes for ${name}.`,
       );
     });
