@@ -5398,10 +5398,13 @@ export class RampsController extends BaseController<
 
   async #loadWithdrawalState(): Promise<WithdrawalStateLoadResult> {
     const generation = this.#withdrawalStateGeneration;
+    // State cleared for another profile during the load wins.
+    const isCurrent = (): boolean =>
+      generation === this.#withdrawalStateGeneration;
     const [accounts, abilities, limit] = await Promise.allSettled([
       this.refreshWithdrawalState(),
-      this.messenger.call('NeoBankService:getCustomerAbilities'),
-      this.messenger.call('NeoBankService:getWithdrawalLimit'),
+      this.#loadWithdrawalAbilities(isCurrent),
+      this.#loadWithdrawalLimit(isCurrent),
     ]);
     const failed: WithdrawalStatePart[] = [];
     if (accounts.status === 'rejected') {
@@ -5410,26 +5413,56 @@ export class RampsController extends BaseController<
     if (isWithdrawalLoadFailure(abilities)) {
       failed.push('abilities');
     }
-    if (isWithdrawalLoadFailure(limit)) {
+    if (limit.status === 'rejected') {
       failed.push('limit');
     }
-    // State cleared for another profile during the load wins.
-    if (generation === this.#withdrawalStateGeneration) {
+    if (failed.length === 0 && isCurrent()) {
       this.update((state) => {
-        // Deposit code reads these too, so a 404 leaves them as they are.
-        if (abilities.status === 'fulfilled') {
-          state.vbaCustomerAbilities = abilities.value;
-        }
-        if (!failed.includes('limit')) {
-          state.withdrawalLimit =
-            limit.status === 'fulfilled' ? limit.value : null;
-        }
-        if (failed.length === 0) {
-          state.withdrawalStateFetchedAt = Date.now();
-        }
+        state.withdrawalStateFetchedAt = Date.now();
       });
     }
     return { skipped: false, failed };
+  }
+
+  /**
+   * Fetches and stores the payout abilities as soon as they arrive, so a
+   * slower part of the load cannot hold them back over a newer refresh.
+   * Deposit code reads them too, so a 404 rejects and leaves them as they are.
+   *
+   * @param isCurrent - Whether the load still belongs to the current profile.
+   */
+  async #loadWithdrawalAbilities(isCurrent: () => boolean): Promise<void> {
+    const abilities = await this.messenger.call(
+      'NeoBankService:getCustomerAbilities',
+    );
+    if (isCurrent()) {
+      this.update((state) => {
+        state.vbaCustomerAbilities = abilities;
+      });
+    }
+  }
+
+  /**
+   * Fetches and stores the withdrawal limit as soon as it arrives. A 404
+   * means there is no customer yet and stores null.
+   *
+   * @param isCurrent - Whether the load still belongs to the current profile.
+   */
+  async #loadWithdrawalLimit(isCurrent: () => boolean): Promise<void> {
+    let limit: NeoBankWithdrawalLimit | null;
+    try {
+      limit = await this.messenger.call('NeoBankService:getWithdrawalLimit');
+    } catch (error) {
+      if ((error as { httpStatus?: unknown } | null)?.httpStatus !== 404) {
+        throw error;
+      }
+      limit = null;
+    }
+    if (isCurrent()) {
+      this.update((state) => {
+        state.withdrawalLimit = limit;
+      });
+    }
   }
 
   async #fetchWithdrawalState(): Promise<WithdrawalStateSnapshot> {

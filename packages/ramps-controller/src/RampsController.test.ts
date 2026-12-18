@@ -11495,6 +11495,41 @@ describe('RampsController', () => {
         );
       });
 
+      it('does not overwrite abilities refreshed while the load waits on another part', async () => {
+        const newerAbilities: NeoBankCustomerAbilities = {
+          ...payoutAbilities,
+          fiat_payout: { usd: { ach: 'Active', ach_thirdparty: 'Active' } },
+        };
+        await withController(async ({ controller, rootMessenger }) => {
+          let resolveLimit: (value: NeoBankWithdrawalLimit) => void = () =>
+            undefined;
+          registerLoadHandlers(rootMessenger, {
+            getCustomerAbilities: vi
+              .fn()
+              .mockResolvedValueOnce(payoutAbilities)
+              .mockResolvedValueOnce(newerAbilities),
+            getWithdrawalLimit: vi.fn().mockImplementation(
+              async () =>
+                await new Promise<NeoBankWithdrawalLimit>((resolve) => {
+                  resolveLimit = resolve;
+                }),
+            ),
+          });
+
+          const load = controller.loadWithdrawalState({
+            payoutCurrencies: ['USD'],
+          });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          await controller.refreshCustomerAbilities();
+          resolveLimit(withdrawalLimit);
+          await load;
+
+          expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+            newerAbilities,
+          );
+        });
+      });
+
       it('shares one load between overlapping calls', async () => {
         await withController(async ({ controller, rootMessenger }) => {
           const handlers = registerLoadHandlers(rootMessenger);
@@ -13194,7 +13229,7 @@ describe('RampsController', () => {
       );
     });
 
-    it('does not store a withdrawal limit or load time for a profile discarded during the load', async () => {
+    it('does not store abilities, a withdrawal limit or a load time for a profile discarded during the load', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         registerKycHandlers(rootMessenger, {
           session: { ...approvedSession, externalUserId: 'previous-identity' },
@@ -13212,11 +13247,14 @@ describe('RampsController', () => {
           'NeoBankService:getWithdrawalAutoramps',
           async () => [],
         );
+        let resolveAbilities: (value: NeoBankCustomerAbilities) => void = () =>
+          undefined;
         rootMessenger.registerActionHandler(
           'NeoBankService:getCustomerAbilities',
-          async () => {
-            throw new HttpError(404, 'not found');
-          },
+          async () =>
+            await new Promise<NeoBankCustomerAbilities>((resolve) => {
+              resolveAbilities = resolve;
+            }),
         );
         let resolveLimit: (value: NeoBankWithdrawalLimit) => void = () =>
           undefined;
@@ -13232,6 +13270,12 @@ describe('RampsController', () => {
           payoutCurrencies: ['USD'],
         });
         await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        resolveAbilities({
+          fiat_deposit: {},
+          fiat_payout: { usd: { ach: 'Active', ach_thirdparty: 'Active' } },
+          currencies: [],
+          blocking_abilities: {},
+        });
         resolveLimit({
           currency: 'EUR',
           limit: '25000.00',
@@ -13240,6 +13284,7 @@ describe('RampsController', () => {
         });
 
         expect(await load).toStrictEqual({ skipped: false, failed: [] });
+        expect(controller.state.vbaCustomerAbilities).toBeNull();
         expect(controller.state.withdrawalLimit).toBeNull();
         expect(controller.state.withdrawalStateFetchedAt).toBeNull();
       });
