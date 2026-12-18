@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import { SentinelChainNotSupportedError } from '@metamask/sentinel-api-service';
 import type {
@@ -11,7 +12,6 @@ import type {
   TransactionParams,
 } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../logger.js';
@@ -179,6 +179,75 @@ export function build7702BatchSimulation({
         to: batchTx.to,
         value: '0x0',
       },
+    ],
+  };
+}
+
+/**
+ * Add the EIP-7702 authorization signed by another account to a simulation.
+ *
+ * A quote can carry an authorization signed by the transaction account, such
+ * as a Money Account, while the quote is sent by an account override. The
+ * submit applies that authorization, so the simulation must too, or calls to
+ * an account that is not yet upgraded revert as it has no code.
+ *
+ * @param simulation - Simulation to update.
+ * @param options - Options.
+ * @param options.authorizationList - Signed authorizations carried by the quote.
+ * @param options.chainId - Chain ID of the simulation.
+ * @param options.from - Address that sends the simulated transactions.
+ * @param options.signer - Address of the account that signed the authorizations.
+ * @returns The simulation, with the authorization added to its first
+ * transaction when the signer is not the sender.
+ */
+export function addSignerAuthorization(
+  simulation: QuoteSimulation,
+  {
+    authorizationList,
+    chainId,
+    from,
+    signer,
+  }: {
+    authorizationList?: { address: Hex; chainId: number | Hex }[];
+    chainId: Hex;
+    from: Hex;
+    signer?: Hex;
+  },
+): QuoteSimulation {
+  const [firstTransaction, ...otherTransactions] = simulation.transactions;
+
+  const authorization = authorizationList?.find((entry) =>
+    new BigNumber(entry.chainId).eq(new BigNumber(chainId)),
+  );
+
+  if (
+    !firstTransaction ||
+    !authorization ||
+    !signer ||
+    signer.toLowerCase() === from.toLowerCase() ||
+    firstTransaction.authorizationList?.some(
+      (entry) => entry.from.toLowerCase() === signer.toLowerCase(),
+    )
+  ) {
+    return simulation;
+  }
+
+  log('Adding signer authorization', {
+    address: authorization.address,
+    signer,
+  });
+
+  return {
+    ...simulation,
+    transactions: [
+      {
+        ...firstTransaction,
+        authorizationList: [
+          ...(firstTransaction.authorizationList ?? []),
+          { address: authorization.address, from: signer },
+        ],
+      },
+      ...otherTransactions,
     ],
   };
 }

@@ -6,7 +6,7 @@ import {
   DefaultEncryptionResult,
   Encryptor,
 } from '@metamask/keyring-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { webcrypto } from 'node:crypto';
 
 export default class MockVaultEncryptor implements Encryptor<

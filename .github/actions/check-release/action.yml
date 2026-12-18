@@ -21,6 +21,7 @@ runs:
       shell: bash
       env:
         BASE_REF: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         set -euo pipefail
 
@@ -32,7 +33,22 @@ runs:
           BASE_REF="${BASH_REMATCH[1]}"
         fi
 
-        MERGE_BASE=$(git merge-base HEAD "refs/remotes/origin/$BASE_REF")
+        # Which commit to compare against the base branch:
+        # - `HEAD`: The merge of the pull request into its base, which shows
+        #   the effect of merging. Used for regular pull requests and the first
+        #   pull request in a stack.
+        # - Pull request head: Used for the rest of the stack, as GitHub merges
+        #   those into the previous pull request's merge commit rather than
+        #   the base branch, so `HEAD` includes unrelated changes. Detected by
+        #   the first parent of `HEAD` not being on the base branch.
+        if [[ -z "$PR_HEAD_SHA" ]] || git merge-base --is-ancestor "HEAD^1" "refs/remotes/origin/$BASE_REF"; then
+          HEAD_COMMIT=$(git rev-parse HEAD)
+        else
+          HEAD_COMMIT="$PR_HEAD_SHA"
+        fi
+
+        MERGE_BASE=$(git merge-base "$HEAD_COMMIT" "refs/remotes/origin/$BASE_REF")
+        echo "HEAD_COMMIT=$HEAD_COMMIT" >> "$GITHUB_OUTPUT"
         echo "MERGE_BASE=$MERGE_BASE" >> "$GITHUB_OUTPUT"
 
     - name: Check that root package.json is bumped for release PRs
@@ -40,6 +56,7 @@ runs:
       id: check-root-package
       env:
         MERGE_BASE: ${{ steps.merge-base.outputs.MERGE_BASE }}
+        HEAD_COMMIT: ${{ steps.merge-base.outputs.HEAD_COMMIT }}
       run: |
         set -euo pipefail
 
@@ -52,19 +69,26 @@ runs:
             # version bump.
             continue
           fi
+
+          if ! PACKAGE_JSON_AT_HEAD=$(git show "$HEAD_COMMIT:$package" 2>/dev/null); then
+            # Package only exists in the checked out merge commit, not in the
+            # pull request itself.
+            continue
+          fi
+
           CURRENT_VERSION=$(echo "$PACKAGE_JSON_AT_BASE" | jq -r .version)
-          NEW_VERSION=$(jq -r .version "$package")
+          NEW_VERSION=$(echo "$PACKAGE_JSON_AT_HEAD" | jq -r .version)
 
           if [[ "$NEW_VERSION" != "0.0.0" && "$NEW_VERSION" != "$CURRENT_VERSION" ]]; then
             ANY_PACKAGE_BUMPED=true
-            package_name=$(jq -r ".name" "$package")
+            package_name=$(echo "$PACKAGE_JSON_AT_HEAD" | jq -r ".name")
             echo "📦 Package \`$package_name\` has a version bump (\`$CURRENT_VERSION\` -> \`$NEW_VERSION\`)"
           fi
         done
 
         if [ "$ANY_PACKAGE_BUMPED" = "true" ]; then
           CURRENT_ROOT_VERSION=$(git show "$MERGE_BASE:package.json" | jq -r .version)
-          NEW_ROOT_VERSION=$(jq -r .version package.json)
+          NEW_ROOT_VERSION=$(git show "$HEAD_COMMIT:package.json" | jq -r .version)
 
           if [ "$NEW_ROOT_VERSION" = "$CURRENT_ROOT_VERSION" ]; then
             echo "::error::This pull request is a release (one or more packages have a version bump), but the root package.json version was not bumped. Please bump the root package.json version."

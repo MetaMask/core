@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0]
+
+### Added
+
+- Export `sortCaipAccountIdsByLastSelected` and `sortAddressesByLastSelected`, which sort CAIP account IDs and raw account addresses respectively by the last selected time of their account group, along with the `GetLastSelectedActions` type ([#12209](https://github.com/MetaMask/core/pull/12209))
+
+### Changed
+
+- **BREAKING:** `getSessionScopes` now takes a `Messenger` as its second argument instead of a hooks object ([#11888](https://github.com/MetaMask/core/pull/11888))
+  - The `getNonEvmSupportedMethods` hook is replaced by the `MultichainRoutingService:getSupportedMethods` action.
+  - Accounts in each scope are now always sorted by last selected, using the `AccountTreeController:getAccountContextByAddress` and `AccountTreeController:getAccountGroupObject` actions. The `sortAccountIdsByLastSelected` hook is removed.
+  - The messenger type is exported as `GetSessionScopesActions`.
+- Add `@metamask/account-tree-controller` and `@metamask/messenger` as dependencies ([#11888](https://github.com/MetaMask/core/pull/11888))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12239](https://github.com/MetaMask/core/pull/12239))
+
 ## [3.1.0]
 
 ### Changed
@@ -282,7 +298,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@4.0.0...HEAD
+[4.0.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.1.0...@metamask/chain-agnostic-permission@4.0.0
 [3.1.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.0.1...@metamask/chain-agnostic-permission@3.1.0
 [3.0.1]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.0.0...@metamask/chain-agnostic-permission@3.0.1
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@2.1.0...@metamask/chain-agnostic-permission@3.0.0

@@ -6,13 +6,25 @@
   },
   "references": [
     {
+      "path": "../account-tree-controller"
+    },
+    {
       "path": "../controller-utils"
+    },
+    {
+      "path": "../messenger"
     },
     {
       "path": "../permission-controller"
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

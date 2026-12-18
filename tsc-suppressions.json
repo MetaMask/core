@@ -29,11 +29,6 @@
       "count": 2
     }
   },
-  "packages/account-tree-controller/src/rules/entropy.test.ts": {
-    "TS2322": {
-      "count": 6
-    }
-  },
   "packages/account-tree-controller/src/rules/keyring.test.ts": {
     "TS2741": {
       "count": 4
@@ -179,7 +174,7 @@
   },
   "packages/bridge-controller/src/bridge-controller.sse.test.ts": {
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS6305": {
       "count": 1
@@ -249,11 +244,6 @@
   "packages/bridge-status-controller/src/utils/with-mm-pay-approval.test.ts": {
     "TS6305": {
       "count": 1
-    }
-  },
-  "packages/chain-agnostic-permission/src/operators/caip-permission-operator-session-scopes.test.ts": {
-    "TS2353": {
-      "count": 10
     }
   },
   "packages/client-utils/src/mappers/api-transaction-mapper.test.ts": {
@@ -436,6 +426,14 @@
     }
   },
   "packages/multichain-account-service/src/providers/XlmAccountProvider.test.ts": {
+    "TS2345": {
+      "count": 1
+    },
+    "TS2740": {
+      "count": 1
+    }
+  },
+  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
     "TS2345": {
       "count": 1
     },
@@ -1174,14 +1172,6 @@
       "count": 1
     },
     "TS2741": {
-      "count": 1
-    }
-  },
-  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
-    "TS2345": {
-      "count": 1
-    },
-    "TS2740": {
       "count": 1
     }
   }

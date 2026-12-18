@@ -140,6 +140,14 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.depositValidation.assetIdRequired',
     defaultMessage: 'AssetId is required for deposit validation',
   },
+  [PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID]: {
+    key: 'perps.errors.depositValidation.amountInvalid',
+    defaultMessage: 'Enter a valid deposit amount.',
+  },
+  [PERPS_ERROR_CODES.DEPOSIT_INVALID_CALLDATA]: {
+    key: 'perps.errors.depositValidation.invalidConfirmation',
+    defaultMessage: 'Start a new deposit to continue.',
+  },
   [PERPS_ERROR_CODES.DEPOSIT_AMOUNT_REQUIRED]: {
     key: 'perps.errors.depositValidation.amountRequired',
     defaultMessage: 'Amount is required and must be greater than 0',
@@ -395,6 +403,30 @@ export const PERPS_ERROR_COPY: Readonly<
   [PERPS_ERROR_CODES.KEYRING_LOCKED]: {
     key: 'perps.errors.unknownError',
     defaultMessage: 'Unknown error occurred',
+  },
+  [PERPS_ERROR_CODES.SIGNING_HARDWARE_NOT_CONNECTED]: {
+    key: 'perps.errors.signingHardwareNotConnected',
+    defaultMessage:
+      'Your hardware wallet is not connected. Connect and unlock it, then try again.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_REJECTED]: {
+    key: 'perps.errors.signingRejected',
+    defaultMessage: 'The signature was rejected. Nothing was submitted.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_BLIND_SIGNING_DISABLED]: {
+    key: 'perps.errors.signingBlindSigningDisabled',
+    defaultMessage:
+      'Turn on blind signing in the Ethereum app on your hardware wallet, then try again.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_ACCOUNT_UNSUPPORTED]: {
+    key: 'perps.errors.signingAccountUnsupported',
+    defaultMessage:
+      'This account cannot sign Perps orders. Switch to another account.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_FAILED]: {
+    key: 'perps.errors.signingFailed',
+    defaultMessage:
+      'Your wallet could not sign this request. Nothing was submitted. Try again.',
   },
   [PERPS_ERROR_CODES.INVALID_ADDRESS_FORMAT]: {
     key: 'perps.errors.invalidAddressFormat',

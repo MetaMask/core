@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { successfulFetch } from '@metamask/controller-utils';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import {

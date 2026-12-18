@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   Quote as RampsQuote,
   RampsOrder,
@@ -6,7 +7,6 @@ import type {
 import { RampsOrderStatus } from '@metamask/ramps-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

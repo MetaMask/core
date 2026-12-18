@@ -1,11 +1,11 @@
-import type { SecretDataItemOutput } from '@metamask/toprf-secure-backup';
-import { EncAccountDataType } from '@metamask/toprf-secure-backup';
 import {
   base64ToBytes,
   bytesToBase64,
   stringToBytes,
   bytesToString,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
+import type { SecretDataItemOutput } from '@metamask/toprf-secure-backup';
+import { EncAccountDataType } from '@metamask/toprf-secure-backup';
 
 import {
   SeedlessOnboardingControllerErrorMessage,

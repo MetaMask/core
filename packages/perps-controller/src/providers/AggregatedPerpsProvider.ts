@@ -150,7 +150,24 @@ import { carryProviderErrorCause } from '../utils/errorContext.js';
 import { ensureError } from '../utils/errorUtils.js';
 import { hasFeeSetter } from '../utils/feeSupport.js';
 
-/** A venue read whose price or metadata can expire before it reaches the caller. */
+/** Account subscription with the source of each new observation for Core's state updates. */
+export type AggregatedAccountSubscriptionParams = Omit<
+  SubscribeAccountParams,
+  'callback'
+> & {
+  callback: (
+    ...args: [
+      ...Parameters<SubscribeAccountParams['callback']>,
+      sourceProviderId?: PerpsProviderType,
+    ]
+  ) => void;
+};
+
+/**
+ * A venue read whose prices can expire before it reaches the caller. When they
+ * do, `getFallback` returns live rows, which must keep the snapshot's market
+ * identity (`marketKey`) so the venue still pairs with the others.
+ */
 export type VenueMarketData =
   | PerpsMarketData[]
   | {
@@ -2408,13 +2425,13 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * neither re-subscribes these streams nor invalidates the still-valid
    * all-venue total.
    *
-   * With a single venue registered, the direct stream is passed through
-   * unchanged (venue identity stamped), matching the one-provider read.
+   * With a single venue registered, the account keeps its direct shape,
+   * matching the one-provider read. Both paths identify the source venue.
    *
    * @param params - Subscription parameters including callback and account ID.
    * @returns A cleanup function covering every venue subscription.
    */
-  subscribeToAccount(params: SubscribeAccountParams): () => void {
+  subscribeToAccount(params: AggregatedAccountSubscriptionParams): () => void {
     // Single-venue aggregation keeps the direct stream shape: the emission
     // carries top-level `providerId` and venue-local fields, so a REST read
     // and a stream update have the same contract when one venue is loaded
@@ -2431,7 +2448,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
           // As from the provider itself: a venue that cannot open the
           // account's wallet has no data for it.
           if (error.message === PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE) {
-            params.callback(null);
+            params.callback(null, undefined, providerId);
           }
           params.onError?.(error);
         },
@@ -2446,7 +2463,11 @@ export class AggregatedPerpsProvider implements PerpsProvider {
         // Same semantics as the read path: no venue data is no data, never a
         // zero-valued total.
         callback: (account) =>
-          params.callback(account === null ? null : { ...account, providerId }),
+          params.callback(
+            account === null ? null : { ...account, providerId },
+            undefined,
+            providerId,
+          ),
       });
     }
     // A null before the first snapshot leaves the venue pending. After a
@@ -2463,7 +2484,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
         unavailable.add(providerId);
         params.onError?.(error);
       },
-      callback: (accounts) => {
+      callback: (accounts, sourceProviderId) => {
         const entries: PerpsProviderAccountStateEntry[] =
           this.#getActiveProviders().map(([providerId]) => {
             const state = accounts.find(
@@ -2484,6 +2505,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
         params.callback(
           account,
           account?.aggregate ?? getAccountAggregateMetadata(entries),
+          sourceProviderId,
         );
       },
     });

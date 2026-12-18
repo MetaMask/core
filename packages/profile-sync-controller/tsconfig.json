@@ -2,31 +2,37 @@
   "extends": "../../tsconfig.packages.json",
   "references": [
     {
+      "path": "../address-book-controller"
+    },
+    {
       "path": "../base-controller"
+    },
+    {
+      "path": "../byte-utils"
     },
     {
       "path": "../controller-utils"
     },
     {
+      "path": "../cryptography"
+    },
+    {
+      "path": "../error-utils"
+    },
+    {
+      "path": "../key-tree"
+    },
+    {
       "path": "../keyring-controller"
-    },
-    {
-      "path": "../seedless-onboarding-controller"
-    },
-    {
-      "path": "../address-book-controller"
     },
     {
       "path": "../messenger"
     },
     {
-      "path": "../utils"
+      "path": "../seedless-onboarding-controller"
     },
     {
-      "path": "../cryptography"
-    },
-    {
-      "path": "../key-tree"
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

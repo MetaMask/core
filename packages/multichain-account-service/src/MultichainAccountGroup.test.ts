@@ -7,7 +7,7 @@ import {
 } from '@metamask/account-api';
 import { EthScope, SolScope } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { RootMessenger, MockAccountProvider } from '../tests/index.js';
 import {
@@ -28,6 +28,7 @@ import type { MultichainAccountServiceMessenger } from './types.js';
 
 function setup({
   groupIndex = 0,
+  initialize = true,
   messenger = getRootMessenger(),
   accounts = [
     [MOCK_WALLET_1_EVM_ACCOUNT],
@@ -40,6 +41,7 @@ function setup({
   ],
 }: {
   groupIndex?: number;
+  initialize?: boolean;
   messenger?: RootMessenger;
   accounts?: InternalAccount[][];
 } = {}): {
@@ -80,7 +82,10 @@ function setup({
     return state;
   }, {});
 
-  group.init(groupState);
+  if (initialize) {
+    group.init(groupState);
+    group.syncStatus();
+  }
 
   return { wallet, group, providers, messenger: serviceMessenger };
 }
@@ -184,6 +189,164 @@ describe('MultichainAccountGroup', () => {
       const { group } = setup({ accounts: [[MOCK_WALLET_1_EVM_ACCOUNT]] });
 
       expect(group.select({ scopes: [SolScope.Mainnet] })).toStrictEqual([]);
+    });
+  });
+
+  describe('status', () => {
+    it.each(['aligned', 'misaligned'] as const)(
+      'publishes the initial %s status when synchronized after init',
+      (status) => {
+        const { group, providers, messenger } = setup({ initialize: false });
+        providers.forEach((provider) => {
+          provider.isAligned.mockReturnValue(status === 'aligned');
+        });
+        const publishSpy = vi.spyOn(messenger, 'publish');
+
+        group.init({});
+        expect(publishSpy).not.toHaveBeenCalled();
+        group.syncStatus();
+
+        expect(group.status).toBe(status);
+        expect(publishSpy).toHaveBeenCalledWith(
+          'MultichainAccountService:groupStatusChange',
+          group.id,
+          status,
+        );
+      },
+    );
+
+    it('starts as uninitialized before init()', () => {
+      const serviceMessenger =
+        getMultichainAccountServiceMessenger(getRootMessenger());
+      const providers = [
+        setupBip44AccountProvider({
+          name: 'Provider 1',
+          accounts: [MOCK_WALLET_1_EVM_ACCOUNT],
+        }),
+      ];
+      const wallet = new MultichainAccountWallet({
+        entropySource: MOCK_WALLET_1_ENTROPY_SOURCE,
+        messenger: serviceMessenger,
+        providers,
+      });
+      const group = new MultichainAccountGroup({
+        wallet,
+        groupIndex: 0,
+        providers,
+        messenger: serviceMessenger,
+      });
+
+      expect(group.status).toBe('uninitialized');
+    });
+
+    it('is aligned after init() when all providers have accounts', () => {
+      const { group } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], [MOCK_WALLET_1_SOL_ACCOUNT]],
+      });
+
+      expect(group.status).toBe('aligned');
+    });
+
+    it('is misaligned after init() when a provider has no accounts', () => {
+      const { group } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+
+      expect(group.status).toBe('misaligned');
+    });
+
+    it('updates accounts before initialization without changing status or publishing events', () => {
+      const { group, messenger } = setup({
+        initialize: false,
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT]],
+      });
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      group.update({ 'Provider 1': [MOCK_WALLET_1_EVM_ACCOUNT.id] });
+
+      expect(group.getAccountIds()).toStrictEqual([
+        MOCK_WALLET_1_EVM_ACCOUNT.id,
+      ]);
+      expect(group.status).toBe('uninitialized');
+      expect(publishSpy).not.toHaveBeenCalled();
+    });
+
+    it('publishes misaligned status when an update leaves a provider unaligned', () => {
+      const { group, providers, messenger } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], [MOCK_WALLET_1_SOL_ACCOUNT]],
+      });
+      const publishSpy = vi.spyOn(messenger, 'publish');
+      expect(group.status).toBe('aligned');
+      providers[1].isAligned.mockReturnValue(false);
+
+      group.update({ 'Provider 2': [] });
+
+      expect(group.status).toBe('misaligned');
+      expect(group.getAccountIds(providers[1])).toStrictEqual([]);
+      expect(publishSpy).toHaveBeenCalledWith(
+        'MultichainAccountService:groupStatusChange',
+        group.id,
+        'misaligned',
+      );
+    });
+
+    it('auto-corrects status on update() when not in an in-progress state', () => {
+      const { group, providers } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      expect(group.status).toBe('misaligned');
+
+      // Simulate provider 2 now being considered aligned (e.g. disabled wrapper)
+      providers[1].isAligned.mockReturnValue(true);
+      group.update({
+        'Provider 1': [MOCK_WALLET_1_EVM_ACCOUNT.id],
+      });
+
+      expect(group.status).toBe('aligned');
+    });
+
+    it('recomputes status on syncStatus() and avoids duplicate events when unchanged', () => {
+      const { group, providers, messenger } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const publishSpy = vi.spyOn(messenger, 'publish');
+      expect(group.status).toBe('misaligned');
+
+      providers[1].isAligned.mockReturnValue(true);
+      group.syncStatus();
+
+      expect(group.status).toBe('aligned');
+      expect(publishSpy).toHaveBeenCalledTimes(1);
+      expect(publishSpy).toHaveBeenCalledWith(
+        'MultichainAccountService:groupStatusChange',
+        group.id,
+        'aligned',
+      );
+
+      // Calling syncStatus() again with no alignment change should not re-publish
+      group.syncStatus();
+      expect(publishSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores syncStatus() before initialization', () => {
+      const {
+        group: uninitializedGroup,
+        providers: uninitializedProviders,
+        messenger: uninitializedMessenger,
+      } = setup({
+        initialize: false,
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const uninitializedPublishSpy = vi.spyOn(
+        uninitializedMessenger,
+        'publish',
+      );
+      uninitializedProviders[1].isAligned.mockReturnValue(true);
+
+      uninitializedGroup.syncStatus();
+
+      expect(uninitializedGroup.status).toBe('uninitialized');
+      expect(uninitializedPublishSpy).not.toHaveBeenCalled();
     });
   });
 

@@ -718,6 +718,7 @@ describe('PerpsController', () => {
       expect(controller.state.perpsBalances.hyperliquid).toStrictEqual({
         totalBalance: '100',
         unrealizedPnl: '0',
+        withdrawableBalance: '100',
         lastUpdated: expect.any(Number),
       });
     });
@@ -1366,6 +1367,38 @@ describe('PerpsController', () => {
         totalBalance: '100',
       });
       expect(controller.state.perpsBalances.lighter).toBeUndefined();
+    });
+
+    it('clears a nonzero balance on null from the single-venue wrapper', () => {
+      markControllerAsInitialized();
+      const providers = new Map<PerpsProviderType, PerpsProvider>([
+        ['hyperliquid', mockProvider],
+      ]);
+      controller.testSetProviders(providers);
+      controller.testSetActiveProvider(
+        new AggregatedPerpsProvider({
+          providers,
+          defaultProvider: 'hyperliquid',
+          infrastructure: mockInfrastructure as never,
+        }),
+      );
+      controller.testUpdate((state) => {
+        state.activeProvider = 'aggregated';
+      });
+      const callback = vi.fn();
+      controller.subscribeToAccount({ callback });
+      const [{ callback: emitHyperLiquid }] =
+        mockProvider.subscribeToAccount.mock.calls[0];
+
+      emitHyperLiquid(accountState('100'));
+      expect(controller.state.perpsBalances.hyperliquid?.totalBalance).toBe(
+        '100',
+      );
+
+      emitHyperLiquid(null);
+      expect(controller.state.accountState).toBeNull();
+      expect(controller.state.perpsBalances.hyperliquid).toBeUndefined();
+      expect(callback).toHaveBeenLastCalledWith(null);
     });
 
     it("keeps a not-yet-reported venue's persisted balance entry until that venue reports", () => {
@@ -2346,6 +2379,102 @@ describe('PerpsController', () => {
 
       await expect(controller.getAccountState()).rejects.toThrow(errorMessage);
       expect(mockMarketDataServiceInstance.getAccountState).toHaveBeenCalled();
+    });
+  });
+
+  describe('connection error reporting routing', () => {
+    /**
+     * Build an error shaped like the Hyperliquid SDK's `HttpRequestError`
+     * for a fetch that failed before a response existed: the message embeds
+     * the cause and the original failure rides along as `cause`.
+     *
+     * @param cause - The transport-level failure the SDK wrapped.
+     * @returns An HttpRequestError-shaped error wrapping the cause.
+     */
+    const httpTransportFailure = (cause: unknown): Error =>
+      Object.assign(
+        new Error(
+          `Unknown HTTP request error: ${
+            cause instanceof Error ? cause.message : String(cause)
+          }`,
+        ),
+        { name: 'HttpRequestError', cause },
+      );
+
+    /**
+     * Fail a connection-tagged read (`getPublicTrades` logs through
+     * `#logError` with `component: PerpsConnectionManager`) with the given
+     * error and let the controller report it.
+     *
+     * @param error - The failure the provider read rejects with.
+     */
+    const readPublicTradesWithProviderFailure = async (
+      error: Error,
+    ): Promise<void> => {
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      mockProvider.getPublicTrades = vi.fn().mockRejectedValue(error);
+
+      await expect(
+        controller.getPublicTrades({ symbol: 'BTC' }),
+      ).rejects.toThrow(error);
+    };
+
+    it('downgrades a device network error on connection-error reporting to debug logging', async () => {
+      const transportError = httpTransportFailure(
+        new Error(
+          'Error Domain=NSURLErrorDomain Code=-1003 "A server with the specified hostname could not be found."',
+        ),
+      );
+
+      await readPublicTradesWithProviderFailure(transportError);
+
+      expect(mockInfrastructure.debugLogger.log).toHaveBeenCalledWith(
+        '[Perps suppressed connection error]',
+        'getPublicTrades',
+        transportError.message,
+      );
+      expect(mockInfrastructure.logger.error).not.toHaveBeenCalledWith(
+        transportError,
+        expect.anything(),
+      );
+    });
+
+    it('downgrades an abort error on connection-error reporting to debug logging', async () => {
+      const abortError = new Error('The operation was aborted.');
+      abortError.name = 'AbortError';
+
+      await readPublicTradesWithProviderFailure(abortError);
+
+      expect(mockInfrastructure.debugLogger.log).toHaveBeenCalledWith(
+        '[Perps suppressed connection error]',
+        'getPublicTrades',
+        abortError.message,
+      );
+      expect(mockInfrastructure.logger.error).not.toHaveBeenCalledWith(
+        abortError,
+        expect.anything(),
+      );
+    });
+
+    it('still reports a TLS certificate failure on connection-error reporting', async () => {
+      const transportError = httpTransportFailure(
+        new Error(
+          'Cronet failed: Exception in CronetUrlRequest: net::ERR_CERT_AUTHORITY_INVALID',
+        ),
+      );
+
+      await readPublicTradesWithProviderFailure(transportError);
+
+      expect(mockInfrastructure.logger.error).toHaveBeenCalledWith(
+        transportError,
+        expect.anything(),
+      );
+      expect(mockInfrastructure.debugLogger.log).not.toHaveBeenCalledWith(
+        '[Perps suppressed connection error]',
+        expect.anything(),
+        expect.anything(),
+      );
     });
   });
 });

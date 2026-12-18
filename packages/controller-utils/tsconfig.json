@@ -7,6 +7,12 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ]
 }

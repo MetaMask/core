@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.3]
+
+### Changed
+
+- Bump `@metamask/bridge-controller` from `^85.0.1` to `^86.0.0` ([#12266](https://github.com/MetaMask/core/pull/12266))
+
+## [5.0.2]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12237](https://github.com/MetaMask/core/pull/12237))
+- Bump `@metamask/bridge-controller` from `^85.0.0` to `^85.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+
+## [5.0.1]
+
+### Changed
+
+- Bump `@metamask/bridge-controller` from `^84.0.1` to `^85.0.0` ([#12204](https://github.com/MetaMask/core/pull/12204))
+
 ## [5.0.0]
 
 ### Added
@@ -184,7 +204,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6458](https://github.com/MetaMask/core/pull/6458))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@5.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@5.0.3...HEAD
+[5.0.3]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@5.0.2...@metamask/eip-5792-middleware@5.0.3
+[5.0.2]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@5.0.1...@metamask/eip-5792-middleware@5.0.2
+[5.0.1]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@5.0.0...@metamask/eip-5792-middleware@5.0.1
 [5.0.0]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@4.1.1...@metamask/eip-5792-middleware@5.0.0
 [4.1.1]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@4.1.0...@metamask/eip-5792-middleware@4.1.1
 [4.1.0]: https://github.com/MetaMask/core/compare/@metamask/eip-5792-middleware@4.0.1...@metamask/eip-5792-middleware@4.1.0

@@ -7,7 +7,7 @@ import { BaseDataService } from '@metamask/base-data-service';
 import type { CreateServicePolicyOptions } from '@metamask/controller-utils';
 import { HttpError } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import type { AuthenticatedUserStorageServiceMethodActions } from './authenticated-user-storage-method-action-types.js';
 import type { Environment } from './env.js';

@@ -1,4 +1,4 @@
-import { assertExhaustive } from '@metamask/utils';
+import { assertExhaustive } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -62,6 +62,7 @@ import {
   PERPS_ERROR_ACTION,
   PERPS_ERROR_OPERATION,
   createPerpsErrorContext,
+  getErrorLogData,
   getProviderErrorCause,
   wasProviderErrorReported,
 } from '../utils/errorContext.js';
@@ -79,6 +80,11 @@ import {
 } from '../utils/orderTypes.js';
 import { toPositionTpslLegPrices } from '../utils/positionProtection.js';
 import { environmentTypeProperty } from './environmentTypeProperty.js';
+import {
+  resolveBatchFailureErrorMessage,
+  resolveFailureErrorMessage,
+} from './failureErrorMessage.js';
+import type { SettledBatchItems } from './failureErrorMessage.js';
 import type { RewardsIntegrationService } from './RewardsIntegrationService.js';
 import type { ServiceContext } from './ServiceContext.js';
 
@@ -472,6 +478,8 @@ export class TradingService {
    * @param options.params - The operation parameters.
    * @param options.duration - Time from submit start to the result.
    * @param options.marginType - The order's margin mode.
+   * @param options.errorMessage - The resolved failure message of a thrown
+   * placement; a returned failure resolves its own from the result.
    * @returns The event properties, without emitting them.
    */
   #buildTradeResultProperties(options: {
@@ -480,8 +488,10 @@ export class TradingService {
     params: OrderParams;
     duration: number;
     marginType?: MarginMode;
+    errorMessage?: string;
   }): PerpsAnalyticsProperties {
-    const { result, error, params, duration, marginType } = options;
+    const { result, error, params, duration, marginType, errorMessage } =
+      options;
 
     const status =
       result?.success === true
@@ -610,7 +620,7 @@ export class TradingService {
     } else {
       // Add failure-specific properties
       properties[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
-        error?.message ?? result?.error ?? 'Unknown error';
+        errorMessage ?? resolveFailureErrorMessage('place_order', { result });
     }
 
     if (params.trackingData?.vipTier !== undefined) {
@@ -650,6 +660,8 @@ export class TradingService {
    * @param options.context - The service context for dependencies.
    * @param options.duration - Optional time duration.
    * @param options.marginType - The order's margin mode.
+   * @param options.errorMessage - The resolved failure message of a thrown
+   * placement.
    */
   #trackOrderResult(options: {
     result: OrderResult | null;
@@ -658,8 +670,10 @@ export class TradingService {
     context: ServiceContext;
     duration: number;
     marginType?: MarginMode;
+    errorMessage?: string;
   }): void {
-    const { result, error, params, duration, marginType } = options;
+    const { result, error, params, duration, marginType, errorMessage } =
+      options;
 
     if (isWaitingChaseResult(result, params)) {
       return;
@@ -671,6 +685,7 @@ export class TradingService {
       params,
       duration,
       marginType,
+      errorMessage,
     });
 
     // Emit an additional partially filled trade event when the fill is partial,
@@ -1261,6 +1276,9 @@ export class TradingService {
         context,
         duration: completionDuration,
         marginType,
+        errorMessage: resolveFailureErrorMessage('place_order', {
+          thrown: error,
+        }),
       });
 
       // withFeeDiscount handles fee discount cleanup automatically
@@ -1618,7 +1636,8 @@ export class TradingService {
    * @param metrics.requestedSize - The requested size value.
    * @param result - The transaction result to check.
    * @param status - The status value.
-   * @param error - The error that occurred.
+   * @param error - The thrown error, read for its structured slippage fields.
+   * @param errorMessage - The resolved failure message of a failed close.
    * @returns The result of the operation.
    */
   #buildCloseEventProperties(
@@ -1633,7 +1652,8 @@ export class TradingService {
     },
     result: OrderResult | null,
     status: string,
-    error?: Error | string,
+    error?: Error,
+    errorMessage?: string,
   ): Record<string, unknown> {
     // Effective leverage = positionUSD / marginUSD, rounded to 1 decimal place.
     // Computed from the live position rather than the configured leverage so it's
@@ -1706,11 +1726,7 @@ export class TradingService {
       ...(params.trackingData?.vipDiscount !== undefined && {
         [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: params.trackingData.vipDiscount,
       }),
-      ...this.#buildSlippageProperties(
-        params.trackingData,
-        result,
-        error instanceof Error ? error : undefined,
-      ),
+      ...this.#buildSlippageProperties(params.trackingData, result, error),
       // Effective leverage on close events
       ...(effectiveLeverage !== undefined && {
         [PERPS_EVENT_PROPERTY.LEVERAGE]: effectiveLeverage,
@@ -1744,9 +1760,8 @@ export class TradingService {
     // Add error for failures
     return {
       ...baseProperties,
-      ...(error && {
-        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
-          error instanceof Error ? error.message : error,
+      ...(errorMessage !== undefined && {
+        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
       }),
       ...(orderValue !== undefined && {
         [PERPS_EVENT_PROPERTY.ORDER_VALUE]: orderValue,
@@ -1765,6 +1780,8 @@ export class TradingService {
    * @param options.context - The service context for dependencies.
    * @param options.duration - Optional time duration.
    * @param options.bulkActionId - Optional batch correlation id.
+   * @param options.errorMessage - The resolved failure message of a thrown
+   * close; a returned failure resolves its own from the result.
    */
   #trackPositionCloseResult(options: {
     position: Position | undefined;
@@ -1774,8 +1791,14 @@ export class TradingService {
     context: ServiceContext;
     duration: number;
     bulkActionId?: string;
+    errorMessage?: string;
   }): void {
     const { position, result, error, params, duration, bulkActionId } = options;
+    const errorMessage =
+      result?.success === true
+        ? undefined
+        : (options.errorMessage ??
+          resolveFailureErrorMessage('close_position', { result }));
 
     // Bulk action correlation id for batch close events
     const bulkActionProps: PerpsAnalyticsProperties = bulkActionId
@@ -1791,7 +1814,6 @@ export class TradingService {
         result?.success === true
           ? PERPS_EVENT_VALUE.STATUS.EXECUTED
           : PERPS_EVENT_VALUE.STATUS.FAILED;
-      const errorMessage = error?.message ?? result?.error;
 
       this.#deps.metrics.trackPerpsEvent(
         PerpsAnalyticsEvent.PositionCloseTransaction,
@@ -1801,7 +1823,7 @@ export class TradingService {
           [PERPS_EVENT_PROPERTY.ORDER_TYPE]:
             params.orderType ?? PERPS_EVENT_VALUE.ORDER_TYPE.MARKET,
           [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: duration,
-          ...(errorMessage && {
+          ...(errorMessage !== undefined && {
             [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
           }),
           ...this.#buildSlippageProperties(params.trackingData, result, error),
@@ -1850,8 +1872,6 @@ export class TradingService {
         ? PERPS_EVENT_VALUE.STATUS.EXECUTED
         : PERPS_EVENT_VALUE.STATUS.FAILED;
 
-    const errorMessage = error?.message ?? result?.error;
-
     // Track main close event
     const eventProperties = this.#buildCloseEventProperties(
       position,
@@ -1859,7 +1879,8 @@ export class TradingService {
       metrics,
       result,
       status,
-      error ?? errorMessage,
+      error,
+      errorMessage,
     );
 
     this.#deps.metrics.trackPerpsEvent(
@@ -2410,8 +2431,10 @@ export class TradingService {
             [PERPS_EVENT_PROPERTY.LEVERAGE]: params.newOrder.leverage ?? 1,
             [PERPS_EVENT_PROPERTY.ORDER_SIZE]: params.newOrder.size,
             [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-            [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
-              result.error ?? 'Unknown error',
+            [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+              'edit_order',
+              { result },
+            ),
             ...editMarginProperties,
             ...environmentTypeProperty(
               params.newOrder.trackingData?.environmentType,
@@ -2437,8 +2460,10 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.LEVERAGE]: params.newOrder.leverage ?? 1,
         [PERPS_EVENT_PROPERTY.ORDER_SIZE]: params.newOrder.size,
         [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
-          error instanceof Error ? error.message : 'Unknown error',
+        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+          'edit_order',
+          { thrown: error },
+        ),
         ...editMarginProperties,
         ...environmentTypeProperty(
           params.newOrder.trackingData?.environmentType,
@@ -2584,8 +2609,10 @@ export class TradingService {
             [PERPS_EVENT_PROPERTY.STATUS]: PERPS_EVENT_VALUE.STATUS.FAILED,
             [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
             [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-            [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
-              result.error ?? 'Unknown error',
+            [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+              'cancel_order',
+              { result },
+            ),
             ...cancelExtraProps,
           },
         );
@@ -2624,8 +2651,10 @@ export class TradingService {
           [PERPS_EVENT_PROPERTY.STATUS]: PERPS_EVENT_VALUE.STATUS.FAILED,
           [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
           [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-          [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
-            error instanceof Error ? error.message : 'Unknown error',
+          [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+            'cancel_order',
+            { thrown: error },
+          ),
           ...cancelExtraProps,
         },
       );
@@ -2700,6 +2729,11 @@ export class TradingService {
     const startTime = this.#deps.performance.now();
     let operationResult: CancelOrdersResult | null = null;
     let operationError: Error | null = null;
+    // The raw thrown value, kept so the failed event can classify it.
+    let operationThrown: { thrown: unknown } | undefined;
+    // Raw per-item outcomes of an item-by-item batch, read by the failed
+    // event; the returned item errors keep their own copy.
+    let fallbackItems: SettledBatchItems | undefined;
     // Margin types by venue and market, started alongside the batch. Settled
     // in the finally block, so the batch is never held behind the lookup.
     let batchMarginTypesPromise: Promise<Map<string, MarginMode>> | undefined;
@@ -2974,6 +3008,8 @@ export class TradingService {
           ),
         );
 
+        fallbackItems = results;
+
         // Aggregate results
         const successCount = results.filter(
           (res) => res.status === 'fulfilled' && res.value.success,
@@ -3061,6 +3097,7 @@ export class TradingService {
     } catch (error) {
       operationError =
         error instanceof Error ? error : new Error(String(error));
+      operationThrown = { thrown: error };
       this.#deps.logger.error(
         ensureError(error, 'TradingService.cancelOrders'),
         this.#getErrorContext(context, 'cancelOrders', {
@@ -3077,11 +3114,13 @@ export class TradingService {
           : await batchMarginTypesPromise;
 
       // Track batch cancel event (success or failure)
+      const batchCancelFailed = !(
+        operationResult?.success && operationResult.successCount > 0
+      );
       const batchCancelProps: PerpsAnalyticsProperties = {
-        [PERPS_EVENT_PROPERTY.STATUS]:
-          operationResult?.success && operationResult.successCount > 0
-            ? PERPS_EVENT_VALUE.STATUS.EXECUTED
-            : PERPS_EVENT_VALUE.STATUS.FAILED,
+        [PERPS_EVENT_PROPERTY.STATUS]: batchCancelFailed
+          ? PERPS_EVENT_VALUE.STATUS.FAILED
+          : PERPS_EVENT_VALUE.STATUS.EXECUTED,
         [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
         [PERPS_EVENT_PROPERTY.BULK_ACTION_ID]: bulkActionId,
         [PERPS_EVENT_PROPERTY.NUMBER_ORDERS_CANCELED]:
@@ -3100,9 +3139,14 @@ export class TradingService {
           ),
         ),
       };
-      if (operationError) {
+      if (batchCancelFailed) {
         batchCancelProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
-          operationError.message;
+          resolveBatchFailureErrorMessage(
+            'cancel_orders_batch',
+            'no_orders',
+            operationThrown ?? { result: operationResult },
+            fallbackItems,
+          );
       }
       this.#deps.metrics.trackPerpsEvent(
         PerpsAnalyticsEvent.OrderCancelTransaction,
@@ -3245,8 +3289,9 @@ export class TradingService {
         traceData = { success: false, error: result.error ?? 'Unknown error' };
 
         if (!isSignerUnavailable(result.error)) {
+          const providerError = getProviderErrorCause(result);
           this.#deps.logger.error(
-            getProviderErrorCause(result) ??
+            providerError ??
               ensureError(result.error, 'TradingService.closePosition'),
             this.#getErrorContext(
               context,
@@ -3258,6 +3303,7 @@ export class TradingService {
               {
                 symbol: params.symbol,
                 providerError: result.error ?? 'Unknown error',
+                ...getErrorLogData(providerError),
               },
             ),
           );
@@ -3292,6 +3338,9 @@ export class TradingService {
         context,
         duration: completionDuration,
         bulkActionId,
+        errorMessage: resolveFailureErrorMessage('close_position', {
+          thrown: error,
+        }),
       });
 
       this.#deps.logger.error(
@@ -3358,6 +3407,11 @@ export class TradingService {
     const startTime = this.#deps.performance.now();
     let operationResult: ClosePositionsResult | null = null;
     let operationError: Error | null = null;
+    // The raw thrown value, kept so the failed event can classify it.
+    let operationThrown: { thrown: unknown } | undefined;
+    // Raw per-item outcomes of an item-by-item batch, read by the failed
+    // event; the returned item errors keep their own copy.
+    let fallbackItems: SettledBatchItems | undefined;
     // Margin type by market symbol, recorded before the batch runs.
     const batchMarginTypes = new Map<string, MarginMode>();
 
@@ -3546,6 +3600,7 @@ export class TradingService {
         );
 
         // Aggregate results
+        fallbackItems = results;
         const successCount = results.filter(
           (res) => res.status === 'fulfilled' && res.value.success,
         ).length;
@@ -3627,6 +3682,7 @@ export class TradingService {
     } catch (error) {
       operationError =
         error instanceof Error ? error : new Error(String(error));
+      operationThrown = { thrown: error };
       this.#deps.logger.error(
         ensureError(error, 'TradingService.closePositions'),
         this.#getErrorContext(
@@ -3648,11 +3704,13 @@ export class TradingService {
 
       // Track batch close event (success or failure). A batch close always
       // submits market orders, on both the provider and fallback paths.
+      const batchCloseFailed = !(
+        operationResult?.success && operationResult.successCount > 0
+      );
       const batchCloseProps: PerpsAnalyticsProperties = {
-        [PERPS_EVENT_PROPERTY.STATUS]:
-          operationResult?.success && operationResult.successCount > 0
-            ? PERPS_EVENT_VALUE.STATUS.EXECUTED
-            : PERPS_EVENT_VALUE.STATUS.FAILED,
+        [PERPS_EVENT_PROPERTY.STATUS]: batchCloseFailed
+          ? PERPS_EVENT_VALUE.STATUS.FAILED
+          : PERPS_EVENT_VALUE.STATUS.EXECUTED,
         [PERPS_EVENT_PROPERTY.ORDER_TYPE]: PERPS_EVENT_VALUE.ORDER_TYPE.MARKET,
         [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
         [PERPS_EVENT_PROPERTY.BULK_ACTION_ID]: bulkActionId,
@@ -3670,9 +3728,14 @@ export class TradingService {
           ),
         ),
       };
-      if (operationError) {
+      if (batchCloseFailed) {
         batchCloseProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
-          operationError.message;
+          resolveBatchFailureErrorMessage(
+            'close_positions_batch',
+            'no_positions',
+            operationThrown ?? { result: operationResult },
+            fallbackItems,
+          );
       }
       this.#deps.metrics.trackPerpsEvent(
         PerpsAnalyticsEvent.PositionCloseTransaction,
@@ -3905,14 +3968,19 @@ export class TradingService {
         }
         traceData = { success: true };
       } else {
-        errorMessage = result.error ?? 'Unknown error';
-        traceData = { success: false, error: errorMessage };
+        errorMessage = resolveFailureErrorMessage('update_tpsl', { result });
+        traceData = { success: false, error: result.error ?? 'Unknown error' };
       }
 
       return result;
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      traceData = { success: false, error: errorMessage };
+      errorMessage = resolveFailureErrorMessage('update_tpsl', {
+        thrown: error,
+      });
+      traceData = {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      };
 
       this.#deps.logger.error(
         ensureError(error, `TradingService.${operationName}`),
@@ -3993,8 +4061,10 @@ export class TradingService {
         ...(stopLossPercentage !== undefined && {
           [PERPS_EVENT_PROPERTY.STOP_LOSS_PERCENTAGE]: stopLossPercentage,
         }),
-        ...(errorMessage && {
-          [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
+        ...(!result?.success && {
+          [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
+            errorMessage ??
+            resolveFailureErrorMessage('update_tpsl', { result }),
         }),
         // Discovery attribution + margin type
         ...this.#buildAttributionProperties(params.trackingData, marginType),
@@ -4102,7 +4172,10 @@ export class TradingService {
           [PERPS_EVENT_PROPERTY.STATUS]: PERPS_EVENT_VALUE.STATUS.FAILED,
           ...marginProperties,
           [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-          [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: result.error ?? 'Unknown error',
+          [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+            'update_margin',
+            { result },
+          ),
         });
       }
 
@@ -4137,7 +4210,10 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.STATUS]: PERPS_EVENT_VALUE.STATUS.FAILED,
         ...marginProperties,
         [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
+        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+          'update_margin',
+          { thrown: error },
+        ),
       });
 
       this.#deps.tracer.endTrace({
@@ -4324,8 +4400,10 @@ export class TradingService {
             ...flipIntentProperties,
             [PERPS_EVENT_PROPERTY.ACTION]: flipAction,
             [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-            [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
-              result.error ?? 'Unknown error',
+            [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+              'flip_position',
+              { result },
+            ),
             ...(trackingData?.vipTier !== undefined && {
               [PERPS_EVENT_PROPERTY.VIP_TIER]: trackingData.vipTier,
             }),
@@ -4400,7 +4478,10 @@ export class TradingService {
         ...flipIntentProperties,
         [PERPS_EVENT_PROPERTY.ACTION]: failFlipAction,
         [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
-        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
+        [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: resolveFailureErrorMessage(
+          'flip_position',
+          { thrown: error },
+        ),
         ...(trackingData?.vipTier !== undefined && {
           [PERPS_EVENT_PROPERTY.VIP_TIER]: trackingData.vipTier,
         }),

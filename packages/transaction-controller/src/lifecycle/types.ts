@@ -1,7 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceCallback, TraceContext } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type { NonceLock } from '@metamask/nonce-tracker';
-import type { Hex } from '@metamask/utils';
 // This package purposefully relies on Node's EventEmitter module.
 // eslint-disable-next-line import-x/no-nodejs-modules
 import type { EventEmitter } from 'events';
@@ -99,6 +99,7 @@ export type TransactionStageDependencies = {
     options?: { skipSubmitHistory?: boolean },
   ) => Promise<string>;
   skipSimulationTransactionIds: Set<string>;
+  updateDappGasLimit: (transactionMeta: TransactionMeta) => Promise<void>;
   updateGasEstimate: (transactionMeta: TransactionMeta) => Promise<void>;
   updateSimulationData: (
     transactionMeta: TransactionMeta,

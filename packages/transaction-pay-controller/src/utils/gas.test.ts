@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 import { clone, cloneDeep } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

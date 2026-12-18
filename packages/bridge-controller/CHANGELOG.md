@@ -7,8 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [86.0.0]
+
 ### Added
 
+- Add `FeeType.RESERVE` (`'reserve'`) for the native amount that must remain in the source account after the swap. `quote.feeData.reserve` already existed as a non-enum feeData entry; it is now a `FeeType` ([#12244](https://github.com/MetaMask/core/pull/12244))
+- Add optional `isCoercedToV2` on `QuoteResponse` to mark quotes converted from V1 ([#12245](https://github.com/MetaMask/core/pull/12245))
+
+### Changed
+
+- **BREAKING:** Update `hasSufficientGasForQuote` quote validator ([#12244](https://github.com/MetaMask/core/pull/12244))
+  - Replace `minimumBalance?: AmountsAndAsset` with `additionalFeeData?: AmountsAndAsset[]` for extra amounts not included in the quote (delegation fees, client-calculated reserve amount)
+  - When src token is not native, the check now includes `quote.feeData.reserve`. If clients pass the reserve again in `additionalFeeData` it is double-counted
+  - Gasless quotes (`gasIncluded`, `gasSponsored`, `gasIncluded7702`) still validate `additionalFeeData`
+- Update quote fetching flow so it skips appending L1 fees and non-EVM fees when the backend returns V2 QuoteResponses ([#12245](https://github.com/MetaMask/core/pull/12245))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
+## [85.0.1]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Import `Hex` and `isStrictHexString` from `@metamask/byte-utils` instead of `@metamask/utils` ([#12224](https://github.com/MetaMask/core/pull/12224))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/assets-controller` from `^22.0.2` to `^22.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/assets-controllers` from `^113.3.6` to `^114.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/multichain-network-controller` from `^4.1.1` to `^4.2.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+
+## [85.0.0]
+
+### Added
+
+- Add XRPL support for bridge token flows: `isXrplChainId`, `ChainId.XRPL`, native XRP metadata, CAIP/decimal formatting aligned with Bridge API (`xrpl:0`), XRPL in `isNonEvmChainId`, `ALLOWED_BRIDGE_CHAIN_IDS`, XRPL issued-token CAIP-19 formatting, and support for Bridge API `trade.txHex` payloads in quote validation and Snap fee estimation ([#12026](https://github.com/MetaMask/core/pull/12026))
+- Keep XRPL out of `DEFAULT_CHAIN_RANKING` until launch ([#12026](https://github.com/MetaMask/core/pull/12026))
 - Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
 
 ### Changed
@@ -2315,7 +2346,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@86.0.0...HEAD
+[86.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@85.0.1...@metamask/bridge-controller@86.0.0
+[85.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@85.0.0...@metamask/bridge-controller@85.0.1
+[85.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.1...@metamask/bridge-controller@85.0.0
 [84.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@84.0.0...@metamask/bridge-controller@84.0.1
 [84.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@83.4.0...@metamask/bridge-controller@84.0.0
 [83.4.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-controller@83.3.0...@metamask/bridge-controller@83.4.0

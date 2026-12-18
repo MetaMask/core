@@ -1,6 +1,6 @@
+import { stringToBytes } from '@metamask/byte-utils';
 import { getPublicKey } from '@metamask/cryptography/ed25519';
 import { hkdfSha256 } from '@metamask/cryptography/hkdf';
-import { stringToBytes } from '@metamask/utils';
 
 import { toBase64Url } from '../encoding.js';
 import { UKYC_DERIVED_KEY_SIZES, UKYC_KDF_INFO } from './constants.js';

@@ -1,5 +1,5 @@
-import { ripemd160 as nobleRipemd160 } from '@noble/hashes/legacy';
-import { keccak_256 as nobleKeccak256 } from '@noble/hashes/sha3';
+import { ripemd160 as nobleRipemd160 } from '@noble/hashes/legacy.js';
+import { keccak_256 as nobleKeccak256 } from '@noble/hashes/sha3.js';
 
 /**
  * Compute the Keccak-256 of the given data synchronously.

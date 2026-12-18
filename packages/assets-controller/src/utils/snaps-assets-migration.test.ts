@@ -1,4 +1,4 @@
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { describe, expect, it } from 'vitest';
 
 import type { ChainId } from '../types.js';

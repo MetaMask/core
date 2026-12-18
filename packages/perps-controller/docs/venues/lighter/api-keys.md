@@ -16,7 +16,7 @@ Key derivation, key storage and Mobile's env variables are in [metamask-mobile/d
 - An override or discovered account must be a regular trading account (account kind 0) owned by the selected address; pool kinds and unverifiable rows are refused. Any fee tier of a regular account is served.
 - With no `signerBridge`, the provider is read-only.
 
-Code: `src/constants/lighterConfig.ts` `LIGHTER_DEFAULT_API_KEY_INDEX`, `LIGHTER_MIN_TRADING_API_KEY_INDEX`, `LIGHTER_MAX_TRADING_API_KEY_INDEX`; `src/types/index.ts` `LighterCredentials`; `src/providers/LighterProvider.ts` `#ensureAccountIndex`, `#assertTradingAccount`, `#assertAccountOwnership`.
+Code: `src/constants/lighterConfig.ts` `LIGHTER_DEFAULT_API_KEY_INDEX`, `LIGHTER_MIN_TRADING_API_KEY_INDEX`, `LIGHTER_MAX_TRADING_API_KEY_INDEX`; `src/types/controllerConfig.ts` `LighterCredentials`; `src/providers/LighterProvider.ts` `#ensureAccountIndex`, `#assertTradingAccount`, `#assertAccountOwnership`.
 
 ## Checking registration after a first deposit
 
@@ -33,12 +33,13 @@ Code: `src/providers/LighterProvider.ts` `getExchangeAccountStatus`, `#scheduleA
 1. A pending registration pins the list to its slot.
 2. A bridge with neither `getRecoverableKeyIndices` nor `getStoredKeyIndices` gets the preferred slot only.
 3. Otherwise the provider reads the venue's registered keys (`getApiKeys`) and asks the bridge which of the preferred and occupied slots in 2 to 254 it can recover. `getRecoverableKeyIndices` wins when both hooks exist.
-4. The list is recoverable occupied slots, recoverable free slots, the preferred slot if free, then every other free slot. Wallet-derived recovery keeps free slots in order; storage-only discovery starts them at a random offset.
-5. When the bridge recovers nothing, the preferred slot is occupied and a free slot exists, setup stops with "No recoverable Lighter trading key is available from this wallet or local storage. Use an existing registered device."
+4. A bridge that generates keys locally can also implement `getReplaceableKeyIndices`. When discovery reports no occupied slot, the provider passes it the registered slots and public keys, and the bridge returns the occupied slots its new key may replace (an old key it owned, an expired session key). A returned slot that holds no key fails setup.
+5. The list is recoverable occupied slots, replaceable slots, recoverable free slots, the preferred slot if free, then every other free slot. Wallet-derived recovery keeps free slots in order; storage-only discovery starts them at a random offset.
+6. When the bridge recovers nothing, the preferred slot is occupied and a free slot exists, setup stops with "No recoverable Lighter trading key is available from this wallet or local storage. Use an existing registered device." A bridge with `getReplaceableKeyIndices` goes on to the replaceable and free slots instead.
 
 With a discovery-capable bridge, a preferred slot outside 2 to 254 drops out of the list without an error.
 
-Code: `src/providers/LighterProvider.ts` `#signerCandidates`; `src/types/lighter-types.ts` `LighterSignerBridge.getRecoverableKeyIndices`, `getStoredKeyIndices`.
+Code: `src/providers/LighterProvider.ts` `#signerCandidates`; `src/types/lighter-types.ts` `LighterSignerBridge.getRecoverableKeyIndices`, `getStoredKeyIndices`, `getReplaceableKeyIndices`.
 
 ## Recovery and reuse
 
@@ -50,6 +51,8 @@ Code: `src/providers/LighterProvider.ts` `#signerCandidates`; `src/types/lighter
 | Empty (`available`)                  | Register this key                                        |
 | Holds a different key (`occupied`)   | Skip it. Another device or application may still use it. |
 
+A replaceable slot counts as `available` only while it still holds the public key the bridge listed; any other key makes it `occupied`. The provider checks this again after reading the slot nonce and skips the slot if it changed.
+
 A bridge without recovery hooks that meets an occupied slot fails with a reconnect hint. When every candidate is skipped, setup fails with "No available Lighter trading key slot. Remove an unused API key in Lighter, then reconnect."
 
 Code: `src/providers/LighterProvider.ts` `#setupSigner`, `#setupSignerForAccount`, `#venueKeyStatus`.
@@ -57,8 +60,8 @@ Code: `src/providers/LighterProvider.ts` `#setupSigner`, `#setupSignerForAccount
 ## Registration
 
 1. The bridge's `ChangePubKey` plaintext is signed by the Ethereum wallet with `personal_sign` (EIP-191), then the bridge signs the L2 transaction.
-2. With a recovery-capable bridge (`getRecoverableKeyIndices` or `getStoredKeyIndices`), the pending registration (slot, public key, tx hash, nonce, expiry) is written to `diskCache` before dispatch.
-3. Such a bridge then waits in `#waitForRegisteredKey`, which polls the venue every 250 ms for up to 10 s until the slot shows this key. A different key fails setup. A timeout returns "Lighter trading key registration is still pending; reconnect to check its status".
+2. With a recovery-capable bridge (`getRecoverableKeyIndices` or `getStoredKeyIndices`), the pending registration (slot, public key, tx hash, nonce, expiry, and the replaced public key for a replacement) is written to `diskCache` before dispatch.
+3. Such a bridge then waits in `#waitForRegisteredKey`, which polls the venue every 250 ms for up to 10 s until the slot shows this key. While a replacement lands, the replaced key still counts as pending. A different key fails setup. A timeout returns "Lighter trading key registration is still pending; reconnect to check its status".
 4. On reconnect the pending slot is checked first. A matching key clears the record. A failed or expired unsent transaction clears it. Otherwise it stays pending.
 
 A bridge without those hooks submits the transaction directly, with no pending record and no visibility wait.

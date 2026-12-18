@@ -7,8 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `NeoBankService` methods for bank withdrawals, each exposed as a messenger action ([#12254](https://github.com/MetaMask/core/pull/12254))
+  - `registerFiatAddress` saves a US bank account (`POST /neobank/addresses/fiat`), and `getFiatAddresses` lists the saved ones (`GET /neobank/addresses/fiat`)
+  - `getPixAddresses` lists the saved Pix keys (`GET /neobank/addresses/pix`)
+  - `lookUpPixKey` returns the holder and bank of a Pix key without saving it (`POST /neobank/pix-key-info`). It is never retried, since lookups are limited per customer
+  - `getWithdrawalLimit` returns how much the caller may still withdraw (`GET /neobank/spending-limit`)
+  - `getWithdrawalQuotePreview` estimates a withdrawal from mUSD on Monad to USD or BRL (`GET /neobank/autoramps/quotes-preview`)
+  - Both list methods follow every page and resolve `[]` when the caller has no customer yet
+- Export the `NeoBankFiatAddress`, `NeoBankPixAddress`, `NeoBankPixKeyType`, `NeoBankPixKeyInfo`, `NeoBankWithdrawalLimit`, `NeoBankPayoutCurrency`, `NeoBankAmount`, `NeoBankWithdrawalQuotePreview`, `LookUpPixKeyParams` and `GetWithdrawalQuotePreviewParams` types and the action types of the new methods ([#12254](https://github.com/MetaMask/core/pull/12254))
+- Add withdrawal autoramp helpers, kept apart from the deposit ones ([#12254](https://github.com/MetaMask/core/pull/12254))
+  - `WithdrawalRecipient` and `WithdrawalAutoramp` types
+  - `readUsBankWithdrawalRecipient` and `readPixWithdrawalRecipient` read the recipient of a saved bank account or Pix key
+  - `buildWithdrawalAutorampRequest` builds the market create body: mUSD on Monad to USD (ACH) or BRL (Pix)
+  - `getWithdrawalPayoutReadiness` reads the `fiat_payout` abilities (`ach`, `pix`, plus their third-party rail for someone else's account) and whether mUSD on Monad allows `Offramp`, returning `active`, `pending`, `blocked` or `unavailable` (type `WithdrawalPayoutReadiness`)
+
+### Fixed
+
+- `NeoBankService.getAutoramps` now leaves out withdrawal autoramps (a fiat destination or a crypto source), so they never enter `RampsController` deposit state ([#12254](https://github.com/MetaMask/core/pull/12254))
+- `mapNeoBankAutorampToRemoteSnapshot` now reads the wallet address only from a non-empty string, so a withdrawal autoramp's postal `recipient.address` object is never stored as a wallet ([#12254](https://github.com/MetaMask/core/pull/12254))
+
+## [33.0.0]
+
+### Added
+
+- Add `sourceCurrency` and `destination` to `AutorampAccount` and `AutorampRemoteSnapshot`, read from the autoramp `source_currencies` and `destination_currency` response fields. Both are optional and absent on rows persisted before this change ([#12109](https://github.com/MetaMask/core/pull/12109))
+- Add `readAutorampSourceCurrency`, `readAutorampDestination` and `autorampRouteMatches` for reading an autoramp route from a MoonPay-shaped value and comparing a stored route with a requested `(fiat, destination)` pair, where an unknown fiat or destination matches anything ([#12109](https://github.com/MetaMask/core/pull/12109))
+- Add `AutorampDestinationConflictError`, thrown by `RampsController.createAutoramp` when the create conflicts with a stored route whose fiat or destination is known and differs. It carries `existingAutorampId`, `existing` and `requested` ([#12109](https://github.com/MetaMask/core/pull/12109))
+- Add `RampsController.getCanonicalAssetId(assetId)`, exposed as the `RampsController:getCanonicalAssetId` messenger action, which resolves an incoming CAIP-19 asset id to the catalog's canonical spelling. It is a pure read that never throws: it returns `undefined` for a structurally malformed id, when the token catalog is not loaded, or when the id does not match a catalog token. Resolution covers exact matches, case-insensitive `eip155` ERC-20, and the native `slip44:.` placeholder (and any `slip44` reference drift) per chain ([#12220](https://github.com/MetaMask/core/pull/12220))
+- Export the `RampsControllerGetCanonicalAssetIdAction` messenger action type from the package entry point, so consumers can import it like the other `RampsController*Action` types ([#12225](https://github.com/MetaMask/core/pull/12225))
+
 ### Changed
 
+- **BREAKING:** `RampsController.createAutoramp` now throws `AutorampDestinationConflictError` on a 409 conflict with an open stored route whose known fiat or destination differs, instead of returning that route. An open route whose fiat or destination is unknown is still returned; a rejected or cancelled row never resolves a 409, and the error prefers an open route on the requested fiat. A caller that treated every 409 as a resolved create now has to handle `AutorampDestinationConflictError` ([#12109](https://github.com/MetaMask/core/pull/12109))
+- `RampsController.createAutoramp` now derives the idempotency key from the `(fiat, destination)` route, e.g. `eur-usdc-monad:<customer>:<wallet>`, instead of always using mUSD on Monad. BRL and USD creates without a rejected or cancelled row on another known route keep their previous key, since route ids are only appended when their stored route is unknown or matches the request ([#12109](https://github.com/MetaMask/core/pull/12109))
+- `RampsController.hydrateVbaOnboarding` takes optional `sourceCurrency` and `destination` parameters. A stored route only counts as usable when it serves that fiat and destination, and when no stored route confirms the request an unknown one is refreshed from `GET /neobank/autoramps` before it is accepted: once per wallet per session, and on every call when `refreshAutoramps` is set, since a route whose fiat or destination is unknown never skips a refresh the caller asked for. A failed fetch falls back to the stored answer instead of reporting a failure. Overlapping calls now share a run only when they name the same wallet and route, so a caller is never answered with another route's status. Callers that pass neither parameter see the previous behaviour ([#12109](https://github.com/MetaMask/core/pull/12109))
+- Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `Json` from it ([#12170](https://github.com/MetaMask/core/pull/12170))
+- `RampsController.setSelectedToken` now rejects a structurally malformed CAIP-19 asset id with a thrown error, before the region and tokens-loaded checks, so a malformed id can no longer reach controller state. Valid ids keep the existing region, tokens-loaded, and not-found behaviour, and the stored selection stays the catalog's canonical spelling. This is stricter for all callers, which today pass catalog ids ([#12220](https://github.com/MetaMask/core/pull/12220))
+- `RampsController.setSelectedToken` (and the new `getCanonicalAssetId`) now resolve a native `slip44:.` placeholder, and any `slip44` reference drift, to the chain's catalog native token, matching purely on the asset-id string rather than a token's separate `chainId` field ([#12220](https://github.com/MetaMask/core/pull/12220))
+- Re-add the `@metamask/utils` dependency, used for the CAIP-19 `isCaipAssetType` and `parseCaipAssetType` helpers ([#12220](https://github.com/MetaMask/core/pull/12220))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
 ## [32.0.0]
@@ -947,7 +985,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `OnRampService` for interacting with the OnRamp API
   - Add geolocation detection via IP address lookup
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@32.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@33.0.0...HEAD
+[33.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@32.0.0...@metamask/ramps-controller@33.0.0
 [32.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...@metamask/ramps-controller@32.0.0
 [31.1.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.1...@metamask/ramps-controller@31.1.0
 [31.0.1]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.0...@metamask/ramps-controller@31.0.1

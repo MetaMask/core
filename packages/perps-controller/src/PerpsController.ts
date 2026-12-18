@@ -2,18 +2,13 @@ import type {
   NotificationPreferences,
   PerpsWatchlistMarkets,
 } from '@metamask/authenticated-user-storage';
-import {
-  BaseController,
-  ControllerGetStateAction,
-  ControllerStateChangedEvent,
-  ControllerStateChangeEvent,
-  StateMetadata,
-} from '@metamask/base-controller';
+import { BaseController } from '@metamask/base-controller';
 import type { StateChangeListener } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { ORIGIN_METAMASK } from '@metamask/controller-utils';
-import type { Messenger } from '@metamask/messenger';
-import { hasProperty } from '@metamask/utils';
-import type { CaipAccountId, Hex, Json } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import type { CaipAccountId } from '@metamask/utils';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
@@ -44,7 +39,6 @@ import {
   MARKET_SORTING_CONFIG,
   buildProviderCacheKey,
   MAX_SLIPPAGE_BOUNDS,
-  DEFAULT_PERPS_MODE,
   DEFAULT_ORDER_BOOK_PREFERENCES,
   DEFAULT_PRO_LAYOUT_PREFERENCES,
   DEFAULT_SELECTED_ORDER_TYPE,
@@ -52,15 +46,33 @@ import {
   MARKET_CHANGE_SETTLE_MS,
   MAX_TIMEOUT_MS,
 } from './constants/perpsConfig.js';
-import { isOrdersStreamPaused } from './errors.js';
+import type {
+  PerpsControllerMessenger,
+  PerpsControllerOptions,
+} from './controller/messenger.js';
+import {
+  InitializationState,
+  getDefaultPerpsControllerState,
+  metadata,
+} from './controller/state.js';
+import type {
+  PerpsControllerState,
+  SelectedPaymentTokenSnapshot,
+} from './controller/state.js';
+import {
+  applyWatchlistEdits,
+  resolveWatchlistExchangeKey,
+} from './controller/watchlist.js';
+import type { WatchlistEdit } from './controller/watchlist.js';
+import { isOrdersStreamPaused, PerpsControllerError } from './errors.js';
 import {
   createAvailableToTradeUnavailableError,
   isAvailableToTradeUnavailableError,
 } from './internal/availableToTrade.js';
-import type { PerpsControllerMethodActions } from './PerpsController-method-action-types.js';
 import type { PerpsErrorCode } from './perpsErrorCodes.js';
-import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
+import { isPerpsErrorCode, PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
+import type { AggregatedAccountSubscriptionParams } from './providers/AggregatedPerpsProvider.js';
 import { HyperLiquidProvider } from './providers/HyperLiquidProvider.js';
 import { isPerpsProviderType } from './routing/isPerpsProviderType.js';
 import { resolveTradeConfigProviderKey } from './routing/resolveTradeConfigProviderKey.js';
@@ -124,6 +136,19 @@ import type {
   GetAccountSupportParams,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
+  ExchangeAccountStatusState,
+  RefreshVenueAccountParams,
+  RefreshVenueAccountResult,
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
   GetAvailableDexsParams,
   GetFundingParams,
   GetMarketDataWithPricesParams,
@@ -155,7 +180,6 @@ import type {
   OrderFill,
   OrderParams,
   OrderResult,
-  PerpsControllerConfig,
   PerpsMarketData,
   PerpsOrderCapabilities,
   MarginAdjustmentLimits,
@@ -223,7 +247,6 @@ import type {
   PerpsAttributionContext,
   PerpsProviderAccountStateEntry,
   PerpsProviderType,
-  PerpsProviderTradeConfigurations,
   PerpsTradeConfiguration,
   PerpsUserDataSnapshot,
   PerpsSelectedPaymentToken,
@@ -240,15 +263,8 @@ import type {
   LighterTransferParams,
   LighterTransferResult,
 } from './types/lighter-types.js';
-import type {
-  PerpsControllerAllowedActions,
-  PerpsControllerAllowedEvents,
-} from './types/messenger.js';
 import type { CandleData } from './types/perps-types.js';
-import {
-  LastTransactionResult,
-  TransactionStatus,
-} from './types/transactionTypes.js';
+import { TransactionStatus } from './types/transactionTypes.js';
 import { buildAggregatedAccountState } from './utils/accountAggregation.js';
 import {
   getCaipAccountAddress,
@@ -273,7 +289,11 @@ import type {
   PerpsErrorTags,
   PerpsLoggerOptions,
 } from './utils/errorContext.js';
-import { ensureError } from './utils/errorUtils.js';
+import {
+  ensureError,
+  isAbortError,
+  isDeviceNetworkError,
+} from './utils/errorUtils.js';
 import { parseAssetName } from './utils/hyperLiquidAdapter.js';
 import { captureScaleOrderParams } from './utils/lighterScaleOrders.js';
 import {
@@ -306,6 +326,25 @@ import {
   subscribeToProviderHealthOf,
 } from './utils/providerHealth.js';
 import { wait } from './utils/wait.js';
+
+// Kept so that existing imports from this file still work.
+export type {
+  PerpsControllerActions,
+  PerpsControllerChaseOrderMaxDistanceReachedEvent,
+  PerpsControllerEvents,
+  PerpsControllerGetStateAction,
+  PerpsControllerMessenger,
+  PerpsControllerOptions,
+} from './controller/messenger.js';
+export {
+  InitializationState,
+  getDefaultPerpsControllerState,
+} from './controller/state.js';
+export type {
+  PerpsControllerState,
+  SelectedPaymentTokenSnapshot,
+} from './controller/state.js';
+export { resolveWatchlistExchangeKey } from './controller/watchlist.js';
 
 type LighterTransferProvider = PerpsProvider & {
   submitTransfer: (
@@ -392,29 +431,6 @@ function cloneUserDataSnapshot(
   };
 }
 
-/**
- * Maps an active provider mode to the corresponding exchange key used in the
- * AUS {@link PerpsWatchlistMarkets} schema.
- *
- * Returns `null` for modes that are not yet represented in the AUS schema
- * (e.g. `'aggregated'`), which signals callers to skip remote sync and fall
- * back to local state only.  Add new entries here as additional DEX providers
- * gain AUS watchlist support.
- *
- * @param activeProvider - The current active provider mode from controller state.
- * @returns The matching `PerpsWatchlistMarkets` key, or `null` if unsupported.
- */
-export function resolveWatchlistExchangeKey(
-  activeProvider: PerpsActiveProviderMode,
-): keyof PerpsWatchlistMarkets | null {
-  const map: Partial<
-    Record<PerpsActiveProviderMode, keyof PerpsWatchlistMarkets>
-  > = {
-    hyperliquid: 'hyperliquid',
-  };
-  return map[activeProvider] ?? null;
-}
-
 /** A Core subscription whose cleanup survives automatic provider replacement. */
 type RebindableProviderSubscription = {
   open: (provider: PerpsProvider) => () => void;
@@ -479,64 +495,8 @@ function reduceFills(
 
 type OrderFillsDelivery = Parameters<SubscribeOrderFillsParams['callback']>;
 
-/** A watchlist toggle, recorded so it can be replayed onto a remote list. */
-type WatchlistEdit = {
-  network: 'testnet' | 'mainnet';
-  symbol: string;
-  add: boolean;
-};
-
-/**
- * Apply watchlist toggles, in order, on top of a watchlist.
- *
- * @param watchlist - The watchlist to start from.
- * @param watchlist.testnet - Testnet symbols.
- * @param watchlist.mainnet - Mainnet symbols.
- * @param edits - Toggles to apply.
- * @returns A new watchlist with the toggles applied.
- */
-function applyWatchlistEdits(
-  watchlist: { testnet: string[]; mainnet: string[] },
-  edits: WatchlistEdit[],
-): { testnet: string[]; mainnet: string[] } {
-  const result = {
-    testnet: [...watchlist.testnet],
-    mainnet: [...watchlist.mainnet],
-  };
-  for (const { network, symbol, add } of edits) {
-    const rest = result[network].filter(
-      (marketSymbol) => marketSymbol !== symbol,
-    );
-    result[network] = add ? [...rest, symbol] : rest;
-  }
-  return result;
-}
-
-// PaymentToken: minimal interface for deposit flow (replaces mobile-only AssetType)
-
-/**
- * Minimal payment token stored in PerpsController state.
- * Only required fields for identification, Perps balance detection, and analytics.
- */
-export type SelectedPaymentTokenSnapshot = {
-  description?: string;
-  address: string;
-  chainId: string;
-  symbol?: string;
-};
-
 // Re-export error codes from separate file to avoid circular dependencies
 export { PERPS_ERROR_CODES, type PerpsErrorCode } from './perpsErrorCodes.js';
-
-/**
- * Initialization state enum for state machine tracking
- */
-export enum InitializationState {
-  Uninitialized = 'uninitialized',
-  Initializing = 'initializing',
-  Initialized = 'initialized',
-  Failed = 'failed',
-}
 
 // Re-exported so consumers can keep importing these from the controller entry
 // point; the canonical definitions live in the dependency-free constants module.
@@ -559,646 +519,6 @@ export type {
   ProPositionsSortDirection,
   ProPositionsSortField,
 } from './constants/perpsConfig.js';
-
-/**
- * State shape for PerpsController
- */
-export type PerpsControllerState = {
-  // Active provider
-  activeProvider: PerpsActiveProviderMode;
-  /**
-   * Preferred default venue for aggregated-mode routing. The live
-   * `effectiveProvider` may differ temporarily when this venue is unavailable.
-   * Separate from `activeProvider`, which selects the provider *mode*
-   * (direct single venue vs `aggregated`). Persisted.
-   */
-  defaultProvider: PerpsProviderType;
-  /**
-   * Live venue for implicit reads, streams and trade configurations, including
-   * an in-memory fallback when the saved default is unavailable. Null while
-   * initializing or switching providers/networks, and after disconnect.
-   * Not persisted.
-   */
-  effectiveProvider: PerpsProviderType | null;
-  /**
-   * Whether `setDefaultProvider` explicitly saved a venue, even if it matched
-   * the initial fallback. Persisted so migration can distinguish user intent
-   * from an automatically persisted `defaultProvider` across cold starts.
-   */
-  hasExplicitDefaultProviderSelection: boolean;
-  /**
-   * Whether aggregated mode has established the default venue. Persisted so
-   * re-enabling multi-provider mode after a rollback does not infer a new
-   * default from a temporary direct-provider fallback. Not a user selection.
-   */
-  hasMigratedToMultiProvider: boolean;
-  /**
-   * Whether the user explicitly chose a direct `activeProvider`. Set by
-   * `switchProvider` so ordinary initialization (network toggle, disconnect/
-   * init, cold start) does not reinterpret the choice as unmigrated legacy
-   * state and migrate it to `aggregated`. Persisted.
-   */
-  hasExplicitProviderSelection: boolean;
-  isTestnet: boolean; // Dev toggle for testnet
-
-  // Initialization state machine
-  initializationState: InitializationState;
-  initializationError: string | null;
-  initializationAttempts: number;
-
-  // Account data (persisted) - using HyperLiquid property names
-  accountState: AccountState | null;
-
-  // Perps balances per provider for portfolio display (historical data)
-  // Aggregated mode writes one entry per available venue, keyed by provider
-  // id. An entry's presence means the venue's balance was live as of
-  // `lastUpdated`; a venue whose data becomes unavailable has its entry
-  // removed rather than left looking live.
-  perpsBalances: {
-    [provider: string]: {
-      totalBalance: string; // Current total account value (cash + positions) in USD
-      unrealizedPnl: string; // Current P&L from open positions in USD
-      /** Legacy historical observation, absent from live account updates. */
-      accountValue1dAgo?: string;
-      lastUpdated: number; // Timestamp of last update
-    };
-  };
-
-  // Simple deposit state (transient, for UI feedback)
-  depositInProgress: boolean;
-  // Internal transaction id for the deposit transaction
-  // We use this to fetch the bridge quotes and get the estimated time.
-  lastDepositTransactionId: string | null;
-  lastDepositResult: LastTransactionResult | null;
-
-  // Simple withdrawal state (transient, for UI feedback)
-  // Note: withdrawInProgress is now derived from withdrawalRequests having pending/bridging entries
-  withdrawInProgress: boolean;
-  lastWithdrawResult: LastTransactionResult | null;
-
-  // FIFO guard for withdrawal completion matching.
-  // Timestamp is persisted — survives app restarts so the hook skips
-  // already-processed history entries even after relaunch.
-  // TxHashes array is NOT persisted — it tracks completions within a
-  // single session to prevent re-matching (direct completions,
-  // same-millisecond API completions). Resets naturally on app restart;
-  // the timestamp guard provides cross-restart protection.
-  lastCompletedWithdrawalTimestamp: number | null;
-  lastCompletedWithdrawalTxHashes: string[];
-
-  // Withdrawal request tracking (persistent, for transaction history)
-  withdrawalRequests: {
-    id: string;
-    amount: string;
-    asset: string;
-    accountAddress: string; // Account that initiated this withdrawal
-    /**
-     * Venue that initiated the withdrawal, captured before preparation.
-     * Records created before multi-venue attribution omit it and are never
-     * relabeled with a later default.
-     */
-    providerId?: PerpsProviderType;
-    txHash?: string;
-    timestamp: number;
-    success: boolean;
-    status: TransactionStatus;
-    destination?: string;
-    source?: string;
-    transactionId?: string;
-    withdrawalId?: string;
-    depositId?: string;
-  }[];
-
-  // Withdrawal progress tracking (persistent across navigation)
-  withdrawalProgress: {
-    progress: number; // 0-100
-    lastUpdated: number; // timestamp
-    activeWithdrawalId: string | null; // ID of the withdrawal being tracked
-  };
-
-  // Deposit request tracking (persistent, for transaction history)
-  depositRequests: {
-    id: string;
-    amount: string;
-    asset: string;
-    accountAddress: string; // Account that initiated this deposit
-    /**
-     * Venue whose deposit route was chosen, captured before preparation.
-     * Records created before multi-venue attribution omit it and are never
-     * relabeled with a later default.
-     */
-    providerId?: PerpsProviderType;
-    txHash?: string;
-    timestamp: number;
-    success: boolean;
-    status: TransactionStatus;
-    destination?: string;
-    source?: string;
-    transactionId?: string;
-    withdrawalId?: string;
-    depositId?: string;
-  }[];
-
-  // Eligibility (Geo-Blocking). Derived from `perpsAccess` while it is set.
-  isEligible: boolean;
-
-  // Venue access for the selected wallet, from the backend access policy.
-  // Null while the `perpsAccessEnabled` remote flag is off or no EVM wallet is selected.
-  perpsAccess: PerpsAccess | null;
-
-  // Tutorial/First time user tracking (per network)
-  isFirstTimeUser: {
-    testnet: boolean;
-    mainnet: boolean;
-  };
-
-  // Notification tracking
-  hasPlacedFirstOrder: {
-    testnet: boolean;
-    mainnet: boolean;
-  };
-
-  // Watchlist markets tracking (per network)
-  watchlistMarkets: {
-    testnet: string[]; // Array of watchlist market symbols for testnet
-    mainnet: string[]; // Array of watchlist market symbols for mainnet
-  };
-
-  // Recently viewed markets tracking (per network, persisted)
-  // Entries are ordered newest-first. TTL filtering and the 10-item cap
-  // are applied on read in getRecentlyViewedMarkets / selectRecentlyViewedMarkets.
-  recentlyViewedMarkets: {
-    testnet: { symbol: string; viewedAt: number }[];
-    mainnet: { symbol: string; viewedAt: number }[];
-  };
-
-  // Trade configurations per market (per network, per provider). Keyed by
-  // provider first so leverage or margin mode saved on one venue never
-  // applies to the same symbol on another venue.
-  tradeConfigurations: {
-    testnet: PerpsProviderTradeConfigurations;
-    mainnet: PerpsProviderTradeConfigurations;
-  };
-
-  // Max slippage tolerance in basis points (e.g. 300 = 3%). Global user preference.
-  maxSlippageBps?: number;
-
-  // Market filter preferences (network-independent) - includes both sorting and filtering options
-  marketFilterPreferences: {
-    optionId: SortOptionId;
-    direction: SortDirection;
-  };
-
-  // Pro-mode layout preferences (network-independent). Flat object that
-  // persists across markets (unlike the per-market tradeConfigurations).
-  proLayoutPreferences: ProLayoutPreferences;
-
-  // Pro order-book display preferences (network-independent).
-  orderBookPreferences: OrderBookPreferences;
-
-  // Last selected order type, shared across markets and networks.
-  selectedOrderType: OrderType;
-
-  // Number of candles visible in Lite and Pro chart viewports.
-  visibleCandleCount: number;
-
-  // Perps interface mode (lite/pro), network-independent global preference.
-  mode: PerpsMode;
-
-  // Error handling
-  lastError: string | null;
-  lastUpdateTimestamp: number;
-
-  // HIP-3 Configuration Version (incremented when HIP-3 remote flags change)
-  // Used to trigger reconnection and cache invalidation in ConnectionManager
-  hip3ConfigVersion: number;
-
-  // Selected payment token for Perps order/deposit flow (null = Perps balance). Stored as Json (minimal shape: description, address, chainId).
-  selectedPaymentToken: Json | null;
-
-  // Cached market data from background preloading (REST snapshots, not WebSocket)
-  // Keyed by "providerId:network" (e.g. 'hyperliquid:mainnet', 'lighter:testnet')
-  cachedMarketDataByProvider: Record<
-    string,
-    {
-      data: PerpsMarketData[];
-      timestamp: number;
-      sourceExpiresAt?: number;
-      hip3ConfigVersion?: number;
-      dexes?: string[];
-    }
-  >;
-
-  // Cached user data from background preloading (REST snapshots, not WebSocket)
-  // Keyed by "providerId:network". The entry carries the selected address and
-  // exact HyperLiquid configuration identity, both validated before reads.
-  cachedUserDataByProvider: Record<
-    string,
-    {
-      positions: Position[];
-      orders: Order[];
-      accountState: AccountState | null;
-      timestamp: number;
-      address: string;
-      hip3ConfigVersion?: number;
-      dexes?: string[];
-    }
-  >;
-};
-
-/**
- * Get default PerpsController state
- *
- * To change the active provider, modify the `activeProvider` value below:
- * - 'hyperliquid': HyperLiquid provider (default, production)
- * - 'aggregated': Multi-provider aggregation mode
- *
- * @returns The default perps controller state.
- */
-export const getDefaultPerpsControllerState = (): PerpsControllerState => ({
-  activeProvider: 'hyperliquid',
-  defaultProvider: 'hyperliquid',
-  effectiveProvider: null,
-  hasExplicitDefaultProviderSelection: false,
-  hasMigratedToMultiProvider: false,
-  hasExplicitProviderSelection: false,
-  isTestnet: false, // Default to mainnet
-  initializationState: InitializationState.Uninitialized,
-  initializationError: null,
-  initializationAttempts: 0,
-  accountState: null,
-  perpsBalances: {},
-  depositInProgress: false,
-  lastDepositResult: null,
-  withdrawInProgress: false,
-  lastDepositTransactionId: null,
-  lastWithdrawResult: null,
-  lastCompletedWithdrawalTimestamp: null,
-  lastCompletedWithdrawalTxHashes: [],
-  withdrawalRequests: [],
-  withdrawalProgress: {
-    progress: 0,
-    lastUpdated: 0,
-    activeWithdrawalId: null,
-  },
-  depositRequests: [],
-  lastError: null,
-  lastUpdateTimestamp: 0,
-  isEligible: false,
-  perpsAccess: null,
-  isFirstTimeUser: {
-    testnet: true,
-    mainnet: true,
-  },
-  hasPlacedFirstOrder: {
-    testnet: false,
-    mainnet: false,
-  },
-  watchlistMarkets: {
-    testnet: [],
-    mainnet: [],
-  },
-  recentlyViewedMarkets: {
-    testnet: [],
-    mainnet: [],
-  },
-  tradeConfigurations: {
-    testnet: {},
-    mainnet: {},
-  },
-  marketFilterPreferences: {
-    optionId: MARKET_SORTING_CONFIG.DefaultSortOptionId,
-    direction: MARKET_SORTING_CONFIG.DefaultDirection,
-  },
-  proLayoutPreferences: { ...DEFAULT_PRO_LAYOUT_PREFERENCES },
-  orderBookPreferences: { ...DEFAULT_ORDER_BOOK_PREFERENCES },
-  selectedOrderType: DEFAULT_SELECTED_ORDER_TYPE,
-  visibleCandleCount: VISIBLE_CANDLE_COUNT_CONFIG.Default,
-  mode: DEFAULT_PERPS_MODE,
-  hip3ConfigVersion: 0,
-  selectedPaymentToken: null,
-  cachedMarketDataByProvider: {},
-  cachedUserDataByProvider: {},
-});
-
-/**
- * State metadata for the PerpsController
- */
-const metadata: StateMetadata<PerpsControllerState> = {
-  accountState: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  perpsBalances: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  isTestnet: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  activeProvider: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  defaultProvider: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  effectiveProvider: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  hasExplicitDefaultProviderSelection: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: false,
-  },
-  hasMigratedToMultiProvider: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: false,
-  },
-  hasExplicitProviderSelection: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: false,
-  },
-  initializationState: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  initializationError: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  initializationAttempts: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: false,
-  },
-  depositInProgress: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  lastDepositTransactionId: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  lastDepositResult: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  withdrawInProgress: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  lastWithdrawResult: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  lastCompletedWithdrawalTimestamp: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  lastCompletedWithdrawalTxHashes: {
-    includeInStateLogs: false,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  withdrawalRequests: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  withdrawalProgress: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  depositRequests: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  lastError: {
-    includeInStateLogs: false,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: false,
-  },
-  lastUpdateTimestamp: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: false,
-  },
-  isEligible: {
-    includeInStateLogs: true,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  perpsAccess: {
-    includeInStateLogs: true,
-    persist: false,
-    // Wallet address plus region and program status: kept out of Sentry.
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  isFirstTimeUser: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  hasPlacedFirstOrder: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  watchlistMarkets: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  recentlyViewedMarkets: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  tradeConfigurations: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  maxSlippageBps: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  marketFilterPreferences: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  proLayoutPreferences: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  orderBookPreferences: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  selectedOrderType: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  visibleCandleCount: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  mode: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  hip3ConfigVersion: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: false,
-    usedInUi: false,
-  },
-  selectedPaymentToken: {
-    includeInStateLogs: false,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  cachedMarketDataByProvider: {
-    includeInStateLogs: false,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-  cachedUserDataByProvider: {
-    includeInStateLogs: false,
-    persist: false,
-    includeInDebugSnapshot: false,
-    usedInUi: true,
-  },
-};
-
-export type PerpsControllerChaseOrderMaxDistanceReachedEvent = {
-  type: 'PerpsController:chaseOrderMaxDistanceReached';
-  payload: [ChaseOrderMaxDistanceReached];
-};
-
-/** PerpsController events. */
-export type PerpsControllerEvents =
-  | ControllerStateChangeEvent<'PerpsController', PerpsControllerState>
-  | ControllerStateChangedEvent<'PerpsController', PerpsControllerState>
-  | PerpsControllerChaseOrderMaxDistanceReachedEvent;
-
-/**
- * The action which can be used to retrieve the state of the
- * {@link PerpsController}.
- */
-export type PerpsControllerGetStateAction = ControllerGetStateAction<
-  'PerpsController',
-  PerpsControllerState
->;
-
-/**
- * PerpsController actions
- */
-export type PerpsControllerActions =
-  | PerpsControllerGetStateAction
-  | PerpsControllerMethodActions;
-
-/**
- * PerpsController messenger constraints.
- * Includes both PerpsController's own actions/events and
- * allowed actions/events from external controllers.
- */
-export type PerpsControllerMessenger = Messenger<
-  'PerpsController',
-  PerpsControllerActions | PerpsControllerAllowedActions,
-  PerpsControllerEvents | PerpsControllerAllowedEvents
->;
-
-/**
- * PerpsController options
- */
-export type PerpsControllerOptions = {
-  messenger: PerpsControllerMessenger;
-  state?: Partial<PerpsControllerState>;
-  clientConfig?: PerpsControllerConfig;
-  /**
-   * Platform-specific dependencies (required)
-   * Provides logging, metrics, tracing, stream management, and rewards.
-   * Cross-controller communication uses the messenger pattern.
-   * Must be provided by the platform (mobile/extension) at instantiation time.
-   */
-  infrastructure: PerpsPlatformDependencies;
-  /**
-   * When true, defers the initial eligibility (geolocation) check until
-   * `startEligibilityMonitoring()` is called. This prevents the eager
-   * geolocation fetch from firing during wallet onboarding (privacy compliance).
-   */
-  deferEligibilityCheck?: boolean;
-};
 
 type BlockedRegionList = {
   list: string[];
@@ -1280,6 +600,12 @@ const MESSENGER_EXPOSED_METHODS = [
   'getAccountState',
   'getAccountSupport',
   'getExchangeAccountStatus',
+  'refreshVenueAccount',
+  'getDepositDescriptor',
+  'getWithdrawRequiredAsset',
+  'updateDepositAmount',
+  'isDepositAccountCreation',
+  'getMaxDepositAmount',
   'getActiveProvider',
   'getActiveProviderOrNull',
   'resolveWithdrawalRoute',
@@ -2378,10 +1704,30 @@ export class PerpsController extends BaseController<
   /**
    * Log an error using injected infrastructure logger
    *
+   * Device-side network failures (DNS resolution, offline devices, connection
+   * resets/closes, request timeouts) and expected aborts are downgraded to
+   * the debug logger instead of Sentry, but only for connection-error
+   * reporting (`component: PerpsConnectionManager`): they reflect the user's
+   * environment rather than a defect, and reporting them pollutes the
+   * connection-error budget. Order, position and other reporting keeps every
+   * failure, so an ambiguous submission outcome stays visible.
+   *
    * @param error - The error that occurred.
    * @param options - The configuration options.
    */
   #logError(error: Error, options?: PerpsLoggerOptions): void {
+    if (
+      options?.tags?.component === PERPS_ERROR_COMPONENT.ConnectionManager &&
+      (isDeviceNetworkError(error) || isAbortError(error))
+    ) {
+      const method = options?.context?.data?.method;
+      this.#debugLog(
+        '[Perps suppressed connection error]',
+        typeof method === 'string' ? method : 'unknown',
+        error.message,
+      );
+      return;
+    }
     this.#options.infrastructure.logger.error(error, options);
   }
 
@@ -2746,8 +2092,7 @@ export class PerpsController extends BaseController<
       return (
         this.#lifecycleGeneration === lifecycleGeneration &&
         this.state.activeProvider === 'hyperliquid' &&
-        (!capturedActiveProvider ||
-          this.activeProviderInstance === capturedActiveProvider) &&
+        this.activeProviderInstance === capturedActiveProvider &&
         this.state.isTestnet === isTestnet &&
         this.state.hip3ConfigVersion === hip3ConfigVersion &&
         currentAddress?.toLowerCase() === address.toLowerCase()
@@ -3130,10 +2475,11 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Whether the multi-provider (aggregated) mode flag is on.
+   * Whether multi-provider (aggregated) mode is on.
    *
-   * Version-gated like `perpsLighterProviderEnabled`: enabled only when the
-   * flag is on and the app version meets its minimum.
+   * Driven by the version-gated `perpsLighterProviderEnabled` flag: enabled
+   * only when the flag is on and the app version meets its minimum. The
+   * retired `perpsMultiProviderModeEnabled` flag is no longer read.
    *
    * @returns Whether the flag is enabled for the current app version, or
    * undefined when flags or version validation are not available yet.
@@ -3144,7 +2490,7 @@ export class PerpsController extends BaseController<
         'RemoteFeatureFlagController:getState',
       );
       const remoteFlag =
-        remoteState.remoteFeatureFlags?.perpsMultiProviderModeEnabled;
+        remoteState.remoteFeatureFlags?.perpsLighterProviderEnabled;
 
       if (isVersionGatedFeatureFlag(remoteFlag)) {
         // An explicit kill switch does not require version validation. Missing
@@ -3192,6 +2538,7 @@ export class PerpsController extends BaseController<
           // The direct stream covers one venue only: entries persisted by the
           // aggregated session must not keep looking live.
           state.perpsBalances = {};
+          state.exchangeAccountStatuses = {};
         }
       });
       return;
@@ -3553,6 +2900,9 @@ export class PerpsController extends BaseController<
 
     this.#detachProviderSubscriptions(!preserveSubscriptions);
 
+    // All provider instances are replaced here, including during access
+    // rebuilds. Restored balances likewise have no verified wallet owner.
+    this.#clearSelectedWalletSnapshot();
     this.update((state) => {
       state.initializationState = InitializationState.Initializing;
       // The previous route is no longer authoritative during reconnection.
@@ -3588,7 +2938,10 @@ export class PerpsController extends BaseController<
           );
         }
         this.providers.clear();
-        await this.#cleanupStandaloneProvider();
+        // Retire in the background so slow standalone reads don't block init.
+        this.#cleanupStandaloneProvider().catch(() => {
+          /* best-effort */
+        });
 
         await this.#awaitPerpsAccessForInitialization();
         this.#createProviders();
@@ -3610,12 +2963,38 @@ export class PerpsController extends BaseController<
 
         this.#assignActiveProvider();
 
+        // Drop state for venues the rebuilt registry no longer includes
+        // (for example an access change removed Lighter): the seed below
+        // only covers registered venues, and without a stream subscriber
+        // nothing else prunes them, so they would otherwise outlive their
+        // venue's registration. Runs before initialized state is exposed,
+        // so clients never see entries for unregistered venues.
+        const staleVenueIds = [
+          ...new Set([
+            ...Object.keys(this.state.perpsBalances),
+            ...Object.keys(this.state.exchangeAccountStatuses),
+          ]),
+        ].filter(
+          (venueId): venueId is PerpsProviderType =>
+            isPerpsProviderType(venueId) && !this.providers.has(venueId),
+        );
+        if (staleVenueIds.length > 0) {
+          this.update((state) => {
+            for (const venueId of staleVenueIds) {
+              delete state.perpsBalances[venueId];
+              delete state.exchangeAccountStatuses[venueId];
+            }
+          });
+        }
+
         this.isInitialized = true;
         this.update((state) => {
           state.initializationState = InitializationState.Initialized;
           state.initializationError = null;
         });
         this.#handAccessToProviders();
+
+        this.#scheduleVenueSnapshotRefresh();
 
         this.#debugLog('PerpsController: Providers initialized successfully', {
           providerCount: this.providers.size,
@@ -4280,10 +3659,40 @@ export class PerpsController extends BaseController<
     const provider = await this.#awaitProviderLifecycleThen(() =>
       this.#selectRegisteredProvider(params.providerId),
     );
-    if (!provider.getExchangeAccountStatus) {
-      return { registered: true };
+    return await this.#readExchangeAccountStatus(provider, params);
+  }
+
+  /**
+   * Refresh the venue balance and registration after a deposit or withdrawal
+   * settles, or retry a failed snapshot read.
+   *
+   * @param params - Explicit provider route.
+   * @returns Whether this refresh confirmed a fresh balance and registration,
+   * failed, or was superseded by a context change or newer update.
+   */
+  async refreshVenueAccount(
+    params: RefreshVenueAccountParams,
+  ): Promise<RefreshVenueAccountResult> {
+    const address = this.#reconcileSelectedTradingAddress();
+    if (!address) {
+      throw new Error(PERPS_ERROR_CODES.NO_ACCOUNT_SELECTED);
     }
-    return await provider.getExchangeAccountStatus(params);
+    const { providerId } = params;
+    const provider = this.#selectRegisteredProvider(providerId);
+    return await this.#refreshVenueAccountSnapshot(
+      providerId,
+      provider,
+      address,
+    );
+  }
+
+  async #readExchangeAccountStatus(
+    provider: PerpsProvider,
+    params: GetExchangeAccountStatusParams,
+  ): Promise<ExchangeAccountStatus> {
+    return provider.getExchangeAccountStatus
+      ? await provider.getExchangeAccountStatus(params)
+      : { registered: true };
   }
 
   /**
@@ -6596,6 +6005,86 @@ export class PerpsController extends BaseController<
   }
 
   /**
+   * Build the calls and collateral descriptor for a deposit.
+   *
+   * @param params - Explicit provider route and confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getDepositDescriptor(
+    params: DepositDescriptorParams,
+  ): PerpsDepositDescriptor {
+    const provider = this.#selectRegisteredProvider(params.providerId);
+    if (!provider.getDepositDescriptor) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider.getDepositDescriptor(params);
+  }
+
+  /**
+   * Build the collateral descriptor for a withdrawal.
+   *
+   * @param params - Explicit provider route and confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getWithdrawRequiredAsset(
+    params: WithdrawRequiredAssetParams,
+  ): PerpsWithdrawRequiredAssetDescriptor {
+    const provider = this.#selectRegisteredProvider(params.providerId);
+    if (!provider.getWithdrawRequiredAsset) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider.getWithdrawRequiredAsset(params);
+  }
+
+  /**
+   * Update a deposit confirmation for a new amount.
+   *
+   * @param params - Explicit provider route and confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  updateDepositAmount(
+    params: UpdateDepositAmountParams,
+  ): PerpsDepositAmountUpdateResult {
+    const provider = this.#selectRegisteredProvider(params.providerId);
+    if (!provider.updateDepositAmount) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider.updateDepositAmount(params);
+  }
+
+  /**
+   * Check whether a confirmation creates a venue account.
+   *
+   * @param params - Explicit provider route and confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  isDepositAccountCreation(
+    params: IsDepositAccountCreationParams,
+  ): IsDepositAccountCreationResult {
+    const provider = this.#selectRegisteredProvider(params.providerId);
+    if (!provider.isDepositAccountCreation) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider.isDepositAccountCreation(params);
+  }
+
+  /**
+   * Calculate the maximum deposit for the available collateral.
+   *
+   * @param params - Explicit provider route and confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getMaxDepositAmount(
+    params: GetMaxDepositAmountParams,
+  ): GetMaxDepositAmountResult {
+    const provider = this.#selectRegisteredProvider(params.providerId);
+    if (!provider.getMaxDepositAmount) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider.getMaxDepositAmount(params);
+  }
+
+  /**
    * Get current positions
    * Thin delegation to MarketDataService
    *
@@ -8648,6 +8137,7 @@ export class PerpsController extends BaseController<
         state.effectiveProvider = null;
         // The previous network's balances are not observations of this one.
         state.perpsBalances = {};
+        state.exchangeAccountStatuses = {};
       });
 
       const newNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
@@ -8827,6 +8317,7 @@ export class PerpsController extends BaseController<
         // The new selection streams a different venue set: persisted entries
         // from the previous topology must not keep looking live.
         state.perpsBalances = {};
+        state.exchangeAccountStatuses = {};
         state.initializationState = InitializationState.Uninitialized;
       });
 
@@ -10023,11 +9514,186 @@ export class PerpsController extends BaseController<
       this.#selectedAccountGeneration += 1;
     }
     if (walletChanged || this.#hasUnverifiedAccountBalances) {
-      this.#hasUnverifiedAccountBalances = false;
-      this.update((state) => {
-        state.accountState = null;
-        state.perpsBalances = {};
+      this.#clearSelectedWalletSnapshot();
+      this.#scheduleVenueSnapshotRefresh();
+    }
+  }
+
+  #clearSelectedWalletSnapshot(): void {
+    this.#hasUnverifiedAccountBalances = false;
+    this.update((state) => {
+      state.accountState = null;
+      state.perpsBalances = {};
+      state.exchangeAccountStatuses = {};
+    });
+  }
+
+  #scheduleVenueSnapshotRefresh(): void {
+    this.refreshRegisteredVenueBalances().catch((error: unknown) => {
+      this.#debugLog('PerpsController: Venue snapshot refresh interrupted', {
+        error,
       });
+    });
+  }
+
+  #getVenueSnapshotGuard(
+    providerId: PerpsProviderType,
+    provider: PerpsProvider,
+    address: string,
+  ): () => boolean {
+    const { isTestnet, activeProvider } = this.state;
+    const lifecycle = this.#lifecycleGeneration;
+    const accountGeneration = this.#selectedAccountGeneration;
+    return () =>
+      this.isInitialized &&
+      lifecycle === this.#lifecycleGeneration &&
+      accountGeneration === this.#selectedAccountGeneration &&
+      this.#selectedTradingAddress === address &&
+      isTestnet === this.state.isTestnet &&
+      activeProvider === this.state.activeProvider &&
+      this.providers.get(providerId) === provider &&
+      getSelectedEvmAccountFromMessenger(
+        this.messenger,
+      )?.address.toLowerCase() === address;
+  }
+
+  /**
+   * Seed confirmed balances and registration for the selected wallet at every
+   * registered venue, including venues not covered by the active stream.
+   */
+  async refreshRegisteredVenueBalances(): Promise<void> {
+    const address = this.#selectedTradingAddress;
+    if (!address || !this.isInitialized || this.#disconnectOperationPromise) {
+      return;
+    }
+    await Promise.all(
+      Array.from(this.providers, ([providerId, provider]) =>
+        this.#refreshVenueAccountSnapshot(providerId, provider, address),
+      ),
+    );
+  }
+
+  async #refreshVenueAccountSnapshot(
+    providerId: PerpsProviderType,
+    provider: PerpsProvider,
+    accountAddress: string,
+  ): Promise<RefreshVenueAccountResult> {
+    const isCurrent = this.#getVenueSnapshotGuard(
+      providerId,
+      provider,
+      accountAddress,
+    );
+    if (!isCurrent()) {
+      return { status: 'skipped' };
+    }
+    const loading: ExchangeAccountStatusState = {
+      status: 'loading',
+      accountAddress,
+    };
+    const ownsRefresh = (): boolean =>
+      this.state.exchangeAccountStatuses[providerId] === loading;
+    this.update((state) => {
+      delete state.perpsBalances[providerId];
+      state.exchangeAccountStatuses[providerId] = loading;
+    });
+    let account: AccountState | undefined;
+    let status:
+      | Exclude<RefreshVenueAccountResult, { status: 'skipped' }>
+      | undefined;
+    try {
+      account = await this.getAccountState({
+        providerId,
+        throwOnUnavailable: true,
+      });
+      if (isCurrent() && ownsRefresh()) {
+        const registration =
+          account.exchangeAccountStatus ??
+          (await this.#readExchangeAccountStatus(provider, { providerId }));
+        status = {
+          ...registration,
+          status: 'ready',
+          accountAddress,
+          updatedAt: Date.now(),
+        };
+      }
+    } catch (error) {
+      let code = error instanceof Error ? error.message : undefined;
+      if (error instanceof PerpsControllerError) {
+        code = error.errorCode;
+      }
+      status = {
+        status: 'error',
+        accountAddress,
+        error: isPerpsErrorCode(code) ? code : PERPS_ERROR_CODES.UNKNOWN_ERROR,
+      };
+    }
+    // The identity of the loading entry orders overlapping reads and stream
+    // observations even when there has never been a balance for this venue.
+    if (!ownsRefresh()) {
+      return { status: 'skipped' };
+    }
+    const next = isCurrent() ? status : undefined;
+    // The REST snapshot's balance is older than any stream observation that
+    // landed during the read: the stream keeps balance ownership, and only
+    // the registration result publishes.
+    const balanceSuperseded = this.#supersededRefreshBalances.has(loading);
+    const balance =
+      next?.status === 'ready' && account && !balanceSuperseded
+        ? {
+            totalBalance: account.totalBalance,
+            unrealizedPnl: account.unrealizedPnl,
+            ...(account.withdrawableBalance === undefined
+              ? {}
+              : { withdrawableBalance: account.withdrawableBalance }),
+            lastUpdated: Date.now(),
+          }
+        : undefined;
+    this.update((state) => {
+      if (balance) {
+        state.perpsBalances[providerId] = balance;
+      }
+      if (next) {
+        state.exchangeAccountStatuses[providerId] = next;
+      } else {
+        delete state.exchangeAccountStatuses[providerId];
+      }
+    });
+    if (next?.status === 'ready' && !balance) {
+      return { status: 'skipped' };
+    }
+    return next ?? { status: 'skipped' };
+  }
+
+  /**
+   * Balance claims the stream superseded, keyed by the superseded read's
+   * loading marker. Registration ownership is independent of this set.
+   */
+  readonly #supersededRefreshBalances =
+    new WeakSet<ExchangeAccountStatusState>();
+
+  /**
+   * A stream observation supersedes the pending read's BALANCE claim even
+   * when it carries no balance or registration: the streamed balance is
+   * newer than the in-flight REST snapshot. Registration ownership is
+   * separate — the marker stays, so the read's registration result still
+   * publishes when the read completes.
+   *
+   * @param _state - Controller state draft (nested objects are cloned; the
+   * live state entry is read instead).
+   * @param providerId - Venue that emitted the observation.
+   */
+  #supersedeVenueRefresh(
+    _state: PerpsControllerState,
+    providerId: string,
+  ): void {
+    if (!isPerpsProviderType(providerId)) {
+      return;
+    }
+    // The update draft clones nested objects: key the supersession on the
+    // live state's marker, which is the identity `ownsRefresh()` checks.
+    const pending = this.state.exchangeAccountStatuses[providerId];
+    if (pending?.status === 'loading') {
+      this.#supersededRefreshBalances.add(pending);
     }
   }
 
@@ -10073,19 +9739,38 @@ export class PerpsController extends BaseController<
                 this.messenger,
               )?.address.toLowerCase()
             : getCaipAccountAddress(accountId);
-        const subscriptionParams: SubscribeAccountParams = {
+        const ownsSelection = (address: string): boolean =>
+          this.activeProviderInstance === nextProvider &&
+          this.#reconcileSelectedTradingAddress(accountId) === address &&
+          this.isInitialized &&
+          this.#selectedTradingAddress === address &&
+          this.activeProviderInstance === nextProvider;
+        // Multi-venue streams report unavailability in the aggregate callback.
+        // A direct stream can fail before it emits even a null snapshot.
+        const venues =
+          nextProvider instanceof AggregatedPerpsProvider
+            ? nextProvider.getProviderIds()
+            : [nextProvider.protocolId];
+        const supersedePendingRead = (): void => {
+          if (
+            venues.length === 1 &&
+            streamAddress !== undefined &&
+            ownsSelection(streamAddress)
+          ) {
+            this.update((state) =>
+              this.#supersedeVenueRefresh(state, venues[0]),
+            );
+          }
+        };
+        const subscriptionParams: AggregatedAccountSubscriptionParams = {
           ...params,
-          callback: (account, aggregate) => {
-            const selectedAddress =
-              this.activeProviderInstance === nextProvider &&
-              streamAddress !== undefined
-                ? this.#reconcileSelectedTradingAddress(accountId)
-                : undefined;
+          onError: (error) => {
+            supersedePendingRead();
+            params.onError?.(error);
+          },
+          callback: (account, aggregate, sourceProviderId) => {
             const ownsState =
-              streamAddress !== undefined &&
-              streamAddress === selectedAddress &&
-              streamAddress === this.#selectedTradingAddress &&
-              this.activeProviderInstance === nextProvider;
+              streamAddress !== undefined && ownsSelection(streamAddress);
             if (ownsState && account) {
               this.update((state) => {
                 state.accountState = account;
@@ -10100,19 +9785,50 @@ export class PerpsController extends BaseController<
                 const timestamp = Date.now();
                 const writeBalance = (
                   venueId: string,
-                  balance: Pick<AccountState, 'totalBalance' | 'unrealizedPnl'>,
+                  balance: Pick<
+                    AccountState,
+                    | 'totalBalance'
+                    | 'unrealizedPnl'
+                    | 'withdrawableBalance'
+                    | 'exchangeAccountStatus'
+                  >,
                 ): void => {
                   state.perpsBalances[venueId] = {
                     totalBalance: balance.totalBalance,
                     unrealizedPnl: balance.unrealizedPnl,
+                    // Confirmed only: an entry exists just when the venue's
+                    // balance read confirmed it, so clients never see a
+                    // fabricated '0' for loading or failed venues.
+                    ...(balance.withdrawableBalance === undefined
+                      ? {}
+                      : { withdrawableBalance: balance.withdrawableBalance }),
                     lastUpdated: timestamp,
                   };
+                  if (
+                    balance.exchangeAccountStatus &&
+                    isPerpsProviderType(venueId)
+                  ) {
+                    state.exchangeAccountStatuses[venueId] = {
+                      ...balance.exchangeAccountStatus,
+                      status: 'ready',
+                      accountAddress: streamAddress,
+                      updatedAt: timestamp,
+                    };
+                  } else {
+                    this.#supersedeVenueRefresh(state, venueId);
+                  }
                 };
                 if (account.providerStates) {
                   for (const [providerId, entry] of Object.entries(
                     account.providerStates,
                   )) {
-                    if (!entry) {
+                    // Other venues' entries are cached for the combined total;
+                    // they are not new observations of balance or registration.
+                    if (
+                      !entry ||
+                      (sourceProviderId !== undefined &&
+                        providerId !== sourceProviderId)
+                    ) {
                       continue;
                     }
                     if (entry.status === 'available') {
@@ -10121,6 +9837,7 @@ export class PerpsController extends BaseController<
                       // The venue's data is unavailable: drop its entry
                       // rather than keep exposing a stale value as live.
                       delete state.perpsBalances[providerId];
+                      this.#supersedeVenueRefresh(state, providerId);
                     }
                     // Keep pending venues' balances only for the same wallet.
                   }
@@ -10131,12 +9848,13 @@ export class PerpsController extends BaseController<
                       : state.activeProvider;
                   const venueId = account.providerId ?? directVenueId;
                   if (venueId) {
-                    // A direct or single-venue emission is the whole live
-                    // topology: entries for venues this stream does not
-                    // serve (persisted by a previous session) must not keep
-                    // looking live.
+                    // Other registered venues may have been confirmed by REST.
                     for (const staleVenue of Object.keys(state.perpsBalances)) {
-                      if (staleVenue !== venueId) {
+                      if (
+                        staleVenue !== venueId &&
+                        (!isPerpsProviderType(staleVenue) ||
+                          !this.providers.has(staleVenue))
+                      ) {
                         delete state.perpsBalances[staleVenue];
                       }
                     }
@@ -10152,10 +9870,21 @@ export class PerpsController extends BaseController<
                   // A null total may still contain pending venues. For the
                   // same wallet, only explicit unavailability clears them.
                   for (const providerId of aggregate.unavailableProviders) {
-                    delete state.perpsBalances[providerId];
+                    if (
+                      sourceProviderId === undefined ||
+                      providerId === sourceProviderId
+                    ) {
+                      delete state.perpsBalances[providerId];
+                      this.#supersedeVenueRefresh(state, providerId);
+                    }
                   }
                 } else {
-                  state.perpsBalances = {};
+                  const directVenue =
+                    sourceProviderId ?? nextProvider.protocolId;
+                  if (isPerpsProviderType(directVenue)) {
+                    delete state.perpsBalances[directVenue];
+                    this.#supersedeVenueRefresh(state, directVenue);
+                  }
                 }
               });
             }
@@ -10174,6 +9903,8 @@ export class PerpsController extends BaseController<
             error.message === PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE
           ) {
             subscriptionParams.callback(null);
+          } else {
+            supersedePendingRead();
           }
           throw error;
         }
@@ -10941,6 +10672,7 @@ export class PerpsController extends BaseController<
     this.activeProviderInstance = null;
     this.update((state) => {
       state.effectiveProvider = null;
+      state.exchangeAccountStatuses = {};
     });
 
     // Cleanup cached standalone provider (if any) — awaited to prevent races

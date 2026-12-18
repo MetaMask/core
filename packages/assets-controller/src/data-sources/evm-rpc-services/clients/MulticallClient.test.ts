@@ -1,6 +1,6 @@
 import { defaultAbiCoder, Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import * as controllerUtils from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 

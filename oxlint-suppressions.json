@@ -1458,9 +1458,6 @@
     "typescript/no-unsafe-return": {
       "count": 2
     },
-    "typescript/return-await": {
-      "count": 7
-    },
     "vitest/no-conditional-in-test": {
       "count": 2
     }
@@ -1493,21 +1490,6 @@
       "count": 1
     },
     "typescript/no-unsafe-call": {
-      "count": 1
-    }
-  },
-  "packages/bridge-controller/src/coercers/quote-response-v1-to-v2.test.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
-  "packages/bridge-controller/src/coercers/quote-response-v1-to-v2.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
-  "packages/bridge-controller/src/coercers/quote-response-v2-to-v1.test.ts": {
-    "typescript/consistent-type-imports": {
       "count": 1
     }
   },
@@ -1701,9 +1683,6 @@
   "packages/bridge-controller/src/validators/quote-response.ts": {
     "no-redeclare": {
       "count": 1
-    },
-    "typescript/consistent-type-imports": {
-      "count": 3
     }
   },
   "packages/bridge-controller/src/validators/validators.test.ts": {
@@ -1723,9 +1702,6 @@
   },
   "packages/bridge-controller/tests/mock-sse.ts": {
     "no-shadow": {
-      "count": 1
-    },
-    "typescript/consistent-type-imports": {
       "count": 1
     }
   },
@@ -2540,7 +2516,7 @@
   },
   "packages/eth-json-rpc-middleware/src/block-tracker-inspector.test.ts": {
     "typescript/consistent-type-imports": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/eth-json-rpc-middleware/src/block-tracker-inspector.ts": {
@@ -3111,7 +3087,7 @@
       "count": 1
     },
     "typescript/consistent-type-imports": {
-      "count": 3
+      "count": 4
     },
     "vitest/no-conditional-in-test": {
       "count": 2
@@ -3129,7 +3105,7 @@
   },
   "packages/json-rpc-engine/src/createOriginMiddleware.ts": {
     "typescript/consistent-type-imports": {
-      "count": 2
+      "count": 3
     }
   },
   "packages/json-rpc-engine/src/mergeMiddleware.test.ts": {
@@ -3842,16 +3818,16 @@
   },
   "packages/money-account-utils/src/transactions.ts": {
     "typescript/no-unsafe-argument": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-unsafe-assignment": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-unsafe-call": {
-      "count": 4
+      "count": 2
     },
     "typescript/no-unsafe-member-access": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/multichain-account-service/src/MultichainAccountGroup.test.ts": {
@@ -3887,9 +3863,6 @@
     },
     "typescript/no-unsafe-member-access": {
       "count": 4
-    },
-    "vitest/no-conditional-in-test": {
-      "count": 1
     }
   },
   "packages/multichain-account-service/src/MultichainAccountWallet.ts": {
@@ -4115,16 +4088,10 @@
     },
     "typescript/explicit-function-return-type": {
       "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-createSession.ts": {
     "id-denylist": {
-      "count": 1
-    },
-    "typescript/explicit-function-return-type": {
       "count": 1
     },
     "typescript/prefer-nullish-coalescing": {
@@ -4134,9 +4101,6 @@
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-getSession.ts": {
@@ -4147,9 +4111,6 @@
   "packages/multichain-api-middleware/src/handlers/wallet-invokeMethod.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 3
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/handlers/wallet-invokeMethod.ts": {
@@ -4172,9 +4133,6 @@
     "id-denylist": {
       "count": 1
     },
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "typescript/explicit-function-return-type": {
       "count": 3
     }
@@ -4190,28 +4148,13 @@
   "packages/multichain-api-middleware/src/middlewares/MultichainSubscriptionManager.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 2
-    },
-    "typescript/no-unsafe-call": {
-      "count": 1
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 1
     }
   },
   "packages/multichain-api-middleware/src/middlewares/MultichainSubscriptionManager.ts": {
     "typescript/explicit-function-return-type": {
       "count": 7
     },
-    "typescript/no-unsafe-assignment": {
-      "count": 3
-    },
-    "typescript/no-unsafe-call": {
-      "count": 2
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 4
-    },
-    "typescript/no-unsafe-return": {
+    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -4757,7 +4700,7 @@
       "count": 3
     },
     "typescript/consistent-type-imports": {
-      "count": 3
+      "count": 2
     },
     "typescript/no-unsafe-argument": {
       "count": 2
@@ -4784,9 +4727,6 @@
     "typescript/no-unsafe-assignment": {
       "count": 2
     },
-    "typescript/no-unsafe-return": {
-      "count": 1
-    },
     "typescript/prefer-nullish-coalescing": {
       "count": 1
     },
@@ -4800,6 +4740,11 @@
     },
     "typescript/return-await": {
       "count": 19
+    }
+  },
+  "packages/perps-controller/src/providers/hyperliquid/orders.ts": {
+    "typescript/no-unsafe-return": {
+      "count": 1
     }
   },
   "packages/perps-controller/src/selectors.ts": {
@@ -4817,7 +4762,7 @@
       "count": 1
     },
     "typescript/no-unsafe-assignment": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-unsafe-member-access": {
       "count": 2
@@ -4855,11 +4800,6 @@
   "packages/perps-controller/src/services/MarketDataService.ts": {
     "typescript/return-await": {
       "count": 2
-    }
-  },
-  "packages/perps-controller/src/services/TerminalMarketService.ts": {
-    "typescript/return-await": {
-      "count": 1
     }
   },
   "packages/perps-controller/src/services/TradingService.ts": {
@@ -5881,7 +5821,7 @@
   },
   "packages/ramps-controller/src/NeoBankService.ts": {
     "typescript/return-await": {
-      "count": 21
+      "count": 20
     }
   },
   "packages/ramps-controller/src/RampsController.order-syncing.test.ts": {
@@ -7667,11 +7607,6 @@
     }
   },
   "types/@metamask/contract-metadata.d.ts": {
-    "import/unambiguous": {
-      "count": 1
-    }
-  },
-  "types/@metamask/eth-json-rpc-filters.d.ts": {
     "import/unambiguous": {
       "count": 1
     }

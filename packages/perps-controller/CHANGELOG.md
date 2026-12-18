@@ -7,6 +7,84 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the error codes `SIGNING_HARDWARE_NOT_CONNECTED`, `SIGNING_REJECTED`, `SIGNING_BLIND_SIGNING_DISABLED`, `SIGNING_ACCOUNT_UNSUPPORTED` and `SIGNING_FAILED` for a wallet that fails to sign a HyperLiquid action ([#12250](https://github.com/MetaMask/core/pull/12250))
+  - `PERPS_ERROR_COPY` has an entry for each, telling the user what to do next. Clients that translate error codes should handle them, or keep a catch-all for unknown codes.
+- Add `attachErrorLogData` and `getErrorLogData` to `utils/errorContext`, which carry context such as the keyring type on a provider error to the layer that logs it ([#12250](https://github.com/MetaMask/core/pull/12250))
+
+### Changed
+
+- **BREAKING:** Aggregated (multi-provider) mode now follows the version-gated `perpsLighterProviderEnabled` remote feature flag, and `perpsMultiProviderModeEnabled` is no longer read ([#12262](https://github.com/MetaMask/core/pull/12262))
+  - A direct provider migrates to aggregated mode when `perpsLighterProviderEnabled` is on, and `enabled: false` (or a failed version gate) restores direct mode, also on a connected session. A missing flag or flags that are not loaded yet do not trigger a rollback
+  - Clients must set `minimumVersion` on `perpsLighterProviderEnabled` to the first release that no longer calls `switchProvider` automatically (see the README's multi-provider rollout prerequisites)
+
+### Fixed
+
+- Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. The live rows that replace an expired snapshot now keep its `marketKey`, `priceScale` and display fields, and `getMarkets` keeps its identity, so BTC and other shared markets no longer show up once per venue. Prices, funding, volume and open interest stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
+- Report why the wallet failed to sign a HyperLiquid order, close, cancel, margin, TP/SL update or withdrawal instead of `UNKNOWN_ERROR` ([#12250](https://github.com/MetaMask/core/pull/12250))
+  - The HyperLiquid SDK wraps every wallet failure in "Failed to sign the typed data using the wallet" and keeps the reason in `cause`. The whole `cause` chain is now read, and the result's `error` and `errorCode` name the reason: a disconnected hardware wallet, a rejected or cancelled signature (including a cancelled QR scan), blind signing turned off, an account that cannot sign typed data, or a locked keyring (`KEYRING_LOCKED`). Any other wallet failure is `SIGNING_FAILED`.
+  - A TP/SL update or clear whose cancel of the old protection could not be signed keeps the old protection and returns that signing code instead of `TPSL_UPDATE_FAILED` or `TPSL_PROTECTION_LOST`.
+  - A declined HyperLiquid withdrawal returns `SIGNING_REJECTED`.
+  - A scale cancel whose order-ID and client-order-ID batches both failed to be signed returns the signing code. When one batch was signed and sent and the other was not, it still returns `ORDER_STRATEGY_CANCEL_INCOMPLETE`.
+  - The error logged for a signing failure now includes the `keyringType` of the account that was asked to sign, read together with the signing address before any agent lookup. It is omitted when that account is not known or the wallet's error cannot take it.
+- Report the HyperLiquid connection as `connecting` while the SDK reconnects a dropped WebSocket (lost network or unanswered keepalive ping), as `connected` once the socket reopens, and as `disconnected` once the SDK stops retrying. Before this, `getConnectionState()` and `subscribeToConnectionState` listeners stayed at `connected` through the outage and after the SDK gave up. After the SDK gives up, `disconnect()` still tears down its dead transport, so the next `initialize()` opens a new socket. ([#12252](https://github.com/MetaMask/core/pull/12252))
+- Discard a HyperLiquid reconnect that finishes after a newer `disconnect()` or reconnect: it no longer sets the connection state, publishes WebSocket clients, closes the newer connection's transport, or schedules a retry that reconnects after an intentional disconnect. A `reconnect()` whose new socket closes while subscriptions are restored now retries instead of reporting `connected`, and the provider no longer resets stream channels when a disconnect starts during that restore. ([#12252](https://github.com/MetaMask/core/pull/12252))
+
+## [31.0.0]
+
+### Added
+
+- Add `getSpendableBalanceForMarket({ accountState, symbol, positions })`, returning `{ spendableBalance }`: the balance one order in that market can draw on. For a Standard HyperLiquid account it is the market's own DEX balance (read from either the `getAccountState` or the account stream breakdown), plus the largest single other DEX balance for a HIP-3 market (what auto-transfer can bring in). Unified and portfolio-margin accounts keep `AccountState.spendableBalance`. `spendableBalance` is `undefined` when that DEX balance is unknown (including a Standard account state without a per-DEX breakdown, such as the standalone `getAccountState` read), or when a Standard account already holds a position in the HIP-3 market; keep the Max unavailable then. Use it when the side's `availableToTrade` is unavailable. ([#12248](https://github.com/MetaMask/core/pull/12248))
+- Add optional `isBuy`, `maxSlippageBps`, `feeRate` and `marginTiers` to `getMaxAllowedAmount`, so the offered Max covers margin at the submitted price plus the fee. Callers that omit them get the previous result. ([#12248](https://github.com/MetaMask/core/pull/12248))
+  - `isBuy: true` budgets a market buy's margin at the price it is submitted at: the market price plus `maxSlippageBps` (default `ORDER_SLIPPAGE_CONFIG.DefaultMarketSlippageBps`, 3%), on the venue price grid.
+  - `feeRate` (from `calculateFees`) budgets the fee on the submitted notional. Do not also take fees off the balance you pass.
+  - `marginTiers` (from `MarketInfo`) caps leverage by the margin tier the order's submitted notional falls in.
+- Add optional `LighterSignerBridge.getReplaceableKeyIndices` so a bridge that generates Lighter keys locally can have its new key registered into an occupied slot it owns (an old key, an expired session key). The provider registers it through its nonce ledger and pending registration record, and only while the slot still holds the listed public key. With the hook present and nothing recoverable, the provider registers into a free slot instead of refusing. `getRecoverableKeyIndices` docs now say such a bridge reports only slots its current key was registered in. ([#12205](https://github.com/MetaMask/core/pull/12205))
+
+### Changed
+
+- **BREAKING:** Remove the `useTerminalApi` option from `GetMarketsParams` and `GetMarketDataWithPricesParams`. Direct HyperLiquid reads now always use the Terminal API and fall back to the provider when a Terminal request fails; aggregated and Lighter reads are unchanged. ([#12214](https://github.com/MetaMask/core/pull/12214))
+  - Stop passing `useTerminalApi` to `getMarkets` and `getMarketDataWithPrices`.
+  - The `useTerminalApi` tag is no longer set on the `GetMarkets` and `GetMarketDataWithPrices` traces.
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12228](https://github.com/MetaMask/core/pull/12228))
+
+### Fixed
+
+- Always set `error_message` on failed `Perp Trade Transaction`, `Perp Position Close Transaction`, `Perp Order Cancel Transaction` and `Perp Risk Management` events, keeping `failure_reason` and `price_delta_bps` on typed close rejections; a batch summary reports the first item message, then the batch error, then a code ([#12249](https://github.com/MetaMask/core/pull/12249))
+  - Batch cancel and batch close failures now report the first per-item error, then the batch error. Before, they set `error_message` only when the batch threw. When the provider has no batch method, the summary classifies the raw per-item failures, so a rejection with no message reports a code rather than the `Unknown error` returned in the item.
+  - A failure with no usable message now reports a `<site>:<class>` code instead of dropping the property or sending `Unknown error`. Examples: `cancel_order:nullish_thrown`, `close_position:empty_error_message`, `cancel_orders_batch:all_results_failed`, `update_tpsl:empty_result_error`.
+  - Returned results, thrown errors and event names are unchanged.
+- Send Lighter's current positions to a `subscribeToPositions` listener that joins after another account stream (such as fills or account) already received the positions snapshot, including an empty list for an account with no open positions. Before, such a listener on a flat account received nothing and stayed loading. After a wallet switch, the previous wallet's positions are no longer replayed: `subscribeToPositions` checks the selected wallet before replaying, and the switch retires the replay before it notifies existing listeners. ([#12247](https://github.com/MetaMask/core/pull/12247))
+- Stop converting Lighter WebSocket open interest to USD a second time. The `market_stats` stream already reports it in USD, so `PriceUpdate.openInterest` was multiplied by the mark price and BTC showed in trillions. REST polling is unchanged: `orderBookDetails` reports base units and is still converted at the last trade price. ([#12206](https://github.com/MetaMask/core/pull/12206))
+
+## [30.0.0]
+
+### Added
+
+- Add the public constant `LIGHTER_FIRST_DEPOSIT_CAP_PERCENT` (`bigint`, `90n`) in `lighterConfig.ts`: the percentage of available collateral a first Lighter deposit may use, consumed by the max-deposit calculation. It is a `bigint`, not a plain `number`, so callers doing percent math must use `BigInt` semantics. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Seed confirmed per-venue balances, including `withdrawableBalance`, at initialization and wallet changes even when the venue is not active. Refreshing a venue removes its old balance until a new read or stream update confirms it. Provider rebuilds clear balances and registration before reseeding the remaining venues. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Publish non-persisted `exchangeAccountStatuses` for the selected wallet (`loading`, `ready`, or `error` with a stable code in `error`). Entries refill after account, network, and provider changes. `refreshVenueAccount` refreshes both balance and registration after a deposit or withdrawal settles, or retries a failed read. It reports `ready`, `error`, or `skipped` if superseded. It rejects with `NO_ACCOUNT_SELECTED` if no wallet is selected. `getExchangeAccountStatus` remains a read-only query. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Add provider-routed `getDepositDescriptor`, `getWithdrawRequiredAsset`, `updateDepositAmount`, `isDepositAccountCreation`, and `getMaxDepositAmount` actions. Lighter confirmations are mainnet-only; these actions reject testnet with `PROVIDER_NOT_AVAILABLE`. Empty and zero amounts produce a non-submittable draft that clients must rebuild with a valid amount. Withdrawal descriptors keep the Ethereum or Arbitrum USDC confirmation token and identify Lighter as the balance source. MAX applies the first-deposit cap and reports `DEPOSIT_MINIMUM_AMOUNT` with the minimum when the balance cannot fund a deposit. Invalid edits return a blocking error code instead of reusing old calldata. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Add `DEPOSIT_AMOUNT_INVALID` for invalid or below-minimum deposit amounts and invalid MAX inputs, and `DEPOSIT_INVALID_CALLDATA` for a matched confirmation that cannot be safely edited. Add Lighter wire constants `LIGHTER_USDC_ASSET_ID`, `ERC20_APPROVE_SELECTOR`, `LIGHTER_L1_DEPOSIT_SELECTOR`, `LIGHTER_L1_USDC_ASSET_INDEX`, `LIGHTER_PERPS_ROUTE_TYPE`, and `LIGHTER_USDC_DECIMALS` to the constants exports. Use the builders rather than duplicating these values or cap math. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Add optional `level` and `fingerprint` fields to the `PerpsLogger` error options, letting callers report at a lower severity and group related reports away from the default stack-trace grouping; consumers that do not forward the fields keep their existing behaviour. ([#12105](https://github.com/MetaMask/core/pull/12105))
+
+### Changed
+
+- **BREAKING:** `PerpsControllerState` now requires the `exchangeAccountStatuses` map. Complete typed fixtures should spread `getDefaultPerpsControllerState()` or set `exchangeAccountStatuses: {}`. Persisted and partial constructor state can still omit the map. ([#12172](https://github.com/MetaMask/core/pull/12172))
+- Match abort errors anywhere in an error's `cause` chain: `isAbortError` now also returns true when the original abort rides as the `cause` of an SDK transport error (for example an `HttpRequestError` wrapping "Request aborted"), not only when the abort is the caught error itself. ([#12105](https://github.com/MetaMask/core/pull/12105))
+
+### Fixed
+
+- Speed up `HyperLiquidProvider.getMarkets` for wallets without a Hyperliquid account: it no longer runs the unified account setup, whose wallet check was repeated over the network (about 2 s) on every call. Trading actions, `getAccountSupport` and `getMarketDataWithPrices` still run it. ([#12192](https://github.com/MetaMask/core/pull/12192))
+- Stop `PerpsController.init()` from waiting on in-flight standalone HyperLiquid reads: the standalone provider is now retired in the background, so provider creation and the streams gated on it no longer wait on slow startup preloads. ([#12185](https://github.com/MetaMask/core/pull/12185))
+- Discard a pending balance refresh when the same venue’s account stream fails before its first update. ([#12178](https://github.com/MetaMask/core/pull/12178))
+- Sign Lighter perps withdrawals with USDC asset ID 3 and route testnet withdrawals to Sepolia. ([#12178](https://github.com/MetaMask/core/pull/12178))
+- Stop reporting device-side network failures to Sentry from Perps connection-error reporting: DNS resolution failures, offline devices, connection resets/closes and request timeouts — including iOS `NSURLErrorDomain` codes, Android Cronet connectivity codes, and the Hyperliquid SDK's `HttpRequestError` wrappers around them — are downgraded to debug logging by the HyperLiquid subscription service and by the Perps controller's `PerpsConnectionManager`-tagged error reporting, while order, position and other reporting is unchanged. TLS/certificate failures and genuine Hyperliquid API errors remain reportable. ([#12105](https://github.com/MetaMask/core/pull/12105))
+- Report device-side network failures of the Terminal API market fetches to Sentry as warnings in a separate group: the browser fetch rejections (`TypeError: Failed to fetch`, `NetworkError when attempting to fetch resource`, `Load failed`), expected aborts and `TerminalMarketService`'s own fetch timeouts carry the `terminal_error_class` tag (`network_unreachable` / `timeout` / `abort`) and a `['perps', 'terminal-api', <method>, <class>]` fingerprint, and are rate-limited to once per service instance per method and error class. Real API failures — non-2xx responses and response-schema validation problems — still report at error severity with the default grouping. ([#12105](https://github.com/MetaMask/core/pull/12105))
+
+## [29.1.1]
+
 ### Fixed
 
 - Report take profit and stop loss on Lighter positions. Positions from the stream and from `getPositions` now carry `takeProfitPrice`, `stopLossPrice`, their counts and trigger orders, read from the open reduce-only trigger orders. They used to always report none, so clients dropped a TP/SL after the next update and could cancel the other leg when editing one. The TP/SL of a resting entry order is not counted until that entry fills, and Lighter orders now expose their parent order as `parentOrderId` only while that parent is still open. ([#12098](https://github.com/MetaMask/core/pull/12098))
@@ -39,7 +117,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `LighterClientService.changeAccountTier`: move an account to another tier with `POST /api/v1/changeAccountTier`, form-encoded and authenticated with the account's own auth token. The request tier must carry a venue-confirmed `new_tier` value (the MetaMask Base tier's value is `metamask`); tiers without one are refused locally. The tier mapping now classifies the venue's `metamask` tier value as `metamask_base`. ([#12063](https://github.com/MetaMask/core/pull/12063))
 - Add the optional `httpStatus` field on `LighterApiError`, carrying the HTTP status of the response that produced the error alongside its application `code`. ([#12064](https://github.com/MetaMask/core/pull/12064))
 - Add the Lighter MetaMask tier move: when the Lighter provider is enabled for the user (the client's local `providerCredentials.lighter.enabled` override, else the version-gated remote `perpsLighterProviderEnabled` flag with a venue signer bridge), the provider moves a Standard-tier account to the MetaMask Base tier through `changeAccountTier` right after its signer becomes ready. The move never blocks or fails trading: only a confirmed Standard tier is moved (Plus, Premium, MetaMask tiers and VIP are skipped), fee collector accounts are never moved (one collector wallet per client — Terminal, Mobile, Extension — skipped as one union on every network), the per-account outcome persists in the disk cache with exponential backoff and a day-long hold after a venue 4xx refusal, the endpoint's ~8 calls/minute budget is respected, failures report under the `account_tier_change` error action without ever logging the auth token, and an acceptance force-refreshes the tier snapshot. ([#12064](https://github.com/MetaMask/core/pull/12064))
-
 - Add optional `providerId` attribution to aggregated funding and ledger updates, and expose the attribution on `UserHistoryItem`. ([#11986](https://github.com/MetaMask/core/pull/11986))
 - Add `throwOnUnavailable` to fills, cached fills, funding, user history, and non-funding ledger reads. Best-effort reads remain the default. ([#11986](https://github.com/MetaMask/core/pull/11986))
   - Aggregated strict reads throw the exported `HistoryDiscoveryError` with successful rows and per-venue error codes. Narrow `error.partial.method` for typed healthy rows; a shared venue failure code is also the top-level code.
@@ -2120,7 +2197,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@31.0.0...HEAD
+[31.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@30.0.0...@metamask/perps-controller@31.0.0
+[30.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.1...@metamask/perps-controller@30.0.0
+[29.1.1]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.1.0...@metamask/perps-controller@29.1.1
 [29.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@29.0.0...@metamask/perps-controller@29.1.0
 [29.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@28.0.0...@metamask/perps-controller@29.0.0
 [28.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@27.0.0...@metamask/perps-controller@28.0.0

@@ -6,13 +6,13 @@
  * node with per-phase assertions:
  *
  *   yarn workspace @metamask/perps-controller exec tsx tests/e2e/lighter.e2e.ts \
- *     --phase=sign-only|register|order-lifecycle|controller [--out=DIR] [--market=SOL]
+ *     --phase=sign-only|register|replace-key|order-lifecycle|controller [--out=DIR] [--market=SOL]
  *
  * Credentials:
  *   LIGHTER_E2E_ETH_KEY  L1 private key, supplied through the environment.
  *   --use-dummy-eth-key  Explicitly use lighter-python's PUBLIC dummy
- *                        testnet key (accountIndex 28; never use for funds).
- *   --account-index=N    Lighter account index (default 28).
+ *                        testnet key (accountIndex 720; never use for funds).
+ *   --account-index=N    Lighter account index (default 720).
  *   --api-key-index=N    API key slot (default 7).
  *   --wasm-dir=DIR       Verified artifact dir from build-wasm.sh (default
  *                        <repo>/temp/lighter-wasm).
@@ -27,13 +27,15 @@ import type {
   MessengerEvents,
   MockAnyNamespace,
 } from '@metamask/messenger';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   computeLighterMinOrderSize,
+  LIGHTER_MAX_TRADING_API_KEY_INDEX,
+  LIGHTER_MIN_TRADING_API_KEY_INDEX,
   LIGHTER_TESTNET_CHAIN_ID,
 } from '../../src/constants/lighterConfig.js';
 import type { PerpsControllerMessenger } from '../../src/PerpsController.js';
@@ -49,6 +51,9 @@ import type {
 import type {
   LighterEditableOrder,
   LighterSignerBridge,
+  LighterSignerOperation,
+  LighterSignerResult,
+  LighterWasmCall,
 } from '../../src/types/lighter-types.js';
 import {
   cancelExactOrder,
@@ -57,7 +62,7 @@ import {
 import { createNodeWasmBridge } from './lighter/nodeWasmBridge.js';
 
 // lighter-python's public dummy testnet key (examples/system_setup.py) —
-// accountIndex 28 on testnet, pre-funded. NOT a secret.
+// accountIndex 720 on testnet. NOT a secret.
 const DEFAULT_DUMMY_ETH_KEY =
   '0x1234567812345678123456781234567812345678123456781234567812345678';
 
@@ -111,7 +116,7 @@ const LIGHTER_CLIENT_SEED = createHash('sha256')
   .update('MetaMask Lighter e2e client key')
   .update(ETH_KEY)
   .digest('hex');
-const ACCOUNT_INDEX = Number(args.get('account-index') ?? 28);
+const ACCOUNT_INDEX = Number(args.get('account-index') ?? 720);
 const API_KEY_INDEX = Number(args.get('api-key-index') ?? 7);
 
 const viemAccount = privateKeyToAccount(ETH_KEY);
@@ -159,9 +164,12 @@ const accountSigner: PerpsAccountSigner = {
  * adapter's buildInfrastructure — read/write paths only touch loggers and
  * formatters).
  *
+ * @param storage - Backing map for `diskCache`; without it storage is a no-op.
  * @returns Infrastructure object.
  */
-function buildInfrastructure(): PerpsPlatformDependencies {
+function buildInfrastructure(
+  storage?: Map<string, string>,
+): PerpsPlatformDependencies {
   const noop = (): undefined => undefined;
   return {
     logger: {
@@ -201,12 +209,23 @@ function buildInfrastructure(): PerpsPlatformDependencies {
       priceRangesUniversal: [],
     },
     cacheInvalidator: { invalidate: noop, invalidateAll: noop },
-    diskCache: {
-      getItem: async () => null,
-      getItemSync: () => null,
-      setItem: async () => undefined,
-      removeItem: async () => undefined,
-    },
+    diskCache: storage
+      ? {
+          getItem: async (key: string) => storage.get(key) ?? null,
+          getItemSync: (key: string) => storage.get(key) ?? null,
+          setItem: async (key: string, value: string) => {
+            storage.set(key, value);
+          },
+          removeItem: async (key: string) => {
+            storage.delete(key);
+          },
+        }
+      : {
+          getItem: async () => null,
+          getItemSync: () => null,
+          setItem: async () => undefined,
+          removeItem: async () => undefined,
+        },
     rewards: { getPerpsDiscountForAccount: async () => null },
     accountSigner,
   } as unknown as PerpsPlatformDependencies;
@@ -458,6 +477,297 @@ async function phaseRegister(result: PhaseResult): Promise<void> {
   result.venuePublicKey = created.pk;
   result.accountIndex = ACCOUNT_INDEX;
   result.apiKeyIndex = API_KEY_INDEX;
+}
+
+/**
+ * Register a locally generated key into a free slot, then replace it with a
+ * second local key through `getReplaceableKeyIndices`: the provider signs the
+ * replacement with the slot nonce, records it in the nonce ledger and pending
+ * record, and the new key then signs an authenticated venue read. Two more
+ * providers sharing that storage then race to replace the slot holding the
+ * second key: one must replace it with a single nonce, the other must take a
+ * free slot, and neither may fail. All keys are random, as a browser session
+ * key is. Each run leaves keys in two free slots of the account.
+ *
+ * @param result - Phase result accumulator.
+ */
+async function phaseReplaceKey(result: PhaseResult): Promise<void> {
+  const pendingWrites: string[] = [];
+  const storage = new (class extends Map<string, string> {
+    override set(key: string, value: string): this {
+      if (key.startsWith('lighterKeyRegistration:')) {
+        pendingWrites.push(value);
+      }
+      return super.set(key, value);
+    }
+  })();
+  const client = new LighterClientService(buildInfrastructure(), {
+    isTestnet: true,
+  });
+  type RegisteredKey = { apiKeyIndex: number; publicKey: string };
+  const registeredKeys = async (): Promise<RegisteredKey[]> =>
+    (await client.getApiKeys(ACCOUNT_INDEX)).apiKeys.map((key) => ({
+      apiKeyIndex: key.apiKeyIndex,
+      publicKey: key.publicKey.replace(/^0x/u, '').toLowerCase(),
+    }));
+  const before = await registeredKeys();
+  const occupied = new Set(before.map((key) => key.apiKeyIndex));
+  const freeSlots = Array.from(
+    {
+      length:
+        LIGHTER_MAX_TRADING_API_KEY_INDEX -
+        LIGHTER_MIN_TRADING_API_KEY_INDEX +
+        1,
+    },
+    (_, index) => LIGHTER_MAX_TRADING_API_KEY_INDEX - index,
+  ).filter((index) => !occupied.has(index));
+  // The replacement takes one free slot and the losing racer another.
+  check(
+    result,
+    'two free trading slots exist before any write',
+    freeSlots.length >= 2,
+    `${freeSlots.length} free`,
+  );
+  if (freeSlots.length < 2) {
+    return;
+  }
+  const slot = freeSlots[0];
+
+  // Reports only slots its own key was registered in, as the hook requires.
+  const localKeyBridge = async (
+    replaceable: (keys: RegisteredKey[]) => number[],
+  ): Promise<{
+    bridge: LighterSignerBridge;
+    publicKey: string;
+    replaceCalls: number[][];
+    registeredSlots: number[];
+  }> => {
+    const base = await createNodeWasmBridge(WASM_DIR, {
+      clientSeed: randomBytes(32).toString('hex'),
+    });
+    const { pk } = await base.createClient({
+      chainId: LIGHTER_TESTNET_CHAIN_ID,
+      accountIndex: ACCOUNT_INDEX,
+      nonce: 0,
+      apiKeyIndex: slot,
+    });
+    const registeredSlots: number[] = [];
+    const replaceCalls: number[][] = [];
+    const bridge: LighterSignerBridge = {
+      ...base,
+      execute: async <Operation extends LighterSignerOperation>(
+        call: LighterWasmCall<Operation>,
+      ): Promise<LighterSignerResult<Operation>> => {
+        if (call.function === '_signChangePubKey') {
+          registeredSlots.push(Number(call.params[3]));
+        }
+        return await base.execute(call);
+      },
+      getRecoverableKeyIndices: async ({ apiKeyIndices }) =>
+        apiKeyIndices.filter((index) => registeredSlots.includes(index)),
+      getReplaceableKeyIndices: async ({ apiKeys }) => {
+        const slots = replaceable(apiKeys);
+        replaceCalls.push(slots);
+        return slots;
+      },
+    };
+    return { bridge, publicKey: pk, replaceCalls, registeredSlots };
+  };
+  const holding =
+    (publicKey: string) =>
+    (keys: RegisteredKey[]): number[] =>
+      keys
+        .filter((key) => key.publicKey === publicKey)
+        .map((key) => key.apiKeyIndex);
+  const connect = async (
+    bridge: LighterSignerBridge,
+  ): Promise<{
+    provider: LighterProvider;
+    ready: Awaited<ReturnType<LighterProvider['prepareTradingWallet']>>;
+  }> => {
+    const provider = new LighterProvider({
+      isTestnet: true,
+      platformDependencies: buildInfrastructure(storage),
+      messenger: buildSelectedAccountMessenger(),
+      signerBridge: bridge,
+      lighterAuthConfig: { accountIndex: ACCOUNT_INDEX, apiKeyIndex: slot },
+    });
+    return { provider, ready: await provider.prepareTradingWallet() };
+  };
+  const nonceAt = async (apiKeyIndex = slot): Promise<number> =>
+    (await client.getNextNonce(ACCOUNT_INDEX, apiKeyIndex)).nonce;
+  const recordsNonce = (raw: string | undefined, nonce: number): boolean => {
+    const ledger = JSON.parse(raw ?? 'null') as {
+      consumedFloor?: number;
+      entries?: { nonce: number }[];
+    } | null;
+    return (
+      (ledger?.consumedFloor ?? 0) > nonce ||
+      (ledger?.entries ?? []).some((entry) => entry.nonce === nonce)
+    );
+  };
+  const keyIn = (keys: RegisteredKey[], apiKeyIndex: number): string | null =>
+    keys.find((key) => key.apiKeyIndex === apiKeyIndex)?.publicKey ?? null;
+
+  const first = await localKeyBridge(() => []);
+  const nonceBefore = await nonceAt();
+  const a = await connect(first.bridge);
+  check(
+    result,
+    'key A registers into the free slot',
+    a.ready.ready,
+    a.ready.error,
+  );
+  await a.provider.disconnect();
+  const afterA = await registeredKeys();
+  check(
+    result,
+    'venue shows key A in the slot',
+    keyIn(afterA, slot) === first.publicKey,
+  );
+  const nonceAfterA = await nonceAt();
+
+  const second = await localKeyBridge(holding(first.publicKey));
+  const b = await connect(second.bridge);
+  check(
+    result,
+    'key B replaces key A through the provider',
+    b.ready.ready,
+    b.ready.error,
+  );
+  const afterB = await registeredKeys();
+  const nonceAfterB = await nonceAt();
+  const pendingRecords = pendingWrites.map(
+    (value) => JSON.parse(value) as Record<string, unknown>,
+  );
+  const proof = {
+    hookListedOnlyTheSlot:
+      JSON.stringify(second.replaceCalls) === JSON.stringify([[slot]]),
+    replacedInPlace: keyIn(afterB, slot) === second.publicKey,
+    noExtraSlot: afterB.length === afterA.length,
+    slotNonceAdvanced: nonceAfterB > nonceAfterA,
+    // The replacement signed with the slot nonce key A left behind.
+    nonceLedgerRecorded: recordsNonce(
+      storage.get(`lighterNonceLedger:testnet:${ACCOUNT_INDEX}:${slot}`),
+      nonceAfterA,
+    ),
+    pendingRecordWrittenWithReplacedKey: pendingRecords.some(
+      (pending) =>
+        pending.apiKeyIndex === slot &&
+        pending.publicKey === second.publicKey &&
+        pending.replacedPublicKey === first.publicKey,
+    ),
+    pendingRecordCleared: [...storage.keys()].every(
+      (key) => !key.startsWith('lighterKeyRegistration:'),
+    ),
+    replacementSignedAuthenticatedRead: false,
+    concurrent: {
+      bothReady: false,
+      oneReplacementOfTheSlot: false,
+      slotNonceAdvancedByOne: false,
+      noFailedSubmission: false,
+    },
+  };
+  check(
+    result,
+    'bridge was asked once and listed only the slot holding key A',
+    proof.hookListedOnlyTheSlot,
+    JSON.stringify(second.replaceCalls),
+  );
+  check(result, 'venue shows key B in the same slot', proof.replacedInPlace);
+  check(
+    result,
+    'replacement used no extra slot',
+    proof.noExtraSlot,
+    `${afterA.length} -> ${afterB.length}`,
+  );
+  check(
+    result,
+    'slot nonce advanced past the replacement',
+    proof.slotNonceAdvanced,
+    `${nonceAfterA} -> ${nonceAfterB}`,
+  );
+  check(
+    result,
+    'nonce ledger recorded the replacement nonce',
+    proof.nonceLedgerRecorded,
+  );
+  check(
+    result,
+    'pending record named the replaced key',
+    proof.pendingRecordWrittenWithReplacedKey,
+  );
+  check(result, 'no pending registration left', proof.pendingRecordCleared);
+
+  // The venue verifies the auth token key B signs for this read.
+  const orders = await b.provider.getOpenOrders();
+  proof.replacementSignedAuthenticatedRead = Array.isArray(orders);
+  check(
+    result,
+    'key B signs an authenticated venue read',
+    proof.replacementSignedAuthenticatedRead,
+  );
+  await b.provider.disconnect();
+
+  // Both new keys may replace only the slot holding key B.
+  const third = await localKeyBridge(holding(second.publicKey));
+  const fourth = await localKeyBridge(holding(second.publicKey));
+  const [raceC, raceD] = await Promise.all([
+    connect(third.bridge),
+    connect(fourth.bridge),
+  ]);
+  await Promise.all([raceC.provider.disconnect(), raceD.provider.disconnect()]);
+  const afterRace = await registeredKeys();
+  const nonceAfterRace = await nonceAt();
+  const racers = [third, fourth];
+  const winner = racers.find((racer) => racer.registeredSlots.includes(slot));
+  proof.concurrent = {
+    bothReady: raceC.ready.ready && raceD.ready.ready,
+    oneReplacementOfTheSlot:
+      racers.filter((racer) => racer.registeredSlots.includes(slot)).length ===
+        1 && keyIn(afterRace, slot) === winner?.publicKey,
+    slotNonceAdvancedByOne: nonceAfterRace === nonceAfterB + 1,
+    noFailedSubmission: racers.every(
+      (racer) => racer.registeredSlots.length === 1,
+    ),
+  };
+  check(
+    result,
+    'both concurrent setups end ready',
+    proof.concurrent.bothReady,
+    [raceC.ready.error, raceD.ready.error].filter(Boolean).join('; '),
+  );
+  check(
+    result,
+    'exactly one concurrent setup replaced the slot',
+    proof.concurrent.oneReplacementOfTheSlot,
+    JSON.stringify(racers.map((racer) => racer.registeredSlots)),
+  );
+  check(
+    result,
+    'the race moved the slot nonce by exactly one',
+    proof.concurrent.slotNonceAdvancedByOne,
+    `${nonceAfterB} -> ${nonceAfterRace}`,
+  );
+  check(
+    result,
+    'each concurrent setup signed exactly one registration',
+    proof.concurrent.noFailedSubmission,
+  );
+  record(result, {
+    slot,
+    nonce: {
+      before: nonceBefore,
+      afterA: nonceAfterA,
+      afterB: nonceAfterB,
+      afterRace: nonceAfterRace,
+    },
+    slotsInUse: { before: before.length, afterRace: afterRace.length },
+    keyA: first.publicKey,
+    keyB: second.publicKey,
+    raceSlots: racers.map((racer) => racer.registeredSlots),
+    proof,
+  });
 }
 
 /**
@@ -1399,7 +1709,7 @@ async function phaseWithdrawSign(result: PhaseResult): Promise<void> {
 
   const signed = await bridge.execute({
     function: '_signWithdraw',
-    params: [ACCOUNT_INDEX, 1, 0, '1000000', nonce],
+    params: [ACCOUNT_INDEX, 3, 0, '1000000', nonce],
   });
   check(
     result,
@@ -1593,14 +1903,13 @@ async function phaseParityHistory(result: PhaseResult): Promise<void> {
   )?.address;
   check(
     result,
-    'deposit/withdrawal routes match the venue-reported L1 bridge contract',
-    Boolean(depositRoute) &&
+    'withdrawal route matches the live bridge and transfer-only deposits are disabled',
+    !depositRoute &&
       Boolean(withdrawalRoute) &&
-      depositRoute.contractAddress.toLowerCase() ===
+      withdrawalRoute.contractAddress.toLowerCase() ===
         (liveBridge ?? '').toLowerCase() &&
-      withdrawalRoute.contractAddress === depositRoute.contractAddress &&
-      depositRoute.assetId.includes('erc20:'),
-    `route=${depositRoute?.contractAddress} live=${liveBridge}`,
+      withdrawalRoute.assetId.includes('erc20:'),
+    `route=${withdrawalRoute?.contractAddress} live=${liveBridge}`,
   );
   await provider.disconnect();
   record(result, {
@@ -1608,7 +1917,7 @@ async function phaseParityHistory(result: PhaseResult): Promise<void> {
     historicalCount: historical.length,
     historyCount: history.length,
     ledgerCount: ledger.length,
-    bridgeContract: depositRoute?.contractAddress,
+    bridgeContract: withdrawalRoute?.contractAddress,
   });
 }
 
@@ -2105,6 +2414,9 @@ async function main(): Promise<void> {
         break;
       case 'register':
         await phaseRegister(result);
+        break;
+      case 'replace-key':
+        await phaseReplaceKey(result);
         break;
       case 'order-lifecycle':
         await phaseOrderLifecycle(result);

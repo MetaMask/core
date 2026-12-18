@@ -14,6 +14,8 @@ describe('@metamask/chain-agnostic-permission', () => {
         "isInternalAccountInPermittedAccountIds",
         "isCaipAccountIdInPermittedAccountIds",
         "getEthAccountsForScope",
+        "sortAddressesByLastSelected",
+        "sortCaipAccountIdsByLastSelected",
         "getPermittedEthChainIds",
         "addPermittedEthChainId",
         "setPermittedEthChainIds",

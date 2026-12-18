@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import { rpcErrors } from '@metamask/rpc-errors';
 import type { Infer } from '@metamask/superstruct';
@@ -12,8 +13,9 @@ import {
   union,
   unknown,
 } from '@metamask/superstruct';
+import type { Json } from '@metamask/type-utils';
 import { HexChecksumAddressStruct, StrictHexStruct } from '@metamask/utils';
-import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 
 import { validateParams } from '../utils/validation.js';
 import type { WalletMiddlewareContext } from '../wallet.js';

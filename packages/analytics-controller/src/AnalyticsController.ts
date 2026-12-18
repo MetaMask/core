@@ -13,7 +13,7 @@ import type {
   GeolocationData,
 } from '@metamask/geolocation-controller';
 import type { Messenger } from '@metamask/messenger';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { cloneDeep } from 'lodash-es';
 import { v4 as uuid } from 'uuid';
 

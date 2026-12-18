@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import { createModuleLogger } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';

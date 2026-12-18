@@ -7,14 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [80.2.2]
+
 ### Changed
 
-- Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.0.2` ([#12069](https://github.com/MetaMask/core/pull/12069), [#12080](https://github.com/MetaMask/core/pull/12080))
-- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
-- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/bridge-controller` from `^85.0.1` to `^86.0.0` ([#12266](https://github.com/MetaMask/core/pull/12266))
 
 ### Fixed
 
+- Fall back to an ERC-20 `balanceOf` delta when swap receipt logs have no dest-token Transfer to the wallet, and read money-account deposit amounts from the vault token on the swap EOA ([#xxxx](https://github.com/MetaMask/core/pull/xxxx))
+
+## [80.2.1]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-pay-controller` from `^35.1.1` to `^35.2.0` ([#12215](https://github.com/MetaMask/core/pull/12215), [#12229](https://github.com/MetaMask/core/pull/12229), [#12253](https://github.com/MetaMask/core/pull/12253), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12224](https://github.com/MetaMask/core/pull/12224))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/assets-controller` from `^22.0.2` to `^22.1.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/bridge-controller` from `^85.0.0` to `^85.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/money-account-controller` from `^3.0.1` to `^3.0.2` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/money-account-utils` from `^2.4.0` to `^2.4.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/multichain-transactions-controller` from `^9.0.0` to `^9.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+
+## [80.2.0]
+
+### Added
+
+- Add XRPL swap and bridge submission using the Bridge API's `trade.txHex` payload and both asset IDs required by the Snap. Poll the Bridge API for settlement, including for same-chain swaps. ([#12026](https://github.com/MetaMask/core/pull/12026))
+
+### Changed
+
+- Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.1.1` ([#12069](https://github.com/MetaMask/core/pull/12069), [#12080](https://github.com/MetaMask/core/pull/12080), [#12190](https://github.com/MetaMask/core/pull/12190), [#12196](https://github.com/MetaMask/core/pull/12196))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.4.0` ([#12070](https://github.com/MetaMask/core/pull/12070), [#12204](https://github.com/MetaMask/core/pull/12204))
+- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/bridge-controller` from `^84.0.1` to `^85.0.0` ([#12204](https://github.com/MetaMask/core/pull/12204))
+
+### Fixed
+
+- Support redeeming Money-funded swaps and bridges from the premium vault or splitting across base and premium vaults ([#12133](https://github.com/MetaMask/core/pull/12133))
 - Remove `paymentOverride` from deposit MM Pay transaction config so it's treated as a direct route ([#12082](https://github.com/MetaMask/core/pull/12082))
   - TransactionPayController started throwing "MetaMask Pay: Missing quote" whenever a tx had `paymentOverride` and only a no-op quote
   - BridgeStatusController was tagging post-swap Money deposits with `paymentOverride = MoneyAccount` even when gas is sponsored on Monad, and Pay only needs a no-op, which caused transaction publishing to fail
@@ -1883,7 +1915,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.2...HEAD
+[80.2.2]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.1...@metamask/bridge-status-controller@80.2.2
+[80.2.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.2.0...@metamask/bridge-status-controller@80.2.1
+[80.2.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.1...@metamask/bridge-status-controller@80.2.0
 [80.1.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.0...@metamask/bridge-status-controller@80.1.1
 [80.1.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.1...@metamask/bridge-status-controller@80.1.0
 [80.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.0...@metamask/bridge-status-controller@80.0.1

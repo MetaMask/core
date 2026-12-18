@@ -1,8 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { KeyringTypes } from '@metamask/keyring-controller';
 import { JsonRpcError, providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import type { Struct, StructError } from '@metamask/superstruct';
 import { validate } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 
 import {
   EIP5792ErrorCode,

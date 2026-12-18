@@ -1,10 +1,10 @@
+import { stringToBytes } from '@metamask/byte-utils';
 import type { KeyPair } from '@metamask/toprf-secure-backup';
-import { gcm } from '@noble/ciphers/aes';
-import { bytesToNumberBE } from '@noble/ciphers/utils';
-import { managedNonce } from '@noble/ciphers/webcrypto';
+import { gcm } from '@noble/ciphers/aes.js';
+import { bytesToNumberBE, managedNonce } from '@noble/ciphers/utils.js';
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { hkdf } from '@noble/hashes/hkdf';
-import { sha256 } from '@noble/hashes/sha256';
+import { hkdf } from '@noble/hashes/hkdf.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 export class MockToprfEncryptorDecryptor {
   readonly #hkdfEncryptionKeyInfo = 'encryption-key';
@@ -28,26 +28,38 @@ export class MockToprfEncryptorDecryptor {
   }
 
   deriveEncKey(password: string): Uint8Array {
-    const seed = sha256(password);
-    const key = hkdf(sha256, seed, undefined, this.#hkdfEncryptionKeyInfo, 32);
-    return key;
-  }
-
-  derivePwEncKey(password: string): Uint8Array {
-    const seed = sha256(password);
+    const seed = sha256(stringToBytes(password));
     const key = hkdf(
       sha256,
       seed,
       undefined,
-      this.#hkdfPasswordEncryptionKeyInfo,
+      stringToBytes(this.#hkdfEncryptionKeyInfo),
+      32,
+    );
+    return key;
+  }
+
+  derivePwEncKey(password: string): Uint8Array {
+    const seed = sha256(stringToBytes(password));
+    const key = hkdf(
+      sha256,
+      seed,
+      undefined,
+      stringToBytes(this.#hkdfPasswordEncryptionKeyInfo),
       32,
     );
     return key;
   }
 
   deriveAuthKeyPair(password: string): KeyPair {
-    const seed = sha256(password);
-    const k = hkdf(sha256, seed, undefined, this.#hkdfAuthKeyInfo, 32); // Derive 256 bit key.
+    const seed = sha256(stringToBytes(password));
+    const k = hkdf(
+      sha256,
+      seed,
+      undefined,
+      stringToBytes(this.#hkdfAuthKeyInfo),
+      32,
+    ); // Derive 256 bit key.
 
     // Converting from bytes to scalar like this is OK because statistical
     // distance between U(2^256) % secp256k1.n and U(secp256k1.n) is negligible.

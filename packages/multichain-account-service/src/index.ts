@@ -5,6 +5,8 @@ export type {
   MultichainAccountServiceMultichainAccountGroupCreatedEvent,
   MultichainAccountServiceMultichainAccountGroupUpdatedEvent,
   MultichainAccountServiceWalletStatusChangeEvent,
+  MultichainAccountGroupStatus,
+  MultichainAccountServiceGroupStatusChangeEvent,
 } from './types.js';
 export type {
   MultichainAccountServiceResyncAccountsAction,
@@ -20,7 +22,7 @@ export type {
   MultichainAccountServiceSetBasicFunctionalityAction,
   MultichainAccountServiceAlignWalletsAction,
   MultichainAccountServiceAlignWalletAction,
-  MultichainAccountServiceInitAction,
+  MultichainAccountServiceEnsureReadyAction,
 } from './MultichainAccountService-method-action-types.js';
 export {
   AccountProviderWrapper,

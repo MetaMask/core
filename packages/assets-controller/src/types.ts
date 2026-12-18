@@ -1,6 +1,7 @@
 import type { SupportedCurrency } from '@metamask/core-backend';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import type { CaipAssetType, CaipChainId, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 
 /**
  * CAIP-19 compliant asset identifier

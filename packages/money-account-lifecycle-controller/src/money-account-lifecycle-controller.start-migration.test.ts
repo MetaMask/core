@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
   DerivedIdentitiesResponse,
@@ -5,7 +6,6 @@ import type {
 } from '@metamask/chomp-api-service';
 import type { MoneyAccount } from '@metamask/money-account-controller';
 import { createDeferredPromise } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import {
@@ -799,18 +799,73 @@ describe('MoneyAccountLifecycleController', () => {
       });
     });
 
-    it('does not start a migration while a money account upgrade is in flight', async () => {
+    it('waits for a money account upgrade in flight to settle, then migrates', async () => {
       await withController(async ({ controller, mocks }) => {
         const { promise, resolve } = createDeferredPromise<void>();
         mocks.upgradeAccount.mockReturnValueOnce(promise);
 
         const upgrade = controller.upgradeMoneyAccount();
-        await expect(controller.startMigration()).rejects.toThrow(
-          'A Money Account upgrade is in progress',
+        const migration = controller.startMigration();
+        await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+
+        resolve();
+        await upgrade;
+        await migration;
+
+        expect(mocks.createMoneyAccount).toHaveBeenCalledTimes(1);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledWith(
+          MFA_ACCOUNT_ADDRESS,
+          MONEY_ACCOUNT_ADDRESS,
         );
+      });
+    });
+
+    it('migrates when the money account upgrade in flight fails', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, reject } = createDeferredPromise<void>();
+        mocks.upgradeAccount.mockReturnValueOnce(promise);
+
+        const upgrade = controller.upgradeMoneyAccount();
+        const migration = controller.startMigration();
+        reject(new Error('Upgrade failed'));
+
+        await expect(upgrade).rejects.toThrow('Upgrade failed');
+        expect(await migration).toBeUndefined();
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not start a money account upgrade while waiting for one in flight', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, resolve } = createDeferredPromise<void>();
+        mocks.upgradeAccount.mockReturnValueOnce(promise);
+
+        const upgrade = controller.upgradeMoneyAccount();
+        const migration = controller.startMigration();
+        expect(await controller.upgradeMoneyAccount()).toBeUndefined();
+        resolve();
+        await upgrade;
+        await migration;
+
+        expect(mocks.upgradeAccount).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not migrate when the state is cleared while waiting for a money account upgrade', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, resolve } = createDeferredPromise<void>();
+        mocks.upgradeAccount.mockReturnValueOnce(promise);
+
+        const upgrade = controller.upgradeMoneyAccount();
+        const migration = controller.startMigration();
+        controller.clearState();
         resolve();
         await upgrade;
 
+        await expect(migration).rejects.toThrow(
+          'Money Account migration was interrupted because the state was cleared',
+        );
         expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
       });
     });

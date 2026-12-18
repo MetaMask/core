@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { EthKeyring } from '@metamask/keyring-internal-api';
-import type { Json, Hex } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /**
  * A test keyring that returns a shallow copy of the accounts array

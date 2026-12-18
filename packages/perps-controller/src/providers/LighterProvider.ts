@@ -14,8 +14,8 @@
  *   order-book, and candle streams, with price polling as a fallback.
  */
 
+import { hexToBytes } from '@metamask/byte-utils';
 import type { CaipAccountId } from '@metamask/utils';
-import { hexToBytes } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { CandlePeriod } from '../constants/chartConfig.js';
@@ -167,6 +167,18 @@ import type {
 } from '../services/LighterTwapService.js';
 import { LighterWalletService } from '../services/LighterWalletService.js';
 import { MarketChangeDetector } from '../services/MarketChangeDetector.js';
+import type {
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
+} from '../types/depositBuilders.js';
 import type {
   ScaleOrderGroup,
   GetScalePriceLadderParams,
@@ -411,6 +423,13 @@ import {
 } from '../utils/orderTypes.js';
 import { assertExpectedPosition } from '../utils/positionProtection.js';
 import { quantizeBuilderFeeTenthsBps } from '../utils/subscriptionFeeWaiver.js';
+import {
+  buildLighterDepositDescriptor,
+  buildLighterWithdrawRequiredAsset,
+  getLighterMaxDepositAmount,
+  isLighterDepositAccountCreation,
+  updateLighterDepositAmount,
+} from './lighter/depositBuilders.js';
 
 type BatchOutcome = { success: boolean; error?: string };
 type LighterBatchIntent = {
@@ -1131,6 +1150,8 @@ type LighterPendingKeyRegistration = {
   nonce: number;
   expiresAt: number;
   accepted: boolean;
+  /** Key this registration replaces; its presence means not landed yet. */
+  replacedPublicKey?: string;
 };
 
 /**
@@ -2483,6 +2504,9 @@ export class LighterProvider implements PerpsProvider {
   /** Merged live position state from account_all_positions (keyed marketId). */
   readonly #wsPositions: Map<number, Position> = new Map();
 
+  /** Set once this account session received a positions frame, even an empty one. */
+  #hasWsPositionsSnapshot = false;
+
   /** Null until this session has received a valid initial orders snapshot. */
   #wsOrders: Map<string, Order> | null = null;
 
@@ -2956,6 +2980,7 @@ export class LighterProvider implements PerpsProvider {
     return {
       getRecoverableKeyIndices: bridge.getRecoverableKeyIndices?.bind(bridge),
       getStoredKeyIndices: bridge.getStoredKeyIndices?.bind(bridge),
+      getReplaceableKeyIndices: bridge.getReplaceableKeyIndices?.bind(bridge),
       createClient: async (params): Promise<LighterCreateClientResult> => {
         try {
           const result = await bridge.createClient(params);
@@ -3134,6 +3159,9 @@ export class LighterProvider implements PerpsProvider {
    * the empty state only when the venue confirmed this wallet has no account.
    */
   readonly #emitAccountBindingReset = (account: AccountState | null): void => {
+    // Retire the positions replay before listeners run: one may subscribe
+    // from its callback, before the stream teardown clears the old positions.
+    this.#hasWsPositionsSnapshot = false;
     this.#lastStreamAccount = account;
     for (const subscriber of this.#accountSubscribers) {
       try {
@@ -3291,6 +3319,87 @@ export class LighterProvider implements PerpsProvider {
     return accountIndex === null
       ? { registered: false }
       : { registered: true, accountIndex };
+  }
+
+  get #bridgeConfig(): (typeof LIGHTER_BRIDGE_CONFIG)[keyof typeof LIGHTER_BRIDGE_CONFIG] {
+    return LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet'];
+  }
+
+  get #confirmationBridgeConfig(): typeof LIGHTER_BRIDGE_CONFIG.mainnet {
+    // Pay resolves Lighter account indices and quote destinations on mainnet only.
+    if (this.#isTestnet) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
+    }
+    return LIGHTER_BRIDGE_CONFIG.mainnet;
+  }
+
+  /**
+   * Build the calls and collateral descriptor for a deposit.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getDepositDescriptor(
+    params: DepositDescriptorParams,
+  ): PerpsDepositDescriptor {
+    return buildLighterDepositDescriptor(
+      params,
+      this.#confirmationBridgeConfig,
+    );
+  }
+
+  /**
+   * Build the collateral descriptor for a withdrawal.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getWithdrawRequiredAsset(
+    params: WithdrawRequiredAssetParams,
+  ): PerpsWithdrawRequiredAssetDescriptor {
+    return buildLighterWithdrawRequiredAsset(
+      params,
+      this.#confirmationBridgeConfig,
+    );
+  }
+
+  /**
+   * Update a deposit confirmation for a new amount.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  updateDepositAmount(
+    params: UpdateDepositAmountParams,
+  ): PerpsDepositAmountUpdateResult {
+    return updateLighterDepositAmount(params, this.#confirmationBridgeConfig);
+  }
+
+  /**
+   * Check whether a confirmation creates a venue account.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  isDepositAccountCreation(
+    params: IsDepositAccountCreationParams,
+  ): IsDepositAccountCreationResult {
+    return isLighterDepositAccountCreation(
+      params,
+      this.#confirmationBridgeConfig,
+    );
+  }
+
+  /**
+   * Calculate the maximum deposit for the available collateral.
+   *
+   * @param params - Confirmation inputs.
+   * @returns The provider-owned result.
+   */
+  getMaxDepositAmount(
+    params: GetMaxDepositAmountParams,
+  ): GetMaxDepositAmountResult {
+    return getLighterMaxDepositAmount(params, this.#confirmationBridgeConfig);
   }
 
   /**
@@ -9270,7 +9379,10 @@ export class LighterProvider implements PerpsProvider {
         typeof doc.expiresAt === 'number' &&
         Number.isSafeInteger(doc.expiresAt) &&
         doc.expiresAt > 0 &&
-        typeof doc.accepted === 'boolean'
+        typeof doc.accepted === 'boolean' &&
+        (doc.replacedPublicKey === undefined ||
+          (typeof doc.replacedPublicKey === 'string' &&
+            /^[0-9a-f]{80}$/u.test(doc.replacedPublicKey)))
       ) {
         return {
           version: 1,
@@ -9281,6 +9393,9 @@ export class LighterProvider implements PerpsProvider {
           nonce: doc.nonce,
           expiresAt: doc.expiresAt,
           accepted: doc.accepted,
+          ...(doc.replacedPublicKey === undefined
+            ? {}
+            : { replacedPublicKey: doc.replacedPublicKey }),
         };
       }
     }
@@ -9357,27 +9472,30 @@ export class LighterProvider implements PerpsProvider {
   };
 
   /**
-   * Find local keys first, then unused slots. Never replace a venue key.
+   * Find local keys first, then slots the bridge lets its new key replace,
+   * then unused slots. Never replace a venue key the bridge did not list.
    *
    * @param accountIndex - Venue account whose local keys may be reused.
    * @param generation - Session captured before storage and venue reads.
-   * @returns Locally persisted slots followed by unused trading slots.
+   * @returns Candidate slots in order, and the public key each replaceable
+   * slot must still hold for its replacement.
    */
   readonly #signerCandidates = async (
     accountIndex: number,
     generation: number,
-  ): Promise<number[]> => {
+  ): Promise<{ candidates: number[]; replaceable: Map<number, string> }> => {
+    const replaceable = new Map<number, string>();
     const pending = await this.#loadPendingKeyRegistration(accountIndex);
     this.#assertSession(generation);
     if (pending) {
-      return [pending.apiKeyIndex];
+      return { candidates: [pending.apiKeyIndex], replaceable };
     }
     const bridge = this.#getSignerBridge();
     const discoverKeys =
       bridge.getRecoverableKeyIndices?.bind(bridge) ??
       bridge.getStoredKeyIndices?.bind(bridge);
     if (!discoverKeys) {
-      return [this.#preferredApiKeyIndex];
+      return { candidates: [this.#preferredApiKeyIndex], replaceable };
     }
     const response = await this.#clientService.getApiKeys(accountIndex);
     this.#assertSession(generation);
@@ -9400,12 +9518,46 @@ export class LighterProvider implements PerpsProvider {
     if (stored.some((index) => !requested.includes(index))) {
       throw new Error('Lighter signer returned an unrequested key slot');
     }
+    if (
+      bridge.getReplaceableKeyIndices &&
+      !stored.some((index) => occupied.has(index))
+    ) {
+      const apiKeys = response.apiKeys
+        .filter(
+          ({ apiKeyIndex }) =>
+            apiKeyIndex >= LIGHTER_MIN_TRADING_API_KEY_INDEX &&
+            apiKeyIndex <= LIGHTER_MAX_TRADING_API_KEY_INDEX,
+        )
+        .map(({ apiKeyIndex, publicKey }) => ({
+          apiKeyIndex,
+          publicKey: publicKey.replace(/^0x/u, '').toLowerCase(),
+        }));
+      const slots = await bridge.getReplaceableKeyIndices({
+        chainId: getLighterChainId(this.#clientService.network),
+        accountIndex,
+        apiKeys,
+        walletAddress: this.#boundAddress ?? undefined,
+      });
+      this.#assertSession(generation);
+      for (const slot of slots) {
+        const key = apiKeys.find(({ apiKeyIndex }) => apiKeyIndex === slot);
+        if (!key) {
+          throw new Error(
+            'Lighter signer returned a replaceable key slot that holds no key',
+          );
+        }
+        replaceable.set(slot, key.publicKey);
+      }
+    }
     const unused = Array.from(
       { length: LIGHTER_TRADING_API_KEY_COUNT },
       (_, index) => index + LIGHTER_MIN_TRADING_API_KEY_INDEX,
     ).filter((index) => !occupied.has(index));
+    // A bridge generating keys locally may take a free slot; others must not
+    // spend one when their key is gone.
     if (
       stored.length === 0 &&
+      !bridge.getReplaceableKeyIndices &&
       occupied.has(this.#preferredApiKeyIndex) &&
       unused.length > 0
     ) {
@@ -9419,9 +9571,10 @@ export class LighterProvider implements PerpsProvider {
       ? 0
       : Math.floor(Math.random() * unused.length);
     const randomized = [...unused.slice(offset), ...unused.slice(0, offset)];
-    return [
+    const candidates = [
       ...new Set([
         ...stored.filter((index) => occupied.has(index)),
+        ...replaceable.keys(),
         ...stored.filter((index) => !occupied.has(index)),
         ...(requested.includes(this.#preferredApiKeyIndex) &&
         !occupied.has(this.#preferredApiKeyIndex)
@@ -9430,6 +9583,7 @@ export class LighterProvider implements PerpsProvider {
         ...randomized,
       ]),
     ];
+    return { candidates, replaceable };
   };
 
   readonly #setupSigner = async (generation: number): Promise<void> => {
@@ -9465,11 +9619,15 @@ export class LighterProvider implements PerpsProvider {
     this.#assertSession(generation);
     const bridge = this.#getSignerBridge();
     const chainId = getLighterChainId(this.#clientService.network);
-    const candidates = await this.#signerCandidates(accountIndex, generation);
+    const { candidates, replaceable } = await this.#signerCandidates(
+      accountIndex,
+      generation,
+    );
     for (const apiKeyIndex of candidates) {
       let candidateNonce = 0;
       let changePubKeyBody = '';
       let candidateStatus: 'available' | 'matching' = 'matching';
+      let replacedPublicKey = replaceable.get(apiKeyIndex);
       // Inspect identity under the same slot and bridge locks as writes.
       // An unrelated key's ledger must not block discovery of our key.
       const ready = await this.#withVenueWriteLock(
@@ -9479,6 +9637,21 @@ export class LighterProvider implements PerpsProvider {
             // Reconciliation can raise the nonce floor. The registration
             // plaintext must bind to the safe nonce, not the probe's seed.
             const nonce = await nextNonce();
+            // The slot nonce is the compare-and-swap: once it is read, a
+            // later rotation by another device makes this transaction fail.
+            // Recheck after the read so a rotation the key list already shows
+            // is not overwritten. A rotation the nonce endpoint reports before
+            // the key list does cannot be told apart here.
+            if (
+              replacedPublicKey !== undefined &&
+              (await this.#venueKeyStatus(accountIndex, replacedPublicKey)) !==
+                'available'
+            ) {
+              this.#assertSession(generation);
+              this.#clearBridgeOwnership();
+              return false;
+            }
+            this.#assertSession(generation);
             if (nonce !== candidateNonce) {
               const created = await bridge.createClient({
                 chainId,
@@ -9505,10 +9678,15 @@ export class LighterProvider implements PerpsProvider {
               generation,
               async () => nonce,
               submit,
+              replacedPublicKey,
             );
             this.#assertSession(generation);
             if (bridge.getRecoverableKeyIndices || bridge.getStoredKeyIndices) {
-              await this.#waitForRegisteredKey(accountIndex, generation);
+              await this.#waitForRegisteredKey(
+                accountIndex,
+                generation,
+                replacedPublicKey,
+              );
             }
           }
           return true;
@@ -9557,7 +9735,11 @@ export class LighterProvider implements PerpsProvider {
           this.#signerRecreateParams = { chainId, accountIndex };
           bridgeClientOwners.set(this.#rawSignerBridge(), this.#signerIdentity);
           changePubKeyBody = created.body;
-          const status = await this.#venueKeyStatus(accountIndex);
+          replacedPublicKey = pending?.replacedPublicKey ?? replacedPublicKey;
+          const status = await this.#venueKeyStatus(
+            accountIndex,
+            replacedPublicKey,
+          );
           this.#assertSession(generation);
           if (pending) {
             if (status === 'matching') {
@@ -9602,8 +9784,17 @@ export class LighterProvider implements PerpsProvider {
     );
   };
 
+  /**
+   * Classify the configured slot against the local key.
+   *
+   * @param accountIndex - Venue account to read.
+   * @param replacedPublicKey - Key the local key may replace; a slot still
+   * holding it counts as available.
+   * @returns The slot's status for the local key.
+   */
   readonly #venueKeyStatus = async (
     accountIndex: number,
+    replacedPublicKey?: string,
   ): Promise<'available' | 'matching' | 'occupied'> => {
     const response = await this.#clientService.getApiKeys(accountIndex);
     const configuredSlot = response.apiKeys.find(
@@ -9614,9 +9805,12 @@ export class LighterProvider implements PerpsProvider {
     }
     const normalizeKey = (key: string | null): string =>
       (key ?? '').replace(/^0x/u, '').toLowerCase();
-    return normalizeKey(configuredSlot.publicKey) ===
-      normalizeKey(this.#venuePublicKey)
-      ? 'matching'
+    const slotKey = normalizeKey(configuredSlot.publicKey);
+    if (slotKey === normalizeKey(this.#venuePublicKey)) {
+      return 'matching';
+    }
+    return replacedPublicKey !== undefined && slotKey === replacedPublicKey
+      ? 'available'
       : 'occupied';
   };
 
@@ -9626,10 +9820,12 @@ export class LighterProvider implements PerpsProvider {
    *
    * @param accountIndex - Account whose registration was just submitted.
    * @param generation - Session that owns the registration.
+   * @param replacedPublicKey - Key being replaced, visible until it lands.
    */
   readonly #waitForRegisteredKey = async (
     accountIndex: number,
     generation: number,
+    replacedPublicKey?: string,
   ): Promise<void> => {
     const deadline =
       Date.now() + LIGHTER_KEY_REGISTRATION_VISIBILITY_TIMEOUT_MS;
@@ -9645,7 +9841,7 @@ export class LighterProvider implements PerpsProvider {
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
       const status = await Promise.race([
-        this.#venueKeyStatus(accountIndex),
+        this.#venueKeyStatus(accountIndex, replacedPublicKey),
         new Promise<'pending'>((resolve) => {
           timer = setTimeout(() => resolve('pending'), remaining);
         }),
@@ -9690,6 +9886,7 @@ export class LighterProvider implements PerpsProvider {
         onDispatch?: () => void;
       },
     ) => Promise<LighterSendTxResponse>,
+    replacedPublicKey?: string,
   ): Promise<void> => {
     const bridge = this.#getSignerBridge();
     // The ChangePubKey plaintext from _createClient embeds the nonce used at
@@ -9738,6 +9935,7 @@ export class LighterProvider implements PerpsProvider {
         nonce,
         expiresAt: identity.expiresAt,
         accepted: false,
+        ...(replacedPublicKey === undefined ? {} : { replacedPublicKey }),
       };
       await this.#deps.diskCache.setItem(
         registrationKey,
@@ -19897,10 +20095,7 @@ export class LighterProvider implements PerpsProvider {
       // Enforce the advertised route minimum: getWithdrawalRoutes reports
       // minWithdrawUsdc, and signing below it would either burn a nonce on
       // a venue rejection or strand dust.
-      const minWithdraw = parseFloat(
-        LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet']
-          .minWithdrawUsdc,
-      );
+      const minWithdraw = parseFloat(this.#bridgeConfig.minWithdrawUsdc);
       if (amount < minWithdraw) {
         return {
           success: false,
@@ -20981,10 +21176,7 @@ export class LighterProvider implements PerpsProvider {
       return { isValid: false, error: 'Withdrawal amount must be positive' };
     }
     // Advertised route-minimum parity with withdraw.
-    const minWithdraw = parseFloat(
-      LIGHTER_BRIDGE_CONFIG[this.#isTestnet ? 'testnet' : 'mainnet']
-        .minWithdrawUsdc,
-    );
+    const minWithdraw = parseFloat(this.#bridgeConfig.minWithdrawUsdc);
     if (amount < minWithdraw) {
       return {
         isValid: false,
@@ -21648,12 +21840,17 @@ export class LighterProvider implements PerpsProvider {
     if (this.#isDisconnected) {
       return NOOP_UNSUBSCRIBE;
     }
+    // Observe a wallet switch first: the cached positions may be the
+    // previous wallet's, and replaying them would read as this wallet's.
+    this.#ensureSessionBinding();
     this.#positionSubscribers.add(params);
     if (this.#lastStreamAccount === EMPTY_ACCOUNT_STATE) {
       // A venue-confirmed empty account settled earlier listeners; a
       // listener that joins during the discovery window gets the same base.
       params.callback([]);
-    } else if (this.#wsPositions.size > 0) {
+    } else if (this.#hasWsPositionsSnapshot) {
+      // The venue sends one snapshot per channel; a listener that joins after
+      // it (another stream opened the channel) gets the merged state, even [].
       params.callback(this.#streamPositions());
     }
     this.#ensureAccountChannels({ existingKeysOnly: true });
@@ -22252,6 +22449,7 @@ export class LighterProvider implements PerpsProvider {
     this.#accountChannelSetup = null;
     this.#accountChannelsAwaiting = null;
     this.#wsPositions.clear();
+    this.#hasWsPositionsSnapshot = false;
     this.#wsOrders = null;
     this.#ordersSnapshotRepair = null;
     this.#wsFills = null;
@@ -22640,6 +22838,7 @@ export class LighterProvider implements PerpsProvider {
       for (const [marketId, position] of nextPositions) {
         this.#wsPositions.set(marketId, position);
       }
+      this.#hasWsPositionsSnapshot = true;
       this.#emitPositions();
       return;
     }
@@ -23809,28 +24008,6 @@ export class LighterProvider implements PerpsProvider {
   // Asset Routes
   // ============================================================================
 
-  /**
-   * The venue's USDC bridge route for the active network, in AssetRoute
-   * shape. Facts sourced live from `layer1BasicInfo` + venue docs (see
-   * LIGHTER_BRIDGE_CONFIG).
-   *
-   * @param minAmount - Which venue minimum applies (deposit vs withdrawal).
-   * @returns Single-element route list.
-   */
-  readonly #bridgeRoute = (minAmount: string): AssetRoute[] => {
-    // Only the MAINNET bridge is ever advertised: the effective-testnet
-    // branches return [] before reaching here (devnet L1 unreachable).
-    const bridge = LIGHTER_BRIDGE_CONFIG.mainnet;
-    return [
-      {
-        assetId: `${bridge.chainId}/erc20:${bridge.usdcContract}/default`,
-        chainId: bridge.chainId,
-        contractAddress: bridge.bridgeContract,
-        constraints: { minAmount },
-      },
-    ];
-  };
-
   getDepositRoutes(_params?: GetSupportedPathsParams): AssetRoute[] {
     // DepositService currently builds an ERC-20 transfer, while Lighter
     // requires approval plus a call to the bridge proxy's deposit method.
@@ -23840,12 +24017,16 @@ export class LighterProvider implements PerpsProvider {
   }
 
   getWithdrawalRoutes(params?: GetSupportedPathsParams): AssetRoute[] {
-    // Same devnet-L1 reality and fail-closed network binding as deposits.
     const isTestnet = this.#isTestnet || params?.isTestnet === true;
-    if (isTestnet) {
-      return [];
-    }
-    return this.#bridgeRoute(LIGHTER_BRIDGE_CONFIG.mainnet.minWithdrawUsdc);
+    const bridge = LIGHTER_BRIDGE_CONFIG[isTestnet ? 'testnet' : 'mainnet'];
+    return [
+      {
+        assetId: `${bridge.chainId}/erc20:${bridge.usdcContract}/default`,
+        chainId: bridge.chainId,
+        contractAddress: bridge.bridgeContract,
+        constraints: { minAmount: bridge.minWithdrawUsdc },
+      },
+    ];
   }
 
   // ============================================================================

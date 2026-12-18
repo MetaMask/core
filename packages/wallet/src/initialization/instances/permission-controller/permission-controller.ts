@@ -1,4 +1,5 @@
 import type { AccountsControllerListAccountsAction } from '@metamask/accounts-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
@@ -11,7 +12,6 @@ import {
   PermissionController,
   PermissionControllerMessenger,
 } from '@metamask/permission-controller';
-import type { Hex } from '@metamask/utils';
 
 import type { InitializationConfiguration } from '../../types.js';
 

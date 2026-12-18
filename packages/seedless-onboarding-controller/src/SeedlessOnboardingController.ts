@@ -1,5 +1,11 @@
 import { BaseController } from '@metamask/base-controller';
 import type * as encryptionUtils from '@metamask/browser-passworder';
+import {
+  base64ToBytes,
+  bigIntToHex,
+  bytesToBase64,
+  bytesToHex,
+} from '@metamask/byte-utils';
 import type {
   DefaultEncryptionResult,
   EncryptionResultConstraint,
@@ -18,12 +24,6 @@ import {
   ToprfSecureBackup,
   EncAccountDataType,
 } from '@metamask/toprf-secure-backup';
-import {
-  base64ToBytes,
-  bigIntToHex,
-  bytesToBase64,
-  bytesToHex,
-} from '@metamask/utils';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { Mutex } from 'async-mutex';
 

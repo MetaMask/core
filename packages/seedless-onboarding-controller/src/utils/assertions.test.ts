@@ -4,10 +4,10 @@ import {
   bytesToHex,
   bytesToString,
   stringToBytes,
-} from '@metamask/utils';
-import { utf8ToBytes } from '@noble/ciphers/utils';
-import { hmac } from '@noble/hashes/hmac';
-import { sha256 } from '@noble/hashes/sha256';
+} from '@metamask/byte-utils';
+import { utf8ToBytes } from '@noble/ciphers/utils.js';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMockJWTToken } from '../../tests/mocks/utils.js';

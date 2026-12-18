@@ -6,7 +6,7 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import type { Struct } from '@metamask/superstruct';
-import type { Json, PublicInterface } from '@metamask/utils';
+import type { Json, PublicInterface } from '@metamask/type-utils';
 import { enablePatches, produceWithPatches, applyPatches, freeze } from 'immer';
 import type { Draft, Patch } from 'immer';
 

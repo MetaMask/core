@@ -1,0 +1,17 @@
+[
+  "acknowledgeRecoveredDispatch",
+  "cancelOrders",
+  "getBlockExplorerUrl",
+  "getEnrollment",
+  "getFunding",
+  "getMaxLeverage",
+  "getOrderFills",
+  "getOrders",
+  "getWriteProviderId",
+  "ping",
+  "setUserFeeDiscount",
+  "setUserFeeResolution",
+  "subscribeToConnectionState",
+  "subscribeToProviderHealth",
+  "supportsFeeResolution"
+]

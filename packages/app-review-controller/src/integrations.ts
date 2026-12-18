@@ -33,7 +33,9 @@ const EMPTY_BRIDGE_TX_HISTORY: BridgeStatusControllerState['txHistory'] = {};
  */
 export const selectBridgeStatusSnapshots = createSelector(
   [
-    (state: BridgeStatusControllerState) =>
+    (
+      state: BridgeStatusControllerState,
+    ): BridgeStatusControllerState['txHistory'] =>
       state.txHistory ?? EMPTY_BRIDGE_TX_HISTORY,
   ],
   (txHistory): BridgeStatusSnapshots => {

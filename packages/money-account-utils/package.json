@@ -1,6 +1,6 @@
 {
   "name": "@metamask/money-account-utils",
-  "version": "2.3.0",
+  "version": "2.4.1",
   "description": "Shared money account utilities: mUSD constants and vault transaction builders",
   "keywords": [
     "Ethereum",
@@ -55,18 +55,20 @@
     "@ethersproject/abi": "^5.8.0",
     "@ethersproject/abstract-provider": "^5.8.0",
     "@ethersproject/contracts": "^5.8.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/chomp-api-service": "^8.0.0",
-    "@metamask/transaction-controller": "^74.9.0",
+    "@metamask/transaction-controller": "^75.0.0",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

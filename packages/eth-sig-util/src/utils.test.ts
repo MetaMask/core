@@ -1,4 +1,4 @@
-import { hexToBytes, numberToBytes } from '@metamask/utils';
+import { hexToBytes, numberToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import { concatSig, padWithZeroes, normalize } from './utils.js';
