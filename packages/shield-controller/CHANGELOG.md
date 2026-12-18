@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.4.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/signature-controller` from `^40.1.4` to `^40.1.5` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [8.0.1]

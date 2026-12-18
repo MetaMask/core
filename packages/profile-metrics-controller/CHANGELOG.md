@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/snaps-utils` from `^12.1.2` to `^12.6.6` ([#12269](https://github.com/MetaMask/core/pull/12269))
 - Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
-- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.4.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [7.0.1]
 

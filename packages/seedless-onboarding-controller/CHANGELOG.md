@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [13.1.0]
+## [13.0.2]
 
 ### Changed
 
@@ -588,8 +588,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `checkIsPasswordOutdated`: Check if the password is current device is outdated, i.e. user changed password in another device.
     - `clearState`: Reset the state of the controller to the defaults.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.1.0...HEAD
-[13.1.0]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.0.1...@metamask/seedless-onboarding-controller@13.1.0
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.0.2...HEAD
+[13.0.2]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.0.1...@metamask/seedless-onboarding-controller@13.0.2
 [13.0.1]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.0.0...@metamask/seedless-onboarding-controller@13.0.1
 [13.0.0]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@12.1.0...@metamask/seedless-onboarding-controller@13.0.0
 [12.1.0]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@12.0.0...@metamask/seedless-onboarding-controller@12.1.0

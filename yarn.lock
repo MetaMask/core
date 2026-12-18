@@ -5051,7 +5051,7 @@ __metadata:
     "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/multichain-account-service": "npm:^15.0.1"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^13.1.0"
@@ -5197,7 +5197,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/config-registry-controller": "npm:^6.1.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -5313,7 +5313,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/client-controller": "npm:^2.0.0"
-    "@metamask/config-registry-controller": "npm:^6.1.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/error-utils": "npm:^0.1.0"
@@ -5587,7 +5587,7 @@ __metadata:
     "@metamask/multichain-network-controller": "npm:^4.2.0"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -5631,7 +5631,7 @@ __metadata:
     "@metamask/multichain-transactions-controller": "npm:^9.0.1"
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
@@ -5745,7 +5745,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/claims-controller@npm:^2.1.0, @metamask/claims-controller@workspace:packages/claims-controller":
+"@metamask/claims-controller@npm:^2.0.1, @metamask/claims-controller@workspace:packages/claims-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/claims-controller@workspace:packages/claims-controller"
   dependencies:
@@ -5756,7 +5756,7 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@tanstack/query-core": "npm:^5.108.4"
@@ -5853,7 +5853,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/config-registry-controller@npm:^6.1.0, @metamask/config-registry-controller@workspace:packages/config-registry-controller":
+"@metamask/config-registry-controller@npm:^6.0.1, @metamask/config-registry-controller@workspace:packages/config-registry-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/config-registry-controller@workspace:packages/config-registry-controller"
   dependencies:
@@ -5954,7 +5954,7 @@ __metadata:
     "@metamask/error-utils": "npm:^0.1.0"
     "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -6077,7 +6077,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/delegation-controller@npm:^4.2.0, @metamask/delegation-controller@workspace:packages/delegation-controller":
+"@metamask/delegation-controller@npm:^4.1.1, @metamask/delegation-controller@workspace:packages/delegation-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/delegation-controller@workspace:packages/delegation-controller"
   dependencies:
@@ -6974,7 +6974,7 @@ __metadata:
     "@metamask/error-utils": "npm:^0.1.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -7041,7 +7041,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
@@ -7156,8 +7156,8 @@ __metadata:
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
-    "@metamask/seedless-onboarding-controller": "npm:^13.1.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -7300,7 +7300,7 @@ __metadata:
     "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-controller": "npm:^3.0.3"
-    "@metamask/money-account-upgrade-controller": "npm:^8.1.0"
+    "@metamask/money-account-upgrade-controller": "npm:^8.0.1"
     "@metamask/money-account-utils": "npm:^2.4.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -7325,7 +7325,7 @@ __metadata:
     "@metamask/abi-utils": "npm:^3.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/delegation-controller": "npm:^4.2.0"
+    "@metamask/delegation-controller": "npm:^4.1.1"
     "@metamask/delegation-core": "npm:^3.0.0"
     "@metamask/delegation-deployments": "npm:^2.1.0"
     "@metamask/messenger": "npm:^3.0.0"
@@ -7344,7 +7344,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/money-account-upgrade-controller@npm:^8.1.0, @metamask/money-account-upgrade-controller@workspace:packages/money-account-upgrade-controller":
+"@metamask/money-account-upgrade-controller@npm:^8.0.1, @metamask/money-account-upgrade-controller@workspace:packages/money-account-upgrade-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-upgrade-controller@workspace:packages/money-account-upgrade-controller"
   dependencies:
@@ -7354,7 +7354,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/chomp-api-service": "npm:^8.0.0"
-    "@metamask/delegation-controller": "npm:^4.2.0"
+    "@metamask/delegation-controller": "npm:^4.1.1"
     "@metamask/delegation-core": "npm:^3.0.0"
     "@metamask/delegation-deployments": "npm:^2.1.0"
     "@metamask/keyring-controller": "npm:^29.0.0"
@@ -7602,7 +7602,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/config-registry-controller": "npm:^6.1.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/connectivity-controller": "npm:^1.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/error-utils": "npm:^0.1.0"
@@ -7651,7 +7651,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
-    "@metamask/config-registry-controller": "npm:^6.1.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-api": "npm:^24.4.2"
     "@metamask/messenger": "npm:^3.0.0"
@@ -7714,7 +7714,7 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/type-utils": "npm:^0.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@types/readable-stream": "npm:^4.0.25"
@@ -7919,7 +7919,7 @@ __metadata:
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.2"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/subscription-controller": "npm:^19.1.1"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -8060,7 +8060,7 @@ __metadata:
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -8086,7 +8086,7 @@ __metadata:
     "@metamask/keyring-internal-api": "npm:^12.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/snaps-controllers": "npm:^24.0.2"
     "@metamask/snaps-sdk": "npm:^13.1.0"
     "@metamask/snaps-utils": "npm:^12.6.6"
@@ -8106,7 +8106,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/profile-sync-controller@npm:^36.4.0, @metamask/profile-sync-controller@workspace:packages/profile-sync-controller":
+"@metamask/profile-sync-controller@npm:^36.3.2, @metamask/profile-sync-controller@workspace:packages/profile-sync-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/profile-sync-controller@workspace:packages/profile-sync-controller"
   dependencies:
@@ -8127,7 +8127,7 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/rpc-errors": "npm:^7.0.3"
-    "@metamask/seedless-onboarding-controller": "npm:^13.1.0"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@noble/curves": "npm:^1.9.7"
@@ -8182,7 +8182,7 @@ __metadata:
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -8326,7 +8326,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/seedless-onboarding-controller@npm:^13.1.0, @metamask/seedless-onboarding-controller@workspace:packages/seedless-onboarding-controller":
+"@metamask/seedless-onboarding-controller@npm:^13.0.2, @metamask/seedless-onboarding-controller@workspace:packages/seedless-onboarding-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/seedless-onboarding-controller@workspace:packages/seedless-onboarding-controller"
   dependencies:
@@ -8426,7 +8426,7 @@ __metadata:
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/signature-controller": "npm:^40.1.5"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -8688,7 +8688,7 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8770,19 +8770,19 @@ __metadata:
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/chomp-api-service": "npm:^8.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
-    "@metamask/delegation-controller": "npm:^4.2.0"
+    "@metamask/delegation-controller": "npm:^4.1.1"
     "@metamask/delegation-core": "npm:^3.0.0"
     "@metamask/delegation-deployments": "npm:^2.1.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/keyring-controller": "npm:^29.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-balance-service": "npm:^3.2.4"
-    "@metamask/money-account-upgrade-controller": "npm:^8.1.0"
+    "@metamask/money-account-upgrade-controller": "npm:^8.0.1"
     "@metamask/money-account-utils": "npm:^2.4.1"
     "@metamask/polling-controller": "npm:^17.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.4.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
-    "@metamask/seedless-onboarding-controller": "npm:^13.1.0"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
@@ -9068,9 +9068,9 @@ __metadata:
     "@metamask/browser-passworder": "npm:^6.0.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/chain-agnostic-permission": "npm:^4.0.0"
-    "@metamask/claims-controller": "npm:^2.1.0"
+    "@metamask/claims-controller": "npm:^2.0.1"
     "@metamask/client-controller": "npm:^2.0.0"
-    "@metamask/config-registry-controller": "npm:^6.1.0"
+    "@metamask/config-registry-controller": "npm:^6.0.1"
     "@metamask/connectivity-controller": "npm:^1.0.0"
     "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.2"
@@ -9087,7 +9087,7 @@ __metadata:
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/scure-bip39": "npm:^2.1.1"
-    "@metamask/seedless-onboarding-controller": "npm:^13.1.0"
+    "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/selected-network-controller": "npm:^27.1.2"
     "@metamask/shield-controller": "npm:^8.0.1"
     "@metamask/signature-controller": "npm:^40.1.5"

@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/assets-controller` from `^22.1.0` to `^22.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/money-account-controller` from `^3.0.2` to `^3.0.3` ([#12272](https://github.com/MetaMask/core/pull/12272))
-- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.4.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/transaction-pay-controller` from `^35.2.0` to `^35.2.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [80.2.2]

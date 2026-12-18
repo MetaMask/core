@@ -70,7 +70,7 @@
     "@metamask/multichain-network-controller": "^4.2.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/polling-controller": "^17.1.0",
-    "@metamask/profile-sync-controller": "^36.4.0",
+    "@metamask/profile-sync-controller": "^36.3.2",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/snaps-controllers": "^24.0.2",
     "@metamask/transaction-controller": "^75.0.0",

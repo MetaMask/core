@@ -54,7 +54,7 @@
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
     "@metamask/byte-utils": "^0.1.0",
-    "@metamask/config-registry-controller": "^6.1.0",
+    "@metamask/config-registry-controller": "^6.0.1",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/keyring-api": "^24.4.2",
     "@metamask/messenger": "^3.0.0",

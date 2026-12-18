@@ -1,6 +1,6 @@
 {
   "name": "@metamask/money-account-upgrade-controller",
-  "version": "8.1.0",
+  "version": "8.0.1",
   "description": "MetaMask Money account upgrade controller",
   "keywords": [
     "Ethereum",
@@ -57,7 +57,7 @@
     "@metamask/base-controller": "^10.1.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/chomp-api-service": "^8.0.0",
-    "@metamask/delegation-controller": "^4.2.0",
+    "@metamask/delegation-controller": "^4.1.1",
     "@metamask/delegation-core": "^3.0.0",
     "@metamask/delegation-deployments": "^2.1.0",
     "@metamask/keyring-controller": "^29.0.0",
