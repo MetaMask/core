@@ -224,6 +224,40 @@ export type NeoBankAutorampResponse = {
 };
 
 /**
+ * A withdrawal (off-ramp) autoramp: mUSD in, fiat paid out to a saved bank
+ * account or Pix key. Shape mirrors MoonPay `GET /api/autoramps` items and is
+ * returned unmodified. `recipient` carries full account numbers or the Pix
+ * key: use them to match a saved account, never persist them.
+ */
+export type NeoBankWithdrawalAutorampResponse = {
+  id: string;
+  status: string;
+  /** `Offramp` for a withdrawal. */
+  kind?: string;
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  destination_currency?: { type?: string; code?: string };
+  /** The crypto rail holds the address mUSD is sent to. */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  deposit_rails?: { type?: string; chain?: string; address?: string }[];
+  recipient?: {
+    type?: string;
+    /** US bank account numbers. */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+    account_identifier?: {
+      type?: string;
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+      routing_number?: string;
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+      account_number?: string;
+    };
+    /** Pix key and its type. */
+    account?: { type?: string; key?: string };
+  };
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  is_third_party?: boolean;
+};
+
+/**
  * A MoonPay microdeposit: a small test credit a bank sends when a user links
  * their account. Shape mirrors MoonPay `GET /api/customers/{id}/microdeposits`
  * and is returned unmodified. There is no id field, so consumers derive their
@@ -443,6 +477,7 @@ export type RegisterSelfHostedWalletParams = {
 const MESSENGER_EXPOSED_METHODS = [
   'getAutoramp',
   'getAutoramps',
+  'getWithdrawalAutoramps',
   'registerPixAddress',
   'getAutorampQuote',
   'createAutoramp',
@@ -1176,6 +1211,32 @@ export class NeoBankService extends BaseDataService<
     return (autoramps as NeoBankAutorampResponse[])
       .filter((autoramp) => !isWithdrawalAutoramp(autoramp))
       .map(mapNeoBankAutorampToRemoteSnapshot);
+  }
+
+  /**
+   * Fetches the caller's withdrawal autoramps (a fiat destination or a crypto
+   * source) from the same list as {@link NeoBankService.getAutoramps}. A 404
+   * means there is no customer yet and resolves `[]`.
+   *
+   * @returns The withdrawal autoramps on every page, unmodified.
+   */
+  async getWithdrawalAutoramps(): Promise<NeoBankWithdrawalAutorampResponse[]> {
+    let autoramps: NeoBankAutorampResponse[];
+    try {
+      autoramps = (await this.#fetchAllPages(
+        'getWithdrawalAutoramps',
+        'autoramps',
+        AutorampListResponseStruct,
+      )) as NeoBankAutorampResponse[];
+    } catch (error) {
+      if ((error as { httpStatus?: unknown }).httpStatus === 404) {
+        return [];
+      }
+      throw error;
+    }
+    return autoramps.filter(
+      isWithdrawalAutoramp,
+    ) as NeoBankWithdrawalAutorampResponse[];
   }
 
   /**

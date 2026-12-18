@@ -21,6 +21,7 @@ export type {
   VbaKycStatus,
   VbaOnboardingSnapshot,
   VbaProviderFlowStatus,
+  WithdrawalStateSnapshot,
   SelectProviderForAssetOptions,
 } from './RampsController.js';
 export type { RampsProviderHistoryEntry } from './providerHistory.js';
@@ -57,6 +58,7 @@ export type {
   RampsControllerRefreshAutorampsAction,
   RampsControllerRefreshAutorampTransactionsAction,
   RampsControllerRefreshCustomerAbilitiesAction,
+  RampsControllerRefreshWithdrawalStateAction,
   RampsControllerStartOrderPollingAction,
   RampsControllerStopOrderPollingAction,
   RampsControllerGetBuyWidgetDataAction,
@@ -339,6 +341,7 @@ export {
   AutorampDestinationConflictError,
 } from './autorampAccount.js';
 export type {
+  WithdrawalAccount,
   WithdrawalAutoramp,
   WithdrawalPayoutReadiness,
   WithdrawalRecipient,
@@ -390,6 +393,7 @@ export type {
   NeoBankPayoutCurrency,
   NeoBankAmount,
   NeoBankWithdrawalQuotePreview,
+  NeoBankWithdrawalAutorampResponse,
   LookUpPixKeyParams,
   GetWithdrawalQuotePreviewParams,
   GetWalletRegistrationStatusParams,
@@ -398,6 +402,7 @@ export type {
 export type {
   NeoBankServiceGetAutorampAction,
   NeoBankServiceGetAutorampsAction,
+  NeoBankServiceGetWithdrawalAutorampsAction,
   NeoBankServiceGetPixDepositInstructionsAction,
   NeoBankServiceGetDepositInstructionsAction,
   NeoBankServiceListAutorampTransactionsAction,

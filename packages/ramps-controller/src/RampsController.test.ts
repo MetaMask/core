@@ -21,7 +21,12 @@ import {
   buildBrazilMusdAutorampRequest,
 } from './autorampAccount.js';
 import { MONEY_HEADLESS_ALL_PROVIDERS_FLAG_KEY } from './featureFlags.js';
-import type { NeoBankCustomerAbilities } from './NeoBankService.js';
+import type {
+  NeoBankCustomerAbilities,
+  NeoBankFiatAddress,
+  NeoBankPixAddress,
+  NeoBankWithdrawalAutorampResponse,
+} from './NeoBankService.js';
 import type {
   AutorampTransactionStatusChangedPayload,
   RampsControllerMessenger,
@@ -209,6 +214,8 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAccounts": [],
+            "withdrawalAutoramps": [],
           }
         `);
       });
@@ -291,6 +298,8 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAccounts": [],
+            "withdrawalAutoramps": [],
           }
         `);
       });
@@ -2668,6 +2677,7 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAutoramps": [],
           }
         `);
       });
@@ -2715,6 +2725,7 @@ describe('RampsController', () => {
             "userRegion": null,
             "userSelectedProviderId": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAutoramps": [],
           }
         `);
       });
@@ -2808,6 +2819,8 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAccounts": [],
+            "withdrawalAutoramps": [],
           }
         `);
       });
@@ -11029,6 +11042,272 @@ describe('RampsController', () => {
       });
     });
 
+    describe('refreshWithdrawalState', () => {
+      const fiatAddress: NeoBankFiatAddress = {
+        id: 'fa-1',
+        status: 'Registered',
+        currency: 'USD',
+        label: 'Checking',
+        bank_name: 'Test Bank',
+        is_third_party: false,
+        bank_account_identifier: {
+          type: 'ACH',
+          routing_number: '111000025',
+          account_number: '0001112223',
+        },
+      };
+      const pixAddress: NeoBankPixAddress = {
+        id: 'pix-1',
+        status: 'Registered',
+        recipient: { account: { type: 'EMAIL', key: 'someone@example.com' } },
+      };
+      const withdrawalAutoramp: NeoBankWithdrawalAutorampResponse = {
+        id: 'ar-withdrawal',
+        status: 'Approved',
+        kind: 'Offramp',
+        destination_currency: { type: 'Fiat', code: 'USD' },
+        deposit_rails: [{ type: 'Crypto', chain: 'Monad', address: '0xdep' }],
+        recipient: {
+          account_identifier: {
+            type: 'ACH',
+            routing_number: '111000025',
+            account_number: '0001112223',
+          },
+        },
+      };
+      const storedAccounts = [
+        {
+          id: 'fa-1',
+          currency: 'USD' as const,
+          status: 'Registered',
+          label: 'Checking',
+          bankName: 'Test Bank',
+          isThirdParty: false,
+          accountNumberLast4: '2223',
+        },
+        {
+          id: 'pix-1',
+          currency: 'BRL' as const,
+          status: 'Registered',
+          isThirdParty: false,
+          pixKeyType: 'EMAIL',
+        },
+      ];
+      const storedAutoramps = [
+        {
+          id: 'ar-withdrawal',
+          status: 'Approved',
+          currency: 'USD' as const,
+          depositAddress: '0xdep',
+          accountId: 'fa-1',
+        },
+      ];
+
+      const registerWithdrawalHandlers = (
+        rootMessenger: RootMessenger,
+        {
+          fiatAddresses = [fiatAddress],
+          pixAddresses = [pixAddress],
+          autoramps = [withdrawalAutoramp],
+        }: {
+          fiatAddresses?: NeoBankFiatAddress[];
+          pixAddresses?: NeoBankPixAddress[];
+          autoramps?: NeoBankWithdrawalAutorampResponse[];
+        } = {},
+      ): {
+        getFiatAddresses: Mock;
+        getPixAddresses: Mock;
+        getWithdrawalAutoramps: Mock;
+      } => {
+        const handlers = {
+          getFiatAddresses: vi.fn().mockResolvedValue(fiatAddresses),
+          getPixAddresses: vi.fn().mockResolvedValue(pixAddresses),
+          getWithdrawalAutoramps: vi.fn().mockResolvedValue(autoramps),
+        };
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          handlers.getFiatAddresses,
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          handlers.getPixAddresses,
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          handlers.getWithdrawalAutoramps,
+        );
+        return handlers;
+      };
+
+      it('stores the saved accounts and their withdrawal autoramps without account numbers', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerWithdrawalHandlers(rootMessenger);
+
+          expect(await controller.refreshWithdrawalState()).toStrictEqual({
+            accounts: storedAccounts,
+            autoramps: storedAutoramps,
+          });
+          expect(controller.state.withdrawalAccounts).toStrictEqual(
+            storedAccounts,
+          );
+          expect(controller.state.withdrawalAutoramps).toStrictEqual(
+            storedAutoramps,
+          );
+          expect(JSON.stringify(controller.state)).not.toContain('0001112223');
+          expect(JSON.stringify(controller.state)).not.toContain(
+            'someone@example.com',
+          );
+        });
+      });
+
+      it('leaves the deposit autoramps alone and publishes no autoramp status change', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerWithdrawalHandlers(rootMessenger);
+          const deposit = controller.addAutoramp({
+            id: 'ar-deposit',
+            customerId: 'cust-1',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          });
+          const statusChanged = vi.fn();
+          rootMessenger.subscribe(
+            'RampsController:autorampStatusChanged',
+            statusChanged,
+          );
+
+          await controller.refreshWithdrawalState();
+
+          expect(controller.state.autoramps).toStrictEqual([deposit]);
+          expect(statusChanged).not.toHaveBeenCalled();
+        });
+      });
+
+      it('replaces the withdrawal state with each refresh', async () => {
+        await withController(
+          {
+            options: {
+              state: {
+                withdrawalAccounts: [
+                  { ...storedAccounts[0], id: 'fa-removed' },
+                ],
+                withdrawalAutoramps: [
+                  { ...storedAutoramps[0], id: 'ar-removed' },
+                ],
+              },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            registerWithdrawalHandlers(rootMessenger, {
+              fiatAddresses: [],
+              pixAddresses: [],
+              autoramps: [],
+            });
+
+            await controller.refreshWithdrawalState();
+
+            expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+            expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
+          },
+        );
+      });
+
+      it('keeps the stored withdrawal state when one list fails', async () => {
+        await withController(
+          {
+            options: {
+              state: {
+                withdrawalAccounts: storedAccounts,
+                withdrawalAutoramps: storedAutoramps,
+              },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            const handlers = registerWithdrawalHandlers(rootMessenger, {
+              fiatAddresses: [],
+              autoramps: [],
+            });
+            handlers.getPixAddresses.mockRejectedValue(new Error('proxy down'));
+
+            await expect(controller.refreshWithdrawalState()).rejects.toThrow(
+              'proxy down',
+            );
+            expect(controller.state.withdrawalAccounts).toStrictEqual(
+              storedAccounts,
+            );
+            expect(controller.state.withdrawalAutoramps).toStrictEqual(
+              storedAutoramps,
+            );
+          },
+        );
+      });
+
+      it('shares one fetch between overlapping calls', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerWithdrawalHandlers(rootMessenger);
+
+          const [first, second] = await Promise.all([
+            controller.refreshWithdrawalState(),
+            controller.refreshWithdrawalState(),
+          ]);
+
+          expect(second).toStrictEqual(first);
+          expect(handlers.getFiatAddresses).toHaveBeenCalledTimes(1);
+          expect(handlers.getPixAddresses).toHaveBeenCalledTimes(1);
+          expect(handlers.getWithdrawalAutoramps).toHaveBeenCalledTimes(1);
+
+          await controller.refreshWithdrawalState();
+
+          expect(handlers.getWithdrawalAutoramps).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('updates the status of a known withdrawal autoramp from a push without adding a deposit autoramp', async () => {
+        await withController(
+          { options: { state: { withdrawalAutoramps: storedAutoramps } } },
+          async ({ controller, rootMessenger }) => {
+            const statusChanged = vi.fn();
+            rootMessenger.subscribe(
+              'RampsController:autorampStatusChanged',
+              statusChanged,
+            );
+
+            const applied = controller.applyAutorampStatusFromPush({
+              id: 'ar-withdrawal',
+              customerId: 'cust-1',
+              walletAddress: '',
+              status: AutorampStatus.Cancelled,
+            });
+
+            expect(applied).toMatchObject({
+              id: 'ar-withdrawal',
+              status: AutorampStatus.Cancelled,
+            });
+            expect(controller.state.withdrawalAutoramps).toStrictEqual([
+              { ...storedAutoramps[0], status: AutorampStatus.Cancelled },
+            ]);
+            expect(controller.state.autoramps).toStrictEqual([]);
+            expect(statusChanged).not.toHaveBeenCalled();
+          },
+        );
+      });
+
+      it('starts with no withdrawal state when persisted state predates it', async () => {
+        const persisted: Partial<RampsControllerState> = {
+          ...getDefaultRampsControllerState(),
+        };
+        delete persisted.withdrawalAccounts;
+        delete persisted.withdrawalAutoramps;
+
+        await withController(
+          { options: { state: persisted } },
+          async ({ controller }) => {
+            expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+            expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
+          },
+        );
+      });
+    });
+
     it('strips any caller-supplied customer_id and applies the created autoramp', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
@@ -12651,6 +12930,17 @@ describe('RampsController', () => {
                 currencies: [],
                 blocking_abilities: {},
               },
+              withdrawalAccounts: [
+                {
+                  id: 'fa-previous',
+                  currency: 'USD',
+                  status: 'Registered',
+                  isThirdParty: false,
+                },
+              ],
+              withdrawalAutoramps: [
+                { id: 'ar-previous', status: 'Approved', currency: 'USD' },
+              ],
             },
           },
         },
@@ -12685,8 +12975,141 @@ describe('RampsController', () => {
           expect(controller.state.autorampTransactionRecords).toStrictEqual({});
           expect(controller.state.vbaAutorampListFetchedAt).toBeNull();
           expect(controller.state.vbaCustomerAbilities).toBeNull();
+          expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+          expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
         },
       );
+    });
+
+    it('does not store withdrawal state fetched for a profile discarded during the fetch', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        let resolveFiatAddresses: (value: NeoBankFiatAddress[]) => void = () =>
+          undefined;
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          async () =>
+            await new Promise<NeoBankFiatAddress[]>((resolve) => {
+              resolveFiatAddresses = resolve;
+            }),
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [],
+        );
+
+        const refresh = controller.refreshWithdrawalState();
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        resolveFiatAddresses([
+          {
+            id: 'fa-previous',
+            status: 'Registered',
+            currency: 'USD',
+          },
+        ]);
+
+        expect(await refresh).toStrictEqual({ accounts: [], autoramps: [] });
+        expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+      });
+    });
+
+    it('starts a new withdrawal fetch after a profile discard instead of joining the old one', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        let resolvePreviousFetch: (value: NeoBankFiatAddress[]) => void = () =>
+          undefined;
+        const getFiatAddresses = vi
+          .fn<() => Promise<NeoBankFiatAddress[]>>()
+          .mockImplementationOnce(
+            async () =>
+              await new Promise<NeoBankFiatAddress[]>((resolve) => {
+                resolvePreviousFetch = resolve;
+              }),
+          )
+          .mockResolvedValueOnce([
+            { id: 'fa-current', status: 'Registered', currency: 'USD' },
+          ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          getFiatAddresses,
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [],
+        );
+
+        const previousRefresh = controller.refreshWithdrawalState();
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        const currentRefresh = controller.refreshWithdrawalState();
+        resolvePreviousFetch([
+          { id: 'fa-previous', status: 'Registered', currency: 'USD' },
+        ]);
+
+        const [, current] = await Promise.all([
+          previousRefresh,
+          currentRefresh,
+        ]);
+
+        expect(getFiatAddresses).toHaveBeenCalledTimes(2);
+        expect(current.accounts.map(({ id }) => id)).toStrictEqual([
+          'fa-current',
+        ]);
+        expect(
+          controller.state.withdrawalAccounts.map(({ id }) => id),
+        ).toStrictEqual(['fa-current']);
+      });
+    });
+
+    it('does not count a withdrawal autoramp as a usable deposit route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [
+            {
+              id: 'ar-withdrawal',
+              status: 'Approved',
+              kind: 'Offramp',
+              destination_currency: { type: 'Fiat', code: 'USD' },
+              deposit_rails: [{ type: 'Crypto', address: '0xabc' }],
+            },
+          ],
+        );
+
+        await controller.refreshWithdrawalState();
+        const snapshot = await controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          refreshAutoramps: true,
+        });
+
+        expect(snapshot.autorampStatus).toBe('needs_wallet_registration');
+        expect(controller.state.autoramps).toStrictEqual([]);
+        expect(controller.state.withdrawalAutoramps).toMatchObject([
+          { id: 'ar-withdrawal', depositAddress: '0xabc' },
+        ]);
+      });
     });
 
     it('refreshes the route again after a profile switch resets the session attempt', async () => {
@@ -17447,6 +17870,11 @@ describe('RampsController', () => {
         name: 'refreshCustomerAbilities',
         invoke: ({ rootMessenger }) =>
           rootMessenger.call('RampsController:refreshCustomerAbilities'),
+      },
+      {
+        name: 'refreshWithdrawalState',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:refreshWithdrawalState'),
       },
       {
         name: 'getBuyWidgetData',
