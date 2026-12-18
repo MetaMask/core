@@ -1,24 +1,33 @@
 import { Interface } from '@ethersproject/abi';
+import { getDefaultAssetsControllerState } from '@metamask/assets-controller';
+import type { AssetsControllerGetStateAction } from '@metamask/assets-controller';
 import type { Hex } from '@metamask/byte-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import { NetworkClientType } from '@metamask/network-controller';
+import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import {
   TransactionStatus,
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { TransactionControllerState } from '@metamask/transaction-controller';
+import type { TransactionControllerStateChangeEvent } from '@metamask/transaction-controller';
 import { noop } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
-import { NATIVE_TOKEN_ADDRESS } from '../constants.js';
+import { NATIVE_TOKEN_ADDRESS, TransactionPayStrategy } from '../constants.js';
 import type {
   TransactionData,
+  TransactionPayControllerMessenger,
   TransactionPayControllerState,
   TransactionPayRequiredToken,
+  UpdateTransactionDataCallback,
 } from '../types.js';
+import { buildNoOpQuote } from './no-op-quote.js';
 import { parseRequiredTokens } from './required-tokens.js';
+import { calculateTotals } from './totals.js';
 import {
   FINALIZED_STATUSES,
   collectTransactionIds,
@@ -36,6 +45,17 @@ const TRANSACTION_ID_MOCK = '123-456';
 const ERROR_MESSAGE_MOCK = 'Test error';
 const CHAIN_ID_MOCK = '0x1234' as Hex;
 const FROM_MOCK = '0x123';
+
+const GAS_ESTIMATE_MOCK = '0x5208';
+const NATIVE_ASSET_ID_MOCK = 'eip155:1/slip44:60';
+const DIRECT_TRANSACTION_MOCK: TransactionMeta = {
+  chainId: '0x1',
+  id: TRANSACTION_ID_MOCK,
+  networkClientId: 'mainnet',
+  status: TransactionStatus.unapproved,
+  time: 0,
+  txParams: { from: FROM_MOCK, maxFeePerGas: '0x3b9aca00' },
+};
 
 const TRANSACTION_META_MOCK = {
   id: TRANSACTION_ID_MOCK,
@@ -208,7 +228,7 @@ describe('Transaction Utils', () => {
       expect(updateTransactionDataMock).toHaveBeenCalledTimes(2);
     });
 
-    it('does not update state when txParams.data, txParams.to, and requiredAssets are unchanged', () => {
+    it('does not update state when a transaction is submitted without other changes', () => {
       const updateTransactionDataMock = vi.fn();
 
       subscribeTransactionChanges(messenger, updateTransactionDataMock, noop);
@@ -291,6 +311,185 @@ describe('Transaction Utils', () => {
       expect(removeTransactionDataMock).toHaveBeenCalledWith(
         TRANSACTION_ID_MOCK,
       );
+    });
+  });
+
+  describe('gas-only transaction updates', () => {
+    function setup(strategy = TransactionPayStrategy.None): {
+      data: TransactionData;
+      publishTransaction: (overrides?: Partial<TransactionMeta>) => void;
+      updateTransactionData: Mock<UpdateTransactionDataCallback>;
+    } {
+      const {
+        getAssetsControllerStateMock,
+        getRemoteFeatureFlagControllerStateMock,
+        messenger: payMessenger,
+        publish: publishState,
+      }: {
+        getAssetsControllerStateMock: Mock<
+          AssetsControllerGetStateAction['handler']
+        >;
+        getRemoteFeatureFlagControllerStateMock: Mock<
+          RemoteFeatureFlagControllerGetStateAction['handler']
+        >;
+        messenger: TransactionPayControllerMessenger;
+        publish: (
+          event: TransactionControllerStateChangeEvent['type'],
+          ...payload: TransactionControllerStateChangeEvent['payload']
+        ) => void;
+      } = getMessengerMock();
+
+      getAssetsControllerStateMock.mockReturnValue({
+        ...getDefaultAssetsControllerState(),
+        assetsInfo: {
+          [NATIVE_ASSET_ID_MOCK]: {
+            decimals: 18,
+            name: 'Ethereum',
+            symbol: 'ETH',
+            type: 'native',
+          },
+        },
+        assetsPrice: {
+          [NATIVE_ASSET_ID_MOCK]: {
+            assetPriceType: 'fungible',
+            lastUpdated: 0,
+            price: 1800,
+            usdPrice: 2000,
+          },
+        },
+      });
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        cacheTimestamp: 0,
+        remoteFeatureFlags: {},
+      });
+      parseRequiredTokensMock.mockReturnValue([]);
+
+      const noOpQuote = buildNoOpQuote(FROM_MOCK, {
+        address: NATIVE_TOKEN_ADDRESS,
+        assetId: NATIVE_ASSET_ID_MOCK,
+        balanceFiat: '1800',
+        balanceHuman: '1',
+        balanceRaw: '1000000000000000000',
+        balanceUsd: '2000',
+        chainId: DIRECT_TRANSACTION_MOCK.chainId,
+        decimals: 18,
+        symbol: 'ETH',
+      });
+      const quotes =
+        strategy === TransactionPayStrategy.None
+          ? []
+          : [
+              {
+                ...noOpQuote,
+                fees: {
+                  ...noOpQuote.fees,
+                  targetNetwork: { fiat: '0.1', usd: '0.1' },
+                },
+                strategy,
+              },
+            ];
+      const data: TransactionData = {
+        isLoading: false,
+        quotes: quotes.length ? quotes : [noOpQuote],
+        tokens: [],
+        totals: calculateTotals({
+          messenger: payMessenger,
+          quotes,
+          tokens: [],
+          transaction: DIRECT_TRANSACTION_MOCK,
+        }),
+      };
+      const updateTransactionData = vi.fn<UpdateTransactionDataCallback>(
+        (_id, update) => update(data),
+      );
+      subscribeTransactionChanges(payMessenger, updateTransactionData, noop);
+
+      function publishTransaction(
+        overrides: Partial<TransactionMeta> = {},
+      ): void {
+        publishState(
+          'TransactionController:stateChange',
+          {
+            batchTransactionCounts: {},
+            lastFetchedBlockNumbers: {},
+            methodData: {},
+            submitHistory: [],
+            transactionBatches: [],
+            transactions: [{ ...DIRECT_TRANSACTION_MOCK, ...overrides }],
+          },
+          [],
+        );
+      }
+
+      publishTransaction();
+      parseRequiredTokensMock.mockClear();
+      updateTransactionData.mockClear();
+
+      return { data, publishTransaction, updateTransactionData };
+    }
+
+    it.each([
+      [
+        'txParams.gas',
+        {
+          txParams: {
+            ...DIRECT_TRANSACTION_MOCK.txParams,
+            gas: GAS_ESTIMATE_MOCK,
+          },
+        },
+      ],
+      ['gasLimitNoBuffer', { gasLimitNoBuffer: GAS_ESTIMATE_MOCK }],
+    ])(
+      'recalculates direct pay totals when %s changes without re-parsing tokens',
+      (_field, overrides) => {
+        const { data, publishTransaction, updateTransactionData } = setup();
+
+        expect(data.totals?.fees.targetNetwork.usd).toBe('0');
+        publishTransaction(overrides);
+
+        expect(data.totals?.fees.targetNetwork.usd).toBe('0.042');
+        expect(data.totals?.total.usd).toBe('0.042');
+        expect(updateTransactionData).toHaveBeenCalledTimes(1);
+        expect(parseRequiredTokensMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps totals unchanged on an unrelated transaction update', () => {
+      const { data, publishTransaction, updateTransactionData } = setup();
+
+      publishTransaction({ time: 1 });
+
+      expect(data.totals?.fees.targetNetwork.usd).toBe('0');
+      expect(updateTransactionData).not.toHaveBeenCalled();
+    });
+
+    it('preserves quote-derived totals on a gas-only update', () => {
+      const { data, publishTransaction } = setup(TransactionPayStrategy.Across);
+
+      publishTransaction({ gasLimitNoBuffer: GAS_ESTIMATE_MOCK });
+
+      expect(data.totals?.fees.targetNetwork.usd).toBe('0.1');
+      expect(parseRequiredTokensMock).not.toHaveBeenCalled();
+    });
+
+    it('does not initialize totals on a gas-only update before totals exist', () => {
+      const { data, publishTransaction } = setup();
+      delete data.totals;
+
+      publishTransaction({ gasLimitNoBuffer: GAS_ESTIMATE_MOCK });
+
+      expect(data.totals).toBeUndefined();
+    });
+
+    it('does not update totals for a gas change on a finalized transaction', () => {
+      const { publishTransaction, updateTransactionData } = setup();
+
+      publishTransaction({
+        gasLimitNoBuffer: GAS_ESTIMATE_MOCK,
+        status: TransactionStatus.confirmed,
+      });
+
+      expect(updateTransactionData).not.toHaveBeenCalled();
     });
   });
 

@@ -8,6 +8,7 @@ import { BigNumber } from 'bignumber.js';
 import type { Patch } from 'immer';
 import { cloneDeep } from 'lodash-es';
 
+import { TransactionPayStrategy } from '../constants.js';
 import { projectLogger } from '../logger.js';
 import type {
   TransactionPayControllerMessenger,
@@ -17,6 +18,7 @@ import type {
 import { rpcRequest } from './provider.js';
 import { parseRequiredTokens } from './required-tokens.js';
 import { getNativeToken } from './token.js';
+import { calculateTotals } from './totals.js';
 
 const log = createModuleLogger(projectLogger, 'transaction');
 
@@ -47,7 +49,7 @@ export function getTransaction(
 }
 
 /**
- * Subscribe to transaction changes and update the transaction data accordingly.
+ * Update pay data for transaction changes, including direct-route totals on gas-only updates.
  *
  * @param messenger - Controller messenger.
  * @param updateTransactionData - Callback to update transaction data.
@@ -64,24 +66,6 @@ export function subscribeTransactionChanges(
       transactions: TransactionMeta[],
       previousTransactions: TransactionMeta[] | undefined,
     ) => {
-      const newTransactions = transactions.filter(
-        (tx) => !previousTransactions?.find((prevTx) => prevTx.id === tx.id),
-      );
-
-      const updatedTransactions = transactions.filter((tx) => {
-        const previousTransaction = previousTransactions?.find(
-          (prevTx) => prevTx.id === tx.id,
-        );
-
-        return (
-          previousTransaction &&
-          (previousTransaction?.txParams.data !== tx.txParams.data ||
-            previousTransaction?.txParams.to !== tx.txParams.to ||
-            JSON.stringify(previousTransaction?.requiredAssets) !==
-              JSON.stringify(tx.requiredAssets))
-        );
-      });
-
       const finalizedTransactions = transactions.filter((tx) => {
         const previousTransaction = previousTransactions?.find(
           (prevTx) => prevTx.id === tx.id,
@@ -102,9 +86,49 @@ export function subscribeTransactionChanges(
         onTransactionFinalized(tx, removeTransactionData),
       );
 
-      [...newTransactions, ...updatedTransactions].forEach((tx) =>
-        onTransactionChange(tx, messenger, updateTransactionData),
-      );
+      transactions.forEach((tx) => {
+        const previousTransaction = previousTransactions?.find(
+          (prevTx) => prevTx.id === tx.id,
+        );
+
+        if (
+          !previousTransaction ||
+          previousTransaction.txParams.data !== tx.txParams.data ||
+          previousTransaction.txParams.to !== tx.txParams.to ||
+          JSON.stringify(previousTransaction.requiredAssets) !==
+            JSON.stringify(tx.requiredAssets)
+        ) {
+          onTransactionChange(tx, messenger, updateTransactionData);
+          return;
+        }
+
+        const hasGasChanged =
+          previousTransaction.txParams.gas !== tx.txParams.gas ||
+          previousTransaction.gasLimitNoBuffer !== tx.gasLimitNoBuffer;
+
+        if (!hasGasChanged || tx.status !== TransactionStatus.unapproved) {
+          return;
+        }
+
+        updateTransactionData(tx.id, (data) => {
+          if (
+            !data.totals ||
+            data.quotes?.some(
+              (quote) => quote.strategy !== TransactionPayStrategy.None,
+            )
+          ) {
+            return;
+          }
+
+          data.totals = calculateTotals({
+            fiatPaymentAmount: data.fiatPayment?.amountFiat,
+            messenger,
+            quotes: [],
+            tokens: data.tokens,
+            transaction: tx,
+          });
+        });
+      });
     },
     (state) => state.transactions,
   );

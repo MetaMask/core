@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Applies to the second leg of the Relay, Server, and Fiat strategies.
   - Configured per transaction type via the `confirmations_pay_extended.ignoreSecondLegError` feature flag, disabled by default.
 
+### Fixed
+
+- Recalculate transaction pay totals for direct routes when the transaction gas estimate changes. ([#12194](https://github.com/MetaMask/core/pull/12194))
+
 ## [35.2.0]
 
 ### Changed
