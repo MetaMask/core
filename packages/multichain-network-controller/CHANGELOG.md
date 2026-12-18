@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add XRP Ledger (`xrpl:0`) to the multichain network configurations ([#XXX](https://github.com/MetaMask/core/pull/XXX))
+
 ### Changed
 
 - Bump `@metamask/network-controller` from `^38.0.0` to `^38.0.1` ([#11447](https://github.com/MetaMask/core/pull/11447))
@@ -14,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove the unused `@solana/addresses` dependency ([#11595](https://github.com/MetaMask/core/pull/11595))
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#XXX](https://github.com/MetaMask/core/pull/XXX))
 
 ## [4.1.1]
 

@@ -1,5 +1,11 @@
 import type { StateMetadata } from '@metamask/base-controller';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import type { CaipChainId } from '@metamask/keyring-api';
 import { NetworkStatus } from '@metamask/network-controller';
 
@@ -23,6 +29,7 @@ export const TRX_NILE_NATIVE_ASSET = `${TrxScope.Nile}/slip44:195`;
 export const TRX_SHASTA_NATIVE_ASSET = `${TrxScope.Shasta}/slip44:195`;
 export const XLM_NATIVE_ASSET = `${XlmScope.Pubnet}/slip44:148`;
 export const XLM_TESTNET_NATIVE_ASSET = `${XlmScope.Testnet}/slip44:148`;
+export const XRPL_NATIVE_ASSET = `${XrpScope.Mainnet}/slip44:144`;
 
 /**
  * Supported networks by the MultichainNetworkController
@@ -107,6 +114,12 @@ export const AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS: Record<
     chainId: XlmScope.Testnet,
     name: 'Stellar Testnet',
     nativeCurrency: XLM_TESTNET_NATIVE_ASSET,
+    isEvm: false,
+  },
+  [XrpScope.Mainnet]: {
+    chainId: XrpScope.Mainnet,
+    name: 'XRP Ledger',
+    nativeCurrency: XRPL_NATIVE_ASSET,
     isEvm: false,
   },
 };
