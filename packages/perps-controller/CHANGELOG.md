@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HyperLiquid `getMarginAdjustmentLimits` truncates `maxAdd` to micro-USDC, so the offered maximum never exceeds the free margin ([#12263](https://github.com/MetaMask/core/pull/12263))
 - HyperLiquid `updateMargin` checks the request against the same limits before calling the venue. It returns `MARGIN_NOT_ISOLATED` for a cross position, `MARGIN_ADD_EXCEEDS_AVAILABLE` for an add above `maxAdd` (replacing the `spendableBalance` check, which did not match the venue on Standard accounts), and `MARGIN_REMOVE_REQUIRES_REDUCE` for a removal on a market that does not allow it. When the limits or market read fails or returns no limits, the venue decides as before. The amount is converted once to a signed micro-USDC integer, truncated toward zero, and that integer is both checked and sent; an amount below 0.000001 USDC is refused ([#12263](https://github.com/MetaMask/core/pull/12263))
 - Lighter `updateMargin` returns `MARGIN_NOT_ISOLATED` for a cross position and `MARGIN_ADD_EXCEEDS_AVAILABLE` for an add above available collateral, as both `error` and `errorCode`, instead of free-text errors ([#12263](https://github.com/MetaMask/core/pull/12263))
+- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Cross margin uses the mark price, and previews retain the exact live fraction when placement would skip a leverage update, including an explicit matching margin mode at the same leverage. Cross liquidation is withheld for Unified Trading Accounts and enabled non-USDC margin assets. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown. Previews never reuse a client position after an account read fails. ([#11865](https://github.com/MetaMask/core/pull/11865))
 
 ### Fixed
 
@@ -59,7 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Stop passing `useTerminalApi` to `getMarkets` and `getMarketDataWithPrices`.
   - The `useTerminalApi` tag is no longer set on the `GetMarkets` and `GetMarketDataWithPrices` traces.
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12228](https://github.com/MetaMask/core/pull/12228))
-- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Cross margin uses the mark price, and previews retain the exact live fraction when placement would skip a leverage update, including an explicit matching margin mode at the same leverage. Cross liquidation is withheld for Unified Trading Accounts and enabled non-USDC margin assets. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown. Previews never reuse a client position after an account read fails. ([#11865](https://github.com/MetaMask/core/pull/11865))
 
 ### Fixed
 
