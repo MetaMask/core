@@ -63,12 +63,31 @@ function encodeMnemonicPhrase(
     return stringToBytes(mnemonic.normalize('NFKD'));
   }
 
-  const mnemonicString = Array.from(new Uint16Array(mnemonic.buffer))
-    .map((i) => wordlist[i])
-    .join(' ');
-
+  const mnemonicString = decodeMnemonicIndices(mnemonic, wordlist);
   validateMnemonicPhrase(mnemonicString);
   return stringToBytes(mnemonicString);
+}
+
+/**
+ * Decode a mnemonic phrase encoded as word indices to a string.
+ *
+ * @param mnemonic - The word indices.
+ * @param wordlist - The wordlist to use.
+ * @returns The mnemonic phrase.
+ */
+function decodeMnemonicIndices(
+  mnemonic: Uint8Array<ArrayBuffer>,
+  wordlist: string[],
+): string {
+  return Array.from(
+    new Uint16Array(
+      mnemonic.buffer,
+      mnemonic.byteOffset,
+      mnemonic.byteLength / 2,
+    ),
+  )
+    .map((i) => wordlist[i])
+    .join(' ');
 }
 
 /**
@@ -149,17 +168,21 @@ export async function getDerivationPathWithSeed({
 }: GetDerivationPathWithSeedOptions): Promise<RootedSLIP10SeedPathTuple> {
   const [mnemonicPhrase, ...rest] = path;
   const plainMnemonicPhrase = multipathToBip39Mnemonic(mnemonicPhrase);
+  const decodedMnemonicPhrase =
+    typeof plainMnemonicPhrase === 'string'
+      ? plainMnemonicPhrase
+      : decodeMnemonicIndices(plainMnemonicPhrase, englishWordlist);
 
   const curve = getCurveByName(curveName);
   switch (curve.masterNodeGenerationSpec) {
     case 'slip10': {
-      const seed = await mnemonicToSeed(plainMnemonicPhrase, '');
+      const seed = await mnemonicToSeed(decodedMnemonicPhrase, '');
       return [seed, ...rest];
     }
 
     case 'cip3': {
       const seed = mnemonicToEntropy(
-        plainMnemonicPhrase,
+        decodedMnemonicPhrase,
         englishWordlist,
       ) as Uint8Array<ArrayBuffer>;
 
