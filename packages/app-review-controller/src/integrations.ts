@@ -1,7 +1,6 @@
 import { StatusTypes } from '@metamask/bridge-controller';
 import type { BridgeStatusControllerState } from '@metamask/bridge-status-controller';
 import { ORIGIN_METAMASK } from '@metamask/controller-utils';
-import type { RampsOrder } from '@metamask/ramps-controller';
 import {
   TransactionStatus,
   TransactionType,
@@ -10,7 +9,6 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { createSelector } from 'reselect';
 
 import { AppReviewBlocker, AppReviewTrigger } from './constants.js';
-import type { AppReviewControllerMessenger } from './types.js';
 
 type BridgeStatusSnapshot = {
   status: StatusTypes;
@@ -204,80 +202,4 @@ export function handleRampsOrderStatusUpdate(
       dedupeKey: `ramps:${event.orderId}`,
     });
   }
-}
-
-/**
- * Subscribes to shared Transaction, Bridge, and Ramps controller events
- * and translates them into AppReviewController triggers and blockers.
- *
- * @param options - Messenger and controller action callbacks.
- * @param options.messenger - AppReviewController messenger.
- * @param options.actions - Controller action callbacks.
- */
-export function subscribeAppReviewIntegrations({
-  messenger,
-  actions,
-}: {
-  messenger: AppReviewControllerMessenger;
-  actions: AppReviewIntegrationActions;
-}): void {
-  messenger.subscribe(
-    'TransactionController:transactionStatusUpdated',
-    ({ transactionMeta }: { transactionMeta: TransactionMeta }) => {
-      if (transactionMeta.status === TransactionStatus.confirmed) {
-        handleTransactionConfirmed(transactionMeta, actions);
-      }
-      handleTransactionFailedOrDropped(transactionMeta, actions);
-    },
-  );
-
-  messenger.subscribe(
-    'BridgeStatusController:stateChange',
-    (
-      statuses: BridgeStatusSnapshots,
-      previousStatuses: BridgeStatusSnapshots | undefined,
-    ) => {
-      if (!previousStatuses) {
-        return;
-      }
-
-      for (const [id, next] of Object.entries(statuses)) {
-        const previous = previousStatuses[id];
-        if (previous === undefined || previous.status === next.status) {
-          continue;
-        }
-
-        handleBridgeStatusUpdate(
-          {
-            id: next.promptId,
-            status: next.status,
-          },
-          actions,
-        );
-      }
-    },
-    (state: BridgeStatusControllerState) => selectBridgeStatusSnapshots(state),
-  );
-
-  messenger.subscribe(
-    'RampsController:orderStatusChanged',
-    ({ order }: { order: RampsOrder; previousStatus: string }) => {
-      const normalizedOrderType = order.orderType?.toUpperCase();
-      let orderType: 'BUY' | 'SELL' | undefined;
-      if (normalizedOrderType === 'BUY' || normalizedOrderType === 'DEPOSIT') {
-        orderType = 'BUY';
-      } else if (normalizedOrderType === 'SELL') {
-        orderType = 'SELL';
-      }
-
-      handleRampsOrderStatusUpdate(
-        {
-          orderId: order.id ?? '',
-          orderType,
-          status: order.status,
-        },
-        actions,
-      );
-    },
-  );
 }

@@ -1,6 +1,10 @@
+import { StatusTypes } from '@metamask/bridge-controller';
+import type { BridgeStatusControllerState } from '@metamask/bridge-status-controller';
 import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { MockAnyNamespace } from '@metamask/messenger';
+import { RampsOrderStatus } from '@metamask/ramps-controller';
+import type { RampsOrder } from '@metamask/ramps-controller';
 import {
   TransactionStatus,
   TransactionType,
@@ -178,6 +182,222 @@ describe('AppReviewController', () => {
       expect(
         controller.state.blockerExpiries[AppReviewBlocker.TransactionFailed],
       ).toBeGreaterThan(currentTime);
+    });
+
+    it('records BridgeCompleted only after a status transition', () => {
+      const { controller, rootMessenger } = createController();
+
+      const pendingBridgeState = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.PENDING },
+          },
+          'bridge-item-no-status': {
+            txMetaId: 'tx-bridge-2',
+            status: {},
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+      const completedBridgeState = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.COMPLETE },
+          },
+          'bridge-item-no-status': {
+            txMetaId: 'tx-bridge-2',
+            status: {},
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        pendingBridgeState,
+        [],
+      );
+      expect(controller.state.successCount).toBe(0);
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedBridgeState,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedBridgeState,
+        [],
+      );
+
+      expect(controller.state.successCount).toBe(1);
+      expect(controller.state.dedupeKeys).toContain('bridge:tx-bridge-1');
+      expect(controller.state.pendingTrigger?.trigger).toBe(
+        AppReviewTrigger.BridgeCompleted,
+      );
+    });
+
+    it('falls back to bridge history id when txMetaId is missing', () => {
+      const { controller, rootMessenger } = createController();
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        {} as BridgeStatusControllerState,
+        [],
+      );
+
+      const pendingWithoutTxMetaId = {
+        txHistory: {
+          'bridge-fallback-id': {
+            status: { status: StatusTypes.PENDING },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+      const completedWithoutTxMetaId = {
+        txHistory: {
+          'bridge-fallback-id': {
+            status: { status: StatusTypes.COMPLETE },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        pendingWithoutTxMetaId,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedWithoutTxMetaId,
+        [],
+      );
+
+      expect(controller.state.dedupeKeys).toContain('bridge:bridge-fallback-id');
+    });
+
+    it('ignores pre-existing terminal bridge entries on first stateChange after restart', () => {
+      const { controller, rootMessenger } = createController();
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        {
+          txHistory: {
+            'historical-complete': {
+              txMetaId: 'tx-old-complete',
+              status: { status: StatusTypes.COMPLETE },
+            },
+            'historical-failed': {
+              txMetaId: 'tx-old-failed',
+              status: { status: StatusTypes.FAILED },
+            },
+          },
+        } as unknown as BridgeStatusControllerState,
+        [],
+      );
+
+      expect(controller.state.successCount).toBe(0);
+      expect(controller.state.blockerExpiries).toStrictEqual({});
+    });
+
+    it('does not re-fire when bridge state changes but statuses are unchanged', () => {
+      const { controller, rootMessenger } = createController();
+
+      const pendingState = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.PENDING },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+      const completedState = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.COMPLETE },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+      const completedStateWithUnrelatedField = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.COMPLETE },
+            startTime: 123,
+          },
+        },
+        quoteUpdateStatusStore: { unused: true },
+      } as unknown as BridgeStatusControllerState;
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        pendingState,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedState,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedStateWithUnrelatedField,
+        [],
+      );
+
+      expect(controller.state.successCount).toBe(1);
+      expect(controller.state.dedupeKeys).toStrictEqual(['bridge:tx-bridge-1']);
+    });
+
+    it('records BuyCompleted from ramps order status changes', () => {
+      const { controller, rootMessenger } = createController();
+
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          id: 'order-deposit-1',
+          orderType: 'DEPOSIT',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          id: 'order-buy-1',
+          orderType: 'BUY',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          id: 'order-sell-1',
+          orderType: 'SELL',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          orderType: 'BUY',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+      rootMessenger.publish('RampsController:orderStatusChanged', {
+        order: {
+          id: 'order-unknown-1',
+          orderType: 'UNKNOWN',
+          status: RampsOrderStatus.Completed,
+        } as unknown as RampsOrder,
+        previousStatus: RampsOrderStatus.Pending,
+      });
+
+      expect(controller.state.dedupeKeys).toStrictEqual([
+        'ramps:order-deposit-1',
+        'ramps:order-buy-1',
+        'ramps:order-unknown-1',
+      ]);
+      expect(controller.state.successCount).toBe(3);
     });
   });
 

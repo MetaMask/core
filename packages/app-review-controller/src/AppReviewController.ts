@@ -1,5 +1,9 @@
 import type { StateMetadata } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { BridgeStatusControllerState } from '@metamask/bridge-status-controller';
+import type { RampsOrder } from '@metamask/ramps-controller';
+import { TransactionStatus } from '@metamask/transaction-controller';
+import type { TransactionMeta } from '@metamask/transaction-controller';
 
 import {
   APP_REVIEW_BLOCKER_REGISTRY,
@@ -7,7 +11,14 @@ import {
   AppReviewPromptOutcome,
 } from './constants.js';
 import type { AppReviewBlocker, AppReviewTrigger } from './constants.js';
-import { subscribeAppReviewIntegrations } from './integrations.js';
+import {
+  handleBridgeStatusUpdate,
+  handleRampsOrderStatusUpdate,
+  handleTransactionConfirmed,
+  handleTransactionFailedOrDropped,
+  selectBridgeStatusSnapshots,
+} from './integrations.js';
+import type { BridgeStatusSnapshots } from './integrations.js';
 import { APP_REVIEW_CONTROLLER_NAME } from './types.js';
 import type {
   AppReviewControllerMessenger,
@@ -154,13 +165,82 @@ export class AppReviewController extends BaseController<
       MESSENGER_EXPOSED_METHODS,
     );
 
-    subscribeAppReviewIntegrations({
-      messenger: this.messenger,
-      actions: {
-        recordTrigger: this.recordTrigger.bind(this),
-        recordBlocker: this.recordBlocker.bind(this),
+    this.#subscribeIntegrations();
+  }
+
+  /**
+   * Subscribes to shared Transaction, Bridge, and Ramps controller events
+   * and translates them into triggers and blockers.
+   */
+  #subscribeIntegrations(): void {
+    const actions = {
+      recordTrigger: this.recordTrigger.bind(this),
+      recordBlocker: this.recordBlocker.bind(this),
+    };
+
+    this.messenger.subscribe(
+      'TransactionController:transactionStatusUpdated',
+      ({ transactionMeta }: { transactionMeta: TransactionMeta }) => {
+        if (transactionMeta.status === TransactionStatus.confirmed) {
+          handleTransactionConfirmed(transactionMeta, actions);
+        }
+        handleTransactionFailedOrDropped(transactionMeta, actions);
       },
-    });
+    );
+
+    this.messenger.subscribe(
+      'BridgeStatusController:stateChange',
+      (
+        statuses: BridgeStatusSnapshots,
+        previousStatuses: BridgeStatusSnapshots | undefined,
+      ) => {
+        if (!previousStatuses) {
+          return;
+        }
+
+        for (const [historyId, next] of Object.entries(statuses)) {
+          const previous = previousStatuses[historyId];
+          if (previous === undefined || previous.status === next.status) {
+            continue;
+          }
+
+          handleBridgeStatusUpdate(
+            {
+              id: next.promptId,
+              status: next.status,
+            },
+            actions,
+          );
+        }
+      },
+      (state: BridgeStatusControllerState) =>
+        selectBridgeStatusSnapshots(state),
+    );
+
+    this.messenger.subscribe(
+      'RampsController:orderStatusChanged',
+      ({ order }: { order: RampsOrder; previousStatus: string }) => {
+        const normalizedOrderType = order.orderType?.toUpperCase();
+        let orderType: 'BUY' | 'SELL' | undefined;
+        if (
+          normalizedOrderType === 'BUY' ||
+          normalizedOrderType === 'DEPOSIT'
+        ) {
+          orderType = 'BUY';
+        } else if (normalizedOrderType === 'SELL') {
+          orderType = 'SELL';
+        }
+
+        handleRampsOrderStatusUpdate(
+          {
+            orderId: order.id ?? '',
+            orderType,
+            status: order.status,
+          },
+          actions,
+        );
+      },
+    );
   }
 
   /**
