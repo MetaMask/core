@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/config-registry-controller` from `^6.0.0` to `^6.1.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [7.2.0]
 

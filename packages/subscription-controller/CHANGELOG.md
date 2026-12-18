@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [19.1.1]
 
+### Changed
+
+- Bump `@metamask/delegation-controller` from `^4.1.0` to `^4.2.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/money-account-upgrade-controller` from `^8.0.0` to `^8.1.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.4.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.1` to `^13.1.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
 ## [19.1.0]
 
 ### Added

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 - Import the moved helpers from `@metamask/type-utils` and `@metamask/byte-utils` instead of `@metamask/utils` ([#12230](https://github.com/MetaMask/core/pull/12230))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [13.0.1]
 

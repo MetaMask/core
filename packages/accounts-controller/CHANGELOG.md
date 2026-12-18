@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/keyring-sdk` from `^5.0.0` to `^5.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
 - Bump `@metamask/keyring-utils` from `^6.0.0` to `^6.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
 - Bump `@metamask/watch-only-keyring` from `^0.1.2` to `^0.1.3` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [41.0.0]
 
