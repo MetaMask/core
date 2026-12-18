@@ -15,6 +15,7 @@ import {
   EthAccountType,
   EthScope,
 } from '@metamask/keyring-api';
+import { KeyringVersion } from '@metamask/keyring-api/v2';
 import type { KeyringCapabilities, Keyring } from '@metamask/keyring-api/v2';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
@@ -82,6 +83,7 @@ export class EvmAccountProvider extends BaseBip44AccountProvider {
 
   readonly capabilities: KeyringCapabilities = {
     scopes: [EthScope.Eoa],
+    version: KeyringVersion.V2,
     bip44: {
       deriveIndex: true,
       deriveIndexRange: true,
@@ -529,17 +531,20 @@ export class EvmAccountProvider extends BaseBip44AccountProvider {
       await this.withKeyringV2<Keyring>(
         { id: entropySource },
         async ({ keyring }) => {
-          for (const account of accounts) {
-            try {
-              await keyring.deleteAccount(account.id);
-            } catch (error) {
-              // Remove from the set of pending deletions since this account failed.
-              pending.delete(account.id);
+          const result = await keyring.deleteAccounts(
+            accounts.map((account) => account.id),
+          );
+
+          if (result.failures) {
+            for (const [id, message] of Object.entries(result.failures)) {
+              // Remove from the set of pending deletions since this account
+              // failed.
+              pending.delete(id);
               // We also add the reason why it failed now.
               // NOTE: This failure will be reported immediately, rather than waiting
               // for the overall `withKeyringV2` call to complete. It won't be reported
               // multiple times for this account.
-              failures.push({ id: account.id, error });
+              failures.push({ id, error: new Error(message) });
             }
           }
         },

@@ -8,7 +8,7 @@ import type {
   KeyringAccount,
 } from '@metamask/keyring-api';
 import type { Keyring } from '@metamask/keyring-api/v2';
-import { KeyringType } from '@metamask/keyring-api/v2';
+import { KeyringType, KeyringVersion } from '@metamask/keyring-api/v2';
 import type { KeyringMetadata } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type {
@@ -84,6 +84,7 @@ class MockHdKeyringV2 implements Keyring {
 
   readonly capabilities = {
     scopes: [EthScope.Eoa],
+    version: KeyringVersion.V2,
     bip44: { deriveIndex: true },
   };
 
@@ -147,6 +148,23 @@ class MockHdKeyringV2 implements Keyring {
     if (index >= 0) {
       this.accounts.splice(index, 1);
     }
+  });
+
+  deleteAccounts = vi.fn().mockImplementation(async (accountIds: string[]) => {
+    const failures: Record<string, string> = {};
+
+    for (const accountId of accountIds) {
+      try {
+        await this.deleteAccount(accountId);
+      } catch (error) {
+        failures[accountId] =
+          error instanceof Error ? error.message : String(error);
+      }
+    }
+
+    return {
+      failures: Object.keys(failures).length > 0 ? failures : null,
+    };
   });
 
   serialize = vi.fn().mockResolvedValue({});

@@ -122,6 +122,10 @@
     "yargs": "^18.2.1"
   },
   "resolutions": {
+    "@metamask/eth-snap-keyring@^25.0.1": "npm:@metamask-previews/eth-snap-keyring@25.0.1-preview-316d55b",
+    "@metamask/keyring-api@^24.4.2": "npm:@metamask-previews/keyring-api@24.4.2-preview-316d55b",
+    "@metamask/keyring-sdk@^5.0.1": "npm:@metamask-previews/keyring-sdk@5.0.1-preview-316d55b",
+    "@metamask/keyring-snap-client@^10.0.4": "npm:@metamask-previews/keyring-snap-client@10.0.4-preview-316d55b",
     "@typescript/old": "patch:typescript@npm%3A6.0.3#~/.yarn/patches/typescript-npm-6.0.3-585eecd158.patch",
     "@yarnpkg/core": "4.9.3"
   },

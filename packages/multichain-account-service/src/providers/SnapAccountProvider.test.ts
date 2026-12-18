@@ -246,6 +246,7 @@ const setup = ({
     snapId: keyringOverrides.snapId ?? TEST_SNAP_ID,
     createAccounts: vi.fn(),
     deleteAccount: vi.fn().mockResolvedValue(undefined),
+    deleteAccounts: vi.fn().mockResolvedValue({ failures: null }),
     lookupByAddress: vi
       .fn()
       .mockImplementation((address: string) =>
@@ -1050,7 +1051,7 @@ describe('SnapAccountProvider', () => {
   });
 
   describe('deleteAccounts', () => {
-    it('deletes in the given order via deleteAccount', async () => {
+    it('deletes every id through a single batched call', async () => {
       const accounts = [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2];
       const { provider, keyring, messenger } = setup({ accounts });
       messenger.registerActionHandler('AccountsController:getAccount', (id) =>
@@ -1062,22 +1063,23 @@ describe('SnapAccountProvider', () => {
         await provider.deleteAccounts(accounts.map((account) => account.id)),
       ).toStrictEqual({ ok: true });
 
-      expect(keyring.deleteAccount.mock.calls.flat()).toStrictEqual([
+      expect(keyring.deleteAccounts).toHaveBeenCalledTimes(1);
+      expect(keyring.deleteAccounts).toHaveBeenCalledWith([
         MOCK_HD_ACCOUNT_1.id,
         MOCK_HD_ACCOUNT_2.id,
       ]);
     });
 
-    it('continues after a per-account failure and returns ok: false', async () => {
+    it('reports per-account failures returned by the batched call', async () => {
       const accounts = [MOCK_HD_ACCOUNT_1, MOCK_HD_ACCOUNT_2];
       const { provider, keyring, messenger } = setup({ accounts });
       messenger.registerActionHandler('AccountsController:getAccount', (id) =>
         accounts.find((account) => account.id === id),
       );
       provider.init(accounts.map((account) => account.id));
-      keyring.deleteAccount
-        .mockRejectedValueOnce(new Error('snap is unavailable'))
-        .mockResolvedValueOnce(undefined);
+      keyring.deleteAccounts.mockResolvedValueOnce({
+        failures: { [MOCK_HD_ACCOUNT_1.id]: 'snap is unavailable' },
+      });
 
       expect(
         await provider.deleteAccounts(accounts.map((account) => account.id)),
@@ -1091,14 +1093,11 @@ describe('SnapAccountProvider', () => {
         ],
       });
 
-      expect(keyring.deleteAccount).toHaveBeenCalledTimes(2);
-      expect(keyring.deleteAccount).toHaveBeenNthCalledWith(
-        1,
-        MOCK_HD_ACCOUNT_1.id,
-      );
-      expect(keyring.deleteAccount).toHaveBeenNthCalledWith(
-        2,
-        MOCK_HD_ACCOUNT_2.id,
+      expect(keyring.deleteAccounts).toHaveBeenCalledTimes(1);
+      // The failed account stays tracked so a later re-sync can retry it.
+      expect(() => provider.getAccount(MOCK_HD_ACCOUNT_1.id)).not.toThrow();
+      expect(() => provider.getAccount(MOCK_HD_ACCOUNT_2.id)).toThrow(
+        `Unable to find account: ${MOCK_HD_ACCOUNT_2.id}`,
       );
     });
   });
