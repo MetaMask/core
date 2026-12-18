@@ -30,7 +30,7 @@ export type {
   AppReviewControllerMessenger,
   AppReviewControllerOptions,
   AppReviewControllerState,
-  AppReviewControllerStateChangeEvent,
+  AppReviewControllerStateChangedEvent,
   AppReviewPlatformHooks,
   AppReviewStoreInfo,
   CompetingPromptConfig,

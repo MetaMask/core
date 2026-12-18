@@ -1,6 +1,6 @@
 import type {
   ControllerGetStateAction,
-  ControllerStateChangeEvent,
+  ControllerStateChangedEvent,
 } from '@metamask/base-controller';
 import type { BridgeStatusControllerStateChangeEvent } from '@metamask/bridge-status-controller';
 import type { Messenger } from '@metamask/messenger';
@@ -62,12 +62,12 @@ export type AppReviewControllerActions =
   | AppReviewControllerGetStateAction
   | AppReviewControllerMethodActions;
 
-export type AppReviewControllerStateChangeEvent = ControllerStateChangeEvent<
+export type AppReviewControllerStateChangedEvent = ControllerStateChangedEvent<
   typeof APP_REVIEW_CONTROLLER_NAME,
   AppReviewControllerState
 >;
 
-export type AppReviewControllerEvents = AppReviewControllerStateChangeEvent;
+export type AppReviewControllerEvents = AppReviewControllerStateChangedEvent;
 
 export type AppReviewControllerAllowedEvents =
   | TransactionControllerTransactionStatusUpdatedEvent
