@@ -10,11 +10,9 @@ import type { ApprovalControllerInstanceOptions } from './initialization/instanc
 import type {
   AssetsContractControllerInstanceOptions,
   DeFiPositionsControllerInstanceOptions,
-  MultichainAssetsControllerInstanceOptions,
   NftControllerInstanceOptions,
   NftDetectionControllerInstanceOptions,
   RatesControllerInstanceOptions,
-  TokenSearchDiscoveryDataControllerInstanceOptions,
 } from './initialization/instances/assets-controllers/types.js';
 import type { ClaimsServiceInstanceOptions } from './initialization/instances/claims-service/types.js';
 import type { ConfigRegistryApiServiceInstanceOptions } from './initialization/instances/config-registry-api-service/types.js';
@@ -70,9 +68,7 @@ export type InstanceSpecificOptions = {
   shieldController?: ShieldControllerInstanceOptions;
   assetsContractController?: AssetsContractControllerInstanceOptions;
   deFiPositionsController?: DeFiPositionsControllerInstanceOptions;
-  multichainAssetsController?: MultichainAssetsControllerInstanceOptions;
   nftController?: NftControllerInstanceOptions;
   nftDetectionController?: NftDetectionControllerInstanceOptions;
   ratesController?: RatesControllerInstanceOptions;
-  tokenSearchDiscoveryDataController?: TokenSearchDiscoveryDataControllerInstanceOptions;
 };

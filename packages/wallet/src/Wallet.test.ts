@@ -236,7 +236,7 @@ describe('Wallet', () => {
 
     const results = await wallet.init();
 
-    expect(results).toHaveLength(15);
+    expect(results).toHaveLength(14);
   });
 
   it('disallows modifying the messenger', async () => {

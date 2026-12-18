@@ -16,7 +16,6 @@ export { geolocationController } from './geolocation-controller/geolocation-cont
 export { keyringController } from './keyring-controller/keyring-controller.js';
 export { loggingController } from './logging-controller/logging-controller.js';
 export { marketStatsService } from './market-stats-service/market-stats-service.js';
-export { multichainAssetsController } from './assets-controllers/multichain-assets-controller.js';
 export { networkController } from './network-controller/network-controller.js';
 export { networkEnablementController } from './network-enablement-controller/network-enablement-controller.js';
 export { nftController } from './assets-controllers/nft-controller.js';
@@ -35,5 +34,4 @@ export { storageService } from './storage-service/storage-service.js';
 export { subscriptionController } from './subscription-controller/subscription-controller.js';
 export { subscriptionDelegationService } from './subscription-delegation-service/subscription-delegation-service.js';
 export { subscriptionService } from './subscription-service/subscription-service.js';
-export { tokenSearchDiscoveryDataController } from './assets-controllers/token-search-discovery-data-controller.js';
 export { transactionController } from './transaction-controller/transaction-controller.js';

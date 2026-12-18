@@ -1,11 +1,9 @@
 import type {
   DeFiPositionsController,
-  MultichainAssetsController,
   NftController,
   RatesController,
-  TokenSearchDiscoveryDataController,
 } from '@metamask/assets-controllers';
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 
 type ConstructorOptions<
   Controller extends abstract new (...args: never) => unknown,
@@ -29,15 +27,6 @@ export type AssetsContractControllerInstanceOptions = {
 export type DeFiPositionsControllerInstanceOptions = Omit<
   ConstructorOptions<typeof DeFiPositionsController>,
   'messenger'
->;
-
-/**
- * Per-instance options for the wallet's `MultichainAssetsController`. Every
- * field falls back to the controller's own default.
- */
-export type MultichainAssetsControllerInstanceOptions = Omit<
-  ConstructorOptions<typeof MultichainAssetsController>,
-  'messenger' | 'state'
 >;
 
 /**
@@ -70,15 +59,4 @@ export type NftDetectionControllerInstanceOptions = {
  */
 export type RatesControllerInstanceOptions = Partial<
   Omit<ConstructorOptions<typeof RatesController>, 'messenger' | 'state'>
->;
-
-/**
- * Per-instance options for the wallet's `TokenSearchDiscoveryDataController`.
- * `tokenPricesService` defaults to a `CodefiTokenPricesServiceV2`.
- */
-export type TokenSearchDiscoveryDataControllerInstanceOptions = Partial<
-  Omit<
-    ConstructorOptions<typeof TokenSearchDiscoveryDataController>,
-    'messenger' | 'state'
-  >
 >;

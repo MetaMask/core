@@ -1,12 +1,9 @@
 import {
   AssetsContractController,
-  CodefiTokenPricesServiceV2,
   DeFiPositionsController,
-  MultichainAssetsController,
   NftController,
   NftDetectionController,
   RatesController,
-  TokenSearchDiscoveryDataController,
 } from '@metamask/assets-controllers';
 import { ConfigRegistryApiEnv } from '@metamask/config-registry-controller';
 import { Messenger } from '@metamask/messenger';
@@ -24,11 +21,9 @@ import type {
 import { AlwaysOnlineAdapter } from '../connectivity-controller/always-online-adapter.js';
 import { assetsContractController } from './assets-contract-controller.js';
 import { deFiPositionsController } from './defi-positions-controller.js';
-import { multichainAssetsController } from './multichain-assets-controller.js';
 import { nftController } from './nft-controller.js';
 import { nftDetectionController } from './nft-detection-controller.js';
 import { ratesController } from './rates-controller.js';
-import { tokenSearchDiscoveryDataController } from './token-search-discovery-data-controller.js';
 
 const { constructorOptions, recordConstructorOptions } = vi.hoisted(() => {
   type AnyConstructor = new (options: Record<string, unknown>) => object;
@@ -62,9 +57,6 @@ vi.mock(import('@metamask/assets-controllers'), async (importOriginal) => {
     DeFiPositionsController: recordConstructorOptions(
       actual.DeFiPositionsController,
     ) as unknown as typeof actual.DeFiPositionsController,
-    MultichainAssetsController: recordConstructorOptions(
-      actual.MultichainAssetsController,
-    ) as unknown as typeof actual.MultichainAssetsController,
     NftController: recordConstructorOptions(
       actual.NftController,
     ) as unknown as typeof actual.NftController,
@@ -74,9 +66,6 @@ vi.mock(import('@metamask/assets-controllers'), async (importOriginal) => {
     RatesController: recordConstructorOptions(
       actual.RatesController,
     ) as unknown as typeof actual.RatesController,
-    TokenSearchDiscoveryDataController: recordConstructorOptions(
-      actual.TokenSearchDiscoveryDataController,
-    ) as unknown as typeof actual.TokenSearchDiscoveryDataController,
   };
 });
 
@@ -113,8 +102,6 @@ type ConfigurationTestCase = {
   options: Record<string, unknown>;
 };
 
-const tokenPricesService = new CodefiTokenPricesServiceV2();
-
 const TEST_CASES: ConfigurationTestCase[] = [
   {
     configuration: assetsContractController as unknown as LooseConfiguration,
@@ -144,24 +131,6 @@ const TEST_CASES: ConfigurationTestCase[] = [
     ],
     forwardsState: false,
     options: { trackEvent: vi.fn() },
-  },
-  {
-    configuration: multichainAssetsController as unknown as LooseConfiguration,
-    reference: MultichainAssetsController,
-    actions: [
-      'AccountsController:listMultichainAccounts',
-      'PermissionController:getPermissions',
-      'PhishingController:bulkScanTokens',
-      'SnapController:getRunnableSnaps',
-      'SnapController:handleRequest',
-    ],
-    events: [
-      'AccountsController:accountAdded',
-      'AccountsController:accountAssetListUpdated',
-      'AccountsController:accountRemoved',
-    ],
-    forwardsState: true,
-    options: { blockaidTokenRescanInterval: 0 },
   },
   {
     configuration: nftController as unknown as LooseConfiguration,
@@ -214,15 +183,6 @@ const TEST_CASES: ConfigurationTestCase[] = [
     events: [],
     forwardsState: true,
     options: { includeUsdRate: true },
-  },
-  {
-    configuration:
-      tokenSearchDiscoveryDataController as unknown as LooseConfiguration,
-    reference: TokenSearchDiscoveryDataController,
-    actions: ['CurrencyRateController:getState'],
-    events: [],
-    forwardsState: true,
-    options: { tokenPricesService },
   },
 ];
 
@@ -305,18 +265,6 @@ describe('assets-controllers configurations', () => {
   );
 
   describe('assets-controllers configuration defaults', () => {
-    it('defaults TokenSearchDiscoveryDataController tokenPricesService to a CodefiTokenPricesServiceV2', () => {
-      initConfiguration(
-        tokenSearchDiscoveryDataController as unknown as LooseConfiguration,
-        getRootMessenger(),
-      );
-
-      expect(
-        constructorOptions.get('TokenSearchDiscoveryDataController')
-          ?.tokenPricesService,
-      ).toBeInstanceOf(CodefiTokenPricesServiceV2);
-    });
-
     it('defaults AssetsContractController chainId to Ethereum mainnet', () => {
       initConfiguration(
         assetsContractController as unknown as LooseConfiguration,
@@ -456,7 +404,7 @@ describe('assets-controllers configurations', () => {
   });
 
   describe('assets-controllers in the default Wallet', () => {
-    it('constructs every controller without PreferencesController, SnapController or AccountTreeController', () => {
+    it('constructs every controller without PreferencesController, PhishingController or AccountTreeController', () => {
       const wallet = createWallet();
 
       for (const { configuration, reference } of TEST_CASES) {
@@ -469,7 +417,6 @@ describe('assets-controllers configurations', () => {
     it('runs the controllers init from wallet.init(), which fulfills without the client-registered controllers', async () => {
       const references = [
         AssetsContractController,
-        MultichainAssetsController,
         NftController,
         NftDetectionController,
       ];
@@ -501,7 +448,7 @@ describe('assets-controllers configurations', () => {
 
       await wallet.destroy();
 
-      expect(spies).toHaveLength(6);
+      expect(spies).toHaveLength(4);
       for (const spy of spies) {
         expect(spy).toHaveBeenCalled();
       }

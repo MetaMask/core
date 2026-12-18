@@ -10,12 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **BREAKING:** Add the `@metamask/assets-controllers` controllers to the default initialization configurations ([#11315](https://github.com/MetaMask/core/pull/11315))
-  - Adds `AssetsContractController`, `DeFiPositionsController`, `MultichainAssetsController`, `NftController`, `NftDetectionController`, `RatesController`, and `TokenSearchDiscoveryDataController`.
+  - Adds `AssetsContractController`, `DeFiPositionsController`, `NftController`, `NftDetectionController`, and `RatesController`.
   - Hosts that already register any of these controllers on the wallet root messenger must remove that registration before upgrading, or messenger registration will collide.
   - Their constructors call no other controller, so they can be constructed in any order. `Wallet.init()` calls their `init` methods, which read the other controllers and start the initial fetches. Polling is still started by the client.
-  - Delegates the external actions and events each controller's messenger declares. `Wallet` does not construct `PreferencesController`, `SnapController`, `PhishingController`, `AccountTreeController`, or `CurrencyRateController`; clients must register them on the wallet messenger. `wallet.init()` does not fail when they are missing, but register `PreferencesController` before `wallet.init()` so `NftDetectionController.init` sets `disabled` from `!useNftDetection` (unless `instanceOptions.nftDetectionController.disabled` is set) and `NftController.init` and `AssetsContractController.init` read the persisted IPFS gateway and NFT media preferences.
+  - Delegates the external actions and events each controller's messenger declares. `Wallet` does not construct `PreferencesController`, `PhishingController`, or `AccountTreeController`; clients must register them on the wallet messenger. `wallet.init()` does not fail when they are missing, but register `PreferencesController` before `wallet.init()` so `NftDetectionController.init` sets `disabled` from `!useNftDetection` (unless `instanceOptions.nftDetectionController.disabled` is set) and `NftController.init` and `AssetsContractController.init` read the persisted IPFS gateway and NFT media preferences.
   - `NftDetectionController`'s `addNfts`, `removeNft` and `getNftState` call `NftController` through the messenger.
-  - `TokenSearchDiscoveryDataController` defaults `tokenPricesService` to a `CodefiTokenPricesServiceV2`. `AssetsContractController` defaults `chainId` to Ethereum mainnet. Every option can be overridden through `instanceOptions`.
+  - `AssetsContractController` defaults `chainId` to Ethereum mainnet. `RatesController` defaults `includeUsdRate` to `false`. Every option can be overridden through `instanceOptions`.
   - `DeFiPositionsController` and `NftDetectionController` take no persisted state.
 
 ### Changed
