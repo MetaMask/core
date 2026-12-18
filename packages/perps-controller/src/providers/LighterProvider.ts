@@ -20811,6 +20811,9 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || item.timestamp <= endTime),
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
