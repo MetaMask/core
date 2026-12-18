@@ -26,20 +26,16 @@ describe('getLighterAccountTier', () => {
     expect(getLighterAccountTier('std')).toBe('standard');
   });
 
-  it('maps the MetaMask Base tier value the venue uses', () => {
-    // The venue's tier value for MetaMask Base is exactly `metamask` — the
-    // same value `changeAccountTier` accepts as `new_tier`.
-    expect(getLighterAccountTier('metamask')).toBe('metamask_base');
+  it('maps the MetaMask tier name Lighter reports', () => {
+    // Lighter names the private tier MetaMask moves its Standard users to
+    // `mm-base`.
+    expect(getLighterAccountTier('mm-base')).toBe('metamask_base');
   });
 
-  it('classifies the private MetaMask tiers as unknown until their names are confirmed', () => {
-    // TODO: pinned placeholder behavior — once the venue's tier
-    // identifiers for the private tiers are captured, the mapping gains
-    // the entries and these names classify as their tiers instead of
-    // 'unknown'. The Base tier's value is confirmed (`metamask`); the VIP
-    // identifier is still pending.
+  it('classifies internal tier names that are not venue identifiers as unknown', () => {
+    // The internal tier names are not what the venue reports; a raw
+    // internal name in a venue payload must not classify as a tier.
     expect(getLighterAccountTier('metamask_base')).toBe('unknown');
-    expect(getLighterAccountTier('metamask_vip')).toBe('unknown');
   });
 
   it('matches the venue identifiers case-insensitively and trimmed', () => {
@@ -47,8 +43,8 @@ describe('getLighterAccountTier', () => {
     expect(getLighterAccountTier(' Plus ')).toBe('plus');
   });
 
-  it.each(['volume_tier_1', 'metamask_base', 'metamask_vip', ''])(
-    'treats the unconfirmed or unrecognized name %p as an unknown tier',
+  it.each(['volume_tier_1', 'metamask_base', 'metamask_vip', 'metamask', ''])(
+    'treats the unrecognized name %p as an unknown tier',
     (name) => {
       expect(getLighterAccountTier(name)).toBe('unknown');
     },
@@ -64,7 +60,8 @@ describe('getLighterAccountTier', () => {
 
 describe('getLighterChangeAccountTierValue', () => {
   it('maps the MetaMask Base tier to the venue new_tier value', () => {
-    expect(getLighterChangeAccountTierValue('metamask_base')).toBe('metamask');
+    // Lighter's tier value for the MetaMask Base tier is `mm-base`.
+    expect(getLighterChangeAccountTierValue('metamask_base')).toBe('mm-base');
   });
 
   it.each(['standard', 'plus', 'premium', 'metamask_vip', 'unknown'] as const)(
