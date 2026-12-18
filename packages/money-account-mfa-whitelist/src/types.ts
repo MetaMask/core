@@ -145,7 +145,8 @@ export type MfaWhitelistRule =
   | 'vault-standing-delegation'
   | 'subscription-delegation'
   | 'vault-deposit-delegation'
-  | 'rewards-claim-delegation';
+  | 'rewards-claim-delegation'
+  | 'moonpay-wallet-ownership';
 
 /**
  * Whether a signature request requires MFA. A whitelisted request names the
