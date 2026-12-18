@@ -6,22 +6,22 @@
   },
   "references": [
     {
-      "path": "../../packages/byte-utils"
+      "path": "../byte-utils"
     },
     {
-      "path": "../../packages/eth-block-tracker"
+      "path": "../eth-block-tracker"
     },
     {
-      "path": "../../packages/eth-json-rpc-middleware"
+      "path": "../eth-json-rpc-middleware"
     },
     {
-      "path": "../../packages/eth-json-rpc-provider"
+      "path": "../eth-json-rpc-provider"
     },
     {
-      "path": "../../packages/json-rpc-engine"
+      "path": "../json-rpc-engine"
     },
     {
-      "path": "../../packages/utils"
+      "path": "../utils"
     }
   ],
   "include": ["../../types", "./src", "./tests", "./tests/data/*.json"]
