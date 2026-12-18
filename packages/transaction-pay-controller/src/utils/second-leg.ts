@@ -15,6 +15,7 @@ import type {
 } from '../types.js';
 import { withChompRecovery } from './chomp.js';
 import { prefixError } from './error-prefix.js';
+import { isIgnoreSecondLegErrorEnabled } from './feature-flags.js';
 import { getNetworkClientId } from './provider.js';
 import {
   collectTransactionIds,
@@ -46,6 +47,10 @@ export type SecondLegCallsBuilder = (
  * the landed amount is only known after settlement. Throws when there is no
  * settlement hash or no matching transfer, rather than guessing.
  *
+ * Submission errors are ignored, returning the settlement hash, for
+ * transaction types enabled via the `ignoreSecondLegError` feature flag, so
+ * the settled funds stay with `from` and the transaction still succeeds.
+ *
  * @param options - Submit options.
  * @param options.chainId - Chain the funds settled on and the batch is
  * submitted on.
@@ -62,7 +67,8 @@ export type SecondLegCallsBuilder = (
  * fails rather than silently charging the user when sponsorship is refused.
  * @param options.tokenAddress - Token that settled.
  * @param options.transaction - Parent transaction meta.
- * @returns Hash of the final submitted child transaction, if available.
+ * @returns Hash of the final submitted child transaction, or the settlement
+ * hash when a submission error is ignored.
  */
 export async function submitSecondLeg({
   chainId,
@@ -85,10 +91,6 @@ export async function submitSecondLeg({
   tokenAddress: Hex;
   transaction: TransactionMeta;
 }): Promise<{ transactionHash?: Hex }> {
-  if (!settlementHash) {
-    throw new Error('Missing settlement hash');
-  }
-
   const { amountRaw: sourceAmountRaw, fromBlock } = await resolveSettledAmount({
     chainId,
     messenger,
@@ -109,14 +111,7 @@ export async function submitSecondLeg({
 
   try {
     return await withChompRecovery(
-      {
-        from,
-        fromBlock,
-        messenger,
-        settlementHash,
-        sourceAmountRaw,
-        transaction,
-      },
+      { from, fromBlock, messenger, sourceAmountRaw, transaction },
       async () =>
         await submitBatch({
           chainId,
@@ -129,6 +124,16 @@ export async function submitSecondLeg({
         }),
     );
   } catch (error) {
+    if (isIgnoreSecondLegErrorEnabled(messenger, transaction)) {
+      log('Ignoring second leg error', {
+        error,
+        settlementHash,
+        transactionId: transaction.id,
+      });
+
+      return { transactionHash: settlementHash };
+    }
+
     throw prefixError(error, SECOND_LEG_ERROR_PREFIX);
   }
 }
@@ -257,9 +262,13 @@ async function resolveSettledAmount({
   chainId: Hex;
   messenger: TransactionPayControllerMessenger;
   recipient: Hex;
-  settlementHash: Hex;
+  settlementHash: Hex | undefined;
   tokenAddress: Hex;
 }): Promise<{ amountRaw: string; fromBlock: Hex | undefined }> {
+  if (!settlementHash) {
+    throw new Error('Missing settlement hash');
+  }
+
   const { amountRaw, blockNumber } = await getTransferredAmountFromTxHash({
     chainId,
     messenger,

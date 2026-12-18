@@ -7,7 +7,6 @@ import { projectLogger } from '../logger.js';
 import { isMoneyAccountDepositTransaction } from '../strategy/fiat/utils.js';
 import type { TransactionPayControllerMessenger } from '../types.js';
 import { prefixError } from './error-prefix.js';
-import { isChompIgnoreVaultFailureEnabled } from './feature-flags.js';
 import { rpcRequest } from './provider.js';
 
 export const VAULT_ERROR_PREFIX = 'Vault: ';
@@ -94,36 +93,29 @@ export async function findRecentChompVaultDeposit({
  * Runs `submit` directly when the transaction is not a Money Account deposit.
  * Otherwise a pre-check skips submission if CHOMP already vaulted the funds,
  * and on any submission failure a post-check returns the CHOMP hash instead of
- * surfacing the error. If CHOMP has not vaulted the funds either, the failure
- * is ignored and the settlement hash returned when enabled for the transaction
- * type via feature flag, since CHOMP will vault them later. Otherwise the error
- * gets the `Vault: ` prefix. CHOMP checks only run when `fromBlock` is known.
+ * surfacing the error. Unrecovered errors get the `Vault: ` prefix. CHOMP
+ * checks only run when `fromBlock` is known.
  *
  * @param options - Recovery options.
  * @param options.from - Money Account submitting the second leg.
  * @param options.fromBlock - Block at or after which the funds settled.
  * @param options.messenger - Controller messenger.
- * @param options.settlementHash - Hash of the transaction that delivered the
- * funds, returned when a vault deposit failure is ignored.
  * @param options.sourceAmountRaw - Settled amount in raw units.
  * @param options.transaction - Parent transaction meta.
  * @param submit - Performs the second-leg submission.
- * @returns Hash of the submitted, CHOMP, or settlement transaction, if
- * available.
+ * @returns Hash of the submitted or CHOMP transaction, if available.
  */
 export async function withChompRecovery(
   {
     from,
     fromBlock,
     messenger,
-    settlementHash,
     sourceAmountRaw,
     transaction,
   }: {
     from: Hex;
     fromBlock?: Hex;
     messenger: TransactionPayControllerMessenger;
-    settlementHash: Hex;
     sourceAmountRaw: string;
     transaction: TransactionMeta;
   },
@@ -165,16 +157,6 @@ export async function withChompRecovery(
       });
 
       return { transactionHash: postChompHash };
-    }
-
-    if (isChompIgnoreVaultFailureEnabled(messenger, transaction)) {
-      log('Ignoring vault deposit failure as CHOMP will vault the funds', {
-        error,
-        settlementHash,
-        transactionId: transaction.id,
-      });
-
-      return { transactionHash: settlementHash };
     }
 
     throw prefixError(error, VAULT_ERROR_PREFIX);

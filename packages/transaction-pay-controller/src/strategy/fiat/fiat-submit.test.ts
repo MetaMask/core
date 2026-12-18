@@ -57,9 +57,9 @@ const ORDER_ID_MOCK = '/providers/transak/orders/order-123';
 const FIAT_TEST_FUNDING_SOURCE_MOCK =
   '0x3333333333333333333333333333333333333333' as Hex;
 
-const CHOMP_IGNORE_VAULT_FAILURE_ENABLED_FLAGS = {
+const IGNORE_SECOND_LEG_ERROR_ENABLED_FLAGS = {
   confirmations_pay_extended: {
-    chomp: { ignoreVaultFailure: { default: true } },
+    ignoreSecondLegError: { default: true },
   },
 };
 
@@ -1344,7 +1344,7 @@ describe('submitFiatQuotes', () => {
             request: MUSD_QUOTE_REQUEST,
           }),
         ],
-        remoteFeatureFlags: CHOMP_IGNORE_VAULT_FAILURE_ENABLED_FLAGS,
+        remoteFeatureFlags: IGNORE_SECOND_LEG_ERROR_ENABLED_FLAGS,
         transaction: MUSD_TRANSACTION_MOCK,
       });
 

@@ -43,7 +43,7 @@ import {
   DEFAULT_RESUME_TIMEOUT_MS,
   getStablecoins,
   isChainExcludedFromInfura,
-  isChompIgnoreVaultFailureEnabled,
+  isIgnoreSecondLegErrorEnabled,
   isEIP7702Chain,
   getEIP7702UpgradeContractAddress,
   isRelayExecuteEnabled,
@@ -1036,14 +1036,14 @@ describe('Feature Flags Utils', () => {
     });
   });
 
-  describe('isChompIgnoreVaultFailureEnabled', () => {
+  describe('isIgnoreSecondLegErrorEnabled', () => {
     const MONEY_ACCOUNT_DEPOSIT_MOCK = {
       type: TransactionType.moneyAccountDeposit,
     } as TransactionMeta;
 
     it('returns false when no feature flags are set', () => {
       expect(
-        isChompIgnoreVaultFailureEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+        isIgnoreSecondLegErrorEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
       ).toBe(false);
     });
 
@@ -1052,12 +1052,10 @@ describe('Feature Flags Utils', () => {
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
           confirmations_pay_extended: {
-            chomp: {
-              ignoreVaultFailure: {
-                default: true,
-                transactionTypes: {
-                  [TransactionType.membershipSubscription]: false,
-                },
+            ignoreSecondLegError: {
+              default: true,
+              transactionTypes: {
+                [TransactionType.membershipSubscription]: false,
               },
             },
           },
@@ -1065,7 +1063,7 @@ describe('Feature Flags Utils', () => {
       });
 
       expect(
-        isChompIgnoreVaultFailureEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+        isIgnoreSecondLegErrorEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
       ).toBe(true);
     });
 
@@ -1074,11 +1072,9 @@ describe('Feature Flags Utils', () => {
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
           confirmations_pay_extended: {
-            chomp: {
-              ignoreVaultFailure: {
-                transactionTypes: {
-                  [TransactionType.moneyAccountDeposit]: true,
-                },
+            ignoreSecondLegError: {
+              transactionTypes: {
+                [TransactionType.moneyAccountDeposit]: true,
               },
             },
           },
@@ -1086,7 +1082,7 @@ describe('Feature Flags Utils', () => {
       });
 
       expect(
-        isChompIgnoreVaultFailureEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
+        isIgnoreSecondLegErrorEnabled(messenger, MONEY_ACCOUNT_DEPOSIT_MOCK),
       ).toBe(true);
     });
   });

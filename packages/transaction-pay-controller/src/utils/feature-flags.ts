@@ -222,17 +222,15 @@ export type ServerValidationEnabledConfig = {
   transactionTypes?: Partial<Record<TransactionType, boolean>>;
 };
 
-export type ChompIgnoreVaultFailureConfig = {
+export type IgnoreSecondLegErrorConfig = {
   default?: boolean;
   transactionTypes?: Partial<Record<TransactionType, boolean>>;
 };
 
 type FeatureFlagsExtendedRaw = {
-  chomp?: {
-    ignoreVaultFailure?: ChompIgnoreVaultFailureConfig;
-  };
   excludeChainIdsFromInfura?: Hex[];
   gasStationCostBuffer?: number;
+  ignoreSecondLegError?: IgnoreSecondLegErrorConfig;
   maxBalanceRefreshInterval?: MaxBalanceRefreshIntervalConfig;
   payStrategies?: {
     relay?: {
@@ -869,11 +867,11 @@ export function isAtomicMaxEnabled(
 }
 
 /**
- * Whether a failed second-leg vault deposit on a CHOMP-supported flow is
- * treated as a success, since CHOMP will vault the settled funds itself.
+ * Whether a failed second-leg submission is ignored, treating the transaction
+ * as successful once the first leg has settled the funds.
  *
- * Configured via the `confirmations_pay_extended.chomp.ignoreVaultFailure`
- * flag, an object `{ default?: boolean; transactionTypes?: { [type]?: boolean } }`:
+ * Configured via the `confirmations_pay_extended.ignoreSecondLegError` flag,
+ * an object `{ default?: boolean; transactionTypes?: { [type]?: boolean } }`:
  * `default` is the base toggle applied to all transactions (omitted = `false`);
  * a matching `transactionTypes[type]` entry overrides `default` when the
  * transaction, or any of its nested transactions, has that type.
@@ -881,9 +879,9 @@ export function isAtomicMaxEnabled(
  * @param messenger - Controller messenger.
  * @param transaction - Parent transaction. Its top-level and nested types are
  * matched against the `transactionTypes` overrides.
- * @returns True if vault deposit failures should be ignored.
+ * @returns True if second-leg errors should be ignored.
  */
-export function isChompIgnoreVaultFailureEnabled(
+export function isIgnoreSecondLegErrorEnabled(
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): boolean {
@@ -894,7 +892,7 @@ export function isChompIgnoreVaultFailureEnabled(
       | undefined) ?? {};
 
   return isEnabledForTransaction(
-    featureFlags.chomp?.ignoreVaultFailure,
+    featureFlags.ignoreSecondLegError,
     transaction,
   );
 }
