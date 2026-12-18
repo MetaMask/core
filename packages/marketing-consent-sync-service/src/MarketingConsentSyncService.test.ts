@@ -100,6 +100,7 @@ const DELEGATED_ACTIONS = [
   'AnalyticsController:optOutOfMarketing',
   'AnalyticsController:applyRemoteMarketingConsent',
   'AnalyticsController:clearMarketingConsentSyncPending',
+  'AnalyticsController:resetMarketingConsentDecision',
   'AuthenticationController:getState',
   'KeyringController:getState',
 ] as const;
@@ -197,6 +198,7 @@ function setup({
     optOutOfMarketing: Mock<() => void>;
     applyRemoteMarketingConsent: Mock<(optedIn: boolean) => Promise<void>>;
     clearMarketingConsentSyncPending: Mock<(optedIn: boolean) => void>;
+    resetMarketingConsentDecision: Mock<() => void>;
   };
   setAnalyticsState: (newState: Partial<AnalyticsControllerState>) => void;
   getPendingConsent: () => boolean | null;
@@ -270,6 +272,9 @@ function setup({
         setAnalyticsState({ marketingConsentSyncPending: false });
       }
     }),
+    resetMarketingConsentDecision: vi.fn(() => {
+      setAnalyticsState(UNDECIDED);
+    }),
   };
 
   const getPendingConsent = (): boolean | null =>
@@ -294,6 +299,10 @@ function setup({
   rootMessenger.registerActionHandler(
     'AnalyticsController:clearMarketingConsentSyncPending',
     mocks.clearMarketingConsentSyncPending,
+  );
+  rootMessenger.registerActionHandler(
+    'AnalyticsController:resetMarketingConsentDecision',
+    mocks.resetMarketingConsentDecision,
   );
   rootMessenger.registerActionHandler(
     'AuthenticationController:getState',
@@ -1447,7 +1456,7 @@ describe('MarketingConsentSyncService', () => {
       expect(getPendingConsent()).toBe(true);
     });
 
-    it('rejects and applies the AUS value locally when the write fails', async () => {
+    it('rejects and reverts to the pre-call local value without reading AUS when the write fails', async () => {
       const { getPendingConsent, service, mocks, rootMessenger } = setup({
         analyticsState: OPTED_OUT,
         isSignedIn: true,
@@ -1463,8 +1472,8 @@ describe('MarketingConsentSyncService', () => {
         'AUS unavailable',
       );
 
-      expect(mocks.getMarketingConsent).toHaveBeenCalledTimes(1);
-      expect(mocks.applyRemoteMarketingConsent).toHaveBeenCalledTimes(1);
+      expect(mocks.getMarketingConsent).not.toHaveBeenCalled();
+      expect(mocks.applyRemoteMarketingConsent).toHaveBeenCalledWith(false);
       expect(
         rootMessenger.call('AnalyticsController:getState').optedInToMarketing,
       ).toBe(false);
@@ -1472,6 +1481,61 @@ describe('MarketingConsentSyncService', () => {
 
       await flushPromises();
       expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
+    });
+
+    it('reverts an undecided user back to undecided without reading or writing AUS when the write fails', async () => {
+      const { getPendingConsent, service, mocks, rootMessenger } = setup({
+        analyticsState: UNDECIDED,
+        isSignedIn: true,
+        remoteConsent: null,
+      });
+      await flushPromises();
+      vi.clearAllMocks();
+      mocks.putMarketingConsent.mockImplementation(async () => {
+        throw new Error('AUS unavailable');
+      });
+
+      await expect(service.setMarketingConsent(true)).rejects.toThrow(
+        'AUS unavailable',
+      );
+
+      expect(mocks.getMarketingConsent).not.toHaveBeenCalled();
+      expect(mocks.resetMarketingConsentDecision).toHaveBeenCalledTimes(1);
+      expect(mocks.applyRemoteMarketingConsent).not.toHaveBeenCalled();
+      expect(rootMessenger.call('AnalyticsController:getState')).toMatchObject(
+        UNDECIDED,
+      );
+      expect(getPendingConsent()).toBeNull();
+      expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
+    });
+
+    it('does not re-upload a failed change when AUS has no record', async () => {
+      const { getPendingConsent, service, mocks, rootMessenger } = setup({
+        analyticsState: UNDECIDED,
+        isSignedIn: true,
+        remoteConsent: null,
+      });
+      await flushPromises();
+      vi.clearAllMocks();
+      mocks.putMarketingConsent.mockImplementation(async () => {
+        throw new Error('AUS unavailable');
+      });
+
+      await expect(service.setMarketingConsent(true)).rejects.toThrow(
+        'AUS unavailable',
+      );
+
+      mocks.putMarketingConsent.mockResolvedValue(undefined);
+      service.refresh();
+      await flushPromises();
+
+      expect(mocks.getMarketingConsent).toHaveBeenCalledTimes(1);
+      expect(writtenConsents(mocks.putMarketingConsent)).toStrictEqual([true]);
+      expect(
+        rootMessenger.call('AnalyticsController:getState')
+          .marketingConsentDecisionMade,
+      ).toBe(false);
+      expect(getPendingConsent()).toBeNull();
     });
 
     it('saves the choice again after a failed attempt', async () => {
@@ -1536,7 +1600,7 @@ describe('MarketingConsentSyncService', () => {
       expect(getPendingConsent()).toBeNull();
     });
 
-    it('logs a failed AUS re-read, rethrows the save error and reconciles on the next refresh', async () => {
+    it('reverts locally without reading AUS even when AUS reads fail, and reconciles on the next refresh', async () => {
       const { getPendingConsent, service, mocks, rootMessenger } = setup({
         analyticsState: OPTED_OUT,
         isSignedIn: true,
@@ -1555,19 +1619,16 @@ describe('MarketingConsentSyncService', () => {
         'AUS unavailable',
       );
 
-      expect(consoleError).toHaveBeenCalledWith(
-        'Failed to re-read marketing consent from AUS:',
-        expect.objectContaining({ message: 'AUS read failed' }),
-      );
+      expect(mocks.getMarketingConsent).not.toHaveBeenCalled();
       expect(getPendingConsent()).toBeNull();
       expect(
         rootMessenger.call('AnalyticsController:getState').optedInToMarketing,
-      ).toBe(true);
+      ).toBe(false);
 
       service.refresh();
       await flushPromises();
 
-      expect(mocks.applyRemoteMarketingConsent).toHaveBeenCalledTimes(1);
+      expect(mocks.getMarketingConsent).toHaveBeenCalledTimes(1);
       expect(
         rootMessenger.call('AnalyticsController:getState').optedInToMarketing,
       ).toBe(false);

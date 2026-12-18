@@ -4,6 +4,7 @@ import type {
   AnalyticsControllerGetStateAction,
   AnalyticsControllerOptInToMarketingAction,
   AnalyticsControllerOptOutOfMarketingAction,
+  AnalyticsControllerResetMarketingConsentDecisionAction,
   AnalyticsControllerState,
 } from '@metamask/analytics-controller';
 import { analyticsControllerSelectors } from '@metamask/analytics-controller';
@@ -103,6 +104,7 @@ type AllowedActions =
   | AnalyticsControllerOptOutOfMarketingAction
   | AnalyticsControllerApplyRemoteMarketingConsentAction
   | AnalyticsControllerClearMarketingConsentSyncPendingAction
+  | AnalyticsControllerResetMarketingConsentDecisionAction
   | AuthenticationController.AuthenticationControllerGetStateAction
   | KeyringControllerGetStateAction;
 
@@ -276,11 +278,13 @@ export class MarketingConsentSyncService {
    *
    * @param enabled - Whether the user consents to marketing.
    * @throws If AUS did not save the change. AUS is the source of truth, so
-   * the change is then dropped and local consent is re-read from AUS.
+   * the change is then dropped and local consent is reverted to its pre-call
+   * state.
    */
   async setMarketingConsent(enabled: boolean): Promise<void> {
     this.#latestConsentRequest += 1;
     const request = this.#latestConsentRequest;
+    const previous = this.#getLocalConsent();
 
     const applied = this.#applyLocalConsent(enabled);
 
@@ -306,7 +310,7 @@ export class MarketingConsentSyncService {
       ) {
         return;
       }
-      await this.#revertToAus(enabled);
+      await this.#revertLocalConsent(enabled, previous);
       throw error;
     }
   }
@@ -321,28 +325,35 @@ export class MarketingConsentSyncService {
   }
 
   /**
-   * Drops a consent change AUS did not save and re-applies the AUS value
-   * locally, without writing anything to AUS.
+   * Drops a consent change AUS did not save and restores the pre-call local
+   * consent state without reading or writing AUS.
    *
    * @param enabled - The consent value AUS did not save.
+   * @param previous - The local consent state before the failed call.
    */
-  async #revertToAus(enabled: boolean): Promise<void> {
+  async #revertLocalConsent(
+    enabled: boolean,
+    previous: LocalConsent,
+  ): Promise<void> {
     // Locked or signed out mid-save: like a change made before sign-in, it
     // stays pending and is saved after the next unlock and sign-in.
     if (!this.#isReady()) {
       return;
     }
+
+    if (!previous.decided) {
+      this.#messenger.call('AnalyticsController:resetMarketingConsentDecision');
+      return;
+    }
+
     this.#messenger.call(
       'AnalyticsController:clearMarketingConsentSyncPending',
       enabled,
     );
-    this.#session.refreshRequested = true;
-    try {
-      await this.#settleSync();
-    } catch (error) {
-      // AUS is unreachable; the next unlock, refresh or sign-in re-reads it.
-      console.error('Failed to re-read marketing consent from AUS:', error);
-    }
+    await this.#messenger.call(
+      'AnalyticsController:applyRemoteMarketingConsent',
+      previous.optedIn,
+    );
   }
 
   /**

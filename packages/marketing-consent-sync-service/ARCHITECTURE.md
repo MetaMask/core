@@ -91,7 +91,7 @@ On failure:
 
 - If a newer choice was made while it waited (a newer `setMarketingConsent` call, or other code changing consent in `AnalyticsController`), it resolves; the newer choice is saved on its own.
 - If the wallet locked or the user was signed out during the save, the change stays pending and the call rejects.
-- Otherwise the change is dropped (`clearMarketingConsentSyncPending`), consent is re-read from AUS and applied locally, and the call rejects.
+- Otherwise local consent is reverted to its pre-call state (`resetMarketingConsentDecision` if undecided, or `clearMarketingConsentSyncPending` followed by `applyRemoteMarketingConsent`), and the call rejects.
 
 ## Marketing notifications
 
