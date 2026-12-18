@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Change `Duration`, `JsonSize` and `KnownCaipNamespace` from enums to `as const` objects, each with a type of the same name ([#12296](https://github.com/MetaMask/core/pull/12296))
   - If you access a member at runtime (e.g. `KnownCaipNamespace.Eip155`) or use the whole type (e.g. `function f(namespace: KnownCaipNamespace)`), you do not have to change anything.
   - If you use a member as a type (e.g. `namespace: KnownCaipNamespace.Eip155`), this is breaking. Use `typeof KnownCaipNamespace.Eip155` instead.
-  - `Duration` no longer has numeric reverse mappings (`Duration[1000]`), so `Object.values(Duration)` now returns only the values.
+  - `Duration` and `JsonSize` no longer have numeric reverse mappings (e.g. `Duration[1000]`), so `Object.values(Duration)` now returns only the values.
+  - A value typed as plain `number` is no longer assignable to `Duration` or `JsonSize`, e.g. `inMilliseconds(2, unit)` with `unit: number`. Type it as `Duration`.
+  - Object literals and `as const` assertions that include these members may now infer literal types instead of `string` or `number`. Annotate the variable (e.g. `CaipChainId`) if you need the wider type.
 - **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
   - Transaction types (`TypedTransaction`, `TypedTxData`, etc.) now come from `@ethereumjs/tx` v10. Consumers must upgrade `@ethereumjs/tx` and `@ethereumjs/common` to v10 and migrate to its renamed API (e.g. `createTx` in place of `TransactionFactory.fromTxData`).
 - Bump `@types/lodash` from `^4.17.27` to `^4.17.28` ([#11843](https://github.com/MetaMask/core/pull/11843))
