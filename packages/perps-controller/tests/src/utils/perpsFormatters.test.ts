@@ -365,13 +365,18 @@ describe('display formatter options', () => {
   const NNBSP = String.fromCharCode(0x202f);
 
   /**
-   * Same shape and caching as `createFormatters({ locale })` from
-   * `@metamask/client-utils`, which clients inject as `formatters`.
+   * Same shape and caching as `createFormatters({ locale, currencyDisplay })`
+   * from `@metamask/client-utils`, which clients inject as `formatters`.
    *
    * @param locale - BCP 47 locale.
+   * @param currencyDisplay - The formatters' own currency display. Default:
+   * `narrowSymbol`, as Mobile builds them.
    * @returns Locale-bound formatters.
    */
-  const intl = (locale: string): PerpsIntlFormatters => {
+  const intl = (
+    locale: string,
+    currencyDisplay: Intl.NumberFormatOptions['currencyDisplay'] = 'narrowSymbol',
+  ): PerpsIntlFormatters => {
     const cache = new Map<string, Intl.NumberFormat>();
     const get = (options: Intl.NumberFormatOptions): Intl.NumberFormat => {
       const key = JSON.stringify(options);
@@ -385,7 +390,12 @@ describe('display formatter options', () => {
     return {
       formatNumber: (value, options = {}) => get(options).format(value),
       formatCurrency: (value, currency, options = {}) =>
-        get({ style: 'currency', currency, ...options }).format(value),
+        get({
+          style: 'currency',
+          currency,
+          currencyDisplay,
+          ...options,
+        }).format(value),
     };
   };
   const {
@@ -521,8 +531,8 @@ describe('display formatter options', () => {
 
     it.each([
       ['en', '+1,234.50%'],
-      ['es', '+1234,50%'],
-      ['de', '+1.234,50%'],
+      ['es', `+1234,50${NBSP}%`],
+      ['de', `+1.234,50${NBSP}%`],
       ['ja', '+1,234.50%'],
       ['ko', '+1,234.50%'],
       ['zh', '+1,234.50%'],
@@ -535,8 +545,42 @@ describe('display formatter options', () => {
     it('formats a negative value in a locale', () => {
       expect(
         formatPercentage(-12345.67, { decimals: 1, formatters: intl('es') }),
-      ).toBe('-12.345,7%');
+      ).toBe(`-12.345,7${NBSP}%`);
     });
+
+    it('lets the locale place the percent symbol', () => {
+      expect(formatPercentage(5.25, { formatters: intl('tr') })).toBe('+%5,25');
+      expect(formatPercentage(-5.25, { formatters: intl('de') })).toBe(
+        `-5,25${NBSP}%`,
+      );
+      expect(formatPercentage(0, { formatters: intl('de') })).toBe(
+        `+0,00${NBSP}%`,
+      );
+    });
+
+    it('formats the number without the percent symbol for a template', () => {
+      const options = { sign: 'never', symbol: false } as const;
+      expect(formatPercentage(5.25, options)).toBe('5.25');
+      expect(
+        formatPercentage(5.25, { ...options, formatters: intl('de') }),
+      ).toBe('5,25');
+      expect(
+        formatPercentage(5.25, { ...options, formatters: intl('tr') }),
+      ).toBe('5,25');
+      expect(formatPercentage(-5.25, { symbol: false })).toBe('-5.25');
+      expect(
+        formatPercentage(3, { ...options, stripTrailingZeros: true }),
+      ).toBe('3');
+    });
+
+    it.each(missingInputs)(
+      'returns the data placeholder without the symbol for %p',
+      (input) => {
+        expect(formatPercentage(input as never, { symbol: false })).toBe(
+          FallbackDataDisplay,
+        );
+      },
+    );
 
     it('keeps the legacy positional decimals argument', () => {
       expect(formatPercentage(5.25, 1)).toBe('+5.3%');
@@ -792,13 +836,13 @@ describe('display formatter options', () => {
 
     it('uses the locale and decimals options', () => {
       expect(formatFundingRate(-0.000125, { formatters: intl('es') })).toBe(
-        '-0,0125%',
+        `-0,0125${NBSP}%`,
       );
       expect(
         formatFundingRate(0.0005, { formatters: intl('ko'), sign: 'always' }),
       ).toBe('+0.0500%');
       expect(formatFundingRate(0.000000059, { formatters: intl('de') })).toBe(
-        '<0,0001%',
+        `<0,0001${NBSP}%`,
       );
       expect(formatFundingRate(0.000125, { decimals: 2 })).toBe('0.01%');
     });
@@ -823,27 +867,30 @@ describe('display formatter options', () => {
       };
 
       expect(formatPercentage(-10.25, { formatters, decimals: 1 })).toBe(
-        '-N10.3%',
+        '-N0.103',
       );
       expect(formatPnl(0, { formatters })).toBe('+C0');
       expect(formatPerpsFiat(1250, { formatters })).toBe('C1250');
       expect(formatPerpsFiat(-0.004, { formatters })).toBe('-<C0.01');
       expect(formatPositionSize(1.5, { formatters, decimals: 4 })).toBe('N1.5');
       expect(formatFundingRate(0.0005, { formatters, sign: 'always' })).toBe(
-        '+N0.05%',
+        '+N0.0005',
       );
       expect(calls).toStrictEqual([
         [
           'number',
-          10.3,
-          { minimumFractionDigits: 1, maximumFractionDigits: 1 },
+          0.103,
+          {
+            style: 'percent',
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          },
         ],
         [
           'currency',
           0,
           'USD',
           {
-            currencyDisplay: 'narrowSymbol',
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           },
@@ -853,7 +900,6 @@ describe('display formatter options', () => {
           1250,
           'USD',
           {
-            currencyDisplay: 'narrowSymbol',
             minimumFractionDigits: 0,
             maximumFractionDigits: 0,
           },
@@ -863,7 +909,6 @@ describe('display formatter options', () => {
           0.01,
           'USD',
           {
-            currencyDisplay: 'narrowSymbol',
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           },
@@ -879,11 +924,32 @@ describe('display formatter options', () => {
         ],
         [
           'number',
-          0.05,
-          { minimumFractionDigits: 4, maximumFractionDigits: 4 },
+          0.0005,
+          {
+            style: 'percent',
+            minimumFractionDigits: 4,
+            maximumFractionDigits: 4,
+          },
         ],
       ]);
       expect(constructor).not.toHaveBeenCalled();
+    });
+
+    it('lets the injected formatters choose the currency symbol', () => {
+      expect(
+        formatPerpsFiat(1250, { formatters: intl('en-CA', 'symbol') }),
+      ).toBe('US$1,250');
+      expect(formatPnl(-12.5, { formatters: intl('es', 'symbol') })).toBe(
+        `-12,50${NBSP}US$`,
+      );
+      expect(formatPerpsFiat(1250, { formatters: intl('en-CA') })).toBe(
+        '$1,250',
+      );
+    });
+
+    it('keeps the narrow symbol in the en-US fallback', () => {
+      expect(formatPerpsFiat(1250)).toBe('$1,250');
+      expect(formatPerpsFiat(1250, { currency: 'CAD' })).toBe('$1,250');
     });
 
     it('constructs one en-US fallback formatter for the same options formatted twice', () => {
@@ -1096,7 +1162,7 @@ describe('TAT-4574 display formatters', () => {
 
     it('takes the locale, decimals and sign options', () => {
       expect(formatLiquidationDistance(100, 70, { formatters: de })).toBe(
-        '30,00%',
+        `30,00${NBSP}%`,
       );
       expect(formatLiquidationDistance(100, 69.6, { decimals: 0 })).toBe('30%');
       expect(formatLiquidationDistance(100, 70, { sign: 'always' })).toBe(
@@ -1270,7 +1336,7 @@ describe('TAT-4574 display formatters', () => {
       );
     });
 
-    it('uses percent style where formatPercentage still appends a bare %', () => {
+    it('places the percent symbol the same way as formatPercentage', () => {
       expect(formatCrossMarginRatio(0.174, { formatters: de })).toBe(
         `17,4${NBSP}%`,
       );
@@ -1280,7 +1346,7 @@ describe('TAT-4574 display formatters', () => {
           sign: 'never',
           formatters: de,
         }),
-      ).toBe('17,4%');
+      ).toBe(`17,4${NBSP}%`);
     });
   });
 

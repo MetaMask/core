@@ -89,15 +89,18 @@ function _getFallbackFormat(
 
 /**
  * `en-US` formatters used when the caller passes no `formatters`, so the
- * legacy call signatures keep their output.
+ * legacy call signatures keep their output, including the narrow `$` symbol.
  */
 const _fallbackFormatters: PerpsIntlFormatters = {
   formatNumber: (value, options = {}) =>
     _getFallbackFormat(options).format(value),
   formatCurrency: (value, currency, options = {}) =>
-    _getFallbackFormat({ style: 'currency', currency, ...options }).format(
-      value,
-    ),
+    _getFallbackFormat({
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+      ...options,
+    }).format(value),
 };
 
 /**
@@ -214,6 +217,34 @@ function _formatSignedDecimal(
 }
 
 /**
+ * Formats a non-negative percentage (`5.25` for 5.25%) with the locale's
+ * percent style, which places the `%` symbol: `5.25%`, `5,25 %`, `%5,25`.
+ * Callers that must keep `toFixed` rounding pass a value already rounded
+ * with it.
+ *
+ * @param formatters - Locale-bound formatters.
+ * @param percentage - Non-negative percentage.
+ * @param minimumFractionDigits - Fraction digits always shown.
+ * @param maximumFractionDigits - Fraction digits at most shown.
+ * @returns The formatted percentage.
+ */
+function _formatPercent(
+  formatters: PerpsIntlFormatters,
+  percentage: number,
+  minimumFractionDigits: number,
+  maximumFractionDigits: number,
+): string {
+  // The percent style multiplies by 100, so the percentage is scaled back.
+  // `toFixed` drops the float noise of the division (10.3 / 100).
+  const ratio = Number((percentage / 100).toFixed(maximumFractionDigits + 2));
+  return formatters.formatNumber(ratio, {
+    style: 'percent',
+    minimumFractionDigits,
+    maximumFractionDigits,
+  });
+}
+
+/**
  * Whether a currency amount shows as zero at `decimals`, with the half away
  * from zero rounding `Intl` applies.
  *
@@ -305,8 +336,9 @@ function _formatCurrency(
       maximumFractionDigits,
     });
   }
+  // No `currencyDisplay`: the client's formatters choose the symbol, so a
+  // non-USD user can see `US$` (`createFormatters({ userCurrency })`)
   return formatters.formatCurrency(amount, options.currency, {
-    currencyDisplay: 'narrowSymbol',
     minimumFractionDigits,
     maximumFractionDigits,
   });
@@ -869,27 +901,35 @@ export type PerpsPercentageFormatOptions = PerpsDisplayFormatOptions & {
    * `25%`, `33.33%` (default `false`: always `decimals`).
    */
   stripTrailingZeros?: boolean;
+  /**
+   * `false` formats the number without the `%` symbol, for a translated
+   * template that places the symbol itself (default `true`).
+   */
+  symbol?: boolean;
 };
 
 /**
  * Formats a percentage value (change, RoE, fee rate, slippage) with a sign
- * prefix and locale separators. Pick the precision from
- * `PERPS_DISPLAY_PRECISION`.
+ * prefix and the locale's percent style, which places the `%` symbol
+ * (`+5.25%`, `+5,25 %`). Pick the precision from `PERPS_DISPLAY_PRECISION`.
  *
  * @param value - Raw percentage value (e.g., 5.25 for 5.25%, not 0.0525)
  * @param decimalsOrOptions - Decimal places (default:
  * `PERPS_DISPLAY_PRECISION.Percentage`, 2), or options: `decimals`,
- * `formatters` (default `en-US`), `sign` (default `always`) and
- * `stripTrailingZeros` (default `false`).
+ * `formatters` (default `en-US`), `sign` (default `always`),
+ * `stripTrailingZeros` (default `false`) and `symbol` (default `true`).
  * @returns Format: "+X.XX%" or "-X.XX%", or
  * `PERPS_CONSTANTS.FallbackPercentageDisplay` (`--%`) for a missing value.
+ * With `symbol: false`, "+X.XX" or `PERPS_CONSTANTS.FallbackDataDisplay`
+ * (`--`).
  * @example formatPercentage(5.25) => "+5.25%"
  * @example formatPercentage(-2.75) => "-2.75%"
  * @example formatPercentage(0) => "+0.00%"
  * @example formatPercentage(10.25, { decimals: PERPS_DISPLAY_PRECISION.RoePercent }) => "+10.3%"
  * @example formatPercentage(0.0021, { decimals: PERPS_DISPLAY_PRECISION.SlippageEstimatePercent, sign: 'never' }) => "0.0021%"
- * @example formatPercentage(-12345.67, { decimals: 1, formatters: createFormatters({ locale: 'es' }) }) => "-12.345,7%"
+ * @example formatPercentage(-12345.67, { decimals: 1, formatters: createFormatters({ locale: 'es' }) }) => "-12.345,7 %"
  * @example formatPercentage(25, { decimals: PERPS_DISPLAY_PRECISION.TwapProgressPercent, stripTrailingZeros: true, sign: 'never' }) => "25%"
+ * @example formatPercentage(5.25, { sign: 'never', symbol: false, formatters: createFormatters({ locale: 'de' }) }) => "5,25"
  * @example formatPercentage(undefined) => "--%"
  */
 export const formatPercentage = (
@@ -901,20 +941,29 @@ export const formatPercentage = (
     decimals = PERPS_DISPLAY_PRECISION.Percentage,
     sign = 'always',
     stripTrailingZeros = false,
+    symbol = true,
   } = typeof decimalsOrOptions === 'number'
     ? { decimals: decimalsOrOptions }
     : (decimalsOrOptions ?? {});
   const parsed = _parseDisplayNumber(value);
   if (parsed === undefined) {
-    return PERPS_CONSTANTS.FallbackPercentageDisplay;
+    return symbol
+      ? PERPS_CONSTANTS.FallbackPercentageDisplay
+      : PERPS_CONSTANTS.FallbackDataDisplay;
   }
 
-  return `${_formatSignedDecimal(formatters, parsed, {
-    minimumFractionDigits: stripTrailingZeros ? 0 : decimals,
-    maximumFractionDigits: decimals,
-    useGrouping: true,
-    sign,
-  })}%`;
+  const rounded = _roundedMagnitude(parsed, decimals);
+  const minimumFractionDigits = stripTrailingZeros ? 0 : decimals;
+  const body = symbol
+    ? _formatPercent(formatters, rounded, minimumFractionDigits, decimals)
+    : _formatDecimal(
+        formatters,
+        rounded,
+        minimumFractionDigits,
+        decimals,
+        true,
+      );
+  return `${_signPrefix(parsed, rounded === 0, sign)}${body}`;
 };
 
 /**
@@ -1000,7 +1049,7 @@ export type PerpsFundingRateFormatOptions = PerpsDisplayFormatOptions & {
  * @example formatFundingRate(-0.0001) => "-0.0100%"
  * @example formatFundingRate(0.000000059) => "<0.0001%"
  * @example formatFundingRate(-0.000000059) => "-<0.0001%"
- * @example formatFundingRate(0.0005, { sign: 'always', formatters: createFormatters({ locale: 'es' }) }) => "+0,0500%"
+ * @example formatFundingRate(0.0005, { sign: 'always', formatters: createFormatters({ locale: 'es' }) }) => "+0,0500 %"
  * @example formatFundingRate(undefined) => "--%"
  */
 export const formatFundingRate = (
@@ -1019,24 +1068,23 @@ export const formatFundingRate = (
   }
 
   const percentage = rate * FUNDING_RATE_CONFIG.PercentageMultiplier;
+  const rounded = _roundedMagnitude(percentage, decimals);
   // A non-zero rate below the display precision shows "<0.0001%"
-  if (rate !== 0 && _roundedMagnitude(percentage, decimals) === 0) {
-    const minimum = _formatDecimal(
+  if (rate !== 0 && rounded === 0) {
+    return `${_signPrefix(rate, false, sign)}<${_formatPercent(
       formatters,
       10 ** -decimals,
       decimals,
       decimals,
-      true,
-    );
-    return `${_signPrefix(rate, false, sign)}<${minimum}%`;
+    )}`;
   }
 
-  return `${_formatSignedDecimal(formatters, percentage, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-    useGrouping: true,
-    sign,
-  })}%`;
+  return `${_signPrefix(rate, rounded === 0, sign)}${_formatPercent(
+    formatters,
+    rounded,
+    decimals,
+    decimals,
+  )}`;
 };
 
 /**
