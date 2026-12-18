@@ -279,7 +279,9 @@ describe('AppReviewController', () => {
         [],
       );
 
-      expect(controller.state.dedupeKeys).toContain('bridge:bridge-fallback-id');
+      expect(controller.state.dedupeKeys).toContain(
+        'bridge:bridge-fallback-id',
+      );
     });
 
     it('ignores pre-existing terminal bridge entries on first stateChange after restart', () => {
@@ -546,7 +548,9 @@ describe('AppReviewController', () => {
 
     it('uses store and install hooks', () => {
       const isNormalInstall = vi.fn(() => false);
-      const resolveStoreReviewInfo = vi.fn(() => DEFAULT_STORE_INFO);
+      const resolveStoreReviewInfo = vi.fn<() => AppReviewStoreInfo | null>(
+        () => DEFAULT_STORE_INFO,
+      );
       const { controller } = createController({
         isNormalInstall,
         resolveStoreReviewInfo,

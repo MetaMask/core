@@ -248,5 +248,4 @@ describe('app-review integrations', () => {
       });
     });
   });
-
 });

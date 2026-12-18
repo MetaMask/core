@@ -21,12 +21,7 @@ export {
   AppReviewPromptOutcome,
   AppReviewTrigger,
 } from './constants.js';
-export type {
-  AppReviewBlocker,
-  AppReviewBlockerConfig,
-  AppReviewPromptOutcome,
-  AppReviewTrigger,
-} from './constants.js';
+export type { AppReviewBlockerConfig } from './constants.js';
 export type {
   AppReviewControllerActions,
   AppReviewControllerAllowedEvents,
