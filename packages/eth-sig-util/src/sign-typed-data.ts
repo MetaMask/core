@@ -22,6 +22,12 @@ import { assert } from '@metamask/type-utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import {
+  coerceAtomicValue,
+  isInSignedIntegerRange,
+  reallyStrangeAddressToBigInt,
+} from './typed-data-coerce.js';
+import { normalizeTypedMessageValues } from './typed-data-normalize.js';
+import {
   concatSig,
   ecsign,
   isNullish,
@@ -167,14 +173,8 @@ function parseNumber(type: string, value: string | number | bigint): bigint {
 
   const bigIntValue = BigInt(value);
 
-  const length = getLength(type);
-  const maxValue = BigInt(2) ** BigInt(length) - BigInt(1);
-
-  // Note that this is not accurate, since the actual maximum value for unsigned
-  // integers is `2 ^ (length - 1) - 1`, but this is required for backwards
-  // compatibility with the old implementation.
   assert(
-    bigIntValue >= -maxValue && bigIntValue <= maxValue,
+    isInSignedIntegerRange(bigIntValue, getLength(type)),
     `Unable to encode value: Number "${value}" is out of range for type "${type}".`,
   );
 
@@ -232,36 +232,20 @@ function normalizeBool(value: unknown): boolean {
  * @returns The parsed address.
  */
 function reallyStrangeAddressToBytes(address: string): Uint8Array {
-  let addressValue = BigInt(0);
-
-  for (let i = 0; i < address.length; i++) {
-    const character = BigInt(address.charCodeAt(i) - 48);
-    addressValue *= BigInt(10);
-
-    // 'a'
-    if (character >= 49) {
-      addressValue += character - BigInt(49) + BigInt(0xa);
-
-      // 'A'
-    } else if (character >= 17) {
-      addressValue += character - BigInt(17) + BigInt(0xa);
-
-      // '0' - '9'
-    } else {
-      addressValue += character;
-    }
-  }
-
-  return padStart(bigIntToBytes(addressValue), 20);
+  return padStart(bigIntToBytes(reallyStrangeAddressToBigInt(address)), 20);
 }
 
 /**
  * Encode a single field.
  *
+ * Values of atomic and dynamic types are first coerced with
+ * {@link coerceAtomicValue}, so that the encoded value is the value returned by
+ * {@link normalizeTypedData}.
+ *
  * @param types - All type definitions.
  * @param name - The name of the field to encode.
  * @param type - The type of the field being encoded.
- * @param value - The value to encode.
+ * @param rawValue - The value to encode.
  * @param version - The EIP-712 version the encoding should comply with.
  * @returns Encoded representation of the field.
  */
@@ -269,11 +253,14 @@ function encodeField(
   types: Record<string, MessageTypeProperty[]>,
   name: string,
   type: string,
-  // TODO: constrain type on `value`
-  value: any,
+  rawValue: unknown,
   version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
 ): [type: string, value: bigint | boolean | string | Uint8Array] {
   validateVersion(version, [SignTypedDataVersion.V3, SignTypedDataVersion.V4]);
+
+  // TODO: constrain type on `value`
+  let value: any =
+    types[type] === undefined ? coerceAtomicValue(type, rawValue) : rawValue;
 
   if (types[type] !== undefined) {
     return [
@@ -347,7 +334,9 @@ function encodeField(
     if (typeof value === 'number') {
       value = numberToBytes(value);
     } else {
-      value = stringToBytes(value ?? '');
+      // `null` was coerced to `''` by `coerceAtomicValue` above, and
+      // `undefined` throws above.
+      value = stringToBytes(value);
     }
     return ['bytes32', keccak256(value)];
   }
@@ -595,6 +584,55 @@ function eip712Hash<T extends MessageTypes>(
 }
 
 /**
+ * Normalize the values of a typed message to the values that are encoded for
+ * them by {@link eip712Hash}, {@link signTypedData} and
+ * {@link recoverTypedSignature}.
+ *
+ * The encoder accepts several formats for some types, and converts them to the
+ * value that is signed. For example, an `address` can be a number, a hex string
+ * with fewer than 40 digits, or another string that is parsed as described in
+ * {@link reallyStrangeAddressToBytes}. Normalizing a typed message before it is
+ * displayed or validated ensures that the displayed and validated values are
+ * the values that are signed.
+ *
+ * Only values that are not in a canonical format are changed:
+ *
+ * - `address`: values other than `0x`-prefixed, 40-digit hex strings are
+ * converted to the lowercase, `0x`-prefixed, 20-byte hex string that is signed.
+ * The one exception is a 40-digit hex string with a `0X` prefix: only its
+ * prefix is replaced with `0x`, and the case of its digits is kept.
+ * - `intN` and `uintN`: values other than safe integer numbers, decimal strings
+ * without leading zeros, and `0x`-prefixed hex strings of at most 32 bytes are
+ * converted to a decimal string.
+ * - `bytesN` and `bytes`: numbers, odd-length hex strings, and hex strings with
+ * a `0X` prefix are converted to an even-length, lowercase, `0x`-prefixed hex
+ * string.
+ * - `string`: `null` is converted to an empty string.
+ *
+ * Values that cannot be encoded are not changed, so the encoder still throws
+ * for them. Numbers in `string` fields are not changed either, because they are
+ * encoded as raw bytes rather than as decimal text, and not every number has a
+ * UTF-8 string with the same encoding.
+ * Fields and keys that are not declared in `types` are not changed, and
+ * neither are fields whose name is declared more than once in the same type.
+ *
+ * The typed message is not modified. If no value is changed, the same object is
+ * returned.
+ *
+ * @param typedData - The typed message to normalize.
+ * @param version - The EIP-712 version the encoding should comply with.
+ * @returns The normalized typed message.
+ */
+function normalizeTypedData<Types extends MessageTypes>(
+  typedData: TypedMessage<Types>,
+  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
+): TypedMessage<Types> {
+  validateVersion(version, [SignTypedDataVersion.V3, SignTypedDataVersion.V4]);
+
+  return normalizeTypedMessageValues(typedData, version);
+}
+
+/**
  * A collection of utility functions used for signing typed data.
  */
 export const TypedDataUtils = {
@@ -606,6 +644,7 @@ export const TypedDataUtils = {
   sanitizeData,
   eip712Hash,
   eip712DomainHash,
+  normalizeTypedData,
 };
 
 /**

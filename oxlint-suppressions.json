@@ -2578,9 +2578,6 @@
     }
   },
   "packages/eth-json-rpc-middleware/src/utils/normalize.test.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "typescript/no-unsafe-return": {
       "count": 1
     }
@@ -2742,7 +2739,7 @@
       "count": 11
     },
     "no-param-reassign": {
-      "count": 6
+      "count": 1
     },
     "typescript/explicit-function-return-type": {
       "count": 2
