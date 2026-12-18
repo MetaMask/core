@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `Wallet.connectProviderRpc` to serve the EIP-1193 and CAIP (Multichain API) provider APIs over a duplex stream ([#11688](https://github.com/MetaMask/core/pull/11688))
+  - The stream is multiplexed into a `metamask-provider` channel and a `metamask-multichain-provider` channel, each backed by its own JSON-RPC engine that is destroyed when its channel closes.
+- Add `rpcOptions` to `WalletOptions` and `Wallet.connectProviderRpc` to customize the JSON-RPC APIs ([#11688](https://github.com/MetaMask/core/pull/11688))
+  - `rpcOptions.createEngines` injects legacy (v1) or v2 engines before or after the permission check, once per API for each connection.
+  - `rpcOptions.getCapabilities` provides the EIP-5792 capabilities of permitted accounts to the CAIP API, for example for `wallet_createSession` and `wallet_getSession`. It defaults to returning no capabilities.
+
+### Changed
+
+- Add `@metamask/eth-json-rpc-filters`, `@metamask/json-rpc-middleware-stream`, `@metamask/multichain-api-middleware` and `@metamask/object-multiplex` as dependencies ([#11688](https://github.com/MetaMask/core/pull/11688))
+
 ## [26.0.0]
 
 ### Changed

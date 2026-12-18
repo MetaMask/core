@@ -10,7 +10,13 @@ import type {
   RootMessenger,
 } from './initialization/defaults.js';
 import { initialize } from './initialization/initialization.js';
-import { WalletOptions } from './types.js';
+import { connectProviderRpc } from './json-rpc/rpc.js';
+import type {
+  ConnectProviderRpcResult,
+  WalletConnectProviderRpcOptions,
+} from './json-rpc/rpc.js';
+import type { RpcOptions } from './json-rpc/types.js';
+import type { WalletOptions } from './types.js';
 
 export class Wallet {
   // TODO: Expand default types when passing additionalConfigurations.
@@ -21,6 +27,8 @@ export class Wallet {
   readonly #controllerMetadata: Readonly<
     Record<string, Readonly<StateMetadataConstraint>>
   >;
+
+  readonly #rpcOptions: RpcOptions | undefined;
 
   #isDestroyed = false;
 
@@ -34,6 +42,8 @@ export class Wallet {
    * required beyond the ones included by default.
    * @param options.instanceOptions - An optional object containing options that should be passed
    * to specific instances for additional customization.
+   * @param options.rpcOptions - An optional object containing options for the JSON-RPC API,
+   * such as additional method handlers.
    */
   constructor(options: WalletOptions) {
     this.#messenger =
@@ -46,6 +56,8 @@ export class Wallet {
       ...options,
       messenger: this.#messenger,
     });
+
+    this.#rpcOptions = options.rpcOptions;
 
     this.#controllerMetadata = Object.fromEntries(
       Object.entries(this.#instances)
@@ -139,6 +151,31 @@ export class Wallet {
         )
         .map(async (instance) => instance.init()),
     );
+  }
+
+  /**
+   * Connects a provider stream to the wallet's JSON-RPC engines. The stream is
+   * multiplexed into an EIP-1193 channel and a CAIP/Multichain channel, each
+   * served by its own engine. The engines are destroyed when their channel
+   * closes or when the consumer calls the destroy function.
+   *
+   * @param options - The connection options.
+   * @param options.origin - The origin of the connecting subject.
+   * @param options.subjectType - The type of the connecting subject.
+   * @param options.stream - The duplex stream to the connecting subject.
+   * @param options.rpcOptions - Optional configuration for the engines, such as
+   * injected engines. These are merged over the `rpcOptions` that the wallet
+   * was created with.
+   * @returns The created engines and functions to destroy them.
+   */
+  connectProviderRpc(
+    options: WalletConnectProviderRpcOptions,
+  ): ConnectProviderRpcResult {
+    return connectProviderRpc({
+      ...options,
+      messenger: this.#messenger,
+      rpcOptions: { ...this.#rpcOptions, ...options.rpcOptions },
+    });
   }
 
   /**

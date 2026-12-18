@@ -14,6 +14,12 @@
       "path": "../approval-controller"
     },
     {
+      "path": "../chain-agnostic-permission"
+    },
+    {
+      "path": "../json-rpc-engine"
+    },
+    {
       "path": "../claims-controller"
     },
     {
@@ -99,7 +105,13 @@
     },
     {
       "path": "../type-utils"
+    },
+    {
+      "path": "../json-rpc-middleware-stream"
+    },
+    {
+      "path": "../multichain-api-middleware"
     }
   ],
-  "include": ["../../types", "./src"]
+  "include": ["../../types", "./src", "./tests"]
 }
