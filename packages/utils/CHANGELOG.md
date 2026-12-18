@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** Replace the `Duration`, `JsonSize` and `KnownCaipNamespace` enums with `as const` objects ([#PR](https://github.com/MetaMask/core/pull/PR))
+- **BREAKING:** Replace the `Duration`, `JsonSize` and `KnownCaipNamespace` enums with `as const` objects ([#12296](https://github.com/MetaMask/core/pull/12296))
   - Values are unchanged and `Duration.Second`, `KnownCaipNamespace.Eip155`, etc. keep working. A type with the same name is still exported, now the union of the values.
   - Using a member as a type (e.g. `namespace: KnownCaipNamespace.Eip155`) must become `typeof KnownCaipNamespace.Eip155`.
   - `Duration` no longer has numeric reverse mappings (`Duration[1000]`), so `Object.values(Duration)` now returns only the values.
