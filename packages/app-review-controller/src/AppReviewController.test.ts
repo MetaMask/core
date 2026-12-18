@@ -10,7 +10,7 @@ import {
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AppReviewController,
@@ -110,16 +110,13 @@ function createController(
 }
 
 describe('AppReviewController', () => {
-  let currentTime: number;
-
   beforeEach(() => {
-    currentTime = BASE_TIME;
-    vi.spyOn(Date, 'now').mockImplementation(() => currentTime);
+    vi.useFakeTimers({ now: BASE_TIME });
   });
 
-  const advanceTime = (ms: number): void => {
-    currentTime += ms;
-  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   const recordTwoTriggers = (
     controller: AppReviewController,
@@ -184,7 +181,7 @@ describe('AppReviewController', () => {
       expect(controller.state.pendingTrigger).toBeNull();
       expect(
         controller.state.blockerExpiries[AppReviewBlocker.TransactionFailed],
-      ).toBeGreaterThan(currentTime);
+      ).toBeGreaterThan(Date.now());
     });
 
     it('records BridgeCompleted only after a status transition', () => {
@@ -495,7 +492,7 @@ describe('AppReviewController', () => {
       expect(controller.state.pendingTrigger).toBeNull();
       expect(
         controller.state.blockerExpiries[AppReviewBlocker.TransactionFailed],
-      ).toBe(currentTime + 7 * DAY);
+      ).toBe(Date.now() + 7 * DAY);
     });
 
     it('preserves successCount for non-resetting blockers like SecurityAlert', () => {
@@ -605,7 +602,7 @@ describe('AppReviewController', () => {
       const { controller } = createController();
       recordTwoTriggers(controller);
 
-      advanceTime(DAY + SECOND);
+      vi.advanceTimersByTime(DAY + SECOND);
 
       expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).toBeNull();
@@ -638,7 +635,7 @@ describe('AppReviewController', () => {
         trigger: AppReviewTrigger.SwapConfirmed,
         dedupeKey: 'tx-3',
       });
-      advanceTime(HOUR);
+      vi.advanceTimersByTime(HOUR);
 
       expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
       expect(controller.state.pendingTrigger).not.toBeNull();
@@ -654,7 +651,7 @@ describe('AppReviewController', () => {
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
-      advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
+      vi.advanceTimersByTime(APP_REVIEW_DEFAULTS.cooldownMs);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SwapConfirmed,
         dedupeKey: 'tx-3',
@@ -675,7 +672,7 @@ describe('AppReviewController', () => {
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
-      advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
+      vi.advanceTimersByTime(APP_REVIEW_DEFAULTS.cooldownMs);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SwapConfirmed,
         dedupeKey: 'tx-3',
@@ -686,7 +683,7 @@ describe('AppReviewController', () => {
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
 
-      advanceTime(APP_REVIEW_DEFAULTS.cooldownMs);
+      vi.advanceTimersByTime(APP_REVIEW_DEFAULTS.cooldownMs);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SwapConfirmed,
         dedupeKey: 'tx-4',
@@ -732,7 +729,7 @@ describe('AppReviewController', () => {
       recordTwoTriggers(controller);
       controller.recordBlocker(AppReviewBlocker.SecurityAlert);
 
-      advanceTime(
+      vi.advanceTimersByTime(
         APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.SecurityAlert].suppressMs,
       );
       controller.recordTrigger({
@@ -754,7 +751,7 @@ describe('AppReviewController', () => {
       controller.recordPromptShown();
       controller.recordPromptOutcome(AppReviewPromptOutcome.Rated);
 
-      advanceTime(100 * DAY);
+      vi.advanceTimersByTime(100 * DAY);
       controller.recordTrigger({
         trigger: AppReviewTrigger.SendConfirmed,
         dedupeKey: 'tx-3',
@@ -885,7 +882,7 @@ describe('AppReviewController', () => {
       expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(false);
 
       // Default 7-day window elapses for feedbackToast, custom 14-day window still blocks promoToast.
-      advanceTime(7 * DAY);
+      vi.advanceTimersByTime(7 * DAY);
       expect(controller.claimCompetingPromptSlot('promoToast')).toBe(false);
       expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
     });
@@ -1013,7 +1010,7 @@ describe('AppReviewController', () => {
       });
       expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
 
-      advanceTime(
+      vi.advanceTimersByTime(
         APP_REVIEW_BLOCKER_REGISTRY[AppReviewBlocker.CompetingPromptResponded]
           .suppressMs,
       );
