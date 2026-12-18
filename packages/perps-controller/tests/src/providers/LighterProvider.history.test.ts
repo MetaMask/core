@@ -111,6 +111,42 @@ describe('LighterProvider history', () => {
     );
   });
 
+  describe.each([
+    ['getFunding', 'getPositionFundings'],
+    ['getUserNonFundingLedgerUpdates', 'getDepositHistory'],
+    ['getUserHistory', 'getDepositHistory'],
+    ['getOrderFills', 'getTrades'],
+    ['getOrFetchFills', 'getTrades'],
+  ] as const)('%s strict account lookup', (method, endpoint) => {
+    it('returns empty history for a confirmed unregistered wallet', async () => {
+      const { provider, clientInstance } = buildProvider({
+        configuredAccountIndex: null,
+      });
+      clientInstance.getAccountsByL1Address.mockResolvedValue({
+        code: 200,
+        subAccounts: [],
+      });
+
+      expect(
+        await provider[method]({ throwOnUnavailable: true }),
+      ).toStrictEqual([]);
+      expect(clientInstance[endpoint]).not.toHaveBeenCalled();
+    });
+
+    it('surfaces an account lookup timeout as a retryable failure', async () => {
+      const { provider, clientInstance } = buildProvider({
+        configuredAccountIndex: null,
+      });
+      const timeout = new Error('account lookup timed out');
+      clientInstance.getAccountsByL1Address.mockRejectedValue(timeout);
+
+      await expect(
+        provider[method]({ throwOnUnavailable: true }),
+      ).rejects.toMatchObject({ errorCode: 'HISTORY_FAILED', cause: timeout });
+      expect(clientInstance[endpoint]).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     ['getFunding', 'getPositionFundings'],
     ['getUserNonFundingLedgerUpdates', 'getDepositHistory'],

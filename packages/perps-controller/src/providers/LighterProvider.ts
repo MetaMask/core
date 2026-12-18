@@ -20509,6 +20509,9 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_DATA_INTEGRITY_PREFIX} fill history pagination did not reach the requested boundary`,
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       this.#deps.debugLogger.log('[LighterProvider] getOrderFills failed', {
         error: String(error),
       });
@@ -20674,6 +20677,9 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_DATA_INTEGRITY_PREFIX} funding page budget exhausted before reaching the end bound`,
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
@@ -20734,6 +20740,9 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || update.time <= endTime),
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
@@ -20805,6 +20814,9 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || item.timestamp <= endTime),
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
