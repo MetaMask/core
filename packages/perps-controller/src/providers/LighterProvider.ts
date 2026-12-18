@@ -943,6 +943,37 @@ const snapToLighterSizeGrid = (
 };
 
 /**
+ * Convert a USD amount to a grid-snapped base size. Opening orders round up
+ * one size step when the nearest step would spend less than requested, so a
+ * minimum-sized USD amount never lands below the venue minimum. Reduce-only
+ * orders keep nearest rounding so a close never exceeds the position.
+ *
+ * @param usdAmount - Requested notional in USD.
+ * @param referencePrice - Price the notional converts at.
+ * @param supportedSizeDecimals - Market size decimals.
+ * @param reduceOnly - Whether the order can only reduce a position.
+ * @returns The grid-snapped size.
+ */
+const lighterSizeFromUsd = (
+  usdAmount: number,
+  referencePrice: number,
+  supportedSizeDecimals: number,
+  reduceOnly: boolean,
+): number => {
+  const rawSize = usdAmount / referencePrice;
+  const snapped = snapToLighterSizeGrid(rawSize, supportedSizeDecimals);
+  // Relative tolerance: an amount already on the grid must not be bumped by
+  // float error.
+  if (reduceOnly || snapped >= rawSize * (1 - 1e-9)) {
+    return snapped;
+  }
+  return snapToLighterSizeGrid(
+    snapped + 10 ** -supportedSizeDecimals,
+    supportedSizeDecimals,
+  );
+};
+
+/**
  * Whether Lighter applies its documented maker-only order minimums.
  *
  * @param params - Order intent to classify.
@@ -14270,9 +14301,11 @@ export class LighterProvider implements PerpsProvider {
         // reference price), so it is snapped onto the venue size grid the
         // way wire integerization will round it — an explicit size string
         // is exact user intent and is never adjusted here.
-        requestedSize = snapToLighterSizeGrid(
-          usdAmount / referencePrice,
+        requestedSize = lighterSizeFromUsd(
+          usdAmount,
+          referencePrice,
           market.supportedSizeDecimals,
+          Boolean(params.reduceOnly),
         );
       }
       if (!(requestedSize > 0)) {
@@ -20931,9 +20964,11 @@ export class LighterProvider implements PerpsProvider {
       const requestedSize =
         usdAmount === undefined
           ? parseFloat(params.size)
-          : snapToLighterSizeGrid(
-              usdAmount / referencePrice,
+          : lighterSizeFromUsd(
+              usdAmount,
+              referencePrice,
               market.supportedSizeDecimals,
+              Boolean(params.reduceOnly),
             );
       if (usdAmount === undefined) {
         try {
