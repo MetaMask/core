@@ -20,17 +20,17 @@ const vectors = wpVectors as Record<string, WycheproofVector>;
 describe.each([
   {
     name: 'ML-KEM-768',
-    mlKem: mlKem768,
+    implementation: mlKem768,
     publicKeyLength: 1184,
     ciphertextLength: 1088,
   },
   {
     name: 'ML-KEM-1024',
-    mlKem: mlKem1024,
+    implementation: mlKem1024,
     publicKeyLength: 1568,
     ciphertextLength: 1568,
   },
-])('$name', ({ name, mlKem, publicKeyLength, ciphertextLength }) => {
+])('$name', ({ name, implementation, publicKeyLength, ciphertextLength }) => {
   const vector = vectors[name];
   const seed = hexToBytes(vector.seed);
   const publicKey = hexToBytes(vector.ek);
@@ -39,15 +39,15 @@ describe.each([
 
   describe('generateKeyPair', () => {
     it('returns a 64-byte seed and a public key of the expected length', async () => {
-      const keyPair = await mlKem.generateKeyPair();
+      const keyPair = await implementation.generateKeyPair();
 
       expect(keyPair.privateKey).toHaveLength(64);
       expect(keyPair.publicKey).toHaveLength(publicKeyLength);
     });
 
     it('returns a different key pair each time', async () => {
-      const first = await mlKem.generateKeyPair();
-      const second = await mlKem.generateKeyPair();
+      const first = await implementation.generateKeyPair();
+      const second = await implementation.generateKeyPair();
 
       expect(bytesToHex(first.privateKey)).not.toBe(
         bytesToHex(second.privateKey),
@@ -58,10 +58,10 @@ describe.each([
     });
 
     it('returns a key pair that round-trips through encapsulate and decapsulate', async () => {
-      const keyPair = await mlKem.generateKeyPair();
+      const keyPair = await implementation.generateKeyPair();
 
-      const result = await mlKem.encapsulate(keyPair.publicKey);
-      const recovered = await mlKem.decapsulate(
+      const result = await implementation.encapsulate(keyPair.publicKey);
+      const recovered = await implementation.decapsulate(
         keyPair.privateKey,
         result.ciphertext,
       );
@@ -72,25 +72,37 @@ describe.each([
 
   describe('getPublicKey', () => {
     it('derives the public key of a Wycheproof test case', async () => {
-      expect(bytesToHex(await mlKem.getPublicKey(seed))).toBe(
+      expect(bytesToHex(await implementation.getPublicKey(seed))).toBe(
         bytesToHex(publicKey),
       );
     });
 
     it('accepts an ArrayBuffer seed', async () => {
-      expect(bytesToHex(await mlKem.getPublicKey(seed.buffer))).toBe(
+      expect(bytesToHex(await implementation.getPublicKey(seed.buffer))).toBe(
         bytesToHex(publicKey),
       );
     });
 
+    it('accepts a DataView seed', async () => {
+      expect(
+        bytesToHex(
+          await implementation.getPublicKey(new DataView(seed.buffer)),
+        ),
+      ).toBe(bytesToHex(publicKey));
+    });
+
     it('throws if the seed is too short', async () => {
-      await expect(mlKem.getPublicKey(new Uint8Array())).rejects.toThrow(
+      await expect(
+        implementation.getPublicKey(new Uint8Array()),
+      ).rejects.toThrow(
         `Invalid seed length: Seed must be exactly 64 bytes for ${name}.`,
       );
     });
 
     it('throws if the seed is too long', async () => {
-      await expect(mlKem.getPublicKey(new Uint8Array(65))).rejects.toThrow(
+      await expect(
+        implementation.getPublicKey(new Uint8Array(65)),
+      ).rejects.toThrow(
         `Invalid seed length: Seed must be exactly 64 bytes for ${name}.`,
       );
     });
@@ -98,19 +110,22 @@ describe.each([
 
   describe('decapsulate', () => {
     it('recovers the shared secret of a Wycheproof test case', async () => {
-      const result = await mlKem.decapsulate(seed, ciphertext);
+      const result = await implementation.decapsulate(seed, ciphertext);
 
       expect(bytesToHex(result)).toBe(bytesToHex(sharedSecret));
     });
 
     it('accepts an ArrayBuffer seed and ciphertext', async () => {
-      const result = await mlKem.decapsulate(seed.buffer, ciphertext.buffer);
+      const result = await implementation.decapsulate(
+        seed.buffer,
+        ciphertext.buffer,
+      );
 
       expect(bytesToHex(result)).toBe(bytesToHex(sharedSecret));
     });
 
     it('accepts a DataView seed and ciphertext', async () => {
-      const result = await mlKem.decapsulate(
+      const result = await implementation.decapsulate(
         new DataView(seed.buffer),
         new DataView(ciphertext.buffer),
       );
@@ -120,7 +135,7 @@ describe.each([
 
     it('throws if the seed is too short', async () => {
       await expect(
-        mlKem.decapsulate(new Uint8Array(63), ciphertext),
+        implementation.decapsulate(new Uint8Array(63), ciphertext),
       ).rejects.toThrow(
         `Invalid seed length: Seed must be exactly 64 bytes for ${name}.`,
       );
@@ -128,7 +143,7 @@ describe.each([
 
     it('throws if the seed is too long', async () => {
       await expect(
-        mlKem.decapsulate(new Uint8Array(65), ciphertext),
+        implementation.decapsulate(new Uint8Array(65), ciphertext),
       ).rejects.toThrow(
         `Invalid seed length: Seed must be exactly 64 bytes for ${name}.`,
       );
@@ -136,7 +151,7 @@ describe.each([
 
     it('throws if the ciphertext is too short', async () => {
       await expect(
-        mlKem.decapsulate(seed, new Uint8Array(ciphertextLength - 1)),
+        implementation.decapsulate(seed, new Uint8Array(ciphertextLength - 1)),
       ).rejects.toThrow(
         `Invalid ciphertext length: Ciphertext must be exactly ${ciphertextLength} bytes for ${name}.`,
       );
@@ -144,7 +159,7 @@ describe.each([
 
     it('throws if the ciphertext is too long', async () => {
       await expect(
-        mlKem.decapsulate(seed, new Uint8Array(ciphertextLength + 1)),
+        implementation.decapsulate(seed, new Uint8Array(ciphertextLength + 1)),
       ).rejects.toThrow(
         `Invalid ciphertext length: Ciphertext must be exactly ${ciphertextLength} bytes for ${name}.`,
       );
@@ -153,7 +168,7 @@ describe.each([
 
   describe('encapsulate', () => {
     it('returns a ciphertext and a shared secret of the expected lengths', async () => {
-      const result = await mlKem.encapsulate(publicKey);
+      const result = await implementation.encapsulate(publicKey);
 
       expect(result.ciphertext).toHaveLength(ciphertextLength);
       expect(result.sharedSecret).toHaveLength(32);
@@ -164,16 +179,19 @@ describe.each([
     // check that decapsulating (which is covered by the test vectors above)
     // recovers the same shared secret.
     it('returns a shared secret that the holder of the seed can recover', async () => {
-      const result = await mlKem.encapsulate(publicKey);
+      const result = await implementation.encapsulate(publicKey);
 
-      const recovered = await mlKem.decapsulate(seed, result.ciphertext);
+      const recovered = await implementation.decapsulate(
+        seed,
+        result.ciphertext,
+      );
 
       expect(bytesToHex(recovered)).toBe(bytesToHex(result.sharedSecret));
     });
 
     it('returns a different ciphertext and shared secret each time', async () => {
-      const first = await mlKem.encapsulate(publicKey);
-      const second = await mlKem.encapsulate(publicKey);
+      const first = await implementation.encapsulate(publicKey);
+      const second = await implementation.encapsulate(publicKey);
 
       expect(bytesToHex(first.ciphertext)).not.toBe(
         bytesToHex(second.ciphertext),
@@ -184,20 +202,22 @@ describe.each([
     });
 
     it('accepts an ArrayBuffer public key', async () => {
-      const result = await mlKem.encapsulate(publicKey.buffer);
+      const result = await implementation.encapsulate(publicKey.buffer);
 
       expect(result.ciphertext).toHaveLength(ciphertextLength);
     });
 
     it('accepts a DataView public key', async () => {
-      const result = await mlKem.encapsulate(new DataView(publicKey.buffer));
+      const result = await implementation.encapsulate(
+        new DataView(publicKey.buffer),
+      );
 
       expect(result.ciphertext).toHaveLength(ciphertextLength);
     });
 
     it('throws if the public key is too short', async () => {
       await expect(
-        mlKem.encapsulate(new Uint8Array(publicKeyLength - 1)),
+        implementation.encapsulate(new Uint8Array(publicKeyLength - 1)),
       ).rejects.toThrow(
         `Invalid public key length: Public key must be exactly ${publicKeyLength} bytes for ${name}.`,
       );
@@ -205,7 +225,7 @@ describe.each([
 
     it('throws if the public key is too long', async () => {
       await expect(
-        mlKem.encapsulate(new Uint8Array(publicKeyLength + 1)),
+        implementation.encapsulate(new Uint8Array(publicKeyLength + 1)),
       ).rejects.toThrow(
         `Invalid public key length: Public key must be exactly ${publicKeyLength} bytes for ${name}.`,
       );
