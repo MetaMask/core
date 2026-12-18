@@ -558,6 +558,30 @@ describe('display formatter options', () => {
       );
     });
 
+    it('formats the number without the percent symbol for a template', () => {
+      const options = { sign: 'never', symbol: false } as const;
+      expect(formatPercentage(5.25, options)).toBe('5.25');
+      expect(
+        formatPercentage(5.25, { ...options, formatters: intl('de') }),
+      ).toBe('5,25');
+      expect(
+        formatPercentage(5.25, { ...options, formatters: intl('tr') }),
+      ).toBe('5,25');
+      expect(formatPercentage(-5.25, { symbol: false })).toBe('-5.25');
+      expect(
+        formatPercentage(3, { ...options, stripTrailingZeros: true }),
+      ).toBe('3');
+    });
+
+    it.each(missingInputs)(
+      'returns the data placeholder without the symbol for %p',
+      (input) => {
+        expect(formatPercentage(input as never, { symbol: false })).toBe(
+          FallbackDataDisplay,
+        );
+      },
+    );
+
     it('keeps the legacy positional decimals argument', () => {
       expect(formatPercentage(5.25, 1)).toBe('+5.3%');
       expect(formatPercentage(5.25, { decimals: 1 })).toBe('+5.3%');

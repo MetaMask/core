@@ -901,6 +901,11 @@ export type PerpsPercentageFormatOptions = PerpsDisplayFormatOptions & {
    * `25%`, `33.33%` (default `false`: always `decimals`).
    */
   stripTrailingZeros?: boolean;
+  /**
+   * `false` formats the number without the `%` symbol, for a translated
+   * template that places the symbol itself (default `true`).
+   */
+  symbol?: boolean;
 };
 
 /**
@@ -911,10 +916,12 @@ export type PerpsPercentageFormatOptions = PerpsDisplayFormatOptions & {
  * @param value - Raw percentage value (e.g., 5.25 for 5.25%, not 0.0525)
  * @param decimalsOrOptions - Decimal places (default:
  * `PERPS_DISPLAY_PRECISION.Percentage`, 2), or options: `decimals`,
- * `formatters` (default `en-US`), `sign` (default `always`) and
- * `stripTrailingZeros` (default `false`).
+ * `formatters` (default `en-US`), `sign` (default `always`),
+ * `stripTrailingZeros` (default `false`) and `symbol` (default `true`).
  * @returns Format: "+X.XX%" or "-X.XX%", or
  * `PERPS_CONSTANTS.FallbackPercentageDisplay` (`--%`) for a missing value.
+ * With `symbol: false`, "+X.XX" or `PERPS_CONSTANTS.FallbackDataDisplay`
+ * (`--`).
  * @example formatPercentage(5.25) => "+5.25%"
  * @example formatPercentage(-2.75) => "-2.75%"
  * @example formatPercentage(0) => "+0.00%"
@@ -922,6 +929,7 @@ export type PerpsPercentageFormatOptions = PerpsDisplayFormatOptions & {
  * @example formatPercentage(0.0021, { decimals: PERPS_DISPLAY_PRECISION.SlippageEstimatePercent, sign: 'never' }) => "0.0021%"
  * @example formatPercentage(-12345.67, { decimals: 1, formatters: createFormatters({ locale: 'es' }) }) => "-12.345,7 %"
  * @example formatPercentage(25, { decimals: PERPS_DISPLAY_PRECISION.TwapProgressPercent, stripTrailingZeros: true, sign: 'never' }) => "25%"
+ * @example formatPercentage(5.25, { sign: 'never', symbol: false, formatters: createFormatters({ locale: 'de' }) }) => "5,25"
  * @example formatPercentage(undefined) => "--%"
  */
 export const formatPercentage = (
@@ -933,21 +941,29 @@ export const formatPercentage = (
     decimals = PERPS_DISPLAY_PRECISION.Percentage,
     sign = 'always',
     stripTrailingZeros = false,
+    symbol = true,
   } = typeof decimalsOrOptions === 'number'
     ? { decimals: decimalsOrOptions }
     : (decimalsOrOptions ?? {});
   const parsed = _parseDisplayNumber(value);
   if (parsed === undefined) {
-    return PERPS_CONSTANTS.FallbackPercentageDisplay;
+    return symbol
+      ? PERPS_CONSTANTS.FallbackPercentageDisplay
+      : PERPS_CONSTANTS.FallbackDataDisplay;
   }
 
   const rounded = _roundedMagnitude(parsed, decimals);
-  return `${_signPrefix(parsed, rounded === 0, sign)}${_formatPercent(
-    formatters,
-    rounded,
-    stripTrailingZeros ? 0 : decimals,
-    decimals,
-  )}`;
+  const minimumFractionDigits = stripTrailingZeros ? 0 : decimals;
+  const body = symbol
+    ? _formatPercent(formatters, rounded, minimumFractionDigits, decimals)
+    : _formatDecimal(
+        formatters,
+        rounded,
+        minimumFractionDigits,
+        decimals,
+        true,
+      );
+  return `${_signPrefix(parsed, rounded === 0, sign)}${body}`;
 };
 
 /**
