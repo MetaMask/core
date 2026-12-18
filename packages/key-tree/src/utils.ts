@@ -1,6 +1,6 @@
 import { hexToBytes } from '@metamask/byte-utils';
 import { createDataView } from '@metamask/byte-utils';
-import { wordlist as englishWordlist } from '@metamask/scure-bip39/dist/wordlists/english.js';
+import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english.js';
 import { assert } from '@metamask/type-utils';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { createBase58check } from '@scure/base';

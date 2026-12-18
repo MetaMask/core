@@ -1,6 +1,6 @@
 import { bytesToHex } from '@metamask/byte-utils';
-import { mnemonicToEntropy } from '@metamask/scure-bip39';
-import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english.js';
+import { mnemonicToEntropy } from '@scure/bip39';
+import { wordlist } from '@scure/bip39/wordlists/english.js';
 import { describe, expect, it } from 'vitest';
 
 import fixtures from '../tests/fixtures.js';

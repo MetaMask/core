@@ -6795,11 +6795,11 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
-    "@metamask/scure-bip39": "npm:^2.1.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@noble/curves": "npm:^1.9.7"
     "@noble/hashes": "npm:^2.5.0"
     "@scure/base": "npm:^2.5.1"
+    "@scure/bip39": "npm:^2.5.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
@@ -9293,7 +9293,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@noble/hashes@npm:^2.0.1, @noble/hashes@npm:^2.2.0, @noble/hashes@npm:^2.5.0":
+"@noble/hashes@npm:2.5.0, @noble/hashes@npm:^2.0.1, @noble/hashes@npm:^2.2.0, @noble/hashes@npm:^2.5.0":
   version: 2.5.0
   resolution: "@noble/hashes@npm:2.5.0"
   checksum: 10/dbb6ea9196e84f06a7d94477e330b45c2bfc7cd04077a615f2d2f682f4b5f87a7978386d58b973bd53bf29896c5ba66ca4c758b883226a3e23848406ef18d31b
@@ -11140,6 +11140,15 @@ __metadata:
     "@noble/hashes": "npm:~1.8.0"
     "@scure/base": "npm:~1.2.5"
   checksum: 10/63e60c40fa1bda2c1b50351546fee6d7b0947cc814aa7a4209dcedd3693b5053302c8fca28292f5f50735e11c613265359acdc019127393dbab17e53489fc449
+  languageName: node
+  linkType: hard
+
+"@scure/bip39@npm:^2.5.0":
+  version: 2.5.0
+  resolution: "@scure/bip39@npm:2.5.0"
+  dependencies:
+    "@noble/hashes": "npm:2.5.0"
+  checksum: 10/44b8d717257152d05faaf7020cba0cb281083c2bfab61cecf687c068a72212c790743633eabfe34aca90ed21487849e2e15f419751c2de204f73ab21621850ca
   languageName: node
   linkType: hard
 
