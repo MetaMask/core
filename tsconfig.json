@@ -132,6 +132,9 @@
       "path": "./packages/eth-block-tracker"
     },
     {
+      "path": "./packages/eth-json-rpc-filters"
+    },
+    {
       "path": "./packages/eth-json-rpc-infura"
     },
     {
