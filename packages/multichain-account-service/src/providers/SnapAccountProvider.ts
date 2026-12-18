@@ -34,14 +34,7 @@ import {
 import { reportError } from '../errors.js';
 import { projectLogger as log, WARNING_PREFIX } from '../logger.js';
 import type { MultichainAccountServiceMessenger } from '../types.js';
-import type {
-  DeleteAccountsFailure,
-  DeleteAccountsResult,
-} from './BaseBip44AccountProvider.js';
-import {
-  BaseBip44AccountProvider,
-  toDeleteAccountsResult,
-} from './BaseBip44AccountProvider.js';
+import { BaseBip44AccountProvider } from './BaseBip44AccountProvider.js';
 import { createSnapKeyringClient } from './SnapKeyringClient.js';
 import type { Sender, SnapKeyringClient } from './SnapKeyringClient.js';
 import { withRetry, withTimeout } from './utils.js';
@@ -55,7 +48,6 @@ import { withRetry, withTimeout } from './utils.js';
 export type SnapKeyringProxy = {
   createAccounts: SnapKeyringV2['createAccounts'];
   deleteAccount: SnapKeyringV2['deleteAccount'];
-  deleteAccounts: SnapKeyringV2['deleteAccounts'];
 };
 
 export type SnapAccountProviderConfig = {
@@ -360,10 +352,6 @@ export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
         this.#withSnapKeyring(({ keyring: snapKeyring }) =>
           snapKeyring.deleteAccount(id),
         ),
-      deleteAccounts: (ids) =>
-        this.#withSnapKeyring(({ keyring: snapKeyring }) =>
-          snapKeyring.deleteAccounts(ids),
-        ),
     };
     return await operation({ client, keyring });
   }
@@ -452,72 +440,6 @@ export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
     });
 
     this.accounts.delete(id);
-  }
-
-  /**
-   * Delete many Snap accounts by id.
-   *
-   * Batches the deletion through the Snap keyring's `deleteAccounts`, which
-   * dispatches on the Snap's runtime capabilities: v2 Snaps receive a single
-   * batched `keyring_deleteAccounts` request, while v1 Snaps fall back to
-   * per-account `deleteAccount` calls.
-   *
-   * @param ids - The ids of the accounts to delete.
-   * @returns Whether every requested id was deleted.
-   */
-  async deleteAccounts(
-    ids: Bip44Account<KeyringAccount>['id'][],
-  ): Promise<DeleteAccountsResult> {
-    const failures: DeleteAccountsFailure[] = [];
-
-    // Only attempt to delete accounts this provider actually tracks.
-    const tracked: Bip44Account<KeyringAccount>['id'][] = [];
-    for (const id of ids) {
-      if (this.accounts.has(id)) {
-        tracked.push(id);
-      } else {
-        failures.push({
-          id,
-          error: new Error(`Unable to find account: ${id}`),
-        });
-      }
-    }
-
-    if (tracked.length === 0) {
-      return toDeleteAccountsResult(failures);
-    }
-
-    try {
-      const result = await this.#withSnapKeyring(({ keyring }) =>
-        keyring.deleteAccounts(tracked),
-      );
-
-      const failedIds = new Set(
-        result.failures ? Object.keys(result.failures) : [],
-      );
-
-      if (result.failures) {
-        for (const [id, message] of Object.entries(result.failures)) {
-          failures.push({ id, error: new Error(message) });
-        }
-      }
-
-      // Stop tracking the accounts that were deleted. Failed deletions are kept
-      // so the next re-sync can retry them.
-      for (const id of tracked) {
-        if (!failedIds.has(id)) {
-          this.accounts.delete(id);
-        }
-      }
-    } catch (error) {
-      // A rejection means the keyring was never reached (or persisting failed
-      // and every keyring got rolled back), so keep tracking the accounts.
-      for (const id of tracked) {
-        failures.push({ id, error });
-      }
-    }
-
-    return toDeleteAccountsResult(failures);
   }
 
   /**

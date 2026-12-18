@@ -89,6 +89,7 @@ const buildFakeKeyringV2 = ({
   },
   createAccounts: async () => [],
   deleteAccount: async (): Promise<void> => undefined,
+  deleteAccounts: async () => ({ failures: null }),
   submitRequest: async (): Promise<Json> => ({}),
 });
 
