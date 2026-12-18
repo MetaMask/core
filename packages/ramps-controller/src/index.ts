@@ -21,6 +21,8 @@ export type {
   VbaKycStatus,
   VbaOnboardingSnapshot,
   VbaProviderFlowStatus,
+  WithdrawalStateLoadResult,
+  WithdrawalStatePart,
   WithdrawalStateSnapshot,
   SelectProviderForAssetOptions,
 } from './RampsController.js';
@@ -59,6 +61,7 @@ export type {
   RampsControllerRefreshAutorampTransactionsAction,
   RampsControllerRefreshCustomerAbilitiesAction,
   RampsControllerRefreshWithdrawalStateAction,
+  RampsControllerLoadWithdrawalStateAction,
   RampsControllerStartOrderPollingAction,
   RampsControllerStopOrderPollingAction,
   RampsControllerGetBuyWidgetDataAction,

@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each withdrawal autoramp carries the id of the saved account it pays out to, as `accountId` on `WithdrawalAutoramp`, matched by ACH numbers or by Pix key and type
   - A failed list leaves both fields unchanged, and a fetch started before the state is cleared for another profile is not stored
   - Export the `WithdrawalStateSnapshot` type and the `RampsControllerRefreshWithdrawalStateAction` and `NeoBankServiceGetWithdrawalAutorampsAction` types
+- Add `RampsController.loadWithdrawalState`, exposed as a messenger action, which loads the state a withdraw entry point needs ([#12273](https://github.com/MetaMask/core/pull/12273))
+  - Takes the payout currencies open for withdrawals, and fetches nothing when there are none
+  - Loads the saved accounts and withdrawal autoramps, the payout abilities into `vbaCustomerAbilities` and the remaining limit into the new `withdrawalLimit` state, in parallel
+  - Each part is stored as soon as it arrives. A failed part keeps its stored value and is listed in the result instead of rejecting. A 404 from the abilities or limit read means there is no customer yet: the limit becomes null and the abilities stay as they are
+  - The new `withdrawalStateFetchedAt` state is set only when every part loads. Neither new field is persisted, and `withdrawalLimit` is left out of debug snapshots and state logs
+  - Overlapping calls share one load. Clearing the VBA state for another profile in `hydrateVbaOnboarding` also clears both new fields, and a load started before that is not stored
+  - Export the `WithdrawalStateLoadResult` and `WithdrawalStatePart` types and the `RampsControllerLoadWithdrawalStateAction` type
 
 ### Changed
 
