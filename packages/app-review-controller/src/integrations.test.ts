@@ -19,6 +19,7 @@ import {
   handleRampsOrderStatusUpdate,
   handleTransactionConfirmed,
   handleTransactionFailedOrDropped,
+  selectBridgeStatusSnapshots,
   subscribeAppReviewIntegrations,
 } from './integrations.js';
 import type { AppReviewIntegrationActions } from './integrations.js';
@@ -72,6 +73,52 @@ function createIntegrationMessenger(): {
 }
 
 describe('app-review integrations', () => {
+  describe('selectBridgeStatusSnapshots', () => {
+    it('returns a memoized status map and omits entries without status', () => {
+      const state = {
+        txHistory: {
+          'bridge-1': {
+            txMetaId: 'tx-1',
+            status: { status: StatusTypes.PENDING },
+          },
+          'bridge-missing-status': {
+            txMetaId: 'tx-2',
+            status: {},
+          },
+        },
+        quoteUpdateStatusStore: {},
+      } as unknown as BridgeStatusControllerState;
+
+      const first = selectBridgeStatusSnapshots(state);
+      const second = selectBridgeStatusSnapshots(state);
+
+      expect(first).toBe(second);
+      expect(first).toStrictEqual({
+        'bridge-1': {
+          status: StatusTypes.PENDING,
+          promptId: 'tx-1',
+        },
+      });
+    });
+
+    it('falls back to history id when txMetaId is missing', () => {
+      const state = {
+        txHistory: {
+          'bridge-fallback': {
+            status: { status: StatusTypes.COMPLETE },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+
+      expect(selectBridgeStatusSnapshots(state)).toStrictEqual({
+        'bridge-fallback': {
+          status: StatusTypes.COMPLETE,
+          promptId: 'bridge-fallback',
+        },
+      });
+    });
+  });
+
   describe('handleTransactionConfirmed', () => {
     it('records SwapConfirmed for same-chain swaps', () => {
       const actions = createActions();
@@ -301,7 +348,7 @@ describe('app-review integrations', () => {
         completedBridgeState,
         [],
       );
-      // Publishing the same status again should be deduplicated by bridgeStatusById.
+      // Publishing the same status again should not re-fire (selector + previousValue).
       rootMessenger.publish(
         'BridgeStatusController:stateChange',
         completedBridgeState,
@@ -439,6 +486,62 @@ describe('app-review integrations', () => {
 
       expect(actions.recordTrigger).not.toHaveBeenCalled();
       expect(actions.recordBlocker).not.toHaveBeenCalled();
+    });
+
+    it('does not re-fire when bridge state changes but statuses are unchanged', () => {
+      const { rootMessenger, messenger } = createIntegrationMessenger();
+      const actions = createActions();
+
+      subscribeAppReviewIntegrations({ messenger, actions });
+
+      const pendingState = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.PENDING },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+      const completedState = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.COMPLETE },
+          },
+        },
+      } as unknown as BridgeStatusControllerState;
+      const completedStateWithUnrelatedField = {
+        txHistory: {
+          'bridge-item-1': {
+            txMetaId: 'tx-bridge-1',
+            status: { status: StatusTypes.COMPLETE },
+            startTime: 123,
+          },
+        },
+        quoteUpdateStatusStore: { unused: true },
+      } as unknown as BridgeStatusControllerState;
+
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        pendingState,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedState,
+        [],
+      );
+      rootMessenger.publish(
+        'BridgeStatusController:stateChange',
+        completedStateWithUnrelatedField,
+        [],
+      );
+
+      expect(actions.recordTrigger).toHaveBeenCalledTimes(1);
+      expect(actions.recordTrigger).toHaveBeenCalledWith({
+        trigger: AppReviewTrigger.BridgeCompleted,
+        dedupeKey: 'bridge:tx-bridge-1',
+      });
     });
   });
 });

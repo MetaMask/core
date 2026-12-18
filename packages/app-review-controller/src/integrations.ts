@@ -7,9 +7,48 @@ import {
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
+import { createSelector } from 'reselect';
 
 import { AppReviewBlocker, AppReviewTrigger } from './constants.js';
 import type { AppReviewControllerMessenger } from './types.js';
+
+type BridgeStatusSnapshot = {
+  status: StatusTypes;
+  promptId: string;
+};
+
+export type BridgeStatusSnapshots = Record<string, BridgeStatusSnapshot>;
+
+const EMPTY_BRIDGE_TX_HISTORY: BridgeStatusControllerState['txHistory'] = {};
+
+/**
+ * Selects a stable map of bridge history id → status snapshot used by the
+ * messenger subscription selector. Memoized so unrelated BridgeStatusController
+ * state updates that keep the same `txHistory` reference do not rebuild the map.
+ *
+ * @param state - BridgeStatusController state.
+ * @returns Status snapshots keyed by bridge history id.
+ */
+export const selectBridgeStatusSnapshots = createSelector(
+  [
+    (state: BridgeStatusControllerState) =>
+      state.txHistory ?? EMPTY_BRIDGE_TX_HISTORY,
+  ],
+  (txHistory): BridgeStatusSnapshots => {
+    const snapshots: BridgeStatusSnapshots = {};
+    for (const [id, item] of Object.entries(txHistory)) {
+      const status = item.status?.status;
+      if (!status) {
+        continue;
+      }
+      snapshots[id] = {
+        status,
+        promptId: item.txMetaId ?? id,
+      };
+    }
+    return snapshots;
+  },
+);
 
 /**
  * Actions invoked by shared trigger/blocker event handlers.
@@ -182,8 +221,6 @@ export function subscribeAppReviewIntegrations({
   messenger: AppReviewControllerMessenger;
   actions: AppReviewIntegrationActions;
 }): void {
-  const bridgeStatusById = new Map<string, string>();
-
   messenger.subscribe(
     'TransactionController:transactionStatusUpdated',
     ({ transactionMeta }: { transactionMeta: TransactionMeta }) => {
@@ -196,30 +233,30 @@ export function subscribeAppReviewIntegrations({
 
   messenger.subscribe(
     'BridgeStatusController:stateChange',
-    (state: BridgeStatusControllerState) => {
-      // Bridge emits the full state, so diff against the last seen status
-      // per id to avoid re-firing triggers/blockers on unrelated updates.
-      for (const [id, item] of Object.entries(state.txHistory ?? {})) {
-        const nextStatus = item.status?.status;
-        if (!nextStatus) {
-          continue;
-        }
+    (
+      statuses: BridgeStatusSnapshots,
+      previousStatuses: BridgeStatusSnapshots | undefined,
+    ) => {
+      if (!previousStatuses) {
+        return;
+      }
 
-        const previousStatus = bridgeStatusById.get(id);
-        bridgeStatusById.set(id, nextStatus);
-        if (previousStatus === undefined || previousStatus === nextStatus) {
+      for (const [id, next] of Object.entries(statuses)) {
+        const previous = previousStatuses[id];
+        if (previous === undefined || previous.status === next.status) {
           continue;
         }
 
         handleBridgeStatusUpdate(
           {
-            id: item.txMetaId ?? id,
-            status: nextStatus,
+            id: next.promptId,
+            status: next.status,
           },
           actions,
         );
       }
     },
+    (state: BridgeStatusControllerState) => selectBridgeStatusSnapshots(state),
   );
 
   messenger.subscribe(
