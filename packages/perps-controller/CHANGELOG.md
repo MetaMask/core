@@ -121,7 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Lighter Chase snapshots omit `restingPrice` and `distanceChasedBps` until a child has rested on the venue, and keep reporting the last rested price during pending or refused reprices, matching the `ChaseOrder` contract and the HyperLiquid snapshot. ([#12125](https://github.com/MetaMask/core/pull/12125))
+- Lighter Chase snapshots omit `restingPrice` and `distanceChasedBps` until a child has rested on the venue, and keep reporting the last rested price during pending or refused reprices, matching the `ChaseOrder` contract and the HyperLiquid snapshot. On both venues, `distanceChasedBps` now rounds exact half-basis-point moves up without floating-point rounding errors. ([#12125](https://github.com/MetaMask/core/pull/12125))
 - Notify only the ticking symbol's price subscribers on a Hyperliquid best bid and offer tick, and only when it changes the published quote. Each tick used to redeliver every subscribed price. ([#12061](https://github.com/MetaMask/core/pull/12061))
 - Apply Lighter order book deltas in place and select the best levels without sorting the whole book, building one book per requested depth. Busy Lighter markets no longer saturate the JS thread. ([#12061](https://github.com/MetaMask/core/pull/12061))
 
