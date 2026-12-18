@@ -9,8 +9,10 @@ import {
   StorageServiceRemoveItemAction,
   StorageServiceSetItemAction,
 } from '@metamask/storage-service';
+import { number } from '@metamask/superstruct';
 import { CancelledError, hashKey, QueryClient } from '@tanstack/query-core';
-import { BrokenCircuitError } from 'cockatiel';
+import type { QueryState } from '@tanstack/query-core';
+import { BrokenCircuitError, ConstantBackoff } from 'cockatiel';
 import nock from 'nock';
 import {
   afterAll,
@@ -37,7 +39,12 @@ import {
   TRANSACTIONS_PAGE_2_CURSOR,
   TRANSACTIONS_PAGE_3_CURSOR,
 } from '../tests/mocks.js';
-import { STORAGE_SERVICE_KEY } from './BaseDataService.js';
+import { BaseDataService, STORAGE_SERVICE_KEY } from './BaseDataService.js';
+import type {
+  DataServiceActions,
+  DataServiceEvents,
+  PollingHandle,
+} from './BaseDataService.js';
 
 const TEST_ADDRESS = '0x4bbeEB066eD09B7AEd07bF39EEe0460DFa261520';
 
@@ -54,6 +61,65 @@ type RootMessenger = Messenger<
   | StorageServiceRemoveItemAction,
   never
 >;
+
+const pollingServiceName = 'PollingDataService';
+
+type PollingMessenger = Messenger<
+  typeof pollingServiceName,
+  DataServiceActions<typeof pollingServiceName>,
+  DataServiceEvents<typeof pollingServiceName>
+>;
+
+/**
+ * A data service which exposes `startPolling` with a caller-supplied query
+ * function, so that tests can count and control each fetch.
+ */
+class PollingDataService extends BaseDataService<
+  typeof pollingServiceName,
+  PollingMessenger
+> {
+  constructor(messenger: PollingMessenger) {
+    super({
+      name: pollingServiceName,
+      messenger,
+      policyOptions: {
+        maxRetries: 2,
+        maxConsecutiveFailures: 30,
+        backoff: new ConstantBackoff(0),
+      },
+    });
+  }
+
+  async getValue(queryFn: () => Promise<number>, id = 'a'): Promise<number> {
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:getValue`, id],
+      queryFn,
+    });
+  }
+
+  pollValue(
+    queryFn: () => Promise<number>,
+    interval: number,
+    id = 'a',
+  ): PollingHandle {
+    return this.startPolling(
+      {
+        queryKey: [`${this.name}:getValue`, id],
+        queryFn,
+        responseStruct: number(),
+      },
+      { interval },
+    );
+  }
+}
+
+const POLLING_QUERY_HASH = hashKey([`${pollingServiceName}:getValue`, 'a']);
+
+/**
+ * Extra time to advance the fake timers by so that the retries of a failed
+ * poll, which the service policy schedules with timers, have all run.
+ */
+const RETRY_ALLOWANCE = 100;
 
 describe('BaseDataService', () => {
   beforeAll(() => {
@@ -606,6 +672,341 @@ describe('BaseDataService', () => {
     cancelSpy.mockRestore();
   });
 
+  describe('polling', () => {
+    it('fetches when polling starts and then on every interval, regardless of `staleTime`', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+
+      // The interval is shorter than the default `staleTime` of 1 minute.
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(9_999);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(5);
+
+      service.destroy();
+    });
+
+    it('does not fetch when polling starts if the cached data is still fresh', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      await service.getValue(queryFn);
+
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      service.destroy();
+    });
+
+    it('keeps answering `fetchQuery` from the cache between polls', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(await service.getValue(queryFn)).toBe(1);
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      service.destroy();
+    });
+
+    it('emits `:cacheUpdated` events with the fetched data on every poll', async () => {
+      const messenger = createPollingMessenger();
+      const service = new PollingDataService(messenger);
+      const publishedStates = recordPublishedQueryStates(messenger);
+      const getPublishedData = (): unknown[] =>
+        publishedStates.filter(isSettledSuccess).map((state) => state.data);
+      const queryFn = vi
+        .fn()
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(2)
+        .mockResolvedValueOnce(3);
+
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(getPublishedData()).toStrictEqual([1]);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(getPublishedData()).toStrictEqual([1, 2]);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(getPublishedData()).toStrictEqual([1, 2, 3]);
+
+      service.destroy();
+    });
+
+    it('keeps polling after a fetch fails, and records the error in the cache', async () => {
+      const messenger = createPollingMessenger();
+      const service = new PollingDataService(messenger);
+      const publishedStates = recordPublishedQueryStates(messenger);
+      const getLastPublishedState = (): unknown => publishedStates.at(-1);
+      const queryFn = vi.fn().mockResolvedValueOnce(1);
+
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(getLastPublishedState()).toMatchObject({
+        status: 'success',
+        data: 1,
+      });
+
+      // The service policy allows 2 retries, so each failed poll calls the
+      // query function 3 times.
+      queryFn.mockRejectedValue(new Error('Request failed.'));
+      await vi.advanceTimersByTimeAsync(10_000 + RETRY_ALLOWANCE);
+
+      expect(queryFn).toHaveBeenCalledTimes(4);
+      expect(getLastPublishedState()).toMatchObject({
+        status: 'error',
+        data: 1,
+        error: new Error('Request failed.'),
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(7);
+
+      queryFn.mockResolvedValue(2);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(8);
+      expect(getLastPublishedState()).toMatchObject({
+        status: 'success',
+        data: 2,
+        error: null,
+      });
+
+      service.destroy();
+    });
+
+    it('keeps polling when the first fetch fails', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockRejectedValue(new Error('Request failed.'));
+
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(RETRY_ALLOWANCE);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+
+      queryFn.mockResolvedValue(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(4);
+      expect(await service.getValue(queryFn)).toBe(1);
+
+      service.destroy();
+    });
+
+    it('retries a failed poll using the service policy', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValueOnce(1);
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      queryFn
+        .mockRejectedValueOnce(new Error('Request failed.'))
+        .mockRejectedValueOnce(new Error('Request failed.'))
+        .mockResolvedValueOnce(2);
+      await vi.advanceTimersByTimeAsync(10_000 + RETRY_ALLOWANCE);
+
+      expect(queryFn).toHaveBeenCalledTimes(4);
+      expect(await service.getValue(queryFn)).toBe(2);
+
+      service.destroy();
+    });
+
+    it('validates polled responses using the response struct', async () => {
+      const messenger = createPollingMessenger();
+      const service = new PollingDataService(messenger);
+      const publishedStates = recordPublishedQueryStates(messenger);
+      const queryFn = vi.fn().mockResolvedValueOnce(1);
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      queryFn.mockResolvedValueOnce('not a number');
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(publishedStates.at(-1)).toMatchObject({
+        status: 'error',
+        data: 1,
+        error: new Error(
+          'Query function for "PollingDataService:getValue" returned an unexpected response: Expected a number, but received: "not a number".',
+        ),
+      });
+
+      service.destroy();
+    });
+
+    it('shares one polling loop between callers polling the same query, until the last one stops', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+
+      const handle1 = service.pollValue(queryFn, 10_000);
+      const handle2 = service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      handle1.stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+
+      handle2.stop();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it('ignores repeated calls to `stop` on the same handle', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      const handle1 = service.pollValue(queryFn, 10_000);
+      service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      handle1.stop();
+      handle1.stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      service.destroy();
+    });
+
+    it('polls at the smallest interval currently requested for a query', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+
+      const slowHandle = service.pollValue(queryFn, 30_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      const fastHandle = service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(5);
+
+      // A caller asking for a longer interval does not slow the loop down.
+      const slowestHandle = service.pollValue(queryFn, 60_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(8);
+
+      slowestHandle.stop();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(11);
+
+      fastHandle.stop();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(12);
+
+      slowHandle.stop();
+
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it('polls different queries independently', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFnA = vi.fn().mockResolvedValue(1);
+      const queryFnB = vi.fn().mockResolvedValue(2);
+
+      const handleA = service.pollValue(queryFnA, 10_000, 'a');
+      service.pollValue(queryFnB, 30_000, 'b');
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFnA).toHaveBeenCalledTimes(4);
+      expect(queryFnB).toHaveBeenCalledTimes(2);
+
+      handleA.stop();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFnA).toHaveBeenCalledTimes(4);
+      expect(queryFnB).toHaveBeenCalledTimes(3);
+
+      service.destroy();
+    });
+
+    it('stops all polling when destroyed', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFnA = vi.fn().mockResolvedValue(1);
+      const queryFnB = vi.fn().mockResolvedValue(2);
+      const handleA = service.pollValue(queryFnA, 10_000, 'a');
+      service.pollValue(queryFnB, 30_000, 'b');
+      await vi.advanceTimersByTimeAsync(0);
+
+      service.destroy();
+
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+
+      // Stopping a handle after the service was destroyed is harmless.
+      handleA.stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(queryFnA).toHaveBeenCalledTimes(1);
+      expect(queryFnB).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+      'throws if the interval is %s',
+      (interval) => {
+        const initialTimerCount = vi.getTimerCount();
+        const service = new PollingDataService(createPollingMessenger());
+        const queryFn = vi.fn().mockResolvedValue(1);
+
+        expect(() => service.pollValue(queryFn, interval)).toThrow(
+          `Polling interval must be a positive, finite number of milliseconds, but received: ${interval}.`,
+        );
+        expect(queryFn).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(initialTimerCount);
+      },
+    );
+
+    it('polls a query defined by a data service method', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      mockAssets();
+      const service = new ExampleDataService(createServiceMessenger());
+      expect(await service.getAssets(MOCK_ASSETS)).toHaveLength(3);
+
+      // `getAssets` uses a `staleTime` of 1 day.
+      const handle = service.pollAssets(MOCK_ASSETS, 10_000);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+
+      handle.stop();
+      service.destroy();
+    });
+  });
+
   describe('validation', () => {
     beforeAll(() => {
       vi.useRealTimers();
@@ -1047,4 +1448,44 @@ function createServiceMessenger(
     messenger,
   });
   return messenger;
+}
+
+/**
+ * Create a PollingDataService messenger.
+ *
+ * @returns The PollingDataService messenger.
+ */
+function createPollingMessenger(): PollingMessenger {
+  return new Messenger({ namespace: pollingServiceName });
+}
+
+/**
+ * Record the state of the polled query each time the PollingDataService
+ * publishes it through `:cacheUpdated`.
+ *
+ * @param messenger - The PollingDataService messenger.
+ * @returns An array that each published query state is appended to.
+ */
+function recordPublishedQueryStates(messenger: PollingMessenger): QueryState[] {
+  const states: QueryState[] = [];
+  messenger.subscribe(
+    `${pollingServiceName}:cacheUpdated:${POLLING_QUERY_HASH}`,
+    (payload) => {
+      if (payload.state) {
+        states.push(payload.state.queries[0].state);
+      }
+    },
+  );
+  return states;
+}
+
+/**
+ * Check whether a query state is the outcome of a successful fetch, as opposed
+ * to a fetch that is still in flight.
+ *
+ * @param state - The query state.
+ * @returns Whether the query has succeeded and is no longer fetching.
+ */
+function isSettledSuccess(state: QueryState): boolean {
+  return state.status === 'success' && state.fetchStatus === 'idle';
 }
