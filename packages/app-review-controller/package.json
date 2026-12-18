@@ -1,6 +1,6 @@
 {
   "name": "@metamask/app-review-controller",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Manages eligibility, frequency caps, and blocker windows for in-app store review prompts",
   "keywords": [
     "Ethereum",
