@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** The currency display formatters (`formatPerpsFiat`, `formatPnl`, `formatPerpsCompact`, `formatPerpsOrderBookPrice`, `formatPositionFunding` and `formatFundingPayment`) no longer set `currencyDisplay: 'narrowSymbol'` on each call, so the injected `formatters` choose the symbol ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - This lets `createFormatters({ locale, currencyDisplay: 'narrowSymbol', userCurrency })` from `@metamask/client-utils` show `US$` to a user whose currency is not USD
+  - Clients that inject `formatters` and want the narrow `$` must build them with `currencyDisplay: 'narrowSymbol'`. Without `formatters`, the `en-US` output is unchanged
+- `formatPercentage`, `formatFundingRate` and `formatLiquidationDistance` use the locale's percent style, so the `%` placement follows the locale like `formatCrossMarginRatio`: `formatPercentage(5.25, { formatters: createFormatters({ locale: 'de' }) })` returns `+5,25 %` (no-break space) and Turkish returns `+%5,25` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - Rounding, the sign prefix and the placeholders are unchanged, and the `en-US` output is the same
 - **BREAKING:** Aggregated (multi-provider) mode now follows the version-gated `perpsLighterProviderEnabled` remote feature flag, and `perpsMultiProviderModeEnabled` is no longer read ([#12262](https://github.com/MetaMask/core/pull/12262))
   - A direct provider migrates to aggregated mode when `perpsLighterProviderEnabled` is on, and `enabled: false` (or a failed version gate) restores direct mode, also on a connected session. A missing flag or flags that are not loaded yet do not trigger a rollback
   - Clients must set `minimumVersion` on `perpsLighterProviderEnabled` to the first release that no longer calls `switchProvider` automatically (see the README's multi-provider rollout prerequisites)
