@@ -1758,20 +1758,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@contentful/rich-text-html-renderer@npm:^16.6.10":
-  version: 16.6.10
-  resolution: "@contentful/rich-text-html-renderer@npm:16.6.10"
+"@contentful/rich-text-html-renderer@npm:^17.3.0":
+  version: 17.3.0
+  resolution: "@contentful/rich-text-html-renderer@npm:17.3.0"
   dependencies:
-    "@contentful/rich-text-types": "npm:^16.8.5"
-    escape-html: "npm:^1.0.3"
-  checksum: 10/fdf5121524355c96cd8a4628b2cc50a61b9b9d37da167dd983cc8fa24fa822427809d00064ebca9b85b8f40d92719f0b86f0e4ea4eaa8d078656ed56c51df6bb
-  languageName: node
-  linkType: hard
-
-"@contentful/rich-text-types@npm:^16.8.5":
-  version: 16.8.5
-  resolution: "@contentful/rich-text-types@npm:16.8.5"
-  checksum: 10/7c1ec7088cc39bbd8f5edc14867ed3d59d06a55f2c92e6c62913aa2312056e920528e6ca6d59780b32c6fe2ab89c429b9f0bce9a52f456be7260f458527ccc3b
+    "@contentful/rich-text-types": "npm:^17.2.7"
+  checksum: 10/32d45679e5c77d869157a0c385d0952811e9b956af973f2ddf3dfe7cd38ac78cacb3c8334c1d56edba951975f0032694698c09e56d0ff6f5150998626497d7a9
   languageName: node
   linkType: hard
 
@@ -7703,7 +7695,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/notification-services-controller@workspace:packages/notification-services-controller"
   dependencies:
-    "@contentful/rich-text-html-renderer": "npm:^16.6.10"
+    "@contentful/rich-text-html-renderer": "npm:^17.3.0"
     "@lavamoat/allow-scripts": "npm:^5.1.1"
     "@lavamoat/preinstall-always-fail": "npm:^3.0.2"
     "@metamask/analytics-controller": "npm:^4.4.0"
