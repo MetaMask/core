@@ -276,8 +276,8 @@ export const getMockBridgeQuotesNativeErc20V1 = (
 
 export const getMockBridgeQuotesNativeErc20V2 = (
   quoteOverrides?: DeepPartial<QuoteResponseV1<TxData>>,
-): (QuoteResponse & { namespace: KnownCaipNamespace.Eip155 })[] => {
+): (QuoteResponse & { namespace: typeof KnownCaipNamespace.Eip155 })[] => {
   return getMockBridgeQuotesNativeErc20V1(quoteOverrides).map(
     toQuoteResponseV2,
-  ) as (QuoteResponse & { namespace: KnownCaipNamespace.Eip155 })[];
+  ) as (QuoteResponse & { namespace: typeof KnownCaipNamespace.Eip155 })[];
 };
