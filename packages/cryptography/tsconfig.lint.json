@@ -5,6 +5,7 @@
     "outDir": "./.tsc-lint-cache",
     "tsBuildInfoFile": "./.tsc-lint-cache/tsconfig.tsbuildinfo"
   },
+  "include": ["./src", "./tests/*.json"],
   "references": [
     {
       "path": "../byte-utils/tsconfig.lint.json"
