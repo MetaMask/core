@@ -6593,7 +6593,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     nock: "npm:^15.0.7"
     rimraf: "npm:^6.1.5"
-    tar: "npm:^8.1.8"
+    tar: "npm:^8.1.9"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
@@ -25614,10 +25614,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:^8.1.8":
-  version: 8.1.8
-  resolution: "tar@npm:8.1.8"
-  checksum: 10/4ab2a73c7fed82dd59b716f6df90fccd683186fe7a6e7bcfb2e446846862a2061476f5801c76525f412d51b1709c2b510d2c2de1fad69e96f13ce543310b61e2
+"tar@npm:^8.1.9":
+  version: 8.1.9
+  resolution: "tar@npm:8.1.9"
+  checksum: 10/79a84535f1b7d84bcae0575194b04d24e46529fc002488c95b347e996929d1c23cca76995382c3f001652327ed48a9bb90bb0bf5527dfb382da89a9ff69185a7
   languageName: node
   linkType: hard
 
