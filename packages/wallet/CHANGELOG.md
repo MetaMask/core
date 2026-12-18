@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **BREAKING:** Add the `@metamask/assets-controllers` controllers to the default initialization configurations ([#11315](https://github.com/MetaMask/core/pull/11315))
+  - Adds `AssetsContractController`, `DeFiPositionsController`, `NftController`, `NftDetectionController`, and `RatesController`.
+  - Hosts that already register any of these controllers on the wallet root messenger must remove that registration before upgrading, or messenger registration will collide.
+  - Their constructors call no other controller, so they can be constructed in any order. `Wallet.init()` calls their `init` methods, which read the other controllers and start the initial fetches. Polling is still started by the client.
+  - Delegates the external actions and events each controller's messenger declares. `Wallet` does not construct `PreferencesController`, `PhishingController`, or `AccountTreeController`; clients must register them on the wallet messenger. `wallet.init()` does not fail when they are missing, but register `PreferencesController` before `wallet.init()` so `NftDetectionController.init` sets `disabled` from `!useNftDetection` (unless `instanceOptions.nftDetectionController.disabled` is set) and `NftController.init` and `AssetsContractController.init` read the persisted IPFS gateway and NFT media preferences.
+  - `NftDetectionController`'s `addNfts`, `removeNft` and `getNftState` call `NftController` through the messenger.
+  - `AssetsContractController` defaults `chainId` to Ethereum mainnet. `RatesController` defaults `includeUsdRate` to `false`. Every option can be overridden through `instanceOptions`.
+  - `DeFiPositionsController` and `NftDetectionController` take no persisted state.
+
+### Changed
+
+- Add `@metamask/assets-controllers` `^114.0.0` as a dependency ([#11315](https://github.com/MetaMask/core/pull/11315))
+
+### Fixed
+
+- `NftDetectionController` no longer ignores a persisted `useNftDetection: false`. Unless `instanceOptions.nftDetectionController.disabled` is set, `init` sets `disabled` to `!PreferencesController:getState().useNftDetection`, and `detectNfts` reads that preference again if `init` could not ([#11315](https://github.com/MetaMask/core/pull/11315))
+- `NftController` and `AssetsContractController` apply persisted IPFS gateway and NFT media preferences during `init`, instead of waiting for `PreferencesController:stateChange` ([#11315](https://github.com/MetaMask/core/pull/11315))
+
 ## [26.0.0]
 
 ### Changed
