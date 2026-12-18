@@ -171,6 +171,37 @@ async function createFailingSigner(
   const fixture = createAccountSignerProvider({
     abstraction: 'unifiedAccount',
   });
+  if (endpoint === 'updateIsolatedMargin') {
+    fixture.infoClient.clearinghouseState.mockResolvedValue({
+      marginSummary: {
+        totalMarginUsed: '500',
+        accountValue: '10500',
+      },
+      withdrawable: '9500',
+      assetPositions: [
+        {
+          position: {
+            coin: 'BTC',
+            szi: '0.1',
+            entryPx: '50000',
+            positionValue: '5000',
+            unrealizedPnl: '100',
+            marginUsed: '500',
+            leverage: { type: 'isolated', value: 10, rawUsd: '500' },
+            liquidationPx: '45000',
+            maxLeverage: 50,
+            returnOnEquity: '20',
+            cumFunding: { allTime: '10', sinceOpen: '5', sinceChange: '2' },
+          },
+          type: 'oneWay',
+        },
+      ],
+      crossMarginSummary: {
+        accountValue: '10000',
+        totalMarginUsed: '5000',
+      },
+    });
+  }
   await fixture.accountSignerProvider.getMarketDataWithPrices();
   fixture.accountSigner.signTypedData.mockImplementation(async () => {
     throw buildCause();
