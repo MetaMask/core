@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fix a mnemonic passed as a `Uint8Array` view into a larger buffer deriving the wrong seed ([#12290](https://github.com/MetaMask/core/issues/12290))
+- Fix a mnemonic passed as a `Uint8Array` view into a larger buffer deriving the wrong seed ([#12290](https://github.com/MetaMask/core/pull/12290))
 
 ## [11.0.0]
 
