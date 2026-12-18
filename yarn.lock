@@ -6797,7 +6797,7 @@ __metadata:
     "@metamask/cryptography": "npm:^1.1.2"
     "@metamask/scure-bip39": "npm:^2.1.1"
     "@metamask/type-utils": "npm:^0.1.0"
-    "@noble/curves": "npm:^1.9.7"
+    "@noble/curves": "npm:^2.5.0"
     "@noble/hashes": "npm:^2.5.0"
     "@scure/base": "npm:^2.5.1"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -6979,7 +6979,7 @@ __metadata:
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^2.5.0"
-    "@noble/curves": "npm:^1.9.7"
+    "@noble/curves": "npm:^2.5.0"
     "@noble/hashes": "npm:^2.5.0"
     "@scure/base": "npm:^2.5.1"
     "@tanstack/query-core": "npm:^5.108.4"
@@ -7838,7 +7838,7 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^2.5.0"
-    "@noble/curves": "npm:^1.9.7"
+    "@noble/curves": "npm:^2.5.0"
     "@noble/hashes": "npm:^2.5.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
@@ -8130,7 +8130,7 @@ __metadata:
     "@metamask/seedless-onboarding-controller": "npm:^13.0.2"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
-    "@noble/curves": "npm:^1.9.7"
+    "@noble/curves": "npm:^2.5.0"
     "@noble/hashes": "npm:^2.5.0"
     "@signinwithethereum/siwe": "npm:^4.2.1"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8346,7 +8346,7 @@ __metadata:
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^2.5.0"
-    "@noble/curves": "npm:^1.9.7"
+    "@noble/curves": "npm:^2.5.0"
     "@noble/hashes": "npm:^2.5.0"
     "@types/elliptic": "npm:^6"
     "@types/json-stable-stringify-without-jsonify": "npm:^1.0.2"
@@ -9247,7 +9247,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@noble/curves@npm:^1.2.0, @noble/curves@npm:^1.8.1, @noble/curves@npm:^1.9.7, @noble/curves@npm:~1.9.0":
+"@noble/curves@npm:^1.2.0, @noble/curves@npm:^1.8.1, @noble/curves@npm:~1.9.0":
   version: 1.9.7
   resolution: "@noble/curves@npm:1.9.7"
   dependencies:
@@ -9262,6 +9262,15 @@ __metadata:
   dependencies:
     "@noble/hashes": "npm:2.4.0"
   checksum: 10/9d9c592c500a6248068200ce46e1bde5e4df03c4162a528397f7a5f02c885a0408dc20d365e6224b63efef3fc3ea26fc1c9c8338d602fc78991feadb2e425968
+  languageName: node
+  linkType: hard
+
+"@noble/curves@npm:^2.5.0":
+  version: 2.5.0
+  resolution: "@noble/curves@npm:2.5.0"
+  dependencies:
+    "@noble/hashes": "npm:2.5.0"
+  checksum: 10/6a4cb03da9efcd04fd220aecf121a605ef014e2dd9e9dab7c2c32c895609037d689267345866b002877014d0d9399092fdecef1ce2433718cbe4830efda11399
   languageName: node
   linkType: hard
 
@@ -9293,7 +9302,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@noble/hashes@npm:^2.0.1, @noble/hashes@npm:^2.2.0, @noble/hashes@npm:^2.5.0":
+"@noble/hashes@npm:2.5.0, @noble/hashes@npm:^2.0.1, @noble/hashes@npm:^2.2.0, @noble/hashes@npm:^2.5.0":
   version: 2.5.0
   resolution: "@noble/hashes@npm:2.5.0"
   checksum: 10/dbb6ea9196e84f06a7d94477e330b45c2bfc7cd04077a615f2d2f682f4b5f87a7978386d58b973bd53bf29896c5ba66ca4c758b883226a3e23848406ef18d31b
