@@ -97,7 +97,7 @@ export async function verify(
     ['verify'],
   );
 
-  return globalThis.crypto.subtle.verify(
+  return await globalThis.crypto.subtle.verify(
     { name: algorithm },
     subtleKey,
     signature,

@@ -1,8 +1,7 @@
-import { base64ToBytes, hexToBytes, stringToBytes } from '@metamask/utils';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { base64ToBytes, hexToBytes, stringToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
+import wptVectors from '../../tests/ml-dsa-wpt-vectors.json';
 import * as mlDsa44 from './ml-dsa-44.js';
 import * as mlDsa65 from './ml-dsa-65.js';
 import * as mlDsa87 from './ml-dsa-87.js';
@@ -12,12 +11,7 @@ import * as mlDsa87 from './ml-dsa-87.js';
 const message = stringToBytes(
   'ML-DSA test message for signing and verification. This is a test of ML-DSA implementation.',
 );
-const { vectors } = JSON.parse(
-  readFileSync(
-    join(import.meta.dirname, '../../tests/ml-dsa-wpt-vectors.json'),
-    'utf8',
-  ),
-) as {
+const { vectors } = wptVectors as {
   vectors: {
     algorithm: keyof typeof VARIANTS;
     seed: string;
@@ -28,17 +22,17 @@ const { vectors } = JSON.parse(
 
 const VARIANTS = {
   'ML-DSA-44': {
-    module: mlDsa44,
+    implementation: mlDsa44,
     publicKeyLength: 1312,
     signatureLength: 2420,
   },
   'ML-DSA-65': {
-    module: mlDsa65,
+    implementation: mlDsa65,
     publicKeyLength: 1952,
     signatureLength: 3309,
   },
   'ML-DSA-87': {
-    module: mlDsa87,
+    implementation: mlDsa87,
     publicKeyLength: 2592,
     signatureLength: 4627,
   },
@@ -46,21 +40,26 @@ const VARIANTS = {
 
 describe.each(vectors)('$algorithm', (vector) => {
   const { algorithm } = vector;
-  const { module, publicKeyLength, signatureLength } = VARIANTS[algorithm];
+  const { implementation, publicKeyLength, signatureLength } =
+    VARIANTS[algorithm];
   const seed = hexToBytes(vector.seed);
   const publicKey = base64ToBytes(vector.publicKey);
   const signature = base64ToBytes(vector.signature);
 
   describe('sign', () => {
     it('produces a signature that verifies against the WPT public key', async () => {
-      const result = await module.sign(seed, message);
+      const result = await implementation.sign(seed, message);
 
       expect(result).toHaveLength(signatureLength);
-      expect(await module.verify(publicKey, result, message)).toBe(true);
+      expect(await implementation.verify(publicKey, result, message)).toBe(
+        true,
+      );
     });
 
     it('throws if the seed is not 32 bytes', async () => {
-      await expect(module.sign(new Uint8Array(31), message)).rejects.toThrow(
+      await expect(
+        implementation.sign(new Uint8Array(31), message),
+      ).rejects.toThrow(
         'Invalid seed length: Seed must be exactly 32 bytes for ML-DSA.',
       );
     });
@@ -68,12 +67,14 @@ describe.each(vectors)('$algorithm', (vector) => {
 
   describe('verify', () => {
     it('verifies the WPT signature', async () => {
-      expect(await module.verify(publicKey, signature, message)).toBe(true);
+      expect(await implementation.verify(publicKey, signature, message)).toBe(
+        true,
+      );
     });
 
     it('returns false if the data was modified', async () => {
       expect(
-        await module.verify(
+        await implementation.verify(
           publicKey,
           signature,
           stringToBytes('a different message'),
@@ -82,12 +83,18 @@ describe.each(vectors)('$algorithm', (vector) => {
     });
 
     it('returns false if the signature was modified', async () => {
-      expect(await module.verify(publicKey, new Uint8Array(signatureLength), message)).toBe(false);
+      expect(
+        await implementation.verify(
+          publicKey,
+          new Uint8Array(signatureLength),
+          message,
+        ),
+      ).toBe(false);
     });
 
     it(`throws if the public key is not ${publicKeyLength} bytes`, async () => {
       await expect(
-        module.verify(publicKey.slice(1), signature, message),
+        implementation.verify(publicKey.slice(1), signature, message),
       ).rejects.toThrow(
         `Invalid public key length: Public key must be exactly ${publicKeyLength} bytes for ${algorithm}.`,
       );
@@ -95,7 +102,11 @@ describe.each(vectors)('$algorithm', (vector) => {
 
     it(`throws if the signature is not ${signatureLength} bytes`, async () => {
       await expect(
-        module.verify(publicKey, new Uint8Array([1, 2, 3, 4, 5]), message),
+        implementation.verify(
+          publicKey,
+          new Uint8Array([1, 2, 3, 4, 5]),
+          message,
+        ),
       ).rejects.toThrow(
         `Invalid signature length: Signature must be exactly ${signatureLength} bytes for ${algorithm}.`,
       );

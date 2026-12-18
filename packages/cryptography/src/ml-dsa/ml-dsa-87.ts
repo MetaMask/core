@@ -14,7 +14,7 @@ export async function sign(
   seed: BufferSource,
   data: BufferSource,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return shared.sign(seed, data, ALGORITHM);
+  return await shared.sign(seed, data, ALGORITHM);
 }
 
 /**
@@ -30,5 +30,5 @@ export async function verify(
   signature: BufferSource,
   data: BufferSource,
 ): Promise<boolean> {
-  return shared.verify(publicKey, signature, data, ALGORITHM);
+  return await shared.verify(publicKey, signature, data, ALGORITHM);
 }
