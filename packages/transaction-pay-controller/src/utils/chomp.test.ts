@@ -7,8 +7,10 @@ import type { Mock } from 'vitest';
 import { CHAIN_ID_MONAD, MUSD_MONAD_ADDRESS } from '../constants.js';
 import type { TransactionPayControllerMessenger } from '../types.js';
 import { findRecentChompVaultDeposit, withChompRecovery } from './chomp.js';
+import { isChompIgnoreVaultFailureEnabled } from './feature-flags.js';
 import { rpcRequest } from './provider.js';
 
+vi.mock(import('./feature-flags.js'));
 vi.mock(import('./provider.js'));
 
 const MONEY_ACCOUNT_ADDRESS =
@@ -25,6 +27,7 @@ const TRANSFER_DATA_INSUFFICIENT =
   '0x00000000000000000000000000000000000000000000000000000000004c4b3f';
 
 const SUBMITTED_HASH = '0x5eb' as Hex;
+const SETTLEMENT_HASH = '0x5e7' as Hex;
 
 const MONEY_ACCOUNT_DEPOSIT = {
   id: 'tx-id',
@@ -91,6 +94,9 @@ function buildMessenger(): TransactionPayControllerMessenger {
 
 describe('chomp', () => {
   const rpcRequestMock = vi.mocked(rpcRequest);
+  const isChompIgnoreVaultFailureEnabledMock = vi.mocked(
+    isChompIgnoreVaultFailureEnabled,
+  );
 
   describe('findRecentChompVaultDeposit', () => {
     it('returns the CHOMP tx hash when a Transfer log with sufficient amount is found', async () => {
@@ -239,6 +245,7 @@ describe('chomp', () => {
           from: MONEY_ACCOUNT_ADDRESS,
           fromBlock,
           messenger: buildMessenger(),
+          settlementHash: SETTLEMENT_HASH,
           sourceAmountRaw: SOURCE_AMOUNT_RAW,
           transaction,
         },
@@ -252,6 +259,7 @@ describe('chomp', () => {
         .mockResolvedValue({ transactionHash: SUBMITTED_HASH });
 
       rpcRequestMock.mockResolvedValue([]);
+      isChompIgnoreVaultFailureEnabledMock.mockReturnValue(false);
     });
 
     describe('when the transaction is not a Money Account deposit', () => {
@@ -263,6 +271,15 @@ describe('chomp', () => {
       });
 
       it('surfaces submission errors unprefixed', async () => {
+        submitMock.mockRejectedValue(new Error('batch failed'));
+
+        await expect(run({ transaction: OTHER_TRANSACTION })).rejects.toThrow(
+          /^batch failed$/u,
+        );
+      });
+
+      it('surfaces submission errors when ignoring vault failures is enabled', async () => {
+        isChompIgnoreVaultFailureEnabledMock.mockReturnValue(true);
         submitMock.mockRejectedValue(new Error('batch failed'));
 
         await expect(run({ transaction: OTHER_TRANSACTION })).rejects.toThrow(
@@ -349,6 +366,37 @@ describe('chomp', () => {
           /^Vault: batch failed$/u,
         );
         expect(rpcRequestMock).not.toHaveBeenCalled();
+      });
+
+      it('returns the settlement hash when submission fails and ignoring vault failures is enabled', async () => {
+        isChompIgnoreVaultFailureEnabledMock.mockReturnValue(true);
+        submitMock.mockRejectedValue(new Error('batch failed'));
+
+        const result = await run();
+
+        expect(result).toStrictEqual({ transactionHash: SETTLEMENT_HASH });
+        expect(rpcRequestMock).toHaveBeenCalledTimes(2);
+      });
+
+      it('prefers the CHOMP hash over the settlement hash when ignoring vault failures is enabled', async () => {
+        isChompIgnoreVaultFailureEnabledMock.mockReturnValue(true);
+        rpcRequestMock
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([buildMusdTransferLog()]);
+        submitMock.mockRejectedValue(new Error('batch failed'));
+
+        const result = await run();
+
+        expect(result).toStrictEqual({ transactionHash: CHOMP_TX_HASH });
+      });
+
+      it('returns the settlement hash when the settlement block is unknown and ignoring vault failures is enabled', async () => {
+        isChompIgnoreVaultFailureEnabledMock.mockReturnValue(true);
+        submitMock.mockRejectedValue(new Error('batch failed'));
+
+        const result = await run({ fromBlock: undefined });
+
+        expect(result).toStrictEqual({ transactionHash: SETTLEMENT_HASH });
       });
     });
   });

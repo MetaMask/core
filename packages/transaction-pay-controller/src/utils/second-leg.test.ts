@@ -195,6 +195,7 @@ describe('second-leg', () => {
           from: FROM_MOCK,
           fromBlock: FROM_BLOCK_MOCK,
           messenger,
+          settlementHash: SETTLEMENT_HASH_MOCK,
           sourceAmountRaw: AMOUNT_MOCK,
           transaction: TRANSACTION_MOCK,
         },

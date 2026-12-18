@@ -223,6 +223,9 @@ export type ServerValidationEnabledConfig = {
 };
 
 type FeatureFlagsExtendedRaw = {
+  chomp?: {
+    ignoreVaultFailure?: boolean;
+  };
   excludeChainIdsFromInfura?: Hex[];
   gasStationCostBuffer?: number;
   maxBalanceRefreshInterval?: MaxBalanceRefreshIntervalConfig;
@@ -858,6 +861,29 @@ export function isAtomicMaxEnabled(
     featureFlags.payStrategies?.relay?.atomicMaxEnabled,
     transaction,
   );
+}
+
+/**
+ * Whether a failed second-leg vault deposit on a CHOMP-supported flow is
+ * treated as a success, since CHOMP will vault the settled funds itself.
+ *
+ * Acts as a kill switch, configured via the
+ * `confirmations_pay_extended.chomp.ignoreVaultFailure` flag. Enabled by
+ * default.
+ *
+ * @param messenger - Controller messenger.
+ * @returns True if vault deposit failures should be ignored.
+ */
+export function isChompIgnoreVaultFailureEnabled(
+  messenger: TransactionPayControllerMessenger,
+): boolean {
+  const state = messenger.call('RemoteFeatureFlagController:getState');
+  const featureFlags =
+    (state.remoteFeatureFlags?.confirmations_pay_extended as
+      | FeatureFlagsExtendedRaw
+      | undefined) ?? {};
+
+  return featureFlags.chomp?.ignoreVaultFailure ?? true;
 }
 
 /**

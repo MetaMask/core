@@ -43,6 +43,7 @@ import {
   DEFAULT_RESUME_TIMEOUT_MS,
   getStablecoins,
   isChainExcludedFromInfura,
+  isChompIgnoreVaultFailureEnabled,
   isEIP7702Chain,
   getEIP7702UpgradeContractAddress,
   isRelayExecuteEnabled,
@@ -1032,6 +1033,38 @@ describe('Feature Flags Utils', () => {
           type: TransactionType.moneyAccountDeposit,
         } as TransactionMeta),
       ).toBe(true);
+    });
+  });
+
+  describe('isChompIgnoreVaultFailureEnabled', () => {
+    it('returns true when no feature flags are set', () => {
+      expect(isChompIgnoreVaultFailureEnabled(messenger)).toBe(true);
+    });
+
+    it('returns true when ignoreVaultFailure is true', () => {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_extended: {
+            chomp: { ignoreVaultFailure: true },
+          },
+        },
+      });
+
+      expect(isChompIgnoreVaultFailureEnabled(messenger)).toBe(true);
+    });
+
+    it('returns false when ignoreVaultFailure is false', () => {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_extended: {
+            chomp: { ignoreVaultFailure: false },
+          },
+        },
+      });
+
+      expect(isChompIgnoreVaultFailureEnabled(messenger)).toBe(false);
     });
   });
 

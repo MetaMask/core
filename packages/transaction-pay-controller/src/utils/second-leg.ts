@@ -85,6 +85,10 @@ export async function submitSecondLeg({
   tokenAddress: Hex;
   transaction: TransactionMeta;
 }): Promise<{ transactionHash?: Hex }> {
+  if (!settlementHash) {
+    throw new Error('Missing settlement hash');
+  }
+
   const { amountRaw: sourceAmountRaw, fromBlock } = await resolveSettledAmount({
     chainId,
     messenger,
@@ -105,7 +109,14 @@ export async function submitSecondLeg({
 
   try {
     return await withChompRecovery(
-      { from, fromBlock, messenger, sourceAmountRaw, transaction },
+      {
+        from,
+        fromBlock,
+        messenger,
+        settlementHash,
+        sourceAmountRaw,
+        transaction,
+      },
       async () =>
         await submitBatch({
           chainId,
@@ -246,13 +257,9 @@ async function resolveSettledAmount({
   chainId: Hex;
   messenger: TransactionPayControllerMessenger;
   recipient: Hex;
-  settlementHash: Hex | undefined;
+  settlementHash: Hex;
   tokenAddress: Hex;
 }): Promise<{ amountRaw: string; fromBlock: Hex | undefined }> {
-  if (!settlementHash) {
-    throw new Error('Missing settlement hash');
-  }
-
   const { amountRaw, blockNumber } = await getTransferredAmountFromTxHash({
     chainId,
     messenger,
