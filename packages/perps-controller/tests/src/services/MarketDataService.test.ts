@@ -2541,6 +2541,19 @@ describe('MarketDataService', () => {
           listedAt: 1_700_000_000_000,
           marketKey: 'BTC-USD',
         };
+        // An expired snapshot keeps the identity and display fields but not
+        // its volume or open interest.
+        const expectedLighterBtcIdentity: PerpsMarketData = {
+          ...expectedLighterBtc,
+          volume: '$1000',
+          openInterest: '$2000',
+          numericValues: {
+            price: 50010,
+            change24hPercent: 0.02,
+            volume: 1000,
+            openInterest: 2000,
+          },
+        };
 
         let lighterProvider: Mocked<PerpsProvider>;
         let fetchGlobalSnapshot: Mock<
@@ -2737,7 +2750,7 @@ describe('MarketDataService', () => {
         });
 
         it.each([false, true])(
-          'replaces snapshots that expire during the sibling read or fallback (Lighter expires: %s)',
+          'keeps market identity when snapshots expire during the sibling read or fallback (Lighter snapshot also expired: %s)',
           async (lighterExpires) => {
             vi.useFakeTimers();
             let finishLighter: (rows: PerpsMarketData[]) => void = () =>
@@ -2755,14 +2768,24 @@ describe('MarketDataService', () => {
               }),
             );
             const start = Date.now();
+            // Snapshot volume and open interest differ from the live rows, so
+            // the expected rows show which source each value came from.
+            const hyperLiquidSnapshotBtc: PerpsMarketData = {
+              ...(hyperLiquidSnapshotRows[0] as PerpsMarketData),
+              volume: '$999',
+              openInterest: '$555',
+              priceScale: 1,
+            };
             fetchGlobalSnapshot.mockImplementation(async ({ provider }) =>
               provider === 'hyperliquid'
                 ? {
-                    ...snapshotResult(hyperLiquidSnapshotRows),
+                    ...snapshotResult([hyperLiquidSnapshotBtc]),
                     expiresAt: start + 1,
                   }
                 : {
-                    ...snapshotResult([lighterSnapshotBtc]),
+                    ...snapshotResult([
+                      { ...lighterSnapshotBtc, priceScale: 1 },
+                    ]),
                     expiresAt: start + 2,
                   },
             );
@@ -2794,17 +2817,34 @@ describe('MarketDataService', () => {
               }
               finishHyperLiquid(providerMarketData);
 
-              expect(await pending).toStrictEqual([
-                ...providerMarketData.map((row) => ({
-                  ...row,
-                  providerId: 'hyperliquid',
-                })),
+              // Expired snapshots are replaced by live rows that keep the
+              // snapshot's identity and display fields, with live volume and
+              // open interest.
+              const result = await pending;
+              expect(result).toStrictEqual([
                 {
-                  ...(lighterExpires ? lighterRows[0] : expectedLighterBtc),
+                  ...providerMarketData[0],
+                  name: 'Bitcoin',
+                  marketKey: 'BTC-USD',
+                  priceScale: 1,
+                  providerId: 'hyperliquid',
+                },
+                { ...providerMarketData[1], providerId: 'hyperliquid' },
+                {
+                  ...(lighterExpires
+                    ? expectedLighterBtcIdentity
+                    : expectedLighterBtc),
+                  priceScale: 1,
                   providerId: 'lighter',
                 },
                 { ...lighterRows[1], providerId: 'lighter' },
               ]);
+              const btc = groupMarketsByMarketKey(result, 'hyperliquid').find(
+                (group) => group.marketKey === 'BTC-USD',
+              );
+              expect(
+                btc?.venues.map((venue) => venue.providerId),
+              ).toStrictEqual(['hyperliquid', 'lighter']);
               expect(
                 lighterProvider.getMarketDataWithPrices,
               ).toHaveBeenCalledTimes(1);
@@ -2994,7 +3034,7 @@ describe('MarketDataService', () => {
         });
 
         it.each(['getMarketDataWithPrices', 'getMarkets'] as const)(
-          'discards a snapshot that expires while the Lighter provider read is pending in %s',
+          'keeps the snapshot identity when it expires while the Lighter provider read is pending in %s',
           async (method) => {
             const lighterMarkets: MarketInfo[] = [
               { name: 'BTC', szDecimals: 5, maxLeverage: 20, marginTableId: 0 },
@@ -3037,10 +3077,21 @@ describe('MarketDataService', () => {
               clock.mockReturnValue(expiresAt);
               resolveProvider();
 
+              // The expired snapshot still supplies the marketKey so the venue
+              // keeps pairing; prices, volume and open interest stay live.
               await expect(pending).resolves.toStrictEqual(
                 method === 'getMarkets'
-                  ? lighterMarkets
-                  : withVenue(lighterRows, 'lighter'),
+                  ? [
+                      {
+                        ...lighterMarkets[0],
+                        marketKey: 'BTC-USD',
+                        priceScale: 1,
+                      },
+                    ]
+                  : withVenue(
+                      [expectedLighterBtcIdentity, lighterRows[1]],
+                      'lighter',
+                    ),
               );
             } finally {
               resolveProvider();

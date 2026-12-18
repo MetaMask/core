@@ -4,9 +4,11 @@ import {
   PERPS_ERROR_ACTION,
   PERPS_ERROR_COMPONENT,
   PERPS_ERROR_OPERATION,
+  attachErrorLogData,
   attachProviderErrorCause,
   carryProviderErrorCause,
   createPerpsErrorContext,
+  getErrorLogData,
   getProviderErrorCause,
   markProviderErrorReported,
   wasProviderErrorReported,
@@ -166,5 +168,25 @@ describe('createPerpsErrorContext', () => {
         carryProviderErrorCause({ success: false }, { success: false }),
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('attachErrorLogData', () => {
+  it('carries log data on the error without changing its shape', () => {
+    const error = new Error('SIGNING_REJECTED');
+
+    expect(attachErrorLogData(error, { keyringType: 'Ledger Hardware' })).toBe(
+      error,
+    );
+    expect(getErrorLogData(error)).toStrictEqual({
+      keyringType: 'Ledger Hardware',
+    });
+    expect(Object.keys(error)).toStrictEqual([]);
+  });
+
+  it('reads no data from an error without any, or from a non-error', () => {
+    expect(getErrorLogData(new Error('x'))).toStrictEqual({});
+    expect(getErrorLogData(undefined)).toStrictEqual({});
+    expect(getErrorLogData('x')).toStrictEqual({});
   });
 });

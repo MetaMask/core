@@ -1,5 +1,6 @@
 import type { AccountsControllerListAccountsAction } from '@metamask/accounts-controller';
 import type { AnalyticsControllerTrackEventAction } from '@metamask/analytics-controller';
+import type { Hex } from '@metamask/byte-utils';
 import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
@@ -37,16 +38,12 @@ import type {
   MultichainRoutingServiceGetSupportedAccountsAction,
   MultichainRoutingServiceIsSupportedScopeAction,
 } from '@metamask/snaps-controllers';
-import {
-  isPlainObject,
-  KnownCaipNamespace,
-  parseCaipAccountId,
-} from '@metamask/utils';
+import { isPlainObject } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import { KnownCaipNamespace, parseCaipAccountId } from '@metamask/utils';
 import type {
   CaipAccountId,
   CaipChainId,
-  Hex,
-  Json,
   JsonRpcRequest,
   PendingJsonRpcResponse,
 } from '@metamask/utils';

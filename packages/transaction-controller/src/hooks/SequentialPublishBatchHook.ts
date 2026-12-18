@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { rpcErrors } from '@metamask/rpc-errors';
 import { createModuleLogger } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 
 import type { PendingTransactionTracker } from '../helpers/PendingTransactionTracker.js';
 import { projectLogger } from '../logger.js';

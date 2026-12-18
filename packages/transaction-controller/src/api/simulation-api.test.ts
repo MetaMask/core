@@ -1,9 +1,9 @@
+import type { Hex } from '@metamask/byte-utils';
 import { SentinelChainNotSupportedError } from '@metamask/sentinel-api-service';
 import type {
   SentinelSimulationRequest,
   SentinelSimulationResponse,
 } from '@metamask/sentinel-api-service';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import type { Mock } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

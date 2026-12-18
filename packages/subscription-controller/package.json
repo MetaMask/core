@@ -1,6 +1,6 @@
 {
   "name": "@metamask/subscription-controller",
-  "version": "19.0.0",
+  "version": "19.1.0",
   "description": "Handle user subscription",
   "keywords": [
     "Ethereum",
@@ -67,13 +67,13 @@
     "@metamask/messenger": "^3.0.0",
     "@metamask/money-account-balance-service": "^3.2.4",
     "@metamask/money-account-upgrade-controller": "^8.0.0",
-    "@metamask/money-account-utils": "^2.4.0",
+    "@metamask/money-account-utils": "^2.4.1",
     "@metamask/polling-controller": "^17.1.0",
     "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/seedless-onboarding-controller": "^13.0.1",
     "@metamask/superstruct": "^3.4.1",
-    "@metamask/transaction-controller": "^74.10.0",
+    "@metamask/transaction-controller": "^75.0.0",
     "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "@tanstack/query-core": "^5.108.4",
@@ -83,11 +83,11 @@
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

@@ -1,4 +1,5 @@
-import { create, coerce, Infer, is, intersection } from '@metamask/superstruct';
+import type { Infer } from '@metamask/superstruct';
+import { create, coerce, is, intersection } from '@metamask/superstruct';
 import { parseCaipAssetType } from '@metamask/utils';
 
 import { assetIdsMatch } from '../utils/assets.js';
@@ -172,11 +173,13 @@ const QuoteResponseV2FromV1 = coerce(
  */
 export function toQuoteResponseV2(quoteResponse: unknown): QuoteResponse {
   let quoteResponseV2: QuoteResponse | null = null;
+  let isCoercedToV2 = false;
 
   // V1 quote
   /* istanbul ignore else */
   if (is(quoteResponse, QuoteResponseSchemaV1)) {
     quoteResponseV2 = create(quoteResponse, QuoteResponseV2FromV1);
+    isCoercedToV2 = true;
   }
   // V2 quote
   else if (validateQuoteResponse(quoteResponse)) {
@@ -191,7 +194,12 @@ export function toQuoteResponseV2(quoteResponse: unknown): QuoteResponse {
     } = parseCaipAssetType(quoteResponseV2.quote.src.asset.assetId);
 
     // Add namespace, chainId
-    return { ...quoteResponseV2, namespace: namespace as never, chainId };
+    return {
+      ...quoteResponseV2,
+      namespace: namespace as never,
+      chainId,
+      isCoercedToV2,
+    };
   }
 
   /* istanbul ignore next */

@@ -1,5 +1,5 @@
+import { Hex } from '@metamask/byte-utils';
 import type { NetworkControllerAnalyticsOptions } from '@metamask/network-controller';
-import { Hex } from '@metamask/utils';
 
 /**
  * Per-instance options for the wallet's `NetworkController`.

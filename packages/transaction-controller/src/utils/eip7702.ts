@@ -8,10 +8,11 @@ import {
 } from '@ethereumjs/util';
 import { defaultAbiCoder } from '@ethersproject/abi';
 import { Contract } from '@ethersproject/contracts';
+import { add0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
-import { createModuleLogger, add0x } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { createModuleLogger } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import { ABI_IERC7821 } from '../constants.js';

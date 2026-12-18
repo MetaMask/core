@@ -1,7 +1,8 @@
 import type { OptionalDataWithOptionalCause } from '@metamask/rpc-errors';
 import { getMessageFromCode, JsonRpcError } from '@metamask/rpc-errors';
-import type { Json } from '@metamask/utils';
-import { hasProperty, isObject, isValidJson } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { hasProperty, isObject } from '@metamask/type-utils';
+import { isValidJson } from '@metamask/utils';
 // ATTN: We must NOT use 'klona/full' here because it freezes properties on the clone.
 import { klona } from 'klona';
 

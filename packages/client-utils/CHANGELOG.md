@@ -9,9 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+- Bump `eth-chainlist` from `^0.0.892` to `^0.0.898` ([#12267](https://github.com/MetaMask/core/pull/12267))
+
+## [3.6.1]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/slip44` from `^4.5.0` to `^4.6.0` ([#12221](https://github.com/MetaMask/core/pull/12221))
 - Import the moved helpers from `@metamask/byte-utils` instead of `@metamask/utils` ([#12242](https://github.com/MetaMask/core/pull/12242))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
 
 ## [3.6.0]
 
@@ -332,7 +339,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/transaction-controller` from `^68.2.2` to `^68.3.0` ([#9421](https://github.com/MetaMask/core/pull/9421))
 - Bump `@metamask/keyring-api` from `^23.3.0` to `^23.5.0` ([#9390](https://github.com/MetaMask/core/pull/9390))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.6.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.6.1...HEAD
+[3.6.1]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.6.0...@metamask/client-utils@3.6.1
 [3.6.0]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.5.0...@metamask/client-utils@3.6.0
 [3.5.0]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.1...@metamask/client-utils@3.5.0
 [3.4.1]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.0...@metamask/client-utils@3.4.1

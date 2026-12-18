@@ -2,9 +2,11 @@
 
 import type { AccessList } from '@ethereumjs/tx';
 import type { AccountsController } from '@metamask/accounts-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { GasFeeState } from '@metamask/gas-fee-controller';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { CaipAssetType, Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { CaipAssetType } from '@metamask/utils';
 import type { Operation } from 'fast-json-patch';
 
 import type { TransactionControllerMessenger } from './TransactionController.js';
