@@ -1,9 +1,9 @@
 import { hexToBytes } from '@metamask/byte-utils';
 import { bigIntToBytes, concatBytes } from '@metamask/byte-utils';
 import * as hmac from '@metamask/cryptography/hmac';
-import { mnemonicToEntropy } from '@metamask/scure-bip39';
-import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english.js';
 import { assert } from '@metamask/type-utils';
+import { mnemonicToEntropy } from '@scure/bip39';
+import { wordlist } from '@scure/bip39/wordlists/english.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import fixtures from '../../tests/fixtures.js';
@@ -278,10 +278,7 @@ describe('Cip3', () => {
       'derives the correct child key for ed25519Bip32 curve from mnemonic',
       async (fixture) => {
         const result = await deriveChildKey({
-          path: mnemonicToEntropy(
-            fixture.mnemonic,
-            wordlist,
-          ) as Uint8Array<ArrayBuffer>,
+          path: mnemonicToEntropy(fixture.mnemonic, wordlist),
           curve: ed25519Bip32,
         });
 

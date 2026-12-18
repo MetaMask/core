@@ -1,11 +1,11 @@
 import { hexToBytes } from '@metamask/byte-utils';
 import { stringToBytes } from '@metamask/byte-utils';
-import { mnemonicToSeed } from '@metamask/scure-bip39';
-import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english.js';
+import { mnemonicToSeed as scureMnemonicToSeed } from '@scure/bip39';
 import { describe, expect, it } from 'vitest';
 
 import fixtures from '../tests/fixtures.js';
 import { BIP44Node } from './BIP44Node.js';
+import { mnemonicToSeed } from './derivers/bip39.js';
 import {
   getBIP32NodeToken,
   getBIP44ChangePathString,
@@ -428,8 +428,8 @@ describe('mnemonicPhraseToBytes', () => {
     'converts a mnemonic phrase to a Uint8Array',
     async (mnemonicPhrase) => {
       const array = mnemonicPhraseToBytes(mnemonicPhrase);
-      expect(await mnemonicToSeed(array, wordlist)).toStrictEqual(
-        await mnemonicToSeed(mnemonicPhrase, wordlist),
+      expect(await mnemonicToSeed(array)).toStrictEqual(
+        await scureMnemonicToSeed(mnemonicPhrase),
       );
     },
   );
