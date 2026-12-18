@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [19.1.0]
+
 ### Added
 
 - Added optional lifetime earnings fields `lifetimeWaivedFeeMicroUsd` and `lifetimeOriginalFeeMicroUsd` to `SwapsBenefitUsage`, `PerpsBenefitUsage`, and `PredictBenefitUsage` ([#12090](https://github.com/MetaMask/core/pull/12090))
@@ -17,8 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/delegation-controller` from `^4.0.0` to `^4.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@metamask/money-account-balance-service` from `^3.2.3` to `^3.2.4` ([#12111](https://github.com/MetaMask/core/pull/12111))
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
-- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.0` ([#12204](https://github.com/MetaMask/core/pull/12204))
-- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.1` ([#12204](https://github.com/MetaMask/core/pull/12204), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12230](https://github.com/MetaMask/core/pull/12230))
 
 ## [19.0.0]
 
@@ -863,7 +866,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^11.12.0` to `^11.14.0` ([#6620](https://github.com/MetaMask/core/pull/6620), [#6629](https://github.com/MetaMask/core/pull/6629))
 - Bump `@metamask/utils` from `^11.4.2` to `^11.8.0` ([#6588](https://github.com/MetaMask/core/pull/6588))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.1.0...HEAD
+[19.1.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.0.0...@metamask/subscription-controller@19.1.0
 [19.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@18.0.0...@metamask/subscription-controller@19.0.0
 [18.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@17.0.0...@metamask/subscription-controller@18.0.0
 [17.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.1...@metamask/subscription-controller@17.0.0

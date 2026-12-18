@@ -1,7 +1,8 @@
 import type { JsonRpcMiddleware as LegacyJsonRpcMiddleware } from '@metamask/json-rpc-engine';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import { providerErrors } from '@metamask/rpc-errors';
-import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import {

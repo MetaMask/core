@@ -1,10 +1,10 @@
+import type { Hex } from '@metamask/byte-utils';
 import { generateEIP7702BatchTransaction } from '@metamask/transaction-controller';
 import type { TransactionParams } from '@metamask/transaction-controller';
 import type {
   AuthorizationList,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 

@@ -1,7 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { SIWEMessage } from '@metamask/controller-utils';
 import type { DecodedPermission } from '@metamask/gator-permissions-controller';
 import type { SignTypedDataVersion } from '@metamask/keyring-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 /**
  * Supported signature methods.

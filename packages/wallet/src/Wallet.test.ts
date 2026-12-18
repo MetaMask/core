@@ -23,7 +23,7 @@ import {
 } from '@metamask/shield-controller';
 import { SignatureController } from '@metamask/signature-controller';
 import { InMemoryStorageAdapter } from '@metamask/storage-service';
-import { Json } from '@metamask/utils';
+import { Json } from '@metamask/type-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';

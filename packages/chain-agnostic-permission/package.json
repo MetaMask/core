@@ -1,6 +1,6 @@
 {
   "name": "@metamask/chain-agnostic-permission",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "description": "Defines a CAIP-25 based endowment permission and helpers for interfacing with it",
   "keywords": [
     "Ethereum",
@@ -50,12 +50,14 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/account-tree-controller": "^11.2.0",
+    "@metamask/account-tree-controller": "^12.0.0",
     "@metamask/api-specs": "^0.15.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/rpc-errors": "^7.0.3",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "lodash-es": "^4.18.1"
   },
@@ -63,11 +65,11 @@
     "@metamask/auto-changelog": "^7.1.0",
     "@metamask/keyring-internal-api": "^12.2.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

@@ -1,5 +1,5 @@
 import { privateToAddress, privateToPublic } from '@ethereumjs/util';
-import { bytesToHex, hexToBytes, stringToBytes } from '@metamask/utils';
+import { bytesToHex, hexToBytes, stringToBytes } from '@metamask/byte-utils';
 import { describe, expect, it } from 'vitest';
 
 import {

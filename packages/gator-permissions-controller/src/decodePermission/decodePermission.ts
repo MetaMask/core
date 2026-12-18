@@ -1,6 +1,6 @@
+import { numberToHex } from '@metamask/byte-utils';
 import type { Caveat, Hex } from '@metamask/delegation-core';
 import { ROOT_AUTHORITY } from '@metamask/delegation-core';
-import { numberToHex } from '@metamask/utils';
 
 import type {
   DecodedPermission,

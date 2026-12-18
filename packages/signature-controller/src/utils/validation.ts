@@ -1,4 +1,5 @@
 import { ORIGIN_METAMASK } from '@metamask/approval-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { isValidHexAddress } from '@metamask/controller-utils';
 import {
   TYPED_MESSAGE_SCHEMA,
@@ -7,7 +8,7 @@ import {
 import type { MessageTypeProperty } from '@metamask/eth-sig-util';
 import type { DecodedPermission } from '@metamask/gator-permissions-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { validate } from 'jsonschema';
 
 import type {

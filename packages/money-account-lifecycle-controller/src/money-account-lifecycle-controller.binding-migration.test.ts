@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   DerivedIdentity,
   DerivedIdentityMigration,
@@ -8,7 +9,7 @@ import type {
   BindingMigrationResult,
 } from '@metamask/money-account-utils';
 import { createDeferredPromise } from '@metamask/utils';
-import type { DeferredPromise, Hex } from '@metamask/utils';
+import type { DeferredPromise } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 

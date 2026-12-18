@@ -67,7 +67,7 @@ import type {
   SnapControllerStateChangeEvent,
 } from '@metamask/snaps-controllers';
 import { SnapId } from '@metamask/snaps-sdk';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import { assertStruct } from '@metamask/utils';
 
 import { reportError, withSafeError } from './errors.js';

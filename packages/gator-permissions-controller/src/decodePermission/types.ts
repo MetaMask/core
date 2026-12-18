@@ -3,8 +3,8 @@ import type {
   PermissionTypes,
   Rule,
 } from '@metamask/7715-permission-types';
+import type { Hex } from '@metamask/byte-utils';
 import type { Caveat } from '@metamask/delegation-core';
-import type { Hex } from '@metamask/utils';
 
 // This is a somewhat convoluted type - it includes all of the fields that are decoded from the permission context.
 /**

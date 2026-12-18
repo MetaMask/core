@@ -59,6 +59,7 @@ import type {
 } from './AssetsContractController.js';
 import { getFormattedIpfsUrl } from './assetsUtil.js';
 import { Source } from './constants.js';
+import * as packageRoot from './index.js';
 import type { NftOwnershipResult } from './multicall.js';
 import { getNftOwnershipForMultipleNfts } from './multicall.js';
 import type {
@@ -3834,10 +3835,8 @@ describe('NftController', () => {
       });
     });
 
-    it('exports Source from the package root', async () => {
-      const root = await import('./index.js');
-
-      expect(root.Source).toBe(Source);
+    it('exports Source from the package root', () => {
+      expect(packageRoot.Source).toBe(Source);
     });
   });
 

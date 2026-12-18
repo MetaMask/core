@@ -9,8 +9,9 @@ import {
   string,
   unknown,
 } from '@metamask/superstruct';
+import type { Json } from '@metamask/type-utils';
 import { HexChecksumAddressStruct, StrictHexStruct } from '@metamask/utils';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 
 import { NoParamsStruct } from '../utils/structs.js';
 import { validateParams } from '../utils/validation.js';

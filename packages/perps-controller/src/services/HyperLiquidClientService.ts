@@ -44,6 +44,9 @@ const maxReconnectionAttempts = 10;
 // The frame the SDK's keepalive sends; the venue answers it with a `pong`.
 const KEEPALIVE_PING_FRAME = '{"method":"ping"}';
 
+// `WebSocket.OPEN`: the socket's readyState once it can send and receive.
+const WEBSOCKET_OPEN_STATE = 1;
+
 /**
  * Valid time intervals for historical candle data
  * Uses CandlePeriod enum for type safety
@@ -118,6 +121,11 @@ export class HyperLiquidClientService {
   #connectionEpoch = 1;
 
   #disconnectionPromise: Promise<void> | null = null;
+
+  // Owner of the connection: advanced by every reconnect attempt and every
+  // disconnect. A reconnect that resumes under a newer value was superseded
+  // and must change nothing.
+  #connectionGeneration = 0;
 
   // Callback for SDK terminate event (fired when all reconnection attempts exhausted)
   #onTerminateCallback: ((error: Error) => void) | null = null;
@@ -322,6 +330,24 @@ export class HyperLiquidClientService {
     // retires the outgoing epoch explicitly (see #retireConnectionEpoch), so
     // ignoring these late events loses nothing.
     const owningTransport = this.#wsTransport;
+    // Set when a connected socket closes and the SDK reconnects it.
+    let droppedWhileConnected = false;
+    let terminationReported = false;
+    // The SDK stopped reconnecting this transport for good.
+    const reportTermination = (error: Error, reason: unknown): void => {
+      if (terminationReported) {
+        return;
+      }
+      terminationReported = true;
+      droppedWhileConnected = false;
+      this.#deps.debugLogger.log('HyperLiquid: WebSocket terminated', {
+        reason,
+        timestamp: new Date().toISOString(),
+      });
+
+      this.#updateConnectionState(WebSocketConnectionState.Disconnected);
+      this.#onTerminateCallback?.(error);
+    };
     this.#wsTransport.socket.addEventListener('close', () => {
       if (this.#wsTransport !== owningTransport) {
         this.#deps.debugLogger.log(
@@ -339,30 +365,60 @@ export class HyperLiquidClientService {
         },
       );
       this.#notifyConnectionEpochListeners();
+
+      // When the SDK runs out of retries it aborts `terminationSignal` and
+      // then dispatches this final close; it dispatches no `terminate` event.
+      // A manual reconnect handles the failure of its own transport.
+      const { terminationSignal } = owningTransport.socket;
+      if (terminationSignal.aborted) {
+        if (!this.#isReconnecting) {
+          const reason: unknown = terminationSignal.reason;
+          reportTermination(
+            ensureError(reason, 'HyperLiquidClientService.socketTerminated'),
+            (reason as { code?: unknown } | undefined)?.code,
+          );
+        }
+        return;
+      }
+
+      // The SDK reopens a dropped socket by itself (a lost network, or a
+      // keepalive ping left unanswered). Report the gap as reconnecting.
+      if (this.#connectionState === WebSocketConnectionState.Connected) {
+        droppedWhileConnected = true;
+        this.#updateConnectionState(WebSocketConnectionState.Connecting);
+      }
+    });
+
+    // Only a reopen after such a drop reports connected here: the first open
+    // belongs to initialize() or a manual reconnect, which report it once
+    // their clients are ready.
+    this.#wsTransport.socket.addEventListener('open', () => {
+      if (
+        !droppedWhileConnected ||
+        this.#wsTransport !== owningTransport ||
+        this.#connectionState !== WebSocketConnectionState.Connecting
+      ) {
+        return;
+      }
+      droppedWhileConnected = false;
+      this.#updateConnectionState(WebSocketConnectionState.Connected);
     });
 
     this.#lastLatencyMs = undefined;
     this.#measureKeepalive(owningTransport);
 
-    // Listen for WebSocket termination (fired when SDK exhausts all reconnection attempts)
+    // Legacy: rews 4.1.0 dispatches no `terminate` event (the close handler
+    // above detects its termination). Kept for SDK versions that dispatch it.
     this.#wsTransport.socket.addEventListener('terminate', (event: Event) => {
       const customEvent = event as CustomEvent;
-      this.#deps.debugLogger.log('HyperLiquid: WebSocket terminated', {
-        reason: customEvent.detail?.code,
-        timestamp: new Date().toISOString(),
-      });
-
-      this.#updateConnectionState(WebSocketConnectionState.Disconnected);
-
-      if (this.#onTerminateCallback) {
-        const error =
-          customEvent.detail instanceof Error
-            ? customEvent.detail
-            : new Error(
-                `WebSocket terminated: ${customEvent.detail?.code ?? 'unknown'}`,
-              );
-        this.#onTerminateCallback(error);
-      }
+      reportTermination(
+        customEvent.detail instanceof Error
+          ? customEvent.detail
+          : new Error(
+              `WebSocket terminated: ${customEvent.detail?.code ?? 'unknown'}`,
+            ),
+        customEvent.detail?.code,
+      );
     });
 
     return this.#wsTransport;
@@ -1362,8 +1418,12 @@ export class HyperLiquidClientService {
       return;
     }
 
-    // If already disconnected, return immediately
-    if (this.#connectionState === WebSocketConnectionState.Disconnected) {
+    // Return only once torn down: after the SDK stops retrying the state is
+    // already Disconnected while its dead transport and clients remain.
+    if (
+      this.#connectionState === WebSocketConnectionState.Disconnected &&
+      !this.#wsTransport
+    ) {
       return;
     }
 
@@ -1378,6 +1438,8 @@ export class HyperLiquidClientService {
   }
 
   async #performDisconnection(): Promise<void> {
+    // A reconnect still in flight no longer owns the connection.
+    this.#connectionGeneration += 1;
     try {
       this.#updateConnectionState(WebSocketConnectionState.Disconnecting);
 
@@ -1717,6 +1779,26 @@ export class HyperLiquidClientService {
       return;
     }
 
+    this.#connectionGeneration += 1;
+    const generation = this.#connectionGeneration;
+    const isSuperseded = (): boolean =>
+      generation !== this.#connectionGeneration;
+    let newWsTransport: WebSocketTransport | undefined;
+    // A superseded attempt leaves state, clients and #isReconnecting to the
+    // newer owner, and closes only a transport that owner does not use.
+    const abandon = (): void => {
+      if (newWsTransport && newWsTransport !== this.#wsTransport) {
+        try {
+          newWsTransport.close();
+        } catch {
+          // Already closed by the disconnect that superseded this attempt
+        }
+      }
+      this.#deps.debugLogger.log(
+        'HyperLiquid: dropping a reconnect superseded by a newer connection change',
+      );
+    };
+
     try {
       this.#updateConnectionState(WebSocketConnectionState.Connecting);
 
@@ -1741,7 +1823,7 @@ export class HyperLiquidClientService {
       this.#infoClient = undefined;
 
       // Recreate transports (both WS and HTTP)
-      const newWsTransport = this.#createTransports();
+      newWsTransport = this.#createTransports();
 
       const newInfoClient = new InfoClient({ transport: newWsTransport });
       const newSubscriptionClient = new SubscriptionClient({
@@ -1750,6 +1832,10 @@ export class HyperLiquidClientService {
       this.#createHttpClients();
 
       await newWsTransport.ready();
+      if (isSuperseded()) {
+        abandon();
+        return;
+      }
 
       // Publish WebSocket clients only after the transport is usable. This
       // keeps isInitialized() false and blocks WS-backed access during a
@@ -1766,6 +1852,16 @@ export class HyperLiquidClientService {
       if (this.#onReconnectCallback) {
         await this.#onReconnectCallback();
       }
+      if (isSuperseded()) {
+        abandon();
+        return;
+      }
+      // The new socket can drop while subscriptions are restored, and a
+      // restore that failed on that close still returns. Retry rather than
+      // report a connection that is down.
+      if (newWsTransport.socket.readyState !== WEBSOCKET_OPEN_STATE) {
+        throw new Error('WebSocket closed while restoring subscriptions');
+      }
 
       // Cancel any pending retry timeout from previous failed attempts
       if (this.#reconnectionRetryTimeout) {
@@ -1776,6 +1872,11 @@ export class HyperLiquidClientService {
       this.#updateConnectionState(WebSocketConnectionState.Connected);
       this.#isReconnecting = false;
     } catch {
+      if (isSuperseded()) {
+        abandon();
+        return;
+      }
+
       // The staged WebSocket clients were never published. Keep the HTTP
       // clients alive so exchange writes and explicit HTTP info reads remain
       // available while the WebSocket retry loop continues.

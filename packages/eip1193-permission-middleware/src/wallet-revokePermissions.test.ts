@@ -1,10 +1,7 @@
 import { Caip25EndowmentPermissionName } from '@metamask/chain-agnostic-permission';
 import { invalidParams } from '@metamask/permission-controller';
-import type {
-  Json,
-  JsonRpcRequest,
-  PendingJsonRpcResponse,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EndowmentTypes, RestrictedMethods } from './types.js';

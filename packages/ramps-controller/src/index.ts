@@ -338,6 +338,17 @@ export {
   autorampRouteMatches,
   AutorampDestinationConflictError,
 } from './autorampAccount.js';
+export type {
+  WithdrawalAutoramp,
+  WithdrawalPayoutReadiness,
+  WithdrawalRecipient,
+} from './withdrawalAutoramp.js';
+export {
+  buildWithdrawalAutorampRequest,
+  getWithdrawalPayoutReadiness,
+  readPixWithdrawalRecipient,
+  readUsBankWithdrawalRecipient,
+} from './withdrawalAutoramp.js';
 export { buildOwnershipMessage } from './ownership-message.js';
 export type {
   AutorampTransactionRecord,
@@ -371,6 +382,16 @@ export type {
   NeoBankFiatAbilities,
   NeoBankRequestOptions,
   NeoBankQueryParams,
+  NeoBankFiatAddress,
+  NeoBankPixAddress,
+  NeoBankPixKeyType,
+  NeoBankPixKeyInfo,
+  NeoBankWithdrawalLimit,
+  NeoBankPayoutCurrency,
+  NeoBankAmount,
+  NeoBankWithdrawalQuotePreview,
+  LookUpPixKeyParams,
+  GetWithdrawalQuotePreviewParams,
   GetWalletRegistrationStatusParams,
   RegisterSelfHostedWalletParams,
 } from './NeoBankService.js';
@@ -389,6 +410,12 @@ export type {
   NeoBankServiceGetMoonpayCustomerIdAction,
   NeoBankServiceGetMicrodepositsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
+  NeoBankServiceRegisterFiatAddressAction,
+  NeoBankServiceGetFiatAddressesAction,
+  NeoBankServiceGetPixAddressesAction,
+  NeoBankServiceLookUpPixKeyAction,
+  NeoBankServiceGetWithdrawalLimitAction,
+  NeoBankServiceGetWithdrawalQuotePreviewAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
 } from './NeoBankService-method-action-types.js';

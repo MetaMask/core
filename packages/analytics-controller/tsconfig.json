@@ -15,6 +15,9 @@
     },
     {
       "path": "../config-registry-controller"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

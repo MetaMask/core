@@ -1,15 +1,15 @@
 import { Interface } from '@ethersproject/abi';
 import type { AssetsControllerState } from '@metamask/assets-controller';
+import { hexToBigInt, numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import {
   createModuleLogger,
-  hexToBigInt,
   KnownCaipNamespace,
-  numberToHex,
   parseCaipAssetType,
   toCaipAssetType,
 } from '@metamask/utils';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import {

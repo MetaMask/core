@@ -3,6 +3,7 @@ import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
 } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { Messenger } from '@metamask/messenger';
 import type {
   BlockTrackerProxy,
@@ -22,7 +23,6 @@ import {
   createEventEmitterProxy,
   createSwappableProxy,
 } from '@metamask/swappable-obj-proxy';
-import type { Hex } from '@metamask/utils';
 
 import type { SelectedNetworkControllerMethodActions } from './SelectedNetworkController-method-action-types.js';
 

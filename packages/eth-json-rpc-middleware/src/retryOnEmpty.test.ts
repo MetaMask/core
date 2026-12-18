@@ -1,5 +1,6 @@
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
-import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 import {
   afterEach,
   beforeAll,

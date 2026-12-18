@@ -1,3 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
+import { add0x, isStrictHexString, remove0x } from '@metamask/byte-utils';
 import {
   BNToHex,
   ORIGIN_METAMASK,
@@ -7,13 +9,8 @@ import {
 } from '@metamask/controller-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type { SentinelSimulationTransaction } from '@metamask/sentinel-api-service';
-import type { Hex, Json } from '@metamask/utils';
-import {
-  add0x,
-  createModuleLogger,
-  isStrictHexString,
-  remove0x,
-} from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { simulateTransactions } from '../api/simulation-api.js';

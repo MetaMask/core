@@ -96,6 +96,12 @@
     },
     {
       "path": "../core-backend"
+    },
+    {
+      "path": "../byte-utils"
+    },
+    {
+      "path": "../type-utils"
     }
   ],
   "include": ["../../types", "./src"]

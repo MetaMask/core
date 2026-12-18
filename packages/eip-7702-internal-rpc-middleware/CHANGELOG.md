@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/error-utils` instead of `@metamask/utils` ([#12233](https://github.com/MetaMask/core/pull/12233))
+
 ## [1.1.0]
 
 ### Added

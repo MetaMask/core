@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   DerivedIdentity,
   DerivedIdentityMigration,
@@ -7,7 +8,6 @@ import type {
   BindingMigrationResult,
   BindingMigratorStatus,
 } from '@metamask/money-account-utils';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';

@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   AddressIdentityResponse,
   DerivedIdentityMigration,
@@ -5,7 +6,6 @@ import type {
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { MessengerActions, MockAnyNamespace } from '@metamask/messenger';
 import type { BindingMigrationContext } from '@metamask/money-account-utils';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

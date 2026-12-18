@@ -1,5 +1,6 @@
 import { rpcErrors } from '@metamask/rpc-errors';
-import type { JsonRpcParams, Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcParams } from '@metamask/utils';
 import {
   assertIsJsonRpcSuccess,
   assertIsJsonRpcFailure,

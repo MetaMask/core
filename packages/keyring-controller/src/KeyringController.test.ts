@@ -2,6 +2,8 @@ import { createCustomCommon, Hardfork, Mainnet } from '@ethereumjs/common';
 import type { TypedTxData } from '@ethereumjs/tx';
 import { createTx } from '@ethereumjs/tx';
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { HdKeyring } from '@metamask/eth-hd-keyring';
 import {
   normalize,
@@ -24,8 +26,9 @@ import type {
   MockAnyNamespace,
 } from '@metamask/messenger';
 import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english';
-import { bytesToHex, hasProperty, isValidHexAddress } from '@metamask/utils';
-import type { Hex, Json } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
+import type { Json } from '@metamask/type-utils';
+import { isValidHexAddress } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';

@@ -1,6 +1,6 @@
 import { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import util from 'util';
 import { vi } from 'vitest';
 

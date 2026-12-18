@@ -1,10 +1,10 @@
+import { hexToBytes } from '@metamask/byte-utils';
 import { KeyringType } from '@metamask/keyring-api/v2';
 import type { KeyringObject } from '@metamask/keyring-controller';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Infer } from '@metamask/superstruct';
 import { is, number, string, type } from '@metamask/superstruct';
-import { hexToBytes } from '@metamask/utils';
 import { sha256 } from 'ethereum-cryptography/sha256';
 import { v4 as uuid } from 'uuid';
 

@@ -1,4 +1,4 @@
-import { areUint8ArraysEqual } from '@metamask/utils';
+import { areUint8ArraysEqual } from '@metamask/byte-utils';
 
 import { hash } from './crypto.js';
 import { MfaRecoveryError, MutationRejectedError } from './errors.js';

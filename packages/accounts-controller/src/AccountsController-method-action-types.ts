@@ -151,16 +151,25 @@ export type AccountsControllerUpdateAccountMetadataAction = {
 };
 
 /**
- * Updates the internal accounts list by retrieving normal and snap accounts,
- * removing duplicates, and updating the metadata of each account.
+ * Ensures that internal accounts reflect the current keyrings. Call this
+ * after the vault is ready. Currently this always performs a full refresh.
  *
- * @deprecated This method is deprecated and will be removed in a future version.
- * Use `AccountTreeController`, `MultichainAccountService`, or the Keyring API v2 instead.
+ * @returns A Promise that resolves when the accounts are ready.
+ */
+export type AccountsControllerEnsureReadyAction = {
+  type: `AccountsController:ensureReady`;
+  handler: AccountsController['ensureReady'];
+};
+
+/**
+ * Reconciles internal accounts with the current keyrings, removing duplicates
+ * and updating account metadata. Call this after the vault is ready.
+ *
  * @returns A Promise that resolves when the accounts have been updated.
  */
-export type AccountsControllerUpdateAccountsAction = {
-  type: `AccountsController:updateAccounts`;
-  handler: AccountsController['updateAccounts'];
+export type AccountsControllerRefreshAction = {
+  type: `AccountsController:refresh`;
+  handler: AccountsController['refresh'];
 };
 
 /**
@@ -201,6 +210,7 @@ export type AccountsControllerMethodActions =
   | AccountsControllerSetAccountNameAction
   | AccountsControllerSetAccountNameAndSelectAccountAction
   | AccountsControllerUpdateAccountMetadataAction
-  | AccountsControllerUpdateAccountsAction
+  | AccountsControllerEnsureReadyAction
+  | AccountsControllerRefreshAction
   | AccountsControllerLoadBackupAction
   | AccountsControllerClearStateAction;

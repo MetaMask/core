@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { createModuleLogger, parseCaipAssetType } from '@metamask/utils';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType } from '@metamask/utils';
 
 import { NATIVE_TOKEN_ADDRESS } from '../constants.js';
 import type { TransactionPayControllerMessenger } from '../index.js';

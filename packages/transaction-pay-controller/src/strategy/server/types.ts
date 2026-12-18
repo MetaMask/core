@@ -1,4 +1,5 @@
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAssetType } from '@metamask/utils';
 
 import type { TradeType } from '../../utils/trade-type.js';
 
@@ -148,6 +149,8 @@ export type ServerQuotePayload = {
 /** Fee breakdown from a quote. */
 export type ServerQuoteFees = {
   metamask: string;
+  /** Origin network fee in USD covered by the provider on gasless quotes. */
+  network?: string;
   provider: string;
   subsidized: boolean;
 };

@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import {
@@ -10,7 +11,6 @@ import type {
   TransactionControllerGetGasFeeTokensAction,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction, MockInstance } from 'vitest';
@@ -3561,6 +3561,36 @@ describe('Relay Quotes Utils', () => {
         expect(result[0].fees.sourceNetwork).toStrictEqual({
           estimate: ZERO_AMOUNT,
           max: ZERO_AMOUNT,
+        });
+      });
+
+      it('reports relayer gas as source network fee and subtracts it from provider fee', async () => {
+        const quoteMock = cloneDeep(QUOTE_MOCK);
+        quoteMock.metamask.isExecute = true;
+        quoteMock.fees.relayerGas = { amountUsd: '0.11' };
+
+        successfulFetchMock.mockResolvedValue({
+          ok: true,
+          json: async () => quoteMock,
+        });
+
+        const result = await getRelayQuotes({
+          accountSupports7702: true,
+          from: FROM_MOCK,
+          messenger,
+          requests: [QUOTE_REQUEST_MOCK],
+          transaction: TRANSACTION_META_MOCK,
+        });
+
+        const network = { fiat: '0.22', human: '0', raw: '0', usd: '0.11' };
+
+        expect(result[0].fees.provider).toStrictEqual({
+          usd: '1',
+          fiat: '2',
+        });
+        expect(result[0].fees.sourceNetwork).toStrictEqual({
+          estimate: network,
+          max: network,
         });
       });
 
