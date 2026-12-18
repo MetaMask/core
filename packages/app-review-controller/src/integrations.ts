@@ -15,6 +15,10 @@ type BridgeStatusSnapshot = {
   promptId: string;
 };
 
+/**
+ * Memoized bridge history map keyed by history id, used by the messenger
+ * subscription selector to detect status transitions.
+ */
 export type BridgeStatusSnapshots = Record<string, BridgeStatusSnapshot>;
 
 const EMPTY_BRIDGE_TX_HISTORY: BridgeStatusControllerState['txHistory'] = {};
@@ -59,11 +63,17 @@ export type AppReviewIntegrationActions = {
   recordBlocker: (blocker: AppReviewBlocker) => void;
 };
 
+/**
+ * Normalized bridge history entry consumed by {@link handleBridgeStatusUpdate}.
+ */
 export type BridgeStatusItem = {
   id: string;
   status: StatusTypes;
 };
 
+/**
+ * Normalized ramps order event consumed by {@link handleRampsOrderStatusUpdate}.
+ */
 export type RampsOrderEvent = {
   orderId: string;
   orderType?: 'BUY' | 'SELL';
