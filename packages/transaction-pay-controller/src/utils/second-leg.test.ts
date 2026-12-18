@@ -7,6 +7,7 @@ import type { Mock } from 'vitest';
 
 import type { TransactionPayControllerMessenger } from '../types.js';
 import { withChompRecovery } from './chomp.js';
+import { isIgnoreSecondLegErrorEnabled } from './feature-flags.js';
 import { getNetworkClientId } from './provider.js';
 import { submitSecondLeg } from './second-leg.js';
 import {
@@ -18,6 +19,7 @@ import {
 } from './transaction.js';
 
 vi.mock(import('./chomp.js'));
+vi.mock(import('./feature-flags.js'));
 vi.mock(import('./provider.js'));
 vi.mock(import('./transaction.js'));
 
@@ -77,6 +79,9 @@ function buildAmountDataCallMock(
 describe('second-leg', () => {
   const collectTransactionIdsMock = vi.mocked(collectTransactionIds);
   const getNetworkClientIdMock = vi.mocked(getNetworkClientId);
+  const isIgnoreSecondLegErrorEnabledMock = vi.mocked(
+    isIgnoreSecondLegErrorEnabled,
+  );
   const getTransactionMock = vi.mocked(getTransaction);
   const getTransferredAmountFromTxHashMock = vi.mocked(
     getTransferredAmountFromTxHash,
@@ -679,6 +684,46 @@ describe('second-leg', () => {
           transaction: TRANSACTION_MOCK,
         }),
       ).rejects.toThrow(/^Second leg: Vault: submit failed$/u);
+    });
+
+    it('returns the settlement hash when submission fails and ignoring second leg errors is enabled', async () => {
+      isIgnoreSecondLegErrorEnabledMock.mockReturnValue(true);
+      withChompRecoveryMock.mockRejectedValue(
+        new Error('Vault: submit failed'),
+      );
+
+      const messenger = buildMessenger(buildAmountDataCallMock());
+
+      const result = await submitSecondLeg({
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        messenger,
+        settlementHash: SETTLEMENT_HASH_MOCK,
+        tokenAddress: TOKEN_MOCK,
+        transaction: TRANSACTION_MOCK,
+      });
+
+      expect(result).toStrictEqual({ transactionHash: SETTLEMENT_HASH_MOCK });
+      expect(isIgnoreSecondLegErrorEnabledMock).toHaveBeenCalledWith(
+        messenger,
+        TRANSACTION_MOCK,
+      );
+    });
+
+    it('does not ignore errors resolving the calls when ignoring second leg errors is enabled', async () => {
+      isIgnoreSecondLegErrorEnabledMock.mockReturnValue(true);
+      const callMock = vi.fn().mockResolvedValue({ updates: [] });
+
+      await expect(
+        submitSecondLeg({
+          chainId: CHAIN_ID_MOCK,
+          from: FROM_MOCK,
+          messenger: buildMessenger(callMock),
+          settlementHash: SETTLEMENT_HASH_MOCK,
+          tokenAddress: TOKEN_MOCK,
+          transaction: TRANSACTION_MOCK,
+        }),
+      ).rejects.toThrow(/^No amount updates$/u);
     });
 
     it('does not prefix errors resolving the calls', async () => {
