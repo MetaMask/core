@@ -67,6 +67,7 @@ export async function getPublicKey(
     ['sign'],
   );
 
+  // We assume that if ML-DSA is supported, so is getPublicKey.
   const subtlePublicKey = await globalThis.crypto.subtle.getPublicKey(
     subtlePrivateKey,
     ['verify'],
