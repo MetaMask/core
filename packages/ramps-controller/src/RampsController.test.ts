@@ -26,6 +26,7 @@ import type {
   NeoBankFiatAddress,
   NeoBankPixAddress,
   NeoBankWithdrawalAutorampResponse,
+  NeoBankWithdrawalLimit,
 } from './NeoBankService.js';
 import type {
   AutorampTransactionStatusChangedPayload,
@@ -216,6 +217,8 @@ describe('RampsController', () => {
             "vbaCustomerAbilities": null,
             "withdrawalAccounts": [],
             "withdrawalAutoramps": [],
+            "withdrawalLimit": null,
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -300,6 +303,8 @@ describe('RampsController', () => {
             "vbaCustomerAbilities": null,
             "withdrawalAccounts": [],
             "withdrawalAutoramps": [],
+            "withdrawalLimit": null,
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -2678,6 +2683,7 @@ describe('RampsController', () => {
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
             "withdrawalAutoramps": [],
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -2821,6 +2827,8 @@ describe('RampsController', () => {
             "vbaCustomerAbilities": null,
             "withdrawalAccounts": [],
             "withdrawalAutoramps": [],
+            "withdrawalLimit": null,
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -11042,103 +11050,103 @@ describe('RampsController', () => {
       });
     });
 
-    describe('refreshWithdrawalState', () => {
-      const fiatAddress: NeoBankFiatAddress = {
-        id: 'fa-1',
-        status: 'Registered',
-        currency: 'USD',
-        label: 'Checking',
-        bank_name: 'Test Bank',
-        is_third_party: false,
-        bank_account_identifier: {
+    const fiatAddress: NeoBankFiatAddress = {
+      id: 'fa-1',
+      status: 'Registered',
+      currency: 'USD',
+      label: 'Checking',
+      bank_name: 'Test Bank',
+      is_third_party: false,
+      bank_account_identifier: {
+        type: 'ACH',
+        routing_number: '111000025',
+        account_number: '0001112223',
+      },
+    };
+    const pixAddress: NeoBankPixAddress = {
+      id: 'pix-1',
+      status: 'Registered',
+      recipient: { account: { type: 'EMAIL', key: 'someone@example.com' } },
+    };
+    const withdrawalAutoramp: NeoBankWithdrawalAutorampResponse = {
+      id: 'ar-withdrawal',
+      status: 'Approved',
+      kind: 'Offramp',
+      destination_currency: { type: 'Fiat', code: 'USD' },
+      deposit_rails: [{ type: 'Crypto', chain: 'Monad', address: '0xdep' }],
+      recipient: {
+        account_identifier: {
           type: 'ACH',
           routing_number: '111000025',
           account_number: '0001112223',
         },
-      };
-      const pixAddress: NeoBankPixAddress = {
-        id: 'pix-1',
+      },
+    };
+    const storedAccounts = [
+      {
+        id: 'fa-1',
+        currency: 'USD' as const,
         status: 'Registered',
-        recipient: { account: { type: 'EMAIL', key: 'someone@example.com' } },
-      };
-      const withdrawalAutoramp: NeoBankWithdrawalAutorampResponse = {
+        label: 'Checking',
+        bankName: 'Test Bank',
+        isThirdParty: false,
+        accountNumberLast4: '2223',
+      },
+      {
+        id: 'pix-1',
+        currency: 'BRL' as const,
+        status: 'Registered',
+        isThirdParty: false,
+        pixKeyType: 'EMAIL',
+      },
+    ];
+    const storedAutoramps = [
+      {
         id: 'ar-withdrawal',
         status: 'Approved',
-        kind: 'Offramp',
-        destination_currency: { type: 'Fiat', code: 'USD' },
-        deposit_rails: [{ type: 'Crypto', chain: 'Monad', address: '0xdep' }],
-        recipient: {
-          account_identifier: {
-            type: 'ACH',
-            routing_number: '111000025',
-            account_number: '0001112223',
-          },
-        },
-      };
-      const storedAccounts = [
-        {
-          id: 'fa-1',
-          currency: 'USD' as const,
-          status: 'Registered',
-          label: 'Checking',
-          bankName: 'Test Bank',
-          isThirdParty: false,
-          accountNumberLast4: '2223',
-        },
-        {
-          id: 'pix-1',
-          currency: 'BRL' as const,
-          status: 'Registered',
-          isThirdParty: false,
-          pixKeyType: 'EMAIL',
-        },
-      ];
-      const storedAutoramps = [
-        {
-          id: 'ar-withdrawal',
-          status: 'Approved',
-          currency: 'USD' as const,
-          depositAddress: '0xdep',
-          accountId: 'fa-1',
-        },
-      ];
+        currency: 'USD' as const,
+        depositAddress: '0xdep',
+        accountId: 'fa-1',
+      },
+    ];
 
-      const registerWithdrawalHandlers = (
-        rootMessenger: RootMessenger,
-        {
-          fiatAddresses = [fiatAddress],
-          pixAddresses = [pixAddress],
-          autoramps = [withdrawalAutoramp],
-        }: {
-          fiatAddresses?: NeoBankFiatAddress[];
-          pixAddresses?: NeoBankPixAddress[];
-          autoramps?: NeoBankWithdrawalAutorampResponse[];
-        } = {},
-      ): {
-        getFiatAddresses: Mock;
-        getPixAddresses: Mock;
-        getWithdrawalAutoramps: Mock;
-      } => {
-        const handlers = {
-          getFiatAddresses: vi.fn().mockResolvedValue(fiatAddresses),
-          getPixAddresses: vi.fn().mockResolvedValue(pixAddresses),
-          getWithdrawalAutoramps: vi.fn().mockResolvedValue(autoramps),
-        };
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getFiatAddresses',
-          handlers.getFiatAddresses,
-        );
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getPixAddresses',
-          handlers.getPixAddresses,
-        );
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getWithdrawalAutoramps',
-          handlers.getWithdrawalAutoramps,
-        );
-        return handlers;
+    const registerWithdrawalHandlers = (
+      rootMessenger: RootMessenger,
+      {
+        fiatAddresses = [fiatAddress],
+        pixAddresses = [pixAddress],
+        autoramps = [withdrawalAutoramp],
+      }: {
+        fiatAddresses?: NeoBankFiatAddress[];
+        pixAddresses?: NeoBankPixAddress[];
+        autoramps?: NeoBankWithdrawalAutorampResponse[];
+      } = {},
+    ): {
+      getFiatAddresses: Mock;
+      getPixAddresses: Mock;
+      getWithdrawalAutoramps: Mock;
+    } => {
+      const handlers = {
+        getFiatAddresses: vi.fn().mockResolvedValue(fiatAddresses),
+        getPixAddresses: vi.fn().mockResolvedValue(pixAddresses),
+        getWithdrawalAutoramps: vi.fn().mockResolvedValue(autoramps),
       };
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getFiatAddresses',
+        handlers.getFiatAddresses,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getPixAddresses',
+        handlers.getPixAddresses,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getWithdrawalAutoramps',
+        handlers.getWithdrawalAutoramps,
+      );
+      return handlers;
+    };
 
+    describe('refreshWithdrawalState', () => {
       it('stores the saved accounts and their withdrawal autoramps without account numbers', async () => {
         await withController(async ({ controller, rootMessenger }) => {
           registerWithdrawalHandlers(rootMessenger);
@@ -11305,6 +11313,202 @@ describe('RampsController', () => {
             expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
           },
         );
+      });
+    });
+
+    describe('loadWithdrawalState', () => {
+      const payoutAbilities: NeoBankCustomerAbilities = {
+        fiat_deposit: {},
+        fiat_payout: { usd: { ach: 'Active', ach_thirdparty: 'Pending' } },
+        currencies: [],
+        blocking_abilities: {},
+      };
+      const withdrawalLimit: NeoBankWithdrawalLimit = {
+        currency: 'EUR',
+        limit: '25000.00',
+        used: '587.70',
+        remaining: '24412.30',
+      };
+
+      const registerLoadHandlers = (
+        rootMessenger: RootMessenger,
+        {
+          getCustomerAbilities = vi.fn().mockResolvedValue(payoutAbilities),
+          getWithdrawalLimit = vi.fn().mockResolvedValue(withdrawalLimit),
+        }: { getCustomerAbilities?: Mock; getWithdrawalLimit?: Mock } = {},
+      ): ReturnType<typeof registerWithdrawalHandlers> & {
+        getCustomerAbilities: Mock;
+        getWithdrawalLimit: Mock;
+      } => {
+        const listHandlers = registerWithdrawalHandlers(rootMessenger);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomerAbilities',
+          getCustomerAbilities,
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalLimit',
+          getWithdrawalLimit,
+        );
+        return { ...listHandlers, getCustomerAbilities, getWithdrawalLimit };
+      };
+
+      it('makes no network call when no payout currency is open', async () => {
+        await withController(async ({ controller }) => {
+          expect(
+            await controller.loadWithdrawalState({ payoutCurrencies: [] }),
+          ).toStrictEqual({ skipped: true, failed: [] });
+          expect(controller.state.withdrawalStateFetchedAt).toBeNull();
+        });
+      });
+
+      it('stores the saved accounts, payout abilities and limit', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+        await withController(async ({ controller, rootMessenger }) => {
+          registerLoadHandlers(rootMessenger);
+
+          expect(
+            await controller.loadWithdrawalState({
+              payoutCurrencies: ['USD', 'BRL'],
+            }),
+          ).toStrictEqual({ skipped: false, failed: [] });
+          expect(controller.state.withdrawalAccounts).toStrictEqual(
+            storedAccounts,
+          );
+          expect(controller.state.withdrawalAutoramps).toStrictEqual(
+            storedAutoramps,
+          );
+          expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+            payoutAbilities,
+          );
+          expect(controller.state.withdrawalLimit).toStrictEqual(
+            withdrawalLimit,
+          );
+          expect(controller.state.withdrawalStateFetchedAt).toBe(
+            1_700_000_000_000,
+          );
+        });
+      });
+
+      it('keeps the stored limit and still stores the accounts when the limit fails', async () => {
+        await withController(
+          {
+            options: {
+              state: { withdrawalLimit, withdrawalStateFetchedAt: 1 },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            registerLoadHandlers(rootMessenger, {
+              getWithdrawalLimit: vi
+                .fn()
+                .mockRejectedValue(new Error('proxy down')),
+            });
+
+            expect(
+              await controller.loadWithdrawalState({
+                payoutCurrencies: ['USD'],
+              }),
+            ).toStrictEqual({ skipped: false, failed: ['limit'] });
+            expect(controller.state.withdrawalLimit).toStrictEqual(
+              withdrawalLimit,
+            );
+            expect(controller.state.withdrawalAccounts).toStrictEqual(
+              storedAccounts,
+            );
+            expect(controller.state.withdrawalStateFetchedAt).toBe(1);
+          },
+        );
+      });
+
+      it('leaves the deposit state alone when the withdraw fetches fail', async () => {
+        const depositAbilities: NeoBankCustomerAbilities = {
+          ...payoutAbilities,
+          fiat_deposit: { usd: { ach: 'Active', ach_thirdparty: 'Active' } },
+        };
+        await withController(
+          { options: { state: { vbaCustomerAbilities: depositAbilities } } },
+          async ({ controller, rootMessenger }) => {
+            controller.addAutoramp({
+              id: 'autoramp-deposit',
+              customerId: 'customer-1',
+              walletAddress: '0xabc',
+              status: AutorampStatus.Approved,
+            });
+            const handlers = registerLoadHandlers(rootMessenger, {
+              getCustomerAbilities: vi
+                .fn()
+                .mockRejectedValue(new Error('proxy down')),
+              getWithdrawalLimit: vi
+                .fn()
+                .mockRejectedValue(new Error('proxy down')),
+            });
+            handlers.getFiatAddresses.mockRejectedValue(
+              new Error('proxy down'),
+            );
+            const autorampsBefore = controller.state.autoramps;
+
+            expect(
+              await controller.loadWithdrawalState({
+                payoutCurrencies: ['USD'],
+              }),
+            ).toStrictEqual({
+              skipped: false,
+              failed: ['accounts', 'abilities', 'limit'],
+            });
+            expect(controller.state.autoramps).toStrictEqual(autorampsBefore);
+            expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+              depositAbilities,
+            );
+            expect(controller.state.withdrawalStateFetchedAt).toBeNull();
+          },
+        );
+      });
+
+      it('treats a 404 from the abilities and limit reads as no customer yet', async () => {
+        await withController(
+          {
+            options: {
+              state: { vbaCustomerAbilities: payoutAbilities, withdrawalLimit },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            registerLoadHandlers(rootMessenger, {
+              getCustomerAbilities: vi
+                .fn()
+                .mockRejectedValue(new HttpError(404, 'not found')),
+              // A non-class error carrying the status, as some layers rethrow.
+              getWithdrawalLimit: vi
+                .fn()
+                .mockRejectedValue({ httpStatus: 404, message: 'not found' }),
+            });
+
+            expect(
+              await controller.loadWithdrawalState({
+                payoutCurrencies: ['BRL'],
+              }),
+            ).toStrictEqual({ skipped: false, failed: [] });
+            expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+              payoutAbilities,
+            );
+            expect(controller.state.withdrawalLimit).toBeNull();
+            expect(controller.state.withdrawalStateFetchedAt).not.toBeNull();
+          },
+        );
+      });
+
+      it('shares one load between overlapping calls', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerLoadHandlers(rootMessenger);
+
+          const [first, second] = await Promise.all([
+            controller.loadWithdrawalState({ payoutCurrencies: ['USD'] }),
+            controller.loadWithdrawalState({ payoutCurrencies: ['USD'] }),
+          ]);
+
+          expect(first).toStrictEqual(second);
+          expect(handlers.getWithdrawalLimit).toHaveBeenCalledTimes(1);
+          expect(handlers.getCustomerAbilities).toHaveBeenCalledTimes(1);
+          expect(handlers.getFiatAddresses).toHaveBeenCalledTimes(1);
+        });
       });
     });
 
@@ -12941,6 +13145,13 @@ describe('RampsController', () => {
               withdrawalAutoramps: [
                 { id: 'ar-previous', status: 'Approved', currency: 'USD' },
               ],
+              withdrawalLimit: {
+                currency: 'EUR',
+                limit: '25000.00',
+                used: '0.00',
+                remaining: '25000.00',
+              },
+              withdrawalStateFetchedAt: 3,
             },
           },
         },
@@ -12977,8 +13188,118 @@ describe('RampsController', () => {
           expect(controller.state.vbaCustomerAbilities).toBeNull();
           expect(controller.state.withdrawalAccounts).toStrictEqual([]);
           expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
+          expect(controller.state.withdrawalLimit).toBeNull();
+          expect(controller.state.withdrawalStateFetchedAt).toBeNull();
         },
       );
+    });
+
+    it('does not store a withdrawal limit or load time for a profile discarded during the load', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomerAbilities',
+          async () => {
+            throw new HttpError(404, 'not found');
+          },
+        );
+        let resolveLimit: (value: NeoBankWithdrawalLimit) => void = () =>
+          undefined;
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalLimit',
+          async () =>
+            await new Promise<NeoBankWithdrawalLimit>((resolve) => {
+              resolveLimit = resolve;
+            }),
+        );
+
+        const load = controller.loadWithdrawalState({
+          payoutCurrencies: ['USD'],
+        });
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        resolveLimit({
+          currency: 'EUR',
+          limit: '25000.00',
+          used: '0.00',
+          remaining: '25000.00',
+        });
+
+        expect(await load).toStrictEqual({ skipped: false, failed: [] });
+        expect(controller.state.withdrawalLimit).toBeNull();
+        expect(controller.state.withdrawalStateFetchedAt).toBeNull();
+      });
+    });
+
+    it('starts a new withdrawal load after a profile discard instead of joining the old one', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        for (const action of [
+          'NeoBankService:getFiatAddresses',
+          'NeoBankService:getPixAddresses',
+          'NeoBankService:getWithdrawalAutoramps',
+        ] as const) {
+          rootMessenger.registerActionHandler(action, async () => []);
+        }
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomerAbilities',
+          async () => {
+            throw new HttpError(404, 'not found');
+          },
+        );
+        const currentLimit: NeoBankWithdrawalLimit = {
+          currency: 'EUR',
+          limit: '25000.00',
+          used: '0.00',
+          remaining: '25000.00',
+        };
+        let resolvePreviousLimit: (
+          value: NeoBankWithdrawalLimit,
+        ) => void = () => undefined;
+        const getWithdrawalLimit = vi
+          .fn<() => Promise<NeoBankWithdrawalLimit>>()
+          .mockImplementationOnce(
+            async () =>
+              await new Promise<NeoBankWithdrawalLimit>((resolve) => {
+                resolvePreviousLimit = resolve;
+              }),
+          )
+          .mockResolvedValueOnce(currentLimit);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalLimit',
+          getWithdrawalLimit,
+        );
+
+        const previousLoad = controller.loadWithdrawalState({
+          payoutCurrencies: ['USD'],
+        });
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        const currentLoad = controller.loadWithdrawalState({
+          payoutCurrencies: ['USD'],
+        });
+        resolvePreviousLimit({ ...currentLimit, used: '100.00' });
+        await Promise.all([previousLoad, currentLoad]);
+
+        expect(getWithdrawalLimit).toHaveBeenCalledTimes(2);
+        expect(controller.state.withdrawalLimit).toStrictEqual(currentLimit);
+      });
     });
 
     it('does not store withdrawal state fetched for a profile discarded during the fetch', async () => {
@@ -17875,6 +18196,13 @@ describe('RampsController', () => {
         name: 'refreshWithdrawalState',
         invoke: ({ rootMessenger }) =>
           rootMessenger.call('RampsController:refreshWithdrawalState'),
+      },
+      {
+        name: 'loadWithdrawalState',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:loadWithdrawalState', {
+            payoutCurrencies: ['USD'],
+          }),
       },
       {
         name: 'getBuyWidgetData',
