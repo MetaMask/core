@@ -31,7 +31,6 @@ export type {
   AppReviewControllerOptions,
   AppReviewControllerState,
   AppReviewControllerStateChangedEvent,
-  AppReviewPlatformHooks,
   AppReviewStoreInfo,
   CompetingPromptConfig,
   EligibleReviewPrompt,

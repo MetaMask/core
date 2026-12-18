@@ -24,7 +24,7 @@ import type {
   AppReviewControllerMessenger,
   AppReviewControllerOptions,
   AppReviewControllerState,
-  AppReviewPlatformHooks,
+  AppReviewStoreInfo,
   EligibleReviewPrompt,
 } from './types.js';
 
@@ -114,9 +114,8 @@ const APP_REVIEW_SLOT_ID = Symbol('app_review_prompt');
 /**
  * Central platform-agnostic controller owning eligibility, frequency caps,
  * blocker windows, and pending review triggers for in-app store rating prompts.
- * Host clients (Extension, Mobile) inject feature-flag, install, store
- * resolution hooks via `platform`, and optional competing prompts via
- * `competingPrompts`.
+ * Host clients (Extension, Mobile) inject feature-flag, install, and store
+ * resolution callbacks, plus optional competing prompts via `competingPrompts`.
  */
 export class AppReviewController extends BaseController<
   typeof APP_REVIEW_CONTROLLER_NAME,
@@ -130,12 +129,18 @@ export class AppReviewController extends BaseController<
     { mutualExclusionMs: number }
   >;
 
-  readonly #platform: AppReviewPlatformHooks;
+  readonly #isEnabled: () => boolean;
+
+  readonly #resolveStoreReviewInfo: () => AppReviewStoreInfo | null;
+
+  readonly #isNormalInstall: () => boolean;
 
   constructor({
     messenger,
     state = {},
-    platform,
+    isEnabled,
+    resolveStoreReviewInfo,
+    isNormalInstall,
     competingPrompts = {},
   }: AppReviewControllerOptions) {
     super({
@@ -148,7 +153,9 @@ export class AppReviewController extends BaseController<
       messenger,
     });
 
-    this.#platform = platform;
+    this.#isEnabled = isEnabled;
+    this.#resolveStoreReviewInfo = resolveStoreReviewInfo;
+    this.#isNormalInstall = isNormalInstall;
     this.#competingPrompts = new Map(
       Object.entries(competingPrompts).map(([promptId, config]) => [
         promptId,
@@ -323,7 +330,7 @@ export class AppReviewController extends BaseController<
    * @returns The eligible prompt payload, or `null`.
    */
   claimPromptSlot(onboardingDate?: number | null): EligibleReviewPrompt | null {
-    if (!this.#platform.isEnabled()) {
+    if (!this.#isEnabled()) {
       return null;
     }
 
@@ -392,11 +399,11 @@ export class AppReviewController extends BaseController<
       return null;
     }
 
-    if (!this.#platform.isNormalInstall()) {
+    if (!this.#isNormalInstall()) {
       return null;
     }
 
-    const storeInfo = this.#platform.resolveStoreReviewInfo();
+    const storeInfo = this.#resolveStoreReviewInfo();
     if (!storeInfo) {
       return null;
     }

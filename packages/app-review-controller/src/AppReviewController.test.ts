@@ -29,7 +29,7 @@ import type {
   AppReviewControllerAllowedEvents,
   AppReviewControllerEvents,
   AppReviewControllerMessenger,
-  AppReviewPlatformHooks,
+  AppReviewControllerOptions,
   AppReviewStoreInfo,
 } from './types.js';
 
@@ -45,23 +45,14 @@ const DEFAULT_STORE_INFO: AppReviewStoreInfo = {
   reviewUrl: 'https://chromewebstore.google.com/detail/metamask/reviews',
 };
 
-function createPlatformHooks(
-  overrides: Partial<AppReviewPlatformHooks> = {},
-): AppReviewPlatformHooks {
-  return {
-    isEnabled: vi.fn(() => true),
-    resolveStoreReviewInfo: vi.fn(() => DEFAULT_STORE_INFO),
-    isNormalInstall: vi.fn(() => true),
-    ...overrides,
-  };
-}
-
 function createController(
-  state?: ConstructorParameters<typeof AppReviewController>[0]['state'],
-  platform: AppReviewPlatformHooks = createPlatformHooks(),
-  competingPrompts?: ConstructorParameters<
-    typeof AppReviewController
-  >[0]['competingPrompts'],
+  options: {
+    state?: AppReviewControllerOptions['state'];
+    isEnabled?: AppReviewControllerOptions['isEnabled'];
+    resolveStoreReviewInfo?: AppReviewControllerOptions['resolveStoreReviewInfo'];
+    isNormalInstall?: AppReviewControllerOptions['isNormalInstall'];
+    competingPrompts?: AppReviewControllerOptions['competingPrompts'];
+  } = {},
 ): {
   controller: AppReviewController;
   messenger: AppReviewControllerMessenger;
@@ -70,8 +61,15 @@ function createController(
     AppReviewControllerActions,
     AppReviewControllerEvents | AppReviewControllerAllowedEvents
   >;
-  platform: AppReviewPlatformHooks;
+  isEnabled: AppReviewControllerOptions['isEnabled'];
+  resolveStoreReviewInfo: AppReviewControllerOptions['resolveStoreReviewInfo'];
+  isNormalInstall: AppReviewControllerOptions['isNormalInstall'];
 } {
+  const isEnabled = options.isEnabled ?? vi.fn(() => true);
+  const resolveStoreReviewInfo =
+    options.resolveStoreReviewInfo ?? vi.fn(() => DEFAULT_STORE_INFO);
+  const isNormalInstall = options.isNormalInstall ?? vi.fn(() => true);
+
   const rootMessenger = new Messenger<
     MockAnyNamespace,
     AppReviewControllerActions,
@@ -94,12 +92,21 @@ function createController(
 
   const controller = new AppReviewController({
     messenger,
-    state,
-    platform,
-    competingPrompts,
+    state: options.state,
+    isEnabled,
+    resolveStoreReviewInfo,
+    isNormalInstall,
+    competingPrompts: options.competingPrompts,
   });
 
-  return { controller, messenger, rootMessenger, platform };
+  return {
+    controller,
+    messenger,
+    rootMessenger,
+    isEnabled,
+    resolveStoreReviewInfo,
+    isNormalInstall,
+  };
 }
 
 describe('AppReviewController', () => {
@@ -513,8 +520,9 @@ describe('AppReviewController', () => {
     });
 
     it('returns null when platform feature flag is disabled', () => {
-      const platform = createPlatformHooks({ isEnabled: vi.fn(() => false) });
-      const { controller } = createController(undefined, platform);
+      const { controller } = createController({
+        isEnabled: vi.fn(() => false),
+      });
       recordTwoTriggers(controller);
 
       expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
@@ -536,17 +544,19 @@ describe('AppReviewController', () => {
       expect(controller.state.shownCount).toBe(0);
     });
 
-    it('uses platform store and install hooks', () => {
-      const platform = createPlatformHooks({
-        isNormalInstall: vi.fn(() => false),
+    it('uses store and install hooks', () => {
+      const isNormalInstall = vi.fn(() => false);
+      const resolveStoreReviewInfo = vi.fn(() => DEFAULT_STORE_INFO);
+      const { controller } = createController({
+        isNormalInstall,
+        resolveStoreReviewInfo,
       });
-      const { controller } = createController(undefined, platform);
       recordTwoTriggers(controller);
 
       expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
 
-      vi.mocked(platform.isNormalInstall).mockReturnValue(true);
-      vi.mocked(platform.resolveStoreReviewInfo).mockReturnValue(null);
+      isNormalInstall.mockReturnValue(true);
+      resolveStoreReviewInfo.mockReturnValue(null);
       expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
     });
 
@@ -646,12 +656,14 @@ describe('AppReviewController', () => {
 
     it('returns null once maxShowings is reached', () => {
       const { controller } = createController({
-        successCount: APP_REVIEW_DEFAULTS.minSuccessCount,
-        shownCount: APP_REVIEW_DEFAULTS.maxShowings,
-        dismissedCount: 0,
-        pendingTrigger: {
-          trigger: AppReviewTrigger.SendConfirmed,
-          createdAt: BASE_TIME,
+        state: {
+          successCount: APP_REVIEW_DEFAULTS.minSuccessCount,
+          shownCount: APP_REVIEW_DEFAULTS.maxShowings,
+          dismissedCount: 0,
+          pendingTrigger: {
+            trigger: AppReviewTrigger.SendConfirmed,
+            createdAt: BASE_TIME,
+          },
         },
       });
 
@@ -733,8 +745,10 @@ describe('AppReviewController', () => {
 
   describe('recordPromptShown and recordPromptOutcome', () => {
     it('blocks competing prompts in-session without consuming pendingTrigger or counters on recordPromptShown', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
       recordTwoTriggers(controller);
 
@@ -775,9 +789,11 @@ describe('AppReviewController', () => {
     });
 
     it('records outcome without clearing another prompt session slot', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
-        promoToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+          promoToast: {},
+        },
       });
 
       controller.recordCompetingPromptShown('feedbackToast');
@@ -791,16 +807,20 @@ describe('AppReviewController', () => {
 
   describe('Competing prompt mutual exclusion', () => {
     it('allows a registered competing prompt when no prompt has been shown', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
       expect(controller.claimCompetingPromptSlot('feedbackToast')).toBe(true);
     });
 
     it('atomically blocks competing prompts once claimPromptSlot claims the session slot and for the configured window after outcome', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
-        promoToast: { mutualExclusionMs: 14 * DAY },
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+          promoToast: { mutualExclusionMs: 14 * DAY },
+        },
       });
 
       recordTwoTriggers(controller);
@@ -830,9 +850,11 @@ describe('AppReviewController', () => {
     });
 
     it('atomically blocks rating prompt and other registered prompts once a competing prompt claims the session slot', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
-        promoToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+          promoToast: {},
+        },
       });
       recordTwoTriggers(controller);
 
@@ -847,8 +869,10 @@ describe('AppReviewController', () => {
     });
 
     it('does not block competing prompts when claimPromptSlot returns null', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
 
       expect(controller.claimPromptSlot(ELIGIBLE_ONBOARDING_DATE)).toBeNull();
@@ -856,8 +880,10 @@ describe('AppReviewController', () => {
     });
 
     it('releases the review prompt slot so competing prompts can claim it again', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
       recordTwoTriggers(controller);
 
@@ -872,8 +898,10 @@ describe('AppReviewController', () => {
     });
 
     it('releases a competing prompt slot so the review prompt can claim it again', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
       recordTwoTriggers(controller);
 
@@ -886,8 +914,10 @@ describe('AppReviewController', () => {
     });
 
     it('ignores release calls from a non-owner', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
       recordTwoTriggers(controller);
 
@@ -900,8 +930,10 @@ describe('AppReviewController', () => {
     });
 
     it('ignores unregistered prompt IDs without claiming the session slot', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
       recordTwoTriggers(controller);
 
@@ -917,8 +949,10 @@ describe('AppReviewController', () => {
     });
 
     it('blocks rating prompt in the same session when recordCompetingPromptShown is called', () => {
-      const { controller } = createController(undefined, undefined, {
-        feedbackToast: {},
+      const { controller } = createController({
+        competingPrompts: {
+          feedbackToast: {},
+        },
       });
       recordTwoTriggers(controller);
 

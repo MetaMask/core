@@ -33,15 +33,6 @@ export type EligibleReviewPrompt = {
   reviewUrl: string;
 };
 
-/**
- * Platform-specific hooks injected by the host app (Extension or Mobile).
- */
-export type AppReviewPlatformHooks = {
-  isEnabled: () => boolean;
-  resolveStoreReviewInfo: () => AppReviewStoreInfo | null;
-  isNormalInstall: () => boolean;
-};
-
 export type AppReviewControllerState = {
   successCount: number;
   dedupeKeys: string[];
@@ -87,6 +78,8 @@ export type CompetingPromptConfig = {
 export type AppReviewControllerOptions = {
   messenger: AppReviewControllerMessenger;
   state?: Partial<AppReviewControllerState>;
-  platform: AppReviewPlatformHooks;
+  isEnabled: () => boolean;
+  resolveStoreReviewInfo: () => AppReviewStoreInfo | null;
+  isNormalInstall: () => boolean;
   competingPrompts?: Record<string, CompetingPromptConfig>;
 };
