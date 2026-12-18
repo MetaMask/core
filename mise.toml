@@ -1,0 +1,16 @@
+min_version = "2026.11.0"
+
+[tools]
+node = "26.15.0"
+
+[settings]
+# Pin artefacts and checksums, and refuse to install anything else.
+lockfile = true
+lockfile_platforms = ["linux-x64", "macos-arm64", "windows-x64"]
+locked = true
+
+# Hold back versions published in the last 3 days.
+minimum_release_age = "3d"
+
+# Read the Yarn version from `packageManager`.
+idiomatic_version_file_enable_tools = ["yarn"]

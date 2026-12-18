@@ -11,16 +11,18 @@ jobs:
     name: Prepare environment
     runs-on: ubuntu-latest
     outputs:
-      node-versions: ${{ steps.get-node-versions.outputs.node-versions }}
-      latest-version: ${{ steps.get-node-versions.outputs.latest-version }}
+      mise-envs: ${{ steps.get-mise-envs.outputs.mise-envs }}
+      latest-mise-env: ${{ steps.get-mise-envs.outputs.latest-mise-env }}
     steps:
-      - name: Get Node versions
-        id: get-node-versions
+      - name: Get Mise environments
+        id: get-mise-envs
         env:
-          SUPPORTED_VERSIONS: |
-            22.x
-            24.x
-            26.x
+          # The latest environment has no `mise.<env>.toml`, and uses the Node.js
+          # version in `mise.toml`.
+          SUPPORTED_MISE_ENVS: |
+            node-22
+            node-24
+            node-26
           ALL: ${{
             github.ref_name == 'main' ||
             startsWith(github.head_ref, 'release/') ||
@@ -28,15 +30,15 @@ jobs:
             startsWith(github.event.merge_group.base_ref, 'refs/heads/release/')
             }}
         run: |
-          supported=$(jq --raw-input --slurp --compact-output 'split("\n") | map(select(. != ""))' <<< "$SUPPORTED_VERSIONS")
+          supported=$(jq --raw-input --slurp --compact-output 'split("\n") | map(select(. != ""))' <<< "$SUPPORTED_MISE_ENVS")
           latest=$(jq --raw-output 'last' <<< "$supported")
 
-          echo "latest-version=$latest" >> "$GITHUB_OUTPUT"
+          echo "latest-mise-env=$latest" >> "$GITHUB_OUTPUT"
 
           if [[ "$ALL" == "true" ]]; then
-            echo "node-versions=$supported" >> "$GITHUB_OUTPUT"
+            echo "mise-envs=$supported" >> "$GITHUB_OUTPUT"
           else
-            echo "node-versions=[\"$latest\"]" >> "$GITHUB_OUTPUT"
+            echo "mise-envs=[\"$latest\"]" >> "$GITHUB_OUTPUT"
           fi
 
   prepare:
@@ -46,7 +48,7 @@ jobs:
       - prepare-environment
     strategy:
       matrix:
-        node-version: ${{ fromJson(needs.prepare-environment.outputs.node-versions) }}
+        mise-env: ${{ fromJson(needs.prepare-environment.outputs.mise-envs) }}
     outputs:
       child-workspace-package-names: ${{ steps.workspace-package-names.outputs.child-workspace-package-names }}
       merge-base: ${{ steps.fetch-merge-base.outputs.merge-base }}
@@ -56,12 +58,13 @@ jobs:
       shard-count: ${{ steps.shards.outputs.count }}
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
+          mise-env: ${{ matrix.mise-env }}
           persist-credentials: false
           cache-node-modules: true
-          node-version: ${{ matrix.node-version }}
           force-setup: true
       - name: Fetch workspace package names
         id: workspace-package-names
@@ -70,7 +73,7 @@ jobs:
         shell: bash
       - name: Fetch merge base
         id: fetch-merge-base
-        if: matrix.node-version == needs.prepare-environment.outputs.latest-version && (github.base_ref != '' || github.event.merge_group.base_ref != '')
+        if: matrix.mise-env == needs.prepare-environment.outputs.latest-mise-env && (github.base_ref != '' || github.event.merge_group.base_ref != '')
         run: |
           set -euo pipefail
 
@@ -89,7 +92,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Get changed package names
         id: packages
-        if: matrix.node-version == needs.prepare-environment.outputs.latest-version
+        if: matrix.mise-env == needs.prepare-environment.outputs.latest-mise-env
         run: |
           IS_RELEASE=false
           if [[ -n "$MERGE_BASE" && "$(git show "$MERGE_BASE:package.json" | jq -r .version)" != "$(jq -r .version package.json)" ]]; then
@@ -115,7 +118,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
       - name: Get test shards
         id: shards
-        if: matrix.node-version == needs.prepare-environment.outputs.latest-version
+        if: matrix.mise-env == needs.prepare-environment.outputs.latest-mise-env
         run: |
           # Full runs use all 30 shards. Otherwise use one shard per changed
           # package, between 3 and 30.
@@ -150,11 +153,11 @@ jobs:
           - readme-content:check
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Run yarn ${{ matrix.script }}
         run: yarn "$SCRIPT"
         env:
@@ -176,11 +179,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Lint
         run: yarn lint:oxlint
       - name: Require clean working directory
@@ -199,11 +202,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Fetch merge base commit
         if: needs.prepare.outputs.merge-base != '' && startsWith(github.head_ref || github.ref_name, 'release/')
         run: git fetch --depth=1 --filter=blob:none --no-tags origin "$MERGE_BASE"
@@ -241,11 +244,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Build
         run: yarn build
       - name: Require clean working directory
@@ -264,11 +267,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - run: yarn test:scripts --coverage
       - run: yarn test:scripts:shell
       - name: Require clean working directory
@@ -289,15 +292,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ${{ fromJson(needs.prepare-environment.outputs.node-versions) }}
+        mise-env: ${{ fromJson(needs.prepare-environment.outputs.mise-envs) }}
         shard: ${{ fromJson(needs.prepare.outputs.shards) }}
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
+          mise-env: ${{ matrix.mise-env }}
           persist-credentials: false
-          node-version: ${{ matrix.node-version }}
       - name: Test
         run: |
           ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/coverage --shard "$SHARD/$SHARD_COUNT" --passWithNoTests)
@@ -317,14 +321,14 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
       - name: Extract coverage
-        run: yarn extract-coverage .vitest/coverage/coverage-final.json ".vitest/shard-coverage/coverage-$NODE_VERSION-$SHARD.json"
+        run: yarn extract-coverage .vitest/coverage/coverage-final.json ".vitest/shard-coverage/coverage-$MISE_ENV-$SHARD.json"
         env:
-          NODE_VERSION: ${{ matrix.node-version }}
+          MISE_ENV: ${{ matrix.mise-env }}
           SHARD: ${{ matrix.shard }}
       - name: Upload coverage
         uses: actions/upload-artifact@v7
         with:
-          name: shard-coverage-${{ matrix.node-version }}-${{ matrix.shard }}
+          name: shard-coverage-${{ matrix.mise-env }}-${{ matrix.shard }}
           path: .vitest/shard-coverage/
           include-hidden-files: true
           if-no-files-found: error
@@ -346,11 +350,11 @@ jobs:
       - prepare-environment
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Report coverage of all files
         run: |
           ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/shard-coverage --passWithNoTests __no_tests__)
@@ -391,11 +395,11 @@ jobs:
     if: ${{ needs.test.result == 'success' && needs.test-unloaded.result == 'success' }}
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Download coverage
         uses: actions/download-artifact@v8
         with:
@@ -417,11 +421,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout and setup environment
-        uses: MetaMask/action-checkout-and-setup@v3
+        uses: MetaMask/action-checkout-and-setup@6f6c2ab9003f59a5f01cee6d71353862c1433953
         with:
           is-high-risk-environment: false
+          use-mise: true
           persist-credentials: false
-          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
 
       - name: Generate and build Platform API docs
         run: yarn docs:platform-api:build

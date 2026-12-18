@@ -1101,7 +1101,6 @@ function expectConsistentDependenciesAndDevDependencies(Yarn) {
  * - To not contain template instructions (unless the workspace is the module
  * template itself).
  * - To contain installation instructions (if it is not private)
- * - To match the version of Node.js specified in the `.nvmrc` file.
  *
  * @param {Workspace} workspace - The workspace to check.
  * @param {string} workspaceBasename - The name of the workspace.
