@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Honor `Retry-After` on rate-limited and retriable HTTP responses when using `createInfuraMiddleware` with a project ID. Requests fail if the server asks for more than 30 seconds between attempts ([#12158](https://github.com/MetaMask/core/pull/12158))
+
 ### Changed
 
 - Migrate this package from the `eth-json-rpc-infura` repository into the core monorepo ([#12116](https://github.com/MetaMask/core/pull/12116), [#12121](https://github.com/MetaMask/core/pull/12121))
