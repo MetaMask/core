@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Prevent handlers added during `Messenger.publish` from receiving events published before they subscribed ([#INSERT_PR_NUMBER_HERE](https://github.com/MetaMask/core/pull/INSERT_PR_NUMBER_HERE))
+- Prevent handlers added during `Messenger.publish` from receiving events published before they subscribed ([#12301](https://github.com/MetaMask/core/pull/12301))
 
 ## [3.0.0]
 
