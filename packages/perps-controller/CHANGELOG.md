@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Lighter Chase snapshots omit `restingPrice` and `distanceChasedBps` until a child has rested on the venue, and keep reporting the last rested price during pending or refused reprices, matching the `ChaseOrder` contract and the Hyperliquid snapshot. On both venues, `distanceChasedBps` now rounds exact half-basis-point moves up without floating-point rounding errors. ([#12125](https://github.com/MetaMask/core/pull/12125))
+  - Journals written before this update did not record whether a child rested. For those observations, snapshots treat non-terminal children as rested, including pending children. For terminal children, snapshots count them as rested only if they have a recorded fill, so a child that rested and was canceled without filling may no longer contribute a price or distance.
 - Return empty Lighter fills, funding, ledger, and deposit/withdrawal history for confirmed unregistered wallets, including in strict mode, while preserving retryable lookup failures. ([#12268](https://github.com/MetaMask/core/pull/12268))
 - Keep cross-venue market pairing when a Terminal global snapshot expires while a read is still pending. The live rows that replace an expired snapshot now keep its `marketKey`, `priceScale` and display fields, and `getMarkets` keeps its identity, so BTC and other shared markets no longer show up once per venue. Prices, funding, volume and open interest stay live. ([#12217](https://github.com/MetaMask/core/pull/12217))
 - Report why the wallet failed to sign a HyperLiquid order, close, cancel, margin, TP/SL update or withdrawal instead of `UNKNOWN_ERROR` ([#12250](https://github.com/MetaMask/core/pull/12250))

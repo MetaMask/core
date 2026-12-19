@@ -617,14 +617,20 @@ describe('Lighter bounded Chase provider probe', () => {
         expect(
           snapshot.children.map((child) => child.observation),
         ).toStrictEqual(
-          journal.records[0].children.map((child) => child.observation),
+          [
+            { orderId: '9001', terminal: true },
+            { orderId: '9002', terminal: true },
+            { orderId: '9003', terminal: false },
+          ].map((child) => ({
+            ...child,
+            filledSize: '0',
+            filledNotional: '0',
+            remainingSize: '0.0002',
+          })),
         );
         expect(
-          snapshot.children.map((child) => child.observation?.orderId),
-        ).toStrictEqual(['9001', '9002', '9003']);
-        expect(
-          snapshot.children.map((child) => child.observation?.terminal),
-        ).toStrictEqual([true, true, false]);
+          journal.records[0].children.map((child) => child.observation?.rested),
+        ).toStrictEqual([true, true, true]);
         expect(boundaries(built, deps)).toStrictEqual(before);
         expect(keyringCalls(host.call)).toStrictEqual([]);
         expect(await stored(deps)).toStrictEqual(journal);

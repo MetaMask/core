@@ -17,6 +17,8 @@ export const LIGHTER_CHASE_PREFIX = 'lighter-chase:';
 export type LighterChaseChildObservation = {
   orderId: string;
   terminal: boolean;
+  /** Evidence the child rested. Absent in older journals. */
+  rested?: boolean;
   filledSize: string;
   filledNotional: string;
   remainingSize: string;
@@ -147,7 +149,7 @@ export function readLighterChaseQuote(
  * @param child - Exact persisted child and signed nonce.
  * @param order - Stable authoritative order snapshot.
  * @param trades - Fully paginated unaggregated trades for this exact child.
- * @returns Exact cumulative fills and terminal state, never invented zero fills.
+ * @returns Exact cumulative fills, terminal state, and evidence that the child rested.
  */
 export function reconcileLighterChaseChild(
   intent: {
@@ -226,6 +228,12 @@ export function reconcileLighterChaseChild(
   return {
     orderId,
     terminal,
+    // Pending and zero-fill refusal statuses do not prove book entry.
+    rested:
+      filled.gt(0) ||
+      ['open', 'in-progress', 'canceled', 'canceled-expired'].includes(
+        order.status,
+      ),
     filledSize: filled.toFixed(),
     filledNotional: notional.toFixed(),
     remainingSize: remaining.toFixed(),
