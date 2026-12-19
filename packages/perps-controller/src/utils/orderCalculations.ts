@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { BigNumber } from 'bignumber.js';
 
 import { BASIS_POINTS_DIVISOR } from '../constants/hyperLiquidConfig.js';
 import {
@@ -448,20 +449,25 @@ export function measuredDistanceBps(params: {
   restingPrice: string;
   arrivalPrice: string;
 }): number | undefined {
-  const arrival = Number(params.arrivalPrice);
-  const resting = Number(params.restingPrice);
+  const arrival = new BigNumber(params.arrivalPrice);
+  const resting = new BigNumber(params.restingPrice);
   if (
-    !Number.isFinite(arrival) ||
-    arrival <= 0 ||
-    !Number.isFinite(resting) ||
-    resting <= 0
+    !arrival.isFinite() ||
+    arrival.lte(0) ||
+    !resting.isFinite() ||
+    resting.lte(0)
   ) {
     return undefined;
   }
-  const adverseDistance = params.isBuy ? resting - arrival : arrival - resting;
-  const bps = Math.round(
-    (Math.max(0, adverseDistance) / arrival) * BASIS_POINTS_DIVISOR,
-  );
+  const adverseDistance = params.isBuy
+    ? resting.minus(arrival)
+    : arrival.minus(resting);
+  // Add half the denominator before truncating to round exact half-bps up.
+  const bps = BigNumber.maximum(0, adverseDistance)
+    .times(BASIS_POINTS_DIVISOR)
+    .plus(arrival.times(0.5))
+    .dividedToIntegerBy(arrival)
+    .toNumber();
   return Number.isFinite(bps) ? bps : undefined;
 }
 
