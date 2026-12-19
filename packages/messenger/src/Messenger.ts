@@ -178,7 +178,7 @@ type SubscriptionMetadata<Event extends EventConstraint> = {
  */
 type EventSubscriptionMap<Event extends EventConstraint> = Map<
   GenericEventHandler | SelectorEventHandler,
-  SubscriptionMetadata<Event>
+  SubscriptionMetadata<Event> & { id: number }
 >;
 
 /**
@@ -261,6 +261,8 @@ export class Messenger<
   readonly #actions = new Map<Action['type'], Action['handler']>();
 
   readonly #events = new Map<Event['type'], EventSubscriptionMap<Event>>();
+
+  #lastSubscriptionId = 0;
 
   /**
    * In-progress publishes, keyed by event type. A key is present for the
@@ -620,7 +622,8 @@ export class Messenger<
   /**
    * Publish an event.
    *
-   * Publishes the given payload to all subscribers of the given event type.
+   * Publishes the given payload to handlers already subscribed to this event.
+   * Handlers added during delivery only receive subsequent events.
    *
    * Note that this method should never throw directly. Any errors from
    * subscribers are captured and re-thrown in a timeout handler.
@@ -656,6 +659,9 @@ export class Messenger<
     eventType: EventType,
     ...payload: ExtractEventPayload<Event, EventType>
   ): void {
+    // Capture the boundary at publish time, even if delivery is deferred.
+    const lastSubscriptionId = this.#lastSubscriptionId;
+
     // Defer a re-entrant publish of the same event (e.g. a subscriber that
     // publishes the event it is handling). Delivering it inline would let the
     // in-progress publish resume and re-deliver its now-stale payload to the
@@ -663,7 +669,7 @@ export class Messenger<
     const inProgress = this.#deferredPublishes.get(eventType);
     if (inProgress) {
       inProgress.push((): void =>
-        this.#deliverToSubscribers(eventType, ...payload),
+        this.#deliverToSubscribers(eventType, lastSubscriptionId, ...payload),
       );
       return;
     }
@@ -671,7 +677,7 @@ export class Messenger<
     const deferred: (() => void)[] = [];
     this.#deferredPublishes.set(eventType, deferred);
     try {
-      this.#deliverToSubscribers(eventType, ...payload);
+      this.#deliverToSubscribers(eventType, lastSubscriptionId, ...payload);
 
       // Drain deferred publishes in order. The array grows as further
       // re-entrant publishes push onto it; the iterator reads those too.
@@ -685,12 +691,18 @@ export class Messenger<
 
   #deliverToSubscribers<EventType extends Event['type']>(
     eventType: EventType,
+    lastSubscriptionId: number,
     ...payload: ExtractEventPayload<Event, EventType>
   ): void {
     const subscribers = this.#events.get(eventType);
 
     if (subscribers) {
-      for (const [handler, { selector }] of subscribers.entries()) {
+      for (const [handler, { id, selector }] of subscribers.entries()) {
+        // Map iterators include new entries. Stop at the first one so we can
+        // still honor removals without copying the map on every publish.
+        if (id > lastSubscriptionId) {
+          break;
+        }
         try {
           if (selector) {
             const previousValue = this.#eventPayloadCache.get(handler);
@@ -810,7 +822,15 @@ export class Messenger<
       subscribers = new Map();
       this.#events.set(eventType, subscribers);
     }
-    subscribers.set(handler, metadata);
+    // Updating an existing key preserves its position in the map.
+    const existing = subscribers.get(handler);
+    if (!existing) {
+      this.#lastSubscriptionId += 1;
+    }
+    subscribers.set(handler, {
+      ...metadata,
+      id: existing?.id ?? this.#lastSubscriptionId,
+    });
   }
 
   /**
