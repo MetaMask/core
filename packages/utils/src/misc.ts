@@ -1,22 +1,18 @@
 /**
  * Predefined sizes (in Bytes) of specific parts of JSON structure.
  */
-/* eslint-disable @typescript-eslint/no-duplicate-enum-values --
-   These are byte sizes, so collisions are meaningful rather than mistakes:
-   a comma, a brace, a quote and a colon are all one byte, and `null` and
-   `true` are both four characters. */
-export enum JsonSize {
-  Null = 4,
-  Comma = 1,
-  Wrapper = 1,
-  True = 4,
-  False = 5,
-  Quote = 1,
-  Colon = 1,
-  // eslint-disable-next-line @typescript-eslint/no-shadow
-  Date = 24,
-}
-/* eslint-enable @typescript-eslint/no-duplicate-enum-values */
+export const JsonSize = {
+  Null: 4,
+  Comma: 1,
+  Wrapper: 1,
+  True: 4,
+  False: 5,
+  Quote: 1,
+  Colon: 1,
+  Date: 24,
+} as const;
+
+export type JsonSize = (typeof JsonSize)[keyof typeof JsonSize];
 
 /**
  * Regular expression with pattern matching for (special) escaped characters.

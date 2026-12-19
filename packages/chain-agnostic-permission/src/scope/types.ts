@@ -37,7 +37,9 @@ export type ExternalScopesObject = Record<
  * [CAIP-217](https://chainagnostic.org/CAIPs/caip-217), with the exception that
  * CAIP namespaces without a reference (aside from "wallet") are disallowed for our internal representations of CAIP-25 session scopes
  */
-export type InternalScopeString = CaipChainId | KnownCaipNamespace.Wallet;
+export type InternalScopeString =
+  | CaipChainId
+  | typeof KnownCaipNamespace.Wallet;
 
 /**
  * A trimmed down version of a [CAIP-217](https://chainagnostic.org/CAIPs/caip-217) defined scopeObject that is stored in a `endowment:caip25` permission.
@@ -120,10 +122,10 @@ export type NonWalletKnownCaipNamespace =
   // NOTE: Using explicit enum values to avoid having breaking change when
   // `KnownCaipNamespace` is updated with new namespaces that we don't yet
   // support.
-  | KnownCaipNamespace.Eip155
-  | KnownCaipNamespace.Bip122
-  | KnownCaipNamespace.Solana
-  | KnownCaipNamespace.Tron;
+  | typeof KnownCaipNamespace.Eip155
+  | typeof KnownCaipNamespace.Bip122
+  | typeof KnownCaipNamespace.Solana
+  | typeof KnownCaipNamespace.Tron;
 
 /**
  * Checks if a scope string is either a 'wallet' scope or a 'wallet:*' scope.
@@ -134,8 +136,8 @@ export type NonWalletKnownCaipNamespace =
 export const isWalletScope = (
   scopeString: string,
 ): scopeString is
-  | KnownCaipNamespace.Wallet
-  | `${KnownCaipNamespace.Wallet}:${string}` => {
+  | typeof KnownCaipNamespace.Wallet
+  | `${typeof KnownCaipNamespace.Wallet}:${string}` => {
   const { namespace } = parseScopeString(scopeString);
   return namespace === KnownCaipNamespace.Wallet;
 };
