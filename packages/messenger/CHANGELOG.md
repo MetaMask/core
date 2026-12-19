@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Remove the unused `@metamask/utils` dependency ([#10185](https://github.com/MetaMask/core/pull/10185))
 
+### Fixed
+
+- Prevent handlers added during `Messenger.publish` from receiving events published before they subscribed ([#12301](https://github.com/MetaMask/core/pull/12301))
+
 ## [3.0.0]
 
 ### Added

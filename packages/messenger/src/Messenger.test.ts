@@ -584,6 +584,78 @@ describe('Messenger', () => {
       expect(handler2.mock.calls).toHaveLength(1);
     });
 
+    it('only delivers events published after a subscription starts', () => {
+      type MessageEvent = { type: 'Fixture:message'; payload: [string] };
+      const messenger = new Messenger<'Fixture', never, MessageEvent>({
+        namespace: 'Fixture',
+      });
+      const lateSubscriber = vi.fn();
+      messenger.subscribeOnce('Fixture:message', () => {
+        messenger.publish('Fixture:message', 'before');
+        messenger.subscribe('Fixture:message', lateSubscriber);
+        messenger.publish('Fixture:message', 'after');
+      });
+
+      messenger.publish('Fixture:message', 'first');
+
+      expect(lateSubscriber.mock.calls).toStrictEqual([['after']]);
+    });
+
+    it('does not deliver the current event to a handler that resubscribes itself', () => {
+      type MessageEvent = { type: 'Fixture:message'; payload: [string] };
+      const messenger = new Messenger<'Fixture', never, MessageEvent>({
+        namespace: 'Fixture',
+      });
+      const handler = vi.fn();
+      handler.mockImplementationOnce(() => {
+        messenger.unsubscribe('Fixture:message', handler);
+        messenger.subscribe('Fixture:message', handler);
+      });
+      messenger.subscribe('Fixture:message', handler);
+
+      messenger.publish('Fixture:message', 'first');
+      messenger.publish('Fixture:message', 'second');
+
+      expect(handler.mock.calls).toStrictEqual([['first'], ['second']]);
+    });
+
+    it('keeps an existing handler in order when it is registered again during delivery', () => {
+      type MessageEvent = { type: 'Fixture:message'; payload: [string] };
+      const messenger = new Messenger<'Fixture', never, MessageEvent>({
+        namespace: 'Fixture',
+      });
+      const handler = vi.fn();
+      const last = vi.fn();
+      messenger.subscribeOnce('Fixture:message', () => {
+        messenger.subscribe('Fixture:message', handler);
+      });
+      messenger.subscribe('Fixture:message', handler);
+      messenger.subscribe('Fixture:message', last);
+
+      messenger.publish('Fixture:message', 'hello');
+
+      expect(handler).toHaveBeenCalledExactlyOnceWith('hello');
+      expect(last).toHaveBeenCalledExactlyOnceWith('hello');
+    });
+
+    it('skips a selector unsubscribed by an earlier handler during publication', () => {
+      type MessageEvent = { type: 'Fixture:message'; payload: [string] };
+      const messenger = new Messenger<'Fixture', never, MessageEvent>({
+        namespace: 'Fixture',
+      });
+      const handler = vi.fn();
+      const selector = vi.fn((message: string) => message.length);
+      messenger.subscribe('Fixture:message', () => {
+        messenger.unsubscribe('Fixture:message', handler);
+      });
+      messenger.subscribe('Fixture:message', handler, selector);
+
+      messenger.publish('Fixture:message', 'hello');
+
+      expect(selector).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+    });
+
     it('defers a re-entrant publish of the same event until the current publish finishes', () => {
       type MessageEvent = { type: 'Fixture:message'; payload: [string] };
       const messenger = new Messenger<'Fixture', never, MessageEvent>({
