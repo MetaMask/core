@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add SELEMAN (`eip155:73571`) to `NATIVE_ASSETS` with `slip44:73571` ([#12087](https://github.com/MetaMask/core/pull/12087))
+
 ## [22.1.1]
 
 ### Changed
