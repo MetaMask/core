@@ -13,4 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - See the [original changelog](https://github.com/MetaMask/eth-json-rpc-infura/blob/main/CHANGELOG.md) for previous releases.
 - Import the moved helpers from `@metamask/type-utils` instead of `@metamask/utils` ([#12238](https://github.com/MetaMask/core/pull/12238))
 
+### Fixed
+
+- Preserve the HTTP response status in `error.data.httpStatus` when the deprecated project ID middleware reports a failed HTTP response, including after retry exhaustion.
+
 [Unreleased]: https://github.com/MetaMask/core/
