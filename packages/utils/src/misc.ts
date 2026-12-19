@@ -1,7 +1,6 @@
 /**
  * Predefined sizes (in Bytes) of specific parts of JSON structure.
  */
-// eslint-disable-next-line no-redeclare
 export const JsonSize = {
   Null: 4,
   Comma: 1,
@@ -13,7 +12,6 @@ export const JsonSize = {
   Date: 24,
 } as const;
 
-// eslint-disable-next-line no-redeclare
 export type JsonSize = (typeof JsonSize)[keyof typeof JsonSize];
 
 /**

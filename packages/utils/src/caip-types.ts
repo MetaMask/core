@@ -131,7 +131,6 @@ export const CaipAssetTypeOrIdStruct = definePattern<
 export type CaipAssetTypeOrId = Infer<typeof CaipAssetTypeOrIdStruct>;
 
 /** Known CAIP namespaces. */
-// eslint-disable-next-line no-redeclare
 export const KnownCaipNamespace = {
   /** BIP-122 (Bitcoin) compatible chains. */
   Bip122: 'bip122',
@@ -148,7 +147,6 @@ export const KnownCaipNamespace = {
   Wallet: 'wallet',
 } as const;
 
-// eslint-disable-next-line no-redeclare
 export type KnownCaipNamespace =
   (typeof KnownCaipNamespace)[keyof typeof KnownCaipNamespace];
 

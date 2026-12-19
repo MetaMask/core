@@ -1,7 +1,6 @@
 /**
  * Common duration constants, in milliseconds.
  */
-// eslint-disable-next-line no-redeclare
 export const Duration = {
   /**
    * A millisecond.
@@ -39,7 +38,6 @@ export const Duration = {
   Year: 31_536_000_000, // Day * 365
 } as const;
 
-// eslint-disable-next-line no-redeclare
 export type Duration = (typeof Duration)[keyof typeof Duration];
 
 const isNonNegativeInteger = (number: number): boolean =>

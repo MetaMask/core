@@ -36,6 +36,10 @@ export default createConfig({
       rules: {
         // TODO: Auto-fix breaks stuff.
         'typescript/promise-function-async': 'off',
+        // TypeScript already reports conflicting declarations, and this rule
+        // flags the valid pattern of a const object and a type that share a
+        // name (a replacement for enums).
+        'no-redeclare': 'off',
       },
     },
 
