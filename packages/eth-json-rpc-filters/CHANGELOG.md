@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Encode block numbers and filter IDs as JSON-RPC quantities, without leading zeros ([#PRNUM](https://github.com/MetaMask/core/pull/PRNUM))
+- Encode block numbers and filter IDs as JSON-RPC quantities, without leading zeros ([#12302](https://github.com/MetaMask/core/pull/12302))
   - Log filters and `logs` subscriptions sent `eth_getLogs` requests with block numbers like `0x01470640`, which some nodes reject.
 
 [Unreleased]: https://github.com/MetaMask/core/
