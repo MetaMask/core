@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [35.3.0]
+
 ### Changed
 
 - Optionally ignore second-leg submission errors, returning the settlement hash so the transaction still succeeds once the funds have settled ([#12274](https://github.com/MetaMask/core/pull/12274))
   - Applies to the second leg of the Relay, Server, and Fiat strategies.
   - Configured per transaction type via the `confirmations_pay_extended.ignoreSecondLegError` feature flag, disabled by default.
+- Bump `@metamask/account-tree-controller` from `^12.0.0` to `^12.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/assets-controller` from `^22.1.0` to `^22.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [35.2.0]
 
@@ -2199,7 +2205,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.3.0...HEAD
+[35.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.2.0...@metamask/transaction-pay-controller@35.3.0
 [35.2.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.4...@metamask/transaction-pay-controller@35.2.0
 [35.1.4]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.3...@metamask/transaction-pay-controller@35.1.4
 [35.1.3]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.2...@metamask/transaction-pay-controller@35.1.3

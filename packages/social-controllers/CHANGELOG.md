@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Import the moved helpers from `@metamask/type-utils` instead of `@metamask/utils` ([#12242](https://github.com/MetaMask/core/pull/12242))
-- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.2` ([#12261](https://github.com/MetaMask/core/pull/12261), [#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ## [5.0.1]
 

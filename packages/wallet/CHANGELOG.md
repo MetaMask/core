@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [27.0.0]
+
+### Changed
+
+- **BREAKING:** Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+  - The `keyringController.keyringBuilders` option is typed from `@metamask/keyring-controller`, which now signs with `@ethereumjs/tx` 10. Keyrings you pass must return tx 10 transactions, and clients must move to `@metamask/keyring-controller` 29 to keep their types aligned.
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/claims-controller` from `^2.0.0` to `^2.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/config-registry-controller` from `^6.0.0` to `^6.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/core-backend` from `^15.0.1` to `^15.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/passkey-controller` from `^4.1.0` to `^4.2.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.1` to `^13.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/signature-controller` from `^40.1.4` to `^40.1.5` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/subscription-controller` from `^19.1.0` to `^19.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
 ## [26.0.0]
 
 ### Changed
@@ -612,7 +627,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#8838](https://github.com/MetaMask/core/pull/8838))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@26.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@27.0.0...HEAD
+[27.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@26.0.0...@metamask/wallet@27.0.0
 [26.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@25.0.0...@metamask/wallet@26.0.0
 [25.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.1...@metamask/wallet@25.0.0
 [24.2.1]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...@metamask/wallet@24.2.1

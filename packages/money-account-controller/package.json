@@ -1,6 +1,6 @@
 {
   "name": "@metamask/money-account-controller",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "MetaMask Money account controller",
   "keywords": [
     "Ethereum",
@@ -52,13 +52,13 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^41.0.0",
+    "@metamask/accounts-controller": "^41.0.1",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/eth-money-keyring": "^5.0.3",
     "@metamask/eth-money-mpc-keyring": "^1.0.1",
     "@metamask/keyring-api": "^24.4.2",
-    "@metamask/keyring-controller": "^28.3.0",
+    "@metamask/keyring-controller": "^29.0.0",
     "@metamask/messenger": "^3.0.0"
   },
   "devDependencies": {

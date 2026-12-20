@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `RampsController.applyAutorampStatusFromPush` updates only the status of a known withdrawal autoramp in `withdrawalAutoramps`, and no longer adds it to `autoramps` or publishes `autorampStatusChanged` for it ([#12271](https://github.com/MetaMask/core/pull/12271))
 - Clearing the VBA state for another profile in `hydrateVbaOnboarding` also clears `withdrawalAccounts` and `withdrawalAutoramps` ([#12271](https://github.com/MetaMask/core/pull/12271))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
 ### Fixed
 
