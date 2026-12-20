@@ -67,12 +67,9 @@ export function intToHex(
   if (value === undefined || value === null) {
     return value;
   }
-  let hexString = value.toString(16);
-  const needsLeftPad = hexString.length % 2;
-  if (needsLeftPad) {
-    hexString = `0${hexString}`;
-  }
-  return `0x${hexString}`;
+  // JSON-RPC quantities use the most compact form, without leading zeros, and
+  // some nodes reject block numbers like `0x01`.
+  return `0x${value.toString(16)}`;
 }
 
 export function unsafeRandomBytes(byteCount: number): string {
