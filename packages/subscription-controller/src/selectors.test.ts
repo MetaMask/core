@@ -588,7 +588,8 @@ describe('selectSubscriptionRefund', () => {
   const REFUND: SubscriptionRefund = {
     id: 'sub_money_account_plus',
     status: REFUND_STATUSES.PENDING,
-    amount: 999,
+    unitAmount: 999,
+    unitDecimals: 2,
     currency: 'usd',
     requestedAt: '2026-12-11T08:06:00.000Z',
     deadline: '2026-12-25T08:06:00.000Z',

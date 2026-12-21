@@ -2155,10 +2155,11 @@ describe('SubscriptionController', () => {
   describe('getRefundEligibility', () => {
     const MOCK_ELIGIBILITY = {
       eligible: true,
-      reasons: [],
-      amount: 4999,
+      reason: null,
+      unitAmount: 4999,
+      unitDecimals: 2,
       currency: 'usd',
-      breakdown: { paidAmount: 4999, deliveryFee: 0 },
+      breakdown: { paidUnitAmount: 4999, deliveryFeeUnitAmount: 0 },
       windowEndsAt: '2026-12-31T10:00:00.000Z',
     };
 
@@ -2228,7 +2229,8 @@ describe('SubscriptionController', () => {
           const refund = {
             id: MOCK_SUBSCRIPTION.id,
             status: REFUND_STATUSES.PENDING,
-            amount: 4999,
+            unitAmount: 4999,
+            unitDecimals: 2,
             currency: 'usd',
             requestedAt: '2026-12-11T08:06:00.000Z',
             deadline: '2026-12-25T08:06:00.000Z',

@@ -163,8 +163,10 @@ export type SubscriptionRefund = {
   /** Refund ID. Same value as the subscription ID. */
   id: string;
   status: RefundStatus;
-  /** Refund amount in cents. */
-  amount: number;
+  /** Refund amount in the smallest currency unit (cents for `usd`). */
+  unitAmount: number;
+  /** Decimals of `unitAmount`, as on the product price. */
+  unitDecimals: number;
   currency: string;
   /** When the refund request was accepted. */
   requestedAt: string; // ISO 8601
@@ -177,16 +179,18 @@ export type SubscriptionRefund = {
  */
 export type RefundEligibilityResponse = {
   eligible: boolean;
-  /** Empty when eligible. Holds only the first failed check. */
-  reasons: RefundIneligibleReason[];
-  /** Refund amount in cents. Null when not known yet. */
-  amount: number | null;
+  /** The first failed check. Null when eligible. */
+  reason: RefundIneligibleReason | null;
+  /** Refund amount in the smallest currency unit. Null when not known yet. */
+  unitAmount: number | null;
+  /** Decimals of `unitAmount`, as on the product price. */
+  unitDecimals: number;
   currency: string | null;
   breakdown: {
-    /** Amount paid on the first paid invoice, in cents. */
-    paidAmount: number;
-    /** Fee kept from the refund, in cents. */
-    deliveryFee: number;
+    /** Amount paid on the first paid invoice, in the smallest currency unit. */
+    paidUnitAmount: number;
+    /** Fee kept from the refund, in the smallest currency unit. */
+    deliveryFeeUnitAmount: number;
   };
   /** End of the refund window. Null when not known yet. */
   windowEndsAt: string | null; // ISO 8601

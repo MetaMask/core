@@ -1377,10 +1377,11 @@ describe('SubscriptionService', () => {
   describe('getRefundEligibility', () => {
     const MOCK_ELIGIBILITY = {
       eligible: true,
-      reasons: [],
-      amount: 4999,
+      reason: null,
+      unitAmount: 4999,
+      unitDecimals: 2,
       currency: 'usd',
-      breakdown: { paidAmount: 4999, deliveryFee: 0 },
+      breakdown: { paidUnitAmount: 4999, deliveryFeeUnitAmount: 0 },
       windowEndsAt: '2026-12-31T10:00:00.000Z',
     };
 
@@ -1406,10 +1407,11 @@ describe('SubscriptionService', () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         const ineligible = {
           eligible: false,
-          reasons: [REFUND_INELIGIBLE_REASONS.WINDOW_EXPIRED],
-          amount: null,
+          reason: REFUND_INELIGIBLE_REASONS.WINDOW_EXPIRED,
+          unitAmount: null,
+          unitDecimals: 2,
           currency: null,
-          breakdown: { paidAmount: 0, deliveryFee: 0 },
+          breakdown: { paidUnitAmount: 0, deliveryFeeUnitAmount: 0 },
           windowEndsAt: null,
         };
         fetchMock.mockResolvedValue(
@@ -1428,13 +1430,13 @@ describe('SubscriptionService', () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({
-            jsonData: { ...MOCK_ELIGIBILITY, reasons: ['UNKNOWN'] },
+            jsonData: { ...MOCK_ELIGIBILITY, reason: 'UNKNOWN' },
           }),
         );
 
         await expect(
           service.getRefundEligibility({ subscriptionId: 'sub_123456789' }),
-        ).rejects.toThrow(/reasons/u);
+        ).rejects.toThrow(/reason/u);
       });
     });
 
@@ -1458,7 +1460,7 @@ describe('SubscriptionService', () => {
   });
 
   describe('cancelSubscription', () => {
-    it('should serialize requestRefund and map expectedRefundAmount to expectedAmount', async () => {
+    it('should serialize requestRefund and serialize expectedRefundAmount', async () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
@@ -1479,7 +1481,7 @@ describe('SubscriptionService', () => {
             body: JSON.stringify({
               cancellationReason: CANCELLATION_REASONS.CHANGED_MIND,
               requestRefund: true,
-              expectedAmount: 4999,
+              expectedRefundAmount: 4999,
             }),
           },
         );
@@ -1495,7 +1497,8 @@ describe('SubscriptionService', () => {
           refund: {
             id: 'sub_123456789',
             status: REFUND_STATUSES.PENDING,
-            amount: 4999,
+            unitAmount: 4999,
+            unitDecimals: 2,
             currency: 'usd',
             requestedAt: '2026-12-11T08:06:00.000Z',
             deadline: '2026-12-25T08:06:00.000Z',

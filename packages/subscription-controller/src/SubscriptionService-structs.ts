@@ -106,7 +106,8 @@ const SubscriptionPaymentMethodStruct = coerce(
 const SubscriptionRefundStruct = type({
   id: string(),
   status: enums(Object.values(REFUND_STATUSES)),
-  amount: number(),
+  unitAmount: number(),
+  unitDecimals: number(),
   currency: string(),
   requestedAt: string(),
   deadline: string(),
@@ -114,12 +115,13 @@ const SubscriptionRefundStruct = type({
 
 export const RefundEligibilityResponseStruct = type({
   eligible: boolean(),
-  reasons: array(enums(Object.values(REFUND_INELIGIBLE_REASONS))),
-  amount: nullable(number()),
+  reason: nullable(enums(Object.values(REFUND_INELIGIBLE_REASONS))),
+  unitAmount: nullable(number()),
+  unitDecimals: number(),
   currency: nullable(string()),
   breakdown: type({
-    paidAmount: number(),
-    deliveryFee: number(),
+    paidUnitAmount: number(),
+    deliveryFeeUnitAmount: number(),
   }),
   windowEndsAt: nullable(string()),
 });
