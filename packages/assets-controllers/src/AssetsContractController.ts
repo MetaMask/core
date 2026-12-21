@@ -613,9 +613,9 @@ export class AssetsContractController {
     /* istanbul ignore else */
     if (result.length > 0) {
       tokensToDetect.forEach((tokenAddress, index) => {
-        const balance: BN = result[index];
+        const balance: BN | undefined = result[index];
         /* istanbul ignore else */
-        if (String(balance) !== '0') {
+        if (balance !== undefined && String(balance) !== '0') {
           nonZeroBalances[tokenAddress] = balance;
         }
       });

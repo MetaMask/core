@@ -55,6 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Remove the `createFormatters`, `getKeyByValue`, `isTokenDetectionSupportedForNetwork`, `SINGLE_CALL_BALANCES_ADDRESS_BY_CHAINID` and `SUPPORTED_CHAIN_IDS` exports ([#11959](https://github.com/MetaMask/core/pull/11959))
 - Remove the dependencies `@metamask/contract-metadata`, `@metamask/eth-query`, `@metamask/multichain-account-service`, `@metamask/network-enablement-controller`, `@metamask/profile-sync-controller`, `@metamask/storage-service`, `@tanstack/query-core` and `bitcoin-address-validation` ([#11959](https://github.com/MetaMask/core/pull/11959))
 
+### Fixed
+
+- Omit tokens missing from a partial `getBalancesInSingleCall` response so they are not detected as having a non-zero balance ([#12141](https://github.com/MetaMask/core/pull/12141))
+
 ## [113.3.6]
 
 ### Changed
