@@ -623,6 +623,18 @@ describe('selectSubscriptionRefund', () => {
     ).toStrictEqual(REFUND);
   });
 
+  it('does not fall back to lastSubscription when a current subscription has no refund', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION],
+      lastSubscription: WITHDRAWN,
+    };
+
+    expect(
+      selectSubscriptionRefund(state, PRODUCT_TYPES.MONEY_ACCOUNT_PLUS),
+    ).toBeUndefined();
+  });
+
   it('returns undefined when the refund is null or missing', () => {
     const state: SubscriptionControllerState = {
       ...getDefaultSubscriptionControllerState(),

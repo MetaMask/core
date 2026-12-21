@@ -290,16 +290,16 @@ export function selectSubscriptionRefund(
   state: SubscriptionControllerState,
   productType: ProductType,
 ): SubscriptionRefund | undefined {
-  const { lastSubscription } = state;
-  const lastSubscriptionForProduct = lastSubscription?.products.some(
-    (product) => product.name === productType,
-  )
-    ? lastSubscription
-    : undefined;
+  // A current subscription is authoritative. Do not fall back to
+  // `lastSubscription`, or a resubscribe would show the old withdrawal.
+  const currentSubscription = getSubscriptionByProduct(state, productType);
+  if (currentSubscription) {
+    return currentSubscription.refund ?? undefined;
+  }
 
-  return (
-    getSubscriptionByProduct(state, productType)?.refund ??
-    lastSubscriptionForProduct?.refund ??
-    undefined
+  const { lastSubscription } = state;
+  const hasProduct = lastSubscription?.products.some(
+    (product) => product.name === productType,
   );
+  return hasProduct ? (lastSubscription?.refund ?? undefined) : undefined;
 }
