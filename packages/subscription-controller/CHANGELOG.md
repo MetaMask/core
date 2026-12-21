@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add refund (withdrawal) support ([#PR](https://github.com/MetaMask/core/pull/PR))
+  - Add `SubscriptionController.getRefundEligibility` and `SubscriptionService.getRefundEligibility` (with messenger actions) to preview a refund without changing state.
+  - Add `requestRefund` and `expectedAmount` to `CancelSubscriptionRequest`.
+  - Add optional `refund` and `createdAt` to `Subscription`, and the `SubscriptionRefund`, `RefundEligibilityResponse`, `RefundStatus` and `RefundIneligibleReason` types.
+  - Add `selectSubscriptionRefund`, which checks `subscriptions` and then `lastSubscription`.
+  - Add `REFUND_STATUSES`, `REFUND_INELIGIBLE_REASONS` and `SUBSCRIPTION_API_ERROR_CODES`.
+  - Add the `changed_mind` and `subscribed_by_mistake` values to `CANCELLATION_REASONS`.
+
 ## [19.1.1]
 
 ### Changed

@@ -18,6 +18,7 @@ import { generateMockTxMeta } from '../tests/utils.js';
 import {
   CANCELLATION_REASONS,
   controllerName,
+  REFUND_STATUSES,
   SubscriptionControllerErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
 } from './constants.js';
@@ -337,6 +338,7 @@ const MOCK_COHORTS = [
 const SUBSCRIPTION_SERVICE_ACTIONS = [
   'SubscriptionService:getSubscriptions',
   'SubscriptionService:getBenefits',
+  'SubscriptionService:getRefundEligibility',
   'SubscriptionService:cancelSubscription',
   'SubscriptionService:unCancelSubscription',
   'SubscriptionService:startSubscriptionWithCard',
@@ -449,6 +451,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   mockService: {
     getSubscriptions: Mock;
     getBenefits: Mock;
+    getRefundEligibility: Mock;
     cancelSubscription: Mock;
     unCancelSubscription: Mock;
     startSubscriptionWithCard: Mock;
@@ -468,6 +471,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   };
   mockGetSubscriptions: Mock;
   mockGetBenefits: Mock;
+  mockGetRefundEligibility: Mock;
   mockCancelSubscription: Mock;
   mockUnCancelSubscription: Mock;
   mockStartSubscriptionWithCard: Mock;
@@ -481,6 +485,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
 } {
   const mockGetSubscriptions = vi.fn().mockImplementation(() => undefined);
   const mockGetBenefits = vi.fn();
+  const mockGetRefundEligibility = vi.fn();
   const mockCancelSubscription = vi.fn();
   const mockUnCancelSubscription = vi.fn();
   const mockStartSubscriptionWithCard = vi.fn();
@@ -505,6 +510,10 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   rootMessenger.registerActionHandler(
     'SubscriptionService:getBenefits',
     mockGetBenefits,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionService:getRefundEligibility',
+    mockGetRefundEligibility,
   );
   rootMessenger.registerActionHandler(
     'SubscriptionService:cancelSubscription',
@@ -574,6 +583,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   const mockService = {
     getSubscriptions: mockGetSubscriptions,
     getBenefits: mockGetBenefits,
+    getRefundEligibility: mockGetRefundEligibility,
     cancelSubscription: mockCancelSubscription,
     unCancelSubscription: mockUnCancelSubscription,
     startSubscriptionWithCard: mockStartSubscriptionWithCard,
@@ -596,6 +606,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     mockService,
     mockGetSubscriptions,
     mockGetBenefits,
+    mockGetRefundEligibility,
     mockCancelSubscription,
     mockUnCancelSubscription,
     mockStartSubscriptionWithCard,
@@ -2140,7 +2151,101 @@ describe('SubscriptionController', () => {
     });
   });
 
+  describe('getRefundEligibility', () => {
+    const MOCK_ELIGIBILITY = {
+      eligible: true,
+      reasons: [],
+      amount: 4999,
+      currency: 'usd',
+      breakdown: { paidAmount: 4999, deliveryFee: 0 },
+      windowEndsAt: '2026-12-31T10:00:00.000Z',
+    };
+
+    it('should return the preview without changing state', async () => {
+      await withController(
+        { state: { subscriptions: [MOCK_SUBSCRIPTION] } },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.getRefundEligibility.mockResolvedValue(MOCK_ELIGIBILITY);
+          const stateBefore = controller.state;
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:getRefundEligibility',
+            { subscriptionId: MOCK_SUBSCRIPTION.id },
+          );
+
+          expect(result).toStrictEqual(MOCK_ELIGIBILITY);
+          expect(mockService.getRefundEligibility).toHaveBeenCalledWith({
+            subscriptionId: MOCK_SUBSCRIPTION.id,
+          });
+          expect(controller.state).toStrictEqual(stateBefore);
+        },
+      );
+    });
+
+    it('should throw when the user does not own the subscription', async () => {
+      await withController(
+        { state: { subscriptions: [] } },
+        async ({ rootMessenger, mockService }) => {
+          await expect(
+            rootMessenger.call('SubscriptionController:getRefundEligibility', {
+              subscriptionId: 'sub_other',
+            }),
+          ).rejects.toThrow(
+            SubscriptionControllerErrorMessage.UserNotSubscribed,
+          );
+          expect(mockService.getRefundEligibility).not.toHaveBeenCalled();
+        },
+      );
+    });
+  });
+
   describe('cancelSubscription', () => {
+    it('should send the refund request and store the refund', async () => {
+      await withController(
+        { state: { subscriptions: [MOCK_SUBSCRIPTION] } },
+        async ({ controller, rootMessenger, mockService }) => {
+          const refund = {
+            id: MOCK_SUBSCRIPTION.id,
+            status: REFUND_STATUSES.PENDING,
+            amount: 4999,
+            currency: 'usd',
+            requestedAt: '2026-12-11T08:06:00.000Z',
+            deadline: '2026-12-25T08:06:00.000Z',
+          };
+          const withdrawn = {
+            ...MOCK_SUBSCRIPTION,
+            status: SUBSCRIPTION_STATUSES.canceled,
+            refund,
+          };
+          mockService.cancelSubscription.mockResolvedValue(withdrawn);
+          mockService.getSubscriptions.mockResolvedValue({
+            customerId: 'cus_1',
+            subscriptions: [],
+            lastSubscription: withdrawn,
+            trialedProducts: [],
+          });
+          const request = {
+            subscriptionId: MOCK_SUBSCRIPTION.id,
+            requestRefund: true,
+            expectedAmount: 4999,
+            cancellationReason: CANCELLATION_REASONS.CHANGED_MIND,
+          };
+
+          expect(
+            await rootMessenger.call(
+              'SubscriptionController:cancelSubscription',
+              request,
+            ),
+          ).toBeUndefined();
+
+          expect(mockService.cancelSubscription).toHaveBeenCalledWith(request);
+          expect(controller.state.lastSubscription?.refund).toStrictEqual(
+            refund,
+          );
+        },
+      );
+    });
+
     it('should cancel subscription successfully', async () => {
       const mockSubscription2 = { ...MOCK_SUBSCRIPTION, id: 'sub_2' };
       await withController(

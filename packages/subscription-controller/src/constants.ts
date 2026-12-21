@@ -16,8 +16,48 @@ export const CANCELLATION_REASONS = {
   SOMETHING_DID_NOT_WORK: 'something_did_not_work',
   // Unhappy with support
   UNHAPPY_WITH_SUPPORT: 'unhappy_with_support',
+  // I changed my mind
+  CHANGED_MIND: 'changed_mind',
+  // I subscribed by mistake
+  SUBSCRIBED_BY_MISTAKE: 'subscribed_by_mistake',
   // Other
   OTHER: 'other',
+} as const;
+
+/**
+ * Status of a refund requested when withdrawing from a subscription.
+ */
+export const REFUND_STATUSES = {
+  PENDING: 'pending',
+  PROCESSING: 'processing',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
+} as const;
+
+/**
+ * Reasons a subscription cannot be withdrawn with a refund. Only the first
+ * failed check is returned by the API.
+ */
+export const REFUND_INELIGIBLE_REASONS = {
+  NOT_ALLOWED: 'REFUND_NOT_ALLOWED',
+  ALREADY_REQUESTED: 'REFUND_ALREADY_REQUESTED',
+  NO_PAID_INVOICE: 'REFUND_NO_PAID_INVOICE',
+  WINDOW_EXPIRED: 'REFUND_WINDOW_EXPIRED',
+  LIMIT_REACHED: 'REFUND_LIMIT_REACHED',
+} as const;
+
+/**
+ * Subscription API error codes that clients react to when withdrawing.
+ */
+export const SUBSCRIPTION_API_ERROR_CODES = {
+  SUBSCRIPTION_REFUND_LIMIT_REACHED: 'E114',
+  REFUND_NOT_ALLOWED: 'E700',
+  REFUND_ALREADY_REQUESTED: 'E701',
+  REFUND_NO_PAID_INVOICE: 'E702',
+  REFUND_WINDOW_EXPIRED: 'E703',
+  REFUND_LIMIT_REACHED: 'E704',
+  REFUND_REQUIRES_IMMEDIATE_CANCEL: 'E705',
+  REFUND_AMOUNT_CHANGED: 'E706',
 } as const;
 
 export enum SubscriptionControllerErrorMessage {
@@ -35,6 +75,7 @@ export enum SubscriptionControllerErrorMessage {
 export enum SubscriptionServiceErrorMessage {
   FailedToGetSubscriptions = 'Failed to get subscriptions',
   FailedToGetBenefits = 'Failed to get benefits',
+  FailedToGetRefundEligibility = 'Failed to get refund eligibility',
   FailedToCancelSubscription = 'Failed to cancel subscription',
   FailedToUncancelSubscription = 'Failed to uncancel subscription',
   FailedToStartSubscriptionWithCard = 'Failed to start subscription with card',

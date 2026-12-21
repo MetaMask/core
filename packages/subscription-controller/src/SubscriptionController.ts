@@ -33,6 +33,7 @@ import type {
   SubscriptionServiceGetBillingPortalUrlAction,
   SubscriptionServiceGetBenefitsAction,
   SubscriptionServiceGetPricingAction,
+  SubscriptionServiceGetRefundEligibilityAction,
   SubscriptionServiceGetSubscriptionsAction,
   SubscriptionServiceGetSubscriptionsEligibilitiesAction,
   SubscriptionServiceLinkRewardsAction,
@@ -60,6 +61,7 @@ import type {
   CryptoAuthMethod,
   GetCryptoApproveTransactionRequest,
   GetCryptoApproveTransactionResponse,
+  GetRefundEligibilityRequest,
   GetSubscriptionsEligibilitiesRequest,
   GetSubscriptionsResponse,
   ProductPrice,
@@ -80,6 +82,7 @@ import type {
   StartCryptoSubscriptionResponse,
   StartSubscriptionResponse,
   CancelSubscriptionRequest,
+  RefundEligibilityResponse,
   PricingCryptoPaymentMethod,
   SubscriptionBenefitsResponse,
   SubscriptionBenefitsState,
@@ -199,6 +202,7 @@ type AllowedActions =
   | SubscriptionServiceGetPricingAction
   | SubscriptionServiceGetSubscriptionsAction
   | SubscriptionServiceGetBenefitsAction
+  | SubscriptionServiceGetRefundEligibilityAction
   | SubscriptionServiceGetSubscriptionsEligibilitiesAction
   | SubscriptionServiceCancelSubscriptionAction
   | SubscriptionServiceUnCancelSubscriptionAction
@@ -343,6 +347,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getPricing',
   'getSubscriptions',
   'getBenefits',
+  'getRefundEligibility',
   'getSubscriptionByProduct',
   'isUserEligibleForTrial',
   'getSubscriptionsEligibilities',
@@ -633,6 +638,26 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   ): Promise<SubscriptionEligibility[]> {
     return await this.messenger.call(
       'SubscriptionService:getSubscriptionsEligibilities',
+      request,
+    );
+  }
+
+  /**
+   * Previews whether a subscription can be withdrawn with a refund, and for
+   * how much. The result is not stored in state.
+   *
+   * @param request - The refund eligibility request.
+   * @param request.subscriptionId - The subscription ID to check.
+   * @returns The refund eligibility preview.
+   * @throws If the user does not own the subscription.
+   */
+  async getRefundEligibility(
+    request: GetRefundEligibilityRequest,
+  ): Promise<RefundEligibilityResponse> {
+    this.#assertIsUserSubscribed({ subscriptionId: request.subscriptionId });
+
+    return await this.messenger.call(
+      'SubscriptionService:getRefundEligibility',
       request,
     );
   }

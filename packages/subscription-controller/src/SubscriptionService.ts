@@ -27,6 +27,7 @@ import {
   BillingPortalResponseStruct,
   GetSubscriptionsResponseStruct,
   PricingResponseStruct,
+  RefundEligibilityResponseStruct,
   StartSubscriptionResponseStruct,
   SubscriptionApiGeneralResponseStruct,
   SubscriptionBenefitsResponseStruct,
@@ -43,6 +44,7 @@ import type {
   GetSubscriptionsResponse,
   LinkRewardsRequest,
   PricingResponse,
+  RefundEligibilityResponse,
   StartCryptoSubscriptionRequest,
   StartCryptoSubscriptionResponse,
   StartSubscriptionRequest,
@@ -65,6 +67,7 @@ export const serviceName = 'SubscriptionService';
 const MESSENGER_EXPOSED_METHODS = [
   'getSubscriptions',
   'getBenefits',
+  'getRefundEligibility',
   'cancelSubscription',
   'unCancelSubscription',
   'startSubscriptionWithCard',
@@ -252,6 +255,32 @@ export class SubscriptionService extends BaseDataService<
   }
 
   /**
+   * Previews whether a subscription can be withdrawn with a refund, and for
+   * how much. The API writes nothing.
+   *
+   * @param params - The refund eligibility request.
+   * @param params.subscriptionId - The subscription ID to check.
+   * @returns The refund eligibility preview.
+   */
+  async getRefundEligibility(params: {
+    subscriptionId: string;
+  }): Promise<RefundEligibilityResponse> {
+    const { profileKey, bearerToken } = await this.#getAuthenticatedContext();
+    const jsonResponse = await this.#fetchJson({
+      profileKey,
+      bearerToken,
+      methodName: 'getRefundEligibility',
+      requestParams: { subscriptionId: params.subscriptionId },
+      path: `subscriptions/${params.subscriptionId}/refund-eligibility`,
+      method: 'GET',
+      errorMessage:
+        SubscriptionServiceErrorMessage.FailedToGetRefundEligibility,
+    });
+
+    return create(jsonResponse, RefundEligibilityResponseStruct);
+  }
+
+  /**
    * Cancels a subscription.
    *
    * @param params - The cancel subscription request.
@@ -270,6 +299,8 @@ export class SubscriptionService extends BaseDataService<
         subscriptionId: params.subscriptionId,
         cancelAtPeriodEnd: params.cancelAtPeriodEnd,
         cancellationReason: params.cancellationReason,
+        requestRefund: params.requestRefund,
+        expectedAmount: params.expectedAmount,
       },
       path,
       method: 'POST',
@@ -277,6 +308,8 @@ export class SubscriptionService extends BaseDataService<
         cancelAtPeriodEnd: params.cancelAtPeriodEnd,
         cancellationReason: params.cancellationReason,
         cancellationFeedback: params.cancellationFeedback,
+        requestRefund: params.requestRefund,
+        expectedAmount: params.expectedAmount,
       },
       errorMessage: SubscriptionServiceErrorMessage.FailedToCancelSubscription,
     });

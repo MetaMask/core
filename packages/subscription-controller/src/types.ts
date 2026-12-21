@@ -2,7 +2,11 @@ import type { Hex } from '@metamask/byte-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { CaipAccountId } from '@metamask/utils';
 
-import type { CANCELLATION_REASONS } from './constants.js';
+import type {
+  CANCELLATION_REASONS,
+  REFUND_INELIGIBLE_REASONS,
+  REFUND_STATUSES,
+} from './constants.js';
 
 /**
  * Error response from the Subscription API.
@@ -146,6 +150,52 @@ export type CancelType = (typeof CANCEL_TYPES)[keyof typeof CANCEL_TYPES];
 export type CancellationReasonCode =
   (typeof CANCELLATION_REASONS)[keyof typeof CANCELLATION_REASONS];
 
+export type RefundStatus =
+  (typeof REFUND_STATUSES)[keyof typeof REFUND_STATUSES];
+
+export type RefundIneligibleReason =
+  (typeof REFUND_INELIGIBLE_REASONS)[keyof typeof REFUND_INELIGIBLE_REASONS];
+
+/**
+ * The accepted refund request of a withdrawn subscription.
+ */
+export type SubscriptionRefund = {
+  /** Refund ID. Same value as the subscription ID. */
+  id: string;
+  status: RefundStatus;
+  /** Refund amount in cents. */
+  amount: number;
+  currency: string;
+  /** When the refund request was accepted. */
+  requestedAt: string; // ISO 8601
+  /** The refund is paid on or before this date. */
+  deadline: string; // ISO 8601
+};
+
+/**
+ * Preview of whether a subscription can be withdrawn with a refund.
+ */
+export type RefundEligibilityResponse = {
+  eligible: boolean;
+  /** Empty when eligible. Holds only the first failed check. */
+  reasons: RefundIneligibleReason[];
+  /** Refund amount in cents. Null when not known yet. */
+  amount: number | null;
+  currency: string | null;
+  breakdown: {
+    /** Amount paid on the first paid invoice, in cents. */
+    paidAmount: number;
+    /** Fee kept from the refund, in cents. */
+    deliveryFee: number;
+  };
+  /** End of the refund window. Null when not known yet. */
+  windowEndsAt: string | null; // ISO 8601
+};
+
+export type GetRefundEligibilityRequest = {
+  subscriptionId: string;
+};
+
 export const CRYPTO_PAYMENT_METHOD_ERRORS = {
   APPROVAL_TRANSACTION_TOO_OLD: 'approval_transaction_too_old',
   APPROVAL_TRANSACTION_REVERTED: 'approval_transaction_reverted',
@@ -214,6 +264,8 @@ export type Subscription = {
   trialEnd?: string; // ISO 8601
   /** Crypto payment only: next billing cycle date (e.g after 12 months) */
   endDate?: string; // ISO 8601
+  /** When the subscription was created (the contract date). */
+  createdAt?: string; // ISO 8601
   /** The date the subscription was canceled. */
   canceledAt?: string; // ISO 8601
   /** The cancellation type indicating what cancellation options are available for this subscription. */
@@ -225,6 +277,8 @@ export type Subscription = {
   billingCycles?: number;
   /** The most recent invoice associated with the subscription. */
   lastInvoice?: SubscriptionInvoice;
+  /** The accepted refund request. Null or omitted when there is none. */
+  refund?: SubscriptionRefund | null;
 };
 
 export type SubscriptionInvoice = {
@@ -478,6 +532,10 @@ export type CancelSubscriptionRequest = {
   cancellationReason?: CancellationReasonCode;
   /** Optional free-text feedback for the cancellation. */
   cancellationFeedback?: string;
+  /** Cancel now and request a refund. Do not combine with `cancelAtPeriodEnd: true`. */
+  requestRefund?: boolean;
+  /** Refund amount in cents that the user saw in the preview. */
+  expectedAmount?: number;
 };
 
 export type AuthUtils = {
@@ -771,6 +829,9 @@ export type SubmitSponsorshipIntentsMethodParams = Pick<
 export type ISubscriptionService = {
   getSubscriptions(): Promise<GetSubscriptionsResponse>;
   getBenefits(): Promise<SubscriptionBenefitsResponse>;
+  getRefundEligibility(
+    request: GetRefundEligibilityRequest,
+  ): Promise<RefundEligibilityResponse>;
   cancelSubscription(request: CancelSubscriptionRequest): Promise<Subscription>;
   unCancelSubscription(request: {
     subscriptionId: string;

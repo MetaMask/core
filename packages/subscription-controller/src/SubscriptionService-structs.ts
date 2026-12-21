@@ -17,6 +17,7 @@ import {
 import type { Struct } from '@metamask/superstruct';
 import { StrictHexStruct } from '@metamask/utils';
 
+import { REFUND_INELIGIBLE_REASONS, REFUND_STATUSES } from './constants.js';
 import {
   CANCEL_TYPES,
   CRYPTO_AUTH_METHODS,
@@ -102,6 +103,27 @@ const SubscriptionPaymentMethodStruct = coerce(
     is(method, CompletePaymentMethodStruct) ? method : { type: method.type },
 );
 
+const SubscriptionRefundStruct = type({
+  id: string(),
+  status: enums(Object.values(REFUND_STATUSES)),
+  amount: number(),
+  currency: string(),
+  requestedAt: string(),
+  deadline: string(),
+});
+
+export const RefundEligibilityResponseStruct = type({
+  eligible: boolean(),
+  reasons: array(enums(Object.values(REFUND_INELIGIBLE_REASONS))),
+  amount: nullable(number()),
+  currency: nullable(string()),
+  breakdown: type({
+    paidAmount: number(),
+    deliveryFee: number(),
+  }),
+  windowEndsAt: nullable(string()),
+});
+
 export const SubscriptionStruct = type({
   id: string(),
   products: array(ProductStruct),
@@ -115,6 +137,7 @@ export const SubscriptionStruct = type({
   trialStart: optional(string()),
   trialEnd: optional(string()),
   endDate: optional(string()),
+  createdAt: optional(string()),
   canceledAt: optional(string()),
   cancelType: CancelTypeStruct,
   inactiveAt: optional(string()),
@@ -128,6 +151,7 @@ export const SubscriptionStruct = type({
       updatedAt: optional(string()),
     }),
   ),
+  refund: optional(nullable(SubscriptionRefundStruct)),
 });
 
 export const GetSubscriptionsResponseStruct = type({

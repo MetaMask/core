@@ -26,6 +26,19 @@ export type SubscriptionServiceGetBenefitsAction = {
 };
 
 /**
+ * Previews whether a subscription can be withdrawn with a refund, and for
+ * how much. The API writes nothing.
+ *
+ * @param params - The refund eligibility request.
+ * @param params.subscriptionId - The subscription ID to check.
+ * @returns The refund eligibility preview.
+ */
+export type SubscriptionServiceGetRefundEligibilityAction = {
+  type: `SubscriptionService:getRefundEligibility`;
+  handler: SubscriptionService['getRefundEligibility'];
+};
+
+/**
  * Cancels a subscription.
  *
  * @param params - The cancel subscription request.
@@ -218,6 +231,7 @@ export type SubscriptionServiceGetBillingPortalUrlAction = {
 export type SubscriptionServiceMethodActions =
   | SubscriptionServiceGetSubscriptionsAction
   | SubscriptionServiceGetBenefitsAction
+  | SubscriptionServiceGetRefundEligibilityAction
   | SubscriptionServiceCancelSubscriptionAction
   | SubscriptionServiceUnCancelSubscriptionAction
   | SubscriptionServiceStartSubscriptionWithCardAction
