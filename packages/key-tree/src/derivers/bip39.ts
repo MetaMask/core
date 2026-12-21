@@ -1,9 +1,9 @@
 import { stringToBytes } from '@metamask/byte-utils';
 import { hmacSha512 } from '@metamask/cryptography/hmac';
 import { pbkdf2Sha512 } from '@metamask/cryptography/pbkdf2';
-import { mnemonicToEntropy } from '@metamask/scure-bip39';
-import { wordlist as englishWordlist } from '@metamask/scure-bip39/dist/wordlists/english.js';
 import { assert, assertExhaustive } from '@metamask/type-utils';
+import { mnemonicToEntropy } from '@scure/bip39';
+import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english.js';
 
 import type {
   BIP39Node,
@@ -181,10 +181,7 @@ export async function getDerivationPathWithSeed({
     }
 
     case 'cip3': {
-      const seed = mnemonicToEntropy(
-        decodedMnemonicPhrase,
-        englishWordlist,
-      ) as Uint8Array<ArrayBuffer>;
+      const seed = mnemonicToEntropy(decodedMnemonicPhrase, englishWordlist);
 
       return [seed, ...rest];
     }
