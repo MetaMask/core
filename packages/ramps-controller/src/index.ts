@@ -21,6 +21,7 @@ export type {
   VbaKycStatus,
   VbaOnboardingSnapshot,
   VbaProviderFlowStatus,
+  AddWithdrawalAccountResult,
   WithdrawalStateLoadResult,
   WithdrawalStatePart,
   WithdrawalStateSnapshot,
@@ -62,6 +63,8 @@ export type {
   RampsControllerRefreshCustomerAbilitiesAction,
   RampsControllerRefreshWithdrawalStateAction,
   RampsControllerLoadWithdrawalStateAction,
+  RampsControllerAddUsBankWithdrawalAccountAction,
+  RampsControllerAddPixWithdrawalAccountAction,
   RampsControllerStartOrderPollingAction,
   RampsControllerStopOrderPollingAction,
   RampsControllerGetBuyWidgetDataAction,
@@ -344,16 +347,25 @@ export {
   AutorampDestinationConflictError,
 } from './autorampAccount.js';
 export type {
+  PixWithdrawalAccountDetails,
+  UsBankWithdrawalAccountDetails,
+  WithdrawableAccount,
   WithdrawalAccount,
+  WithdrawalAccountErrorCode,
+  WithdrawalAccountHolder,
   WithdrawalAutoramp,
   WithdrawalPayoutReadiness,
   WithdrawalRecipient,
 } from './withdrawalAutoramp.js';
 export {
   buildWithdrawalAutorampRequest,
+  getWithdrawableAccounts,
   getWithdrawalPayoutReadiness,
+  isOpenWithdrawalAutoramp,
+  isWithdrawalAutorampReady,
   readPixWithdrawalRecipient,
   readUsBankWithdrawalRecipient,
+  WithdrawalAccountError,
 } from './withdrawalAutoramp.js';
 export { buildOwnershipMessage } from './ownership-message.js';
 export type {
@@ -406,6 +418,8 @@ export type {
   NeoBankServiceGetAutorampAction,
   NeoBankServiceGetAutorampsAction,
   NeoBankServiceGetWithdrawalAutorampsAction,
+  NeoBankServiceGetWithdrawalAutorampAction,
+  NeoBankServiceCreateWithdrawalAutorampAction,
   NeoBankServiceGetPixDepositInstructionsAction,
   NeoBankServiceGetDepositInstructionsAction,
   NeoBankServiceListAutorampTransactionsAction,

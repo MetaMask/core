@@ -46,22 +46,29 @@ import {
 } from './featureFlags.js';
 import type {
   NeoBankServiceCreateAutorampAction,
+  NeoBankServiceCreateWithdrawalAutorampAction,
   NeoBankServiceGetAutorampAction,
   NeoBankServiceGetAutorampsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
   NeoBankServiceGetCustomerAction,
   NeoBankServiceGetFiatAddressesAction,
   NeoBankServiceGetPixAddressesAction,
+  NeoBankServiceGetWithdrawalAutorampAction,
   NeoBankServiceGetWithdrawalAutorampsAction,
   NeoBankServiceGetWithdrawalLimitAction,
   NeoBankServiceListAutorampTransactionsAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
+  NeoBankServiceRegisterFiatAddressAction,
+  NeoBankServiceRegisterPixAddressAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
 } from './NeoBankService-method-action-types.js';
 import type {
   NeoBankCustomerAbilities,
+  NeoBankFiatAddress,
   NeoBankPayoutCurrency,
+  NeoBankPixAddress,
   NeoBankServiceActions,
+  NeoBankWithdrawalAutorampResponse,
   NeoBankWithdrawalLimit,
 } from './NeoBankService.js';
 import {
@@ -204,12 +211,25 @@ import type {
   SelfHostedRegistration,
 } from './wallet-registration-service.js';
 import type {
+  PixWithdrawalAccountDetails,
+  UsBankWithdrawalAccountDetails,
   WithdrawalAccount,
   WithdrawalAutoramp,
+  WithdrawalRecipient,
 } from './withdrawalAutoramp.js';
 import {
+  buildPixKeyRegistration,
+  buildUsBankAccountRegistration,
+  buildWithdrawalAutorampRequest,
+  isOpenWithdrawalAutoramp,
+  isWithdrawalAutorampReady,
+  normalizePixKey,
+  readPixWithdrawalRecipient,
+  readUsBankWithdrawalRecipient,
   readWithdrawalAccounts,
   readWithdrawalAutoramps,
+  readWithdrawalDepositAddress,
+  WithdrawalAccountError,
 } from './withdrawalAutoramp.js';
 
 // === GENERAL ===
@@ -277,6 +297,10 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'NeoBankService:getPixAddresses',
   'NeoBankService:getWithdrawalAutoramps',
   'NeoBankService:getWithdrawalLimit',
+  'NeoBankService:registerFiatAddress',
+  'NeoBankService:registerPixAddress',
+  'NeoBankService:createWithdrawalAutoramp',
+  'NeoBankService:getWithdrawalAutoramp',
 ] as const satisfies readonly (
   | RampsServiceActions['type']
   | TransakServiceActions['type']
@@ -462,6 +486,130 @@ export type WithdrawalStateLoadResult = {
   skipped: boolean;
   /** The parts whose fetch failed and kept their stored value. */
   failed: WithdrawalStatePart[];
+};
+
+/**
+ * Result of {@link RampsController.addUsBankWithdrawalAccount} and
+ * {@link RampsController.addPixWithdrawalAccount}.
+ */
+export type AddWithdrawalAccountResult = {
+  /**
+   * True when the account is registered and its autoramp is `Approved` with
+   * a deposit address. Otherwise MoonPay is still processing it, and a later
+   * {@link RampsController.loadWithdrawalState} finishes the save.
+   */
+  ready: boolean;
+  account: WithdrawalAccount;
+  /**
+   * Undefined while the account is not registered yet, or when the proxy
+   * still refused the create for now.
+   */
+  autoramp?: WithdrawalAutoramp;
+};
+
+/** How long an add waits on MoonPay before leaving the rest to a later load. */
+const WITHDRAWAL_ACCOUNT_POLLING = {
+  intervalMs: 1_000,
+  registrationAttempts: 15,
+  depositAddressAttempts: 30,
+  createAttempts: 3,
+};
+
+/** Saved account statuses MoonPay does not move on from. */
+const FAILED_WITHDRAWAL_ACCOUNT_STATUSES: ReadonlySet<string> = new Set([
+  'RegistrationFailed',
+  'AuthorizationFailed',
+]);
+
+/** Create refusals that clear once MoonPay or another create catches up. */
+const RETRYABLE_WITHDRAWAL_CREATE_CODES: ReadonlySet<string> = new Set([
+  'RECIPIENT_NOT_READY',
+  'AUTORAMP_CREATE_IN_PROGRESS',
+]);
+
+/**
+ * Reads the HTTP status of a failed neo-bank request.
+ *
+ * @param error - Any thrown value.
+ * @returns The status, when the error carries one.
+ */
+function readHttpStatus(error: unknown): number | undefined {
+  const status = (error as { httpStatus?: unknown } | null)?.httpStatus;
+  return typeof status === 'number' ? status : undefined;
+}
+
+/**
+ * Reads neobank-proxy's stable error `code` from a failed request. The
+ * service puts the start of the response body in the error message.
+ *
+ * @param error - Any thrown value.
+ * @returns The code, e.g. `AUTORAMP_LIMIT_REACHED`, when one was sent.
+ */
+function readProxyErrorCode(error: unknown): string | undefined {
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === 'string'
+    ? /"code"\s*:\s*"([A-Z0-9_]+)"/u.exec(message)?.[1]
+    : undefined;
+}
+
+/**
+ * Reads the saved Pix key from a `registerPixAddress` response.
+ *
+ * @param response - The proxy response.
+ * @returns The saved Pix key.
+ */
+function readRegisteredPixAddress(response: Json): NeoBankPixAddress {
+  const { id, status } = (response ?? {}) as { id?: unknown; status?: unknown };
+  if (typeof id !== 'string' || id === '' || typeof status !== 'string') {
+    throw new Error('Saving the Pix key returned an unexpected response');
+  }
+  return response as unknown as NeoBankPixAddress;
+}
+
+/**
+ * Finds the saved account being added, preferring a registered one.
+ *
+ * @param saved - The saved accounts of one kind.
+ * @param isSame - Whether a saved account is the one being added.
+ * @param options - Options.
+ * @param options.includeFailed - Whether one whose registration failed can
+ * be returned, when no other matches.
+ * @returns The saved account, or undefined.
+ */
+function findSavedWithdrawalAccount<Address extends { status: string }>(
+  saved: readonly Address[],
+  isSame: (address: Address) => boolean,
+  { includeFailed = false }: { includeFailed?: boolean } = {},
+): Address | undefined {
+  const matches = saved.filter(isSame);
+  return (
+    matches.find(({ status }) => status === 'Registered') ??
+    matches.find(
+      ({ status }) =>
+        includeFailed || !FAILED_WITHDRAWAL_ACCOUNT_STATUSES.has(status),
+    )
+  );
+}
+
+/**
+ * The steps that save one kind of withdrawal account.
+ */
+type WithdrawalAccountSteps<Address extends { id: string; status: string }> = {
+  currency: NeoBankPayoutCurrency;
+  /** Lists the saved accounts of this kind. */
+  listSaved: () => Promise<Address[]>;
+  /** Whether a saved account is the one being added. */
+  isSame: (address: Address) => boolean;
+  register: () => Promise<Address>;
+  /** The typed error for a refused registration, if it is one. */
+  readRegisterError: (error: unknown) => WithdrawalAccountError | undefined;
+  toAccount: (address: Address) => WithdrawalAccount;
+  toRecipient: (address: Address) => WithdrawalRecipient;
+  /** The saved lists that link a withdrawal autoramp to this account. */
+  linkLists: (address: Address) => {
+    fiatAddresses: NeoBankFiatAddress[];
+    pixAddresses: NeoBankPixAddress[];
+  };
 };
 
 /**
@@ -1373,6 +1521,10 @@ type AllowedActions =
   | NeoBankServiceGetPixAddressesAction
   | NeoBankServiceGetWithdrawalAutorampsAction
   | NeoBankServiceGetWithdrawalLimitAction
+  | NeoBankServiceRegisterFiatAddressAction
+  | NeoBankServiceRegisterPixAddressAction
+  | NeoBankServiceCreateWithdrawalAutorampAction
+  | NeoBankServiceGetWithdrawalAutorampAction
   | AuthenticationController.AuthenticationControllerGetSessionProfileAction
   | KeyringControllerSignPersonalMessageAction
   | KycControllerReadSessionStatusAction
@@ -1651,6 +1803,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'refreshCustomerAbilities',
   'refreshWithdrawalState',
   'loadWithdrawalState',
+  'addUsBankWithdrawalAccount',
+  'addPixWithdrawalAccount',
   'startOrderPolling',
   'stopOrderPolling',
   'getBuyWidgetData',
@@ -1859,6 +2013,22 @@ export class RampsController extends BaseController<
    * fetch started before that is not stored.
    */
   #withdrawalStateGeneration = 0;
+
+  /**
+   * In-flight withdrawal account adds, keyed by the account they save, shared
+   * by overlapping calls. Each entry is removed when its add settles.
+   */
+  readonly #withdrawalAccountAdds = new Map<
+    string,
+    Promise<AddWithdrawalAccountResult>
+  >();
+
+  /**
+   * Saved accounts a load created an autoramp for, or whose autoramp
+   * MoonPay's limit refused, so a load does not ask again until the profile
+   * changes.
+   */
+  readonly #withdrawalResumeDone = new Set<string>();
 
   /**
    * In-flight `refreshAutorampTransactions` calls, keyed by autoramp id.
@@ -4858,6 +5028,8 @@ export class RampsController extends BaseController<
       this.#withdrawalStateGeneration += 1;
       this.#withdrawalStateRefresh = null;
       this.#withdrawalStateLoad = null;
+      this.#withdrawalAccountAdds.clear();
+      this.#withdrawalResumeDone.clear();
       this.update((state) => {
         state.moneyAccountWalletRegistrations = [];
         state.autoramps = [];
@@ -5370,6 +5542,12 @@ export class RampsController extends BaseController<
    * `withdrawalStateFetchedAt` is set only when every part loads. Overlapping
    * calls share one load.
    *
+   * A registered account in an open currency with no open withdrawal
+   * autoramp, left by an add that stopped early, gets its autoramp here,
+   * unless MoonPay rejected the account's last one. A failed create does not
+   * fail the load. An account is asked for at most once until the profile
+   * changes, once created or refused by the limit.
+   *
    * @param params - Load parameters.
    * @param params.payoutCurrencies - The payout currencies open for
    * withdrawals. When empty, nothing is fetched. Otherwise every part loads
@@ -5386,7 +5564,7 @@ export class RampsController extends BaseController<
     }
     this.#assertNetworkAccessAllowed();
     if (!this.#withdrawalStateLoad) {
-      const load = this.#loadWithdrawalState().finally(() => {
+      const load = this.#loadWithdrawalState(payoutCurrencies).finally(() => {
         if (this.#withdrawalStateLoad === load) {
           this.#withdrawalStateLoad = null;
         }
@@ -5396,13 +5574,18 @@ export class RampsController extends BaseController<
     return await this.#withdrawalStateLoad;
   }
 
-  async #loadWithdrawalState(): Promise<WithdrawalStateLoadResult> {
+  async #loadWithdrawalState(
+    payoutCurrencies: readonly NeoBankPayoutCurrency[],
+  ): Promise<WithdrawalStateLoadResult> {
     const generation = this.#withdrawalStateGeneration;
     // State cleared for another profile during the load wins.
     const isCurrent = (): boolean =>
       generation === this.#withdrawalStateGeneration;
     const [accounts, abilities, limit] = await Promise.allSettled([
-      this.refreshWithdrawalState(),
+      this.refreshWithdrawalState().then(
+        async () =>
+          await this.#resumeWithdrawalAccounts(payoutCurrencies, isCurrent),
+      ),
       this.#loadWithdrawalAbilities(isCurrent),
       this.#loadWithdrawalLimit(isCurrent),
     ]);
@@ -5488,6 +5671,476 @@ export class RampsController extends BaseController<
       accounts: this.state.withdrawalAccounts,
       autoramps: this.state.withdrawalAutoramps,
     };
+  }
+
+  /**
+   * Refreshes the withdrawal state with a fetch that starts after a write,
+   * since one already in flight may have started before it.
+   *
+   * @returns The stored withdrawal accounts and autoramps.
+   */
+  async #refreshWithdrawalStateAfterWrite(): Promise<WithdrawalStateSnapshot> {
+    await this.#withdrawalStateRefresh?.catch(() => undefined);
+    return await this.refreshWithdrawalState();
+  }
+
+  /**
+   * Creates the missing autoramp of each registered account in an open
+   * currency, one at a time since the proxy allows one create per customer at
+   * once. Never rejects: what fails is tried again on a later load.
+   *
+   * @param payoutCurrencies - The payout currencies open for withdrawals.
+   * @param isCurrent - Whether the load still belongs to the current profile.
+   */
+  async #resumeWithdrawalAccounts(
+    payoutCurrencies: readonly NeoBankPayoutCurrency[],
+    isCurrent: () => boolean,
+  ): Promise<void> {
+    const pending = this.state.withdrawalAccounts.filter(
+      (account) =>
+        payoutCurrencies.includes(account.currency) &&
+        account.status === 'Registered' &&
+        !this.#withdrawalResumeDone.has(account.id) &&
+        // Only a cancelled autoramp leaves the account without one: an open
+        // one needs no other, and MoonPay rejecting one is final.
+        !this.state.withdrawalAutoramps.some(
+          (autoramp) =>
+            autoramp.accountId === account.id &&
+            autoramp.status !== 'Cancelled',
+        ),
+    );
+    if (pending.length === 0) {
+      return;
+    }
+    try {
+      // US recipients need the account numbers, which state does not keep.
+      const fiatAddresses = pending.some(({ currency }) => currency === 'USD')
+        ? await this.messenger.call('NeoBankService:getFiatAddresses')
+        : [];
+      let created = false;
+      for (const account of pending) {
+        const fiatAddress = fiatAddresses.find(({ id }) => id === account.id);
+        const recipient =
+          account.currency === 'BRL'
+            ? readPixWithdrawalRecipient({ id: account.id, status: '' })
+            : fiatAddress && readUsBankWithdrawalRecipient(fiatAddress);
+        if (!recipient || !isCurrent()) {
+          continue;
+        }
+        try {
+          await this.messenger.call(
+            'NeoBankService:createWithdrawalAutoramp',
+            buildWithdrawalAutorampRequest(recipient),
+          );
+          created = true;
+          // Ids are per customer, so one added after a profile change
+          // matches nothing.
+          this.#withdrawalResumeDone.add(account.id);
+        } catch (error) {
+          if (readProxyErrorCode(error) === 'AUTORAMP_LIMIT_REACHED') {
+            this.#withdrawalResumeDone.add(account.id);
+          }
+        }
+      }
+      if (created && isCurrent()) {
+        await this.#refreshWithdrawalStateAfterWrite();
+      }
+    } catch {
+      // A later load tries again.
+    }
+  }
+
+  /**
+   * Saves a US bank account for withdrawals: registers it with MoonPay, waits
+   * until it is `Registered`, creates its withdrawal autoramp (mUSD on Monad
+   * to USD by ACH) and waits until MoonPay approves it with a deposit
+   * address, then
+   * refreshes `withdrawalAccounts` and `withdrawalAutoramps`.
+   *
+   * An account already saved with the same numbers is reused, and an open
+   * withdrawal autoramp already linked to it is returned instead of a new one,
+   * so calling again for the same account creates nothing more. Overlapping
+   * calls for one account share one add. When MoonPay takes longer than the
+   * add waits, it returns with `ready: false` and a later
+   * {@link RampsController.loadWithdrawalState} finishes the save.
+   *
+   * @param details - The account to save.
+   * @returns The saved account and its autoramp.
+   * @throws {@link WithdrawalAccountError} when the details are refused
+   * (`invalid_details`), the account belongs to someone else and the
+   * customer may not withdraw to it (`third_party_not_allowed`), MoonPay
+   * fails the registration (`registration_failed`) or refuses the autoramp
+   * (`limit_reached`, `autoramp_rejected`). Other failed requests are
+   * rethrown.
+   */
+  async addUsBankWithdrawalAccount(
+    details: UsBankWithdrawalAccountDetails,
+  ): Promise<AddWithdrawalAccountResult> {
+    this.#assertNetworkAccessAllowed();
+    const { routingNumber, accountNumber } = details;
+    const recipient: WithdrawalRecipient = {
+      currency: 'USD',
+      routingNumber,
+      accountNumber,
+    };
+    // Compared as digits, in case MoonPay stores them without separators.
+    const routingDigits = routingNumber.replace(/\D/gu, '');
+    const accountDigits = accountNumber.replace(/\D/gu, '');
+    return await this.#shareWithdrawalAccountAdd(
+      `USD:${routingDigits}:${accountDigits}`,
+      async () =>
+        await this.#addWithdrawalAccount<NeoBankFiatAddress>({
+          currency: 'USD',
+          listSaved: async () =>
+            await this.messenger.call('NeoBankService:getFiatAddresses'),
+          isSame: (address) => {
+            const saved = readUsBankWithdrawalRecipient(address);
+            return (
+              saved?.currency === 'USD' &&
+              saved.routingNumber.replace(/\D/gu, '') === routingDigits &&
+              saved.accountNumber.replace(/\D/gu, '') === accountDigits
+            );
+          },
+          register: async () =>
+            await this.messenger.call(
+              'NeoBankService:registerFiatAddress',
+              buildUsBankAccountRegistration(details),
+            ),
+          readRegisterError: (error) => {
+            const reason = readProxyErrorCode(error);
+            if (reason === 'THIRD_PARTY_NOT_AVAILABLE') {
+              return new WithdrawalAccountError('third_party_not_allowed', {
+                reason,
+              });
+            }
+            return readHttpStatus(error) === 400
+              ? new WithdrawalAccountError('invalid_details', { reason })
+              : undefined;
+          },
+          toAccount: (address) =>
+            readWithdrawalAccounts([{ ...address, currency: 'USD' }], [])[0],
+          toRecipient: () => recipient,
+          linkLists: (address) => ({
+            fiatAddresses: [address],
+            pixAddresses: [],
+          }),
+        }),
+    );
+  }
+
+  /**
+   * Saves a Pix key for withdrawals, like
+   * {@link RampsController.addUsBankWithdrawalAccount}: registers it, waits
+   * until it is `Registered`, creates its withdrawal autoramp (mUSD on Monad
+   * to BRL by Pix) and waits until MoonPay approves it with a deposit
+   * address. A key already saved with the same type is reused.
+   *
+   * @param details - The key to save.
+   * @returns The saved key and its autoramp.
+   * @throws {@link WithdrawalAccountError} when the key is refused
+   * (`invalid_details`), MoonPay fails the registration
+   * (`registration_failed`) or refuses the autoramp (`limit_reached`,
+   * `autoramp_rejected`). Other failed requests are rethrown.
+   */
+  async addPixWithdrawalAccount(
+    details: PixWithdrawalAccountDetails,
+  ): Promise<AddWithdrawalAccountResult> {
+    this.#assertNetworkAccessAllowed();
+    const { pixKeyType, pixKey } = details;
+    const comparableKey = normalizePixKey(pixKeyType, pixKey);
+    return await this.#shareWithdrawalAccountAdd(
+      `BRL:${pixKeyType}:${comparableKey}`,
+      async () =>
+        await this.#addWithdrawalAccount<NeoBankPixAddress>({
+          currency: 'BRL',
+          listSaved: async () =>
+            await this.messenger.call('NeoBankService:getPixAddresses'),
+          isSame: (address) => {
+            const account = address.recipient?.account;
+            return (
+              account?.type?.toUpperCase() === pixKeyType &&
+              account.key !== undefined &&
+              normalizePixKey(pixKeyType, account.key) === comparableKey
+            );
+          },
+          register: async () =>
+            readRegisteredPixAddress(
+              await this.messenger.call(
+                'NeoBankService:registerPixAddress',
+                buildPixKeyRegistration(details),
+              ),
+            ),
+          // MoonPay's Pix refusals carry no stable code.
+          readRegisterError: (error) => {
+            const status = readHttpStatus(error);
+            return status === 400 || status === 422
+              ? new WithdrawalAccountError('invalid_details', {
+                  reason: readProxyErrorCode(error) ?? `HTTP ${status}`,
+                })
+              : undefined;
+          },
+          toAccount: (address) => readWithdrawalAccounts([], [address])[0],
+          toRecipient: readPixWithdrawalRecipient,
+          linkLists: (address) => ({
+            fiatAddresses: [],
+            pixAddresses: [address],
+          }),
+        }),
+    );
+  }
+
+  /**
+   * Shares one in-flight add per account.
+   *
+   * @param key - Identifies the account being added.
+   * @param add - Starts the add.
+   * @returns The shared add.
+   */
+  async #shareWithdrawalAccountAdd(
+    key: string,
+    add: () => Promise<AddWithdrawalAccountResult>,
+  ): Promise<AddWithdrawalAccountResult> {
+    let inFlight = this.#withdrawalAccountAdds.get(key);
+    if (!inFlight) {
+      const started = add().finally(() => {
+        if (this.#withdrawalAccountAdds.get(key) === started) {
+          this.#withdrawalAccountAdds.delete(key);
+        }
+      });
+      this.#withdrawalAccountAdds.set(key, started);
+      inFlight = started;
+    }
+    return await inFlight;
+  }
+
+  async #addWithdrawalAccount<Address extends { id: string; status: string }>(
+    steps: WithdrawalAccountSteps<Address>,
+  ): Promise<AddWithdrawalAccountResult> {
+    const generation = this.#withdrawalStateGeneration;
+    // State cleared for another profile during the add wins.
+    const assertCurrent = (): void => {
+      if (generation !== this.#withdrawalStateGeneration) {
+        throw new Error(
+          'Stopped saving the withdrawal account: the VBA state was cleared for another profile',
+        );
+      }
+    };
+
+    const saved = findSavedWithdrawalAccount(
+      await steps.listSaved(),
+      steps.isSame,
+    );
+    assertCurrent();
+    let address = saved ?? (await this.#registerWithdrawalAccount(steps));
+    assertCurrent();
+    address = await this.#waitForWithdrawalAccountRegistration(
+      steps,
+      address,
+      assertCurrent,
+    );
+
+    let autoramp: WithdrawalAutoramp | undefined;
+    const found =
+      address.status === 'Registered'
+        ? await this.#findOrCreateWithdrawalAutoramp(
+            steps,
+            address,
+            assertCurrent,
+          )
+        : undefined;
+    if (found) {
+      const remote = await this.#waitForWithdrawalDepositAddress(
+        found,
+        assertCurrent,
+      );
+      const depositAddress = readWithdrawalDepositAddress(remote);
+      autoramp = {
+        id: remote.id,
+        status: remote.status,
+        currency: steps.currency,
+        ...(depositAddress ? { depositAddress } : {}),
+        accountId: address.id,
+      };
+    }
+
+    assertCurrent();
+    try {
+      await this.#refreshWithdrawalStateAfterWrite();
+    } catch {
+      // The account is saved; the next load stores it.
+    }
+    return {
+      ready: autoramp !== undefined && isWithdrawalAutorampReady(autoramp),
+      account: steps.toAccount(address),
+      ...(autoramp ? { autoramp } : {}),
+    };
+  }
+
+  /**
+   * Registers the account. When MoonPay answers that it is already saved, the
+   * saved one is used.
+   *
+   * @param steps - The steps for this kind of account.
+   * @returns The saved account.
+   */
+  async #registerWithdrawalAccount<
+    Address extends { id: string; status: string },
+  >(steps: WithdrawalAccountSteps<Address>): Promise<Address> {
+    try {
+      return await steps.register();
+    } catch (error) {
+      if (readHttpStatus(error) === 409) {
+        const saved = findSavedWithdrawalAccount(
+          await steps.listSaved(),
+          steps.isSame,
+          { includeFailed: true },
+        );
+        if (saved) {
+          return saved;
+        }
+      }
+      throw steps.readRegisterError(error) ?? error;
+    }
+  }
+
+  /**
+   * Waits until the account is `Registered`, for a bounded time.
+   *
+   * @param steps - The steps for this kind of account.
+   * @param saved - The account as last read.
+   * @param assertCurrent - Throws once the profile changed.
+   * @returns The account as last read, `Registered` unless the wait ran out.
+   */
+  async #waitForWithdrawalAccountRegistration<
+    Address extends { id: string; status: string },
+  >(
+    steps: WithdrawalAccountSteps<Address>,
+    saved: Address,
+    assertCurrent: () => void,
+  ): Promise<Address> {
+    let address = saved;
+    for (let attempt = 1; ; attempt += 1) {
+      if (FAILED_WITHDRAWAL_ACCOUNT_STATUSES.has(address.status)) {
+        throw new WithdrawalAccountError('registration_failed', {
+          reason: address.status,
+        });
+      }
+      if (
+        address.status === 'Registered' ||
+        attempt >= WITHDRAWAL_ACCOUNT_POLLING.registrationAttempts
+      ) {
+        return address;
+      }
+      await this.#waitForWithdrawalPoll();
+      assertCurrent();
+      const { id } = address;
+      address =
+        (await steps.listSaved()).find((candidate) => candidate.id === id) ??
+        address;
+    }
+  }
+
+  /**
+   * Returns the open withdrawal autoramp already linked to the account, or
+   * creates one. Creates the proxy refuses only for now are retried a few
+   * times, then left to a later load.
+   *
+   * @param steps - The steps for this kind of account.
+   * @param address - The registered account.
+   * @param assertCurrent - Throws once the profile changed.
+   * @returns The autoramp, or undefined when the proxy still refused the
+   * create for now.
+   */
+  async #findOrCreateWithdrawalAutoramp<
+    Address extends { id: string; status: string },
+  >(
+    steps: WithdrawalAccountSteps<Address>,
+    address: Address,
+    assertCurrent: () => void,
+  ): Promise<NeoBankWithdrawalAutorampResponse | undefined> {
+    const autoramps = await this.messenger.call(
+      'NeoBankService:getWithdrawalAutoramps',
+    );
+    const linked = readWithdrawalAutoramps(
+      autoramps,
+      steps.linkLists(address),
+    ).find(
+      (autoramp) =>
+        autoramp.accountId === address.id && isOpenWithdrawalAutoramp(autoramp),
+    );
+    const existing = autoramps.find(({ id }) => id === linked?.id);
+    if (existing) {
+      return existing;
+    }
+    assertCurrent();
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.messenger.call(
+          'NeoBankService:createWithdrawalAutoramp',
+          buildWithdrawalAutorampRequest(steps.toRecipient(address)),
+        );
+      } catch (error) {
+        const reason = readProxyErrorCode(error);
+        if (reason === 'AUTORAMP_LIMIT_REACHED') {
+          throw new WithdrawalAccountError('limit_reached', { reason });
+        }
+        if (
+          reason === undefined ||
+          !RETRYABLE_WITHDRAWAL_CREATE_CODES.has(reason)
+        ) {
+          throw error;
+        }
+        if (attempt >= WITHDRAWAL_ACCOUNT_POLLING.createAttempts) {
+          // The account is saved; a later load creates the autoramp.
+          return undefined;
+        }
+      }
+      await this.#waitForWithdrawalPoll();
+      assertCurrent();
+    }
+  }
+
+  /**
+   * Waits until the autoramp is `Approved` with its deposit address, for a
+   * bounded time.
+   *
+   * @param created - The autoramp as created or found.
+   * @param assertCurrent - Throws once the profile changed.
+   * @returns The autoramp as last read.
+   */
+  async #waitForWithdrawalDepositAddress(
+    created: NeoBankWithdrawalAutorampResponse,
+    assertCurrent: () => void,
+  ): Promise<NeoBankWithdrawalAutorampResponse> {
+    let autoramp = created;
+    for (let attempt = 1; ; attempt += 1) {
+      if (!isOpenWithdrawalAutoramp(autoramp)) {
+        throw new WithdrawalAccountError('autoramp_rejected', {
+          reason: autoramp.status,
+        });
+      }
+      if (
+        isWithdrawalAutorampReady({
+          status: autoramp.status,
+          depositAddress: readWithdrawalDepositAddress(autoramp),
+        }) ||
+        attempt >= WITHDRAWAL_ACCOUNT_POLLING.depositAddressAttempts
+      ) {
+        return autoramp;
+      }
+      await this.#waitForWithdrawalPoll();
+      assertCurrent();
+      autoramp = await this.messenger.call(
+        'NeoBankService:getWithdrawalAutoramp',
+        autoramp.id,
+      );
+    }
+  }
+
+  async #waitForWithdrawalPoll(): Promise<void> {
+    await new Promise((resolve) =>
+      setTimeout(resolve, WITHDRAWAL_ACCOUNT_POLLING.intervalMs),
+    );
   }
 
   /**
