@@ -1517,6 +1517,32 @@ describe('SubscriptionService', () => {
       });
     });
 
+    it.each(Object.values(REFUND_STATUSES))(
+      'should parse the %s refund status',
+      async (status) => {
+        await withMockSubscriptionService(async ({ service, fetchMock }) => {
+          const refund = {
+            id: 'sub_123456789',
+            status,
+            unitAmount: 4999,
+            unitDecimals: 2,
+            currency: 'usd',
+            requestedAt: '2026-12-11T08:06:00.000Z',
+            deadline: '2026-12-25T08:06:00.000Z',
+          };
+          fetchMock.mockResolvedValue(
+            createMockResponse({ jsonData: { ...MOCK_SUBSCRIPTION, refund } }),
+          );
+
+          const result = await service.cancelSubscription({
+            subscriptionId: 'sub_123456789',
+          });
+
+          expect(result.refund).toStrictEqual(refund);
+        });
+      },
+    );
+
     it('should accept a null refund and reject a bad refund status', async () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValueOnce(

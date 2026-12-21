@@ -32,6 +32,8 @@ export const REFUND_STATUSES = {
   PROCESSING: 'processing',
   SUCCEEDED: 'succeeded',
   FAILED: 'failed',
+  /** Ops declined the refund on purpose, before any payout. Terminal. */
+  REJECTED: 'rejected',
 } as const;
 
 /**
