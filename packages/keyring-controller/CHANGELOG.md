@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `immer` from `^11.2.14` to `^11.2.15` ([#12306](https://github.com/MetaMask/core/pull/12306))
+
 ## [29.0.0]
 
 ### Changed

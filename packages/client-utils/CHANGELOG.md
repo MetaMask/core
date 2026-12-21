@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `eth-chainlist` from `^0.0.892` to `^0.0.898` ([#12267](https://github.com/MetaMask/core/pull/12267))
+- Bump `eth-chainlist` from `^0.0.892` to `^0.0.900` ([#12267](https://github.com/MetaMask/core/pull/12267), [#12306](https://github.com/MetaMask/core/pull/12306))
 - Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
 - Bump `@metamask/core-backend` from `^15.0.1` to `^15.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
