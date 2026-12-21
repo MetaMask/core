@@ -52,12 +52,12 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^41.0.0",
+    "@metamask/accounts-controller": "^41.0.1",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/controller-utils": "^13.1.0",
-    "@metamask/keyring-api": "^24.4.0",
-    "@metamask/keyring-internal-api": "^12.2.0",
+    "@metamask/keyring-api": "^24.4.2",
+    "@metamask/keyring-internal-api": "^12.2.2",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/superstruct": "^3.4.1",
@@ -67,7 +67,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/keyring-controller": "^28.3.0",
+    "@metamask/keyring-controller": "^29.0.0",
     "@types/lodash-es": "^4.17.12",
     "@typescript/native": "npm:typescript@^7.0.2",
     "immer": "^11.2.14",

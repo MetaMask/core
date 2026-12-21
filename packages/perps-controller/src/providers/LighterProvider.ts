@@ -92,8 +92,10 @@ import {
   LIGHTER_TX_TYPE_UPDATE_MARGIN,
   LIGHTER_TX_TYPE_TRANSFER,
   LIGHTER_TX_TYPE_WITHDRAW,
+  LIGHTER_ACCOUNT_TRADING_MODE_SIMPLE,
   LIGHTER_MARGIN_MODE_CROSS,
   LIGHTER_MARGIN_MODE_ISOLATED,
+  LIGHTER_USDC_DECIMALS,
   LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX,
   LIGHTER_USDC_ASSET_INDEX,
   LIGHTER_DATA_INTEGRITY_PREFIX,
@@ -134,6 +136,7 @@ import {
   PerpsControllerError,
 } from '../errors.js';
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
+import { classifyPositionModify } from '../internal/positionModifyPreview.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
 import { isPerpsErrorCode, PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
@@ -285,6 +288,8 @@ import type {
   UserHistoryItem,
   WithdrawParams,
   WithdrawResult,
+  GetMarginAdjustmentLimitsParams,
+  MarginAdjustmentLimits,
 } from '../types/index.js';
 import type { PerpsFeeResolution } from '../types/index.js';
 import { isVersionGatedFeatureFlag } from '../types/index.js';
@@ -430,6 +435,17 @@ import {
   isLighterDepositAccountCreation,
   updateLighterDepositAmount,
 } from './lighter/depositBuilders.js';
+import {
+  LIGHTER_MARGIN_FRACTION_SCALE,
+  resolveLighterLeverageUpdate,
+  toLighterInitialMarginFraction,
+} from './lighter/margin.js';
+import { previewLighterPositionModify } from './lighter/positionPreview.js';
+import type {
+  LighterPositionAccount,
+  LighterPreviewCrossAccount,
+  LighterPreviewMarketInputs,
+} from './lighter/positionPreview.js';
 
 type BatchOutcome = { success: boolean; error?: string };
 type LighterBatchIntent = {
@@ -831,13 +847,15 @@ const deriveLighterMaxLeverage = (
     typeof minInitialMarginFraction !== 'number' ||
     !Number.isSafeInteger(minInitialMarginFraction) ||
     minInitialMarginFraction < 1 ||
-    minInitialMarginFraction > 10_000
+    minInitialMarginFraction > LIGHTER_MARGIN_FRACTION_SCALE
   ) {
     throw new Error(
       `${LIGHTER_DATA_INTEGRITY_PREFIX} invalid initial margin fraction for market ${String(market)}`,
     );
   }
-  const maxLeverage = Math.floor(10_000 / minInitialMarginFraction);
+  const maxLeverage = Math.floor(
+    LIGHTER_MARGIN_FRACTION_SCALE / minInitialMarginFraction,
+  );
   if (!Number.isSafeInteger(maxLeverage) || maxLeverage < 1) {
     throw new Error(
       `${LIGHTER_DATA_INTEGRITY_PREFIX} invalid max leverage for market ${String(market)}`,
@@ -1833,11 +1851,11 @@ const lighterLeverageError = (leverage: number | undefined): string | null => {
   // the venue's fraction range: huge finite leverage rounds it to zero,
   // tiny finite leverage (Number.MIN_VALUE) overflows the division to
   // Infinity, and sub-1x leverage exceeds a 100% margin fraction.
-  const imfHundredths = Math.round(10_000 / leverage);
+  const imfHundredths = toLighterInitialMarginFraction(leverage);
   if (
     !Number.isSafeInteger(imfHundredths) ||
     imfHundredths < 1 ||
-    imfHundredths > 10_000
+    imfHundredths > LIGHTER_MARGIN_FRACTION_SCALE
   ) {
     return `Invalid leverage ${leverage}: outside Lighter's representable leverage range`;
   }
@@ -12572,7 +12590,7 @@ export class LighterProvider implements PerpsProvider {
     // account.
     await this.#ensureMarketMargins();
     try {
-      const rows = await this.#readPositionRows(generation);
+      const { positions: rows } = await this.#readPositionAccount(generation);
       // Adapt BEFORE filtering: the adapter strict-validates raw numeric
       // sizes, and a prefix-parsing filter would silently drop (or keep)
       // malformed entries like '0oops' before validation could fire.
@@ -12627,7 +12645,9 @@ export class LighterProvider implements PerpsProvider {
     }
   }
 
-  async #readPositionRows(generation: number): Promise<LighterApiPosition[]> {
+  async #readPositionAccount(
+    generation: number,
+  ): Promise<LighterPositionAccount> {
     const accountIndex = await this.#readAccountIndex(generation);
     const response = await this.#clientService.getAccountByIndex(accountIndex);
     this.#assertSession(generation);
@@ -12646,7 +12666,7 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_DATA_INTEGRITY_PREFIX} REST positions missing`,
       );
     }
-    return account.positions;
+    return { ...account, positions: account.positions };
   }
 
   /**
@@ -12662,7 +12682,7 @@ export class LighterProvider implements PerpsProvider {
     const generation = this.#sessionGeneration;
     try {
       const expectedAccountId = await this.getCurrentAccountId();
-      const rows = await this.#readPositionRows(generation);
+      const { positions: rows } = await this.#readPositionAccount(generation);
       const seen = new Set<string>();
       const targets: Pick<
         ClosePositionParams,
@@ -13193,11 +13213,14 @@ export class LighterProvider implements PerpsProvider {
    * Decide whether the caller's requested leverage needs a venue update.
    *
    * @param params - The order params carrying `leverage`.
+   * @param explicitMarginMode - Validated wire mode from an explicit
+   * `marginMode`, or null when the request omits it.
    * @returns The UpdateLeverage margin fraction (hundredths of a percent)
    * to sign, or null when no change is needed.
    */
   readonly #resolveLeverageIntent = async (
     params: OrderParams,
+    explicitMarginMode: number | null = null,
   ): Promise<number | null> => {
     const requested = params.leverage;
     if (requested === undefined) {
@@ -13209,18 +13232,23 @@ export class LighterProvider implements PerpsProvider {
     const held = positions.find(
       (position) => position.symbol === params.symbol,
     );
-    if (
-      held?.leverage?.value !== undefined &&
-      Math.abs(held.leverage.value - requested) < 0.5
-    ) {
-      // Requested leverage already in effect — intent satisfied.
-      return null;
+    if (explicitMarginMode !== null) {
+      let heldMarginMode: number | null = null;
+      if (held !== undefined) {
+        heldMarginMode =
+          held.leverage.type === 'isolated'
+            ? LIGHTER_MARGIN_MODE_ISOLATED
+            : LIGHTER_MARGIN_MODE_CROSS;
+      }
+      // An explicit mode still needs the update when it opens from flat or
+      // changes the held mode. When it matches the held position, the
+      // leverage intent resolves like an omitted mode so placement keeps the
+      // same exact live fraction the preview uses.
+      if (heldMarginMode !== explicitMarginMode) {
+        return toLighterInitialMarginFraction(requested);
+      }
     }
-    // Otherwise sign the update inside the placement's own write lock. If
-    // the market has a position or resting order the venue rejects it with
-    // a clear error, failing the placement instead of silently trading at
-    // a leverage the caller did not ask for.
-    return Math.round(10_000 / requested);
+    return resolveLighterLeverageUpdate(requested, held?.leverage.value);
   };
 
   /**
@@ -14355,10 +14383,10 @@ export class LighterProvider implements PerpsProvider {
         market,
         generationAtIntent,
       );
-      const leverageImfHundredths =
-        explicitMarginMode === null
-          ? await this.#resolveLeverageIntent(params)
-          : Math.round(10_000 / (params.leverage as number));
+      const leverageImfHundredths = await this.#resolveLeverageIntent(
+        params,
+        explicitMarginMode,
+      );
       // Margin mode is sent only with an explicit leverage update. An
       // omitted leverage leaves both leverage and margin mode unchanged;
       // an explicit update preserves an existing position's venue mode and
@@ -17416,7 +17444,7 @@ export class LighterProvider implements PerpsProvider {
     this.#ensureSessionBinding();
     const generation = this.#sessionGeneration;
     try {
-      const positions = await this.#readPositionRows(generation);
+      const { positions } = await this.#readPositionAccount(generation);
       const rows = positions.filter((position) => position.symbol === symbol);
       if (rows.length === 0) {
         return undefined;
@@ -17518,7 +17546,7 @@ export class LighterProvider implements PerpsProvider {
       // missing display margin must not disable closing an open position.
       let rows: LighterApiPosition[];
       try {
-        rows = await this.#readPositionRows(generation);
+        ({ positions: rows } = await this.#readPositionAccount(generation));
       } catch (error) {
         if (error instanceof LighterAccountNotFoundError) {
           return summarizeBatch(results);
@@ -19865,23 +19893,25 @@ export class LighterProvider implements PerpsProvider {
     }
   };
 
-  /** Validate isolated collateral against a fresh, uniquely identified position.
+  /**
+   * Read the account and its row for a market from the venue, refusing an
+   * account snapshot that is not authoritative for the bound wallet.
+   *
    * @param symbol - Requested market symbol.
    * @param market - Native market identity.
-   * @param amount - Signed collateral adjustment.
    * @param generation - Original session generation.
-   * @param expected - Original position identity, when rechecking a queued intent.
-   * @returns The captured position identity.
+   * @returns The account, its open row for the market (if any), and whether
+   * that row is isolated.
    */
-  readonly #validateIsolatedMargin = async (
+  readonly #readMarginPosition = async (
     symbol: string,
     market: LighterOrderBookMeta,
-    amount: number,
     generation: number,
-    expected?: Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>,
-  ): Promise<
-    Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>
-  > => {
+  ): Promise<{
+    account: LighterSubAccount;
+    row: LighterApiPosition | undefined;
+    mode: 'none' | 'cross' | 'isolated';
+  }> => {
     if (market.status !== 'active' || market.marketType !== 'perp') {
       throw new Error(
         'Lighter margin adjustment requires an active perpetual market',
@@ -19905,16 +19935,54 @@ export class LighterProvider implements PerpsProvider {
       throw new Error('Lighter margin account state is not authoritative');
     }
     const rows = account.positions.filter(
-      (row) => row.marketId === market.marketId || row.symbol === symbol,
+      (item) => item.marketId === market.marketId || item.symbol === symbol,
     );
     const row = rows.length === 1 ? rows[0] : undefined;
+    const open =
+      row?.marketId === market.marketId &&
+      row.symbol === symbol &&
+      parseFinitePositive(row.position) !== null;
+    if (!open) {
+      return { account, row, mode: 'none' };
+    }
+    return {
+      account,
+      row,
+      mode:
+        row.marginMode === LIGHTER_MARGIN_MODE_ISOLATED ? 'isolated' : 'cross',
+    };
+  };
+
+  /** Validate isolated collateral against a fresh, uniquely identified position.
+   * @param symbol - Requested market symbol.
+   * @param market - Native market identity.
+   * @param amount - Signed collateral adjustment.
+   * @param generation - Original session generation.
+   * @param expected - Original position identity, when rechecking a queued intent.
+   * @returns The captured position identity.
+   */
+  readonly #validateIsolatedMargin = async (
+    symbol: string,
+    market: LighterOrderBookMeta,
+    amount: number,
+    generation: number,
+    expected?: Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>,
+  ): Promise<
+    Pick<LighterApiPosition, 'position' | 'sign' | 'avgEntryPrice'>
+  > => {
+    const { account, row, mode } = await this.#readMarginPosition(
+      symbol,
+      market,
+      generation,
+    );
+    // An open cross position: margin editing does not apply to it.
+    if (mode === 'cross') {
+      throw new Error(PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED);
+    }
     if (
+      mode !== 'isolated' ||
       !row ||
-      row.marketId !== market.marketId ||
-      row.symbol !== symbol ||
-      row.marginMode !== LIGHTER_MARGIN_MODE_ISOLATED ||
       (row.sign !== 1 && row.sign !== -1) ||
-      parseFinitePositive(row.position) === null ||
       parseFinitePositive(row.avgEntryPrice) === null
     ) {
       throw new Error(
@@ -19936,13 +20004,11 @@ export class LighterProvider implements PerpsProvider {
       row.allocatedMargin === undefined
         ? null
         : parseStrictDecimal(row.allocatedMargin);
-    if (
-      amount > 0 &&
-      (available === null ||
-        available < 0 ||
-        new BigNumber(amount).gt(account.availableBalance))
-    ) {
+    if (amount > 0 && (available === null || available < 0)) {
       throw new Error('Lighter margin addition exceeds available collateral');
+    }
+    if (amount > 0 && new BigNumber(amount).gt(account.availableBalance)) {
+      throw new Error(PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE);
     }
     if (
       amount < 0 &&
@@ -19960,6 +20026,87 @@ export class LighterProvider implements PerpsProvider {
       avgEntryPrice: row.avgEntryPrice,
     };
   };
+
+  /**
+   * Report how much margin an isolated Lighter position can take in and
+   * release, from the same account read `updateMargin` validates against.
+   * `maxAdd` is the account's available collateral; `maxRemove` is the
+   * allocated margin above the position's initial margin (notional x IMF), a
+   * conservative estimate: Lighter's own removal boundary is not documented. A cross
+   * position is `not_isolated`; an unreadable account or row is
+   * `account_unknown`.
+   *
+   * @param params - Market and optional provider route.
+   * @returns The limits, or a typed unavailable result.
+   */
+  async getMarginAdjustmentLimits(
+    params: GetMarginAdjustmentLimitsParams,
+  ): Promise<MarginAdjustmentLimits> {
+    try {
+      this.#ensureSessionBinding();
+      const generation = this.#sessionGeneration;
+      const market = (await this.#ensureMarkets(true)).get(params.symbol);
+      if (!market) {
+        return { status: 'unavailable', reason: 'account_unknown' };
+      }
+      const { account, row, mode } = await this.#readMarginPosition(
+        params.symbol,
+        market,
+        generation,
+      );
+      if (mode === 'none' || !row) {
+        return { status: 'unavailable', reason: 'no_isolated_position' };
+      }
+      if (mode === 'cross') {
+        return { status: 'unavailable', reason: 'not_isolated' };
+      }
+      const available = parseStrictDecimal(account.availableBalance);
+      const allocated = parseStrictDecimal(row.allocatedMargin ?? '');
+      const marginFraction = parseStrictDecimal(
+        row.initialMarginFraction ?? '',
+      );
+      const positionValue = parseStrictDecimal(row.positionValue);
+      if (
+        available === null ||
+        allocated === null ||
+        allocated < 0 ||
+        marginFraction === null ||
+        marginFraction <= 0 ||
+        positionValue === null
+      ) {
+        return { status: 'unavailable', reason: 'account_unknown' };
+      }
+      // Lighter's write checks only the allocated collateral; the venue's
+      // removal boundary is not documented. Keep the position's initial
+      // margin (notional x IMF, a percentage) as a conservative estimate.
+      const initialMargin = new BigNumber(positionValue)
+        .abs()
+        .times(marginFraction)
+        .div(100);
+      const maxRemove = BigNumber.max(
+        new BigNumber(allocated).minus(initialMargin),
+        0,
+      );
+      return {
+        status: 'available',
+        maxAdd:
+          available > 0
+            ? new BigNumber(account.availableBalance)
+                .decimalPlaces(LIGHTER_USDC_DECIMALS, BigNumber.ROUND_DOWN)
+                .toFixed()
+            : '0',
+        maxRemove: maxRemove
+          .decimalPlaces(LIGHTER_USDC_DECIMALS, BigNumber.ROUND_DOWN)
+          .toFixed(),
+      };
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[LighterProvider] Margin adjustment limits unavailable',
+        { symbol: params.symbol, error: String(error) },
+      );
+      return { status: 'unavailable', reason: 'account_unknown' };
+    }
+  }
 
   async updateMargin(input: UpdateMarginParams): Promise<MarginResult> {
     return await this.#runTradingFlow(
@@ -20076,7 +20223,13 @@ export class LighterProvider implements PerpsProvider {
         error: String(wrappedError),
         ...this.#getErrorContext('updateMargin'),
       });
-      return { success: false, error: wrappedError.message };
+      return {
+        success: false,
+        error: wrappedError.message,
+        ...(isPerpsErrorCode(wrappedError.message)
+          ? { errorCode: wrappedError.message }
+          : {}),
+      };
     }
   }
 
@@ -20381,6 +20534,9 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_DATA_INTEGRITY_PREFIX} fill history pagination did not reach the requested boundary`,
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       this.#deps.debugLogger.log('[LighterProvider] getOrderFills failed', {
         error: String(error),
       });
@@ -20546,6 +20702,9 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_DATA_INTEGRITY_PREFIX} funding page budget exhausted before reaching the end bound`,
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
@@ -20606,6 +20765,9 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || update.time <= endTime),
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
@@ -20677,6 +20839,9 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || item.timestamp <= endTime),
       );
     } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        return [];
+      }
       if (params?.throwOnUnavailable) {
         throw this.#strictHistoryReadFailure(error);
       }
@@ -21261,7 +21426,16 @@ export class LighterProvider implements PerpsProvider {
    */
   readonly #maintenanceFractionFor = (asset: string): number | undefined => {
     const maintenance = this.#marginBySymbol.get(asset)?.maintenance;
-    return maintenance && maintenance > 0 ? maintenance / 10_000 : undefined;
+    return maintenance && maintenance > 0
+      ? maintenance / LIGHTER_MARGIN_FRACTION_SCALE
+      : undefined;
+  };
+
+  readonly #minInitialFractionFor = (asset: string): number | undefined => {
+    const minimum = this.#marginBySymbol.get(asset)?.minInitial;
+    return minimum === undefined
+      ? undefined
+      : minimum / LIGHTER_MARGIN_FRACTION_SCALE;
   };
 
   /**
@@ -21539,7 +21713,8 @@ export class LighterProvider implements PerpsProvider {
               detail.maintenanceMarginFraction !== undefined &&
               (!Number.isSafeInteger(detail.maintenanceMarginFraction) ||
                 detail.maintenanceMarginFraction < 1 ||
-                detail.maintenanceMarginFraction > 10_000)
+                detail.maintenanceMarginFraction >
+                  LIGHTER_MARGIN_FRACTION_SCALE)
             ) {
               throw new Error(
                 `${LIGHTER_DATA_INTEGRITY_PREFIX} invalid maintenance margin fraction for market ${detail.symbol}`,
@@ -21721,10 +21896,142 @@ export class LighterProvider implements PerpsProvider {
     };
   }
 
+  async #previewMarket(symbol: string): Promise<LighterPreviewMarketInputs> {
+    await this.#ensureMarketMargins();
+    return {
+      maintenanceFraction: this.#maintenanceFractionFor(symbol),
+      minInitialFraction: this.#minInitialFractionFor(symbol),
+      markPrice:
+        parseStrictDecimal(this.#lastPriceBySymbol.get(symbol)?.markPrice) ??
+        undefined,
+    };
+  }
+
+  #previewCrossAccount(
+    account: LighterPositionAccount,
+  ): LighterPreviewCrossAccount | undefined {
+    // Total collateral neither proves what backs Cross in a mixed account,
+    // nor does reported Cross equity prove the simple Cross formula covers a
+    // Unified Trading Account's non-USDC multi-asset collateral. Withhold
+    // Cross liquidation for unified accounts and enabled non-USDC margin
+    // assets until venue evidence covers that collateral mode.
+    if (
+      (account.accountTradingMode !== undefined &&
+        account.accountTradingMode !== LIGHTER_ACCOUNT_TRADING_MODE_SIMPLE) ||
+      account.assets?.some(
+        (asset) =>
+          asset.marginMode === 'enabled' &&
+          asset.assetId !== LIGHTER_USDC_ASSET_INDEX,
+      )
+    ) {
+      return undefined;
+    }
+    if (account.crossAssetValue === undefined) {
+      return undefined;
+    }
+    const open = account.positions.filter((row) => Number(row.position) !== 0);
+    if (
+      open.some(
+        (row) =>
+          row.marginMode !== LIGHTER_MARGIN_MODE_ISOLATED &&
+          (row.marginMode !== LIGHTER_MARGIN_MODE_CROSS ||
+            !(Number(row.positionValue) > 0)),
+      )
+    ) {
+      return undefined;
+    }
+    const summary = adaptCrossMarginSummaryFromLighter(
+      account,
+      adaptAccountStateFromLighter(account).totalBalance,
+      this.#maintenanceFractionFor,
+    );
+    return (
+      summary && {
+        accountValue: Number(account.crossAssetValue),
+        maintenanceMargin: Number(summary.maintenanceMargin),
+      }
+    );
+  }
+
   async previewPositionModify(
-    _params: PositionModifyPreviewParams,
+    params: PositionModifyPreviewParams,
   ): Promise<PositionModifyPreviewResult> {
-    return { status: 'unsupported', reason: 'provider' };
+    const requested = classifyPositionModify(params);
+    if (requested.status === 'none') {
+      return requested;
+    }
+    this.#ensureSessionBinding();
+    const generation = this.#sessionGeneration;
+    const { symbol, leverage } = params.position;
+    const onUnavailable = (error: unknown): undefined => {
+      this.#assertSession(generation);
+      if (
+        this.#mustSurfaceReadError(error) ||
+        error instanceof LighterSessionCancelledError
+      ) {
+        throw error;
+      }
+      this.#deps.debugLogger.log(
+        '[LighterProvider] position preview input unavailable',
+        { symbol, error },
+      );
+      return undefined;
+    };
+    try {
+      const account = await this.#readPositionAccount(generation).catch(
+        (error: unknown) => {
+          this.#assertSession(generation);
+          if (error instanceof LighterAccountNotFoundError) {
+            return null;
+          }
+          throw error;
+        },
+      );
+      this.#assertSession(generation);
+      if (!account) {
+        return { status: 'none' };
+      }
+      this.#assertTradingAccount(account.accountType);
+      const mode =
+        leverage.type === 'cross'
+          ? LIGHTER_MARGIN_MODE_CROSS
+          : LIGHTER_MARGIN_MODE_ISOLATED;
+      const row = account.positions.find(
+        (candidate) =>
+          candidate.symbol === symbol &&
+          candidate.marginMode === mode &&
+          Number(candidate.position) !== 0,
+      );
+      if (!row) {
+        return { status: 'none' };
+      }
+      const live = adaptPositionFromLighter(row, params.position.maxLeverage);
+      const geometry = classifyPositionModify({ ...params, position: live });
+      const market =
+        geometry.status === 'open'
+          ? await this.#previewMarket(symbol).catch(onUnavailable)
+          : undefined;
+      this.#assertSession(generation);
+      const crossAccount =
+        row.marginMode === LIGHTER_MARGIN_MODE_CROSS &&
+        market?.maintenanceFraction !== undefined
+          ? this.#previewCrossAccount(account)
+          : undefined;
+      return previewLighterPositionModify({
+        ...params,
+        position: live,
+        geometry,
+        heldInitialMarginPercent: Number(row.initialMarginFraction),
+        allocatedMargin: parseStrictDecimal(live.allocatedMargin) ?? undefined,
+        market: market ?? {},
+        crossAccount,
+      });
+    } catch (error) {
+      if (this.#mustSurfaceReadError(error)) {
+        throw error;
+      }
+      throw this.#readFailure(PERPS_ERROR_CODES.ACCOUNT_STATE_FAILED, error);
+    }
   }
 
   async estimateCrossLiquidation(

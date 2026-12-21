@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [19.1.1]
+
+### Changed
+
+- Bump `@metamask/delegation-controller` from `^4.1.0` to `^4.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/money-account-upgrade-controller` from `^8.0.0` to `^8.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.1` to `^13.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
 ## [19.1.0]
 
 ### Added
@@ -866,7 +876,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^11.12.0` to `^11.14.0` ([#6620](https://github.com/MetaMask/core/pull/6620), [#6629](https://github.com/MetaMask/core/pull/6629))
 - Bump `@metamask/utils` from `^11.4.2` to `^11.8.0` ([#6588](https://github.com/MetaMask/core/pull/6588))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.1.1...HEAD
+[19.1.1]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.1.0...@metamask/subscription-controller@19.1.1
 [19.1.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.0.0...@metamask/subscription-controller@19.1.0
 [19.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@18.0.0...@metamask/subscription-controller@19.0.0
 [18.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@17.0.0...@metamask/subscription-controller@18.0.0

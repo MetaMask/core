@@ -1738,14 +1738,19 @@ export type MarginLimitsAndMarketMetaContracts = [
   AssertTrue<
     IsExact<
       AccountMetaLimits,
-      | { status: 'available'; maxAdd: string; maxRemove: string }
+      | {
+          status: 'available';
+          maxAdd: string;
+          maxRemove: string;
+          removeBlockedReason?: 'reduce_position';
+        }
       | { status: 'unavailable'; reason: AccountMetaLimitsReason }
     >
   >,
   AssertTrue<
     IsExact<
       AccountMetaLimitsReason,
-      'no_isolated_position' | 'account_unknown' | 'provider'
+      'no_isolated_position' | 'not_isolated' | 'account_unknown' | 'provider'
     >
   >,
   AssertTrue<

@@ -1,0 +1,30 @@
+{
+  "extends": "../../tsconfig.packages.json",
+  "references": [
+    {
+      "path": "../base-controller"
+    },
+    {
+      "path": "../messenger"
+    },
+    {
+      "path": "../bridge-controller"
+    },
+    {
+      "path": "../bridge-status-controller"
+    },
+    {
+      "path": "../controller-utils"
+    },
+    {
+      "path": "../ramps-controller"
+    },
+    {
+      "path": "../transaction-controller"
+    },
+    {
+      "path": "../utils"
+    }
+  ],
+  "include": ["../../types", "./src"]
+}

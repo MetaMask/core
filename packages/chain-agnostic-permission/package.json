@@ -50,7 +50,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/account-tree-controller": "^12.0.0",
+    "@metamask/account-tree-controller": "^12.0.1",
     "@metamask/api-specs": "^0.15.0",
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/controller-utils": "^13.1.0",
@@ -63,7 +63,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/keyring-internal-api": "^12.2.0",
+    "@metamask/keyring-internal-api": "^12.2.2",
     "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",

@@ -42,6 +42,9 @@
       "path": "./packages/app-metadata-controller"
     },
     {
+      "path": "./packages/app-review-controller"
+    },
+    {
       "path": "./packages/approval-controller"
     },
     {
@@ -132,6 +135,9 @@
       "path": "./packages/eth-block-tracker"
     },
     {
+      "path": "./packages/eth-json-rpc-filters"
+    },
+    {
       "path": "./packages/eth-json-rpc-infura"
     },
     {
@@ -139,6 +145,9 @@
     },
     {
       "path": "./packages/eth-json-rpc-provider"
+    },
+    {
+      "path": "./packages/eth-sig-util"
     },
     {
       "path": "./packages/foundryup"
@@ -352,9 +361,6 @@
     },
     {
       "path": "./packages/watch-only-account-service"
-    },
-    {
-      "path": "./packages/eth-sig-util"
     }
   ],
   "files": [],

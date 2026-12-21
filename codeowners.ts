@@ -34,6 +34,9 @@ const config = {
     'app-metadata-controller': {
       teams: ['@MetaMask/mobile-platform'],
     },
+    'app-review-controller': {
+      teams: ['@MetaMask/extension-platform'],
+    },
     'approval-controller': {
       teams: ['@MetaMask/confirmations'],
       initializationPath: 'approval-controller',
@@ -140,6 +143,9 @@ const config = {
       teams: ['@MetaMask/core-platform'],
     },
     'eth-block-tracker': {
+      teams: ['@MetaMask/core-platform'],
+    },
+    'eth-json-rpc-filters': {
       teams: ['@MetaMask/core-platform'],
     },
     'eth-json-rpc-infura': {

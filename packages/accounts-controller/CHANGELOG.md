@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [41.0.1]
+
+### Changed
+
+- Bump `@metamask/eth-snap-keyring` from `^25.0.0` to `^25.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-internal-api` from `^12.2.0` to `^12.2.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-sdk` from `^5.0.0` to `^5.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-utils` from `^6.0.0` to `^6.0.1` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/watch-only-keyring` from `^0.1.2` to `^0.1.3` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
 ## [41.0.0]
 
 ### Changed
@@ -988,7 +1000,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1637](https://github.com/MetaMask/core/pull/1637))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.1...HEAD
+[41.0.1]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@41.0.0...@metamask/accounts-controller@41.0.1
 [41.0.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.2...@metamask/accounts-controller@41.0.0
 [40.2.2]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.1...@metamask/accounts-controller@40.2.2
 [40.2.1]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.0...@metamask/accounts-controller@40.2.1

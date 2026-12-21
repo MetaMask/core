@@ -11,6 +11,7 @@ import type {
   NeoBankFiatAddress,
   NeoBankPayoutCurrency,
   NeoBankPixAddress,
+  NeoBankWithdrawalAutorampResponse,
 } from './NeoBankService.js';
 
 /** The token every withdrawal sends. */
@@ -38,7 +39,188 @@ export type WithdrawalAutoramp = {
   currency: NeoBankPayoutCurrency;
   /** Undefined until MoonPay attaches the crypto deposit rail. */
   depositAddress?: string;
+  /** The {@link WithdrawalAccount} it pays out to, when one matches. */
+  accountId?: string;
 };
+
+/**
+ * A saved bank account or Pix key, without its account number or Pix key.
+ */
+export type WithdrawalAccount = {
+  id: string;
+  currency: NeoBankPayoutCurrency;
+  /** MoonPay status, e.g. `RegistrationPending` or `Registered`. */
+  status: string;
+  label?: string;
+  bankName?: string;
+  /** Whether the account belongs to someone else. False for a Pix key. */
+  isThirdParty: boolean;
+  /** Last four digits of a US account number. */
+  accountNumberLast4?: string;
+  /** Pix key type, e.g. `EMAIL`. */
+  pixKeyType?: string;
+};
+
+/**
+ * Reads a payout currency code.
+ *
+ * @param code - Currency code in any case.
+ * @returns `USD` or `BRL`, or undefined for any other code.
+ */
+function readPayoutCurrency(code: unknown): NeoBankPayoutCurrency | undefined {
+  const upper = typeof code === 'string' ? code.toUpperCase() : undefined;
+  return upper === 'USD' || upper === 'BRL' ? upper : undefined;
+}
+
+/**
+ * Reads a non-empty string.
+ *
+ * @param value - Any value.
+ * @returns The value when it is a non-empty string.
+ */
+function readText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Reads the saved accounts a withdrawal can pay out to: US bank accounts and
+ * Pix keys. Account numbers and Pix keys are left out.
+ *
+ * @param fiatAddresses - From `getFiatAddresses`. Accounts that are not USD
+ * ACH are skipped.
+ * @param pixAddresses - From `getPixAddresses`.
+ * @returns The saved accounts, US bank accounts first.
+ */
+export function readWithdrawalAccounts(
+  fiatAddresses: readonly NeoBankFiatAddress[],
+  pixAddresses: readonly NeoBankPixAddress[],
+): WithdrawalAccount[] {
+  const accounts: WithdrawalAccount[] = [];
+  for (const address of fiatAddresses) {
+    const identifierType = address.bank_account_identifier?.type;
+    if (
+      readPayoutCurrency(address.currency) !== 'USD' ||
+      (identifierType !== undefined && identifierType.toUpperCase() !== 'ACH')
+    ) {
+      continue;
+    }
+    const label = readText(address.label);
+    const bankName = readText(address.bank_name);
+    const accountNumber = readText(
+      address.bank_account_identifier?.account_number,
+    );
+    accounts.push({
+      id: address.id,
+      currency: 'USD',
+      status: address.status,
+      ...(label ? { label } : {}),
+      ...(bankName ? { bankName } : {}),
+      isThirdParty: address.is_third_party === true,
+      ...(accountNumber ? { accountNumberLast4: accountNumber.slice(-4) } : {}),
+    });
+  }
+  for (const address of pixAddresses) {
+    const label = readText(address.label);
+    const pixKeyType = readText(address.recipient?.account?.type);
+    accounts.push({
+      id: address.id,
+      currency: 'BRL',
+      status: address.status,
+      ...(label ? { label } : {}),
+      // MoonPay keeps no third-party flag on a Pix key.
+      isThirdParty: false,
+      ...(pixKeyType ? { pixKeyType } : {}),
+    });
+  }
+  return accounts;
+}
+
+/**
+ * Finds the saved account a withdrawal autoramp pays out to, matched as the
+ * backend does: ACH numbers for USD, Pix key and type for BRL.
+ *
+ * @param autoramp - A withdrawal autoramp.
+ * @param currency - Its payout currency.
+ * @param saved - The caller's saved accounts.
+ * @param saved.fiatAddresses - Saved US bank accounts.
+ * @param saved.pixAddresses - Saved Pix keys.
+ * @returns The saved account id, or undefined when none matches.
+ */
+function findWithdrawalAccountId(
+  autoramp: NeoBankWithdrawalAutorampResponse,
+  currency: NeoBankPayoutCurrency,
+  {
+    fiatAddresses,
+    pixAddresses,
+  }: {
+    fiatAddresses: readonly NeoBankFiatAddress[];
+    pixAddresses: readonly NeoBankPixAddress[];
+  },
+): string | undefined {
+  if (currency === 'USD') {
+    const identifier = autoramp.recipient?.account_identifier;
+    const routingNumber = readText(identifier?.routing_number);
+    const accountNumber = readText(identifier?.account_number);
+    return fiatAddresses.find((address) => {
+      const saved = readUsBankWithdrawalRecipient(address);
+      return (
+        saved?.currency === 'USD' &&
+        saved.routingNumber === routingNumber &&
+        saved.accountNumber === accountNumber
+      );
+    })?.id;
+  }
+  const account = autoramp.recipient?.account;
+  const key = readText(account?.key);
+  if (key === undefined) {
+    return undefined;
+  }
+  return pixAddresses.find(
+    (address) =>
+      address.recipient?.account?.key === key &&
+      address.recipient.account.type === account?.type,
+  )?.id;
+}
+
+/**
+ * Reads withdrawal autoramps and links each to the saved account it pays out
+ * to. Autoramps paying out in a currency other than USD or BRL are skipped.
+ *
+ * @param autoramps - From `getWithdrawalAutoramps`.
+ * @param saved - The caller's saved accounts, for the link.
+ * @param saved.fiatAddresses - From `getFiatAddresses`.
+ * @param saved.pixAddresses - From `getPixAddresses`.
+ * @returns The withdrawal autoramps, without recipient details.
+ */
+export function readWithdrawalAutoramps(
+  autoramps: readonly NeoBankWithdrawalAutorampResponse[],
+  saved: {
+    fiatAddresses: readonly NeoBankFiatAddress[];
+    pixAddresses: readonly NeoBankPixAddress[];
+  },
+): WithdrawalAutoramp[] {
+  const withdrawalAutoramps: WithdrawalAutoramp[] = [];
+  for (const autoramp of autoramps) {
+    const currency = readPayoutCurrency(autoramp.destination_currency?.code);
+    if (currency === undefined) {
+      continue;
+    }
+    const depositAddress = readText(
+      autoramp.deposit_rails?.find(
+        (rail) => rail.type?.toLowerCase() === 'crypto',
+      )?.address,
+    );
+    const accountId = findWithdrawalAccountId(autoramp, currency, saved);
+    withdrawalAutoramps.push({
+      id: autoramp.id,
+      status: autoramp.status,
+      currency,
+      ...(depositAddress ? { depositAddress } : {}),
+      ...(accountId ? { accountId } : {}),
+    });
+  }
+  return withdrawalAutoramps;
+}
 
 /**
  * Reads the withdrawal recipient of a saved US bank account.

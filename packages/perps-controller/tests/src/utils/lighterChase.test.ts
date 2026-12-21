@@ -174,20 +174,24 @@ describe('Lighter Chase native book and fill accounting', () => {
       identifyLighterChaseChild(intent, { ...child, nonce: undefined }, order),
     ).toThrow('identity');
   });
-  it('accounts canceled partial fills from exact individual trades', () => {
-    expect(
-      reconcileLighterChaseChild(intent, child, order, [
-        { ...trade, size: '0.00002', usdAmount: '2' },
-        { ...trade, tradeId: 2, size: '0.00003', usdAmount: '3' },
-      ]),
-    ).toStrictEqual({
-      orderId: '9001',
-      terminal: true,
-      filledSize: '0.00005',
-      filledNotional: '5',
-      remainingSize: '0.00015',
-    });
-  });
+  it.each(['canceled', 'canceled-self-trade'])(
+    'accounts %s partial fills from exact individual trades',
+    (status) => {
+      expect(
+        reconcileLighterChaseChild(intent, child, { ...order, status }, [
+          { ...trade, size: '0.00002', usdAmount: '2' },
+          { ...trade, tradeId: 2, size: '0.00003', usdAmount: '3' },
+        ]),
+      ).toStrictEqual({
+        orderId: '9001',
+        terminal: true,
+        rested: true,
+        filledSize: '0.00005',
+        filledNotional: '5',
+        remainingSize: '0.00015',
+      });
+    },
+  );
   it.each([{ bidIdStr: '2' }, { askIdStr: '2' }, { tradeIdStr: '2' }])(
     'rejects conflicting numeric/string trade counterparts %s',
     (override) => {

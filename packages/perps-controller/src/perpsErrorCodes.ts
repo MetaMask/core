@@ -171,6 +171,9 @@ export const PERPS_ERROR_CODES = {
   POSITION_WOULD_FLIP: 'POSITION_WOULD_FLIP',
   POSITION_NOT_FOUND: 'POSITION_NOT_FOUND',
   MARGIN_ADJUSTMENT_FAILED: 'MARGIN_ADJUSTMENT_FAILED',
+  MARGIN_NOT_ISOLATED: 'MARGIN_NOT_ISOLATED', // Margin can only be edited on an isolated position
+  MARGIN_ADD_EXCEEDS_AVAILABLE: 'MARGIN_ADD_EXCEEDS_AVAILABLE', // The add is above the free margin getMarginAdjustmentLimits reports as maxAdd
+  MARGIN_REMOVE_REQUIRES_REDUCE: 'MARGIN_REMOVE_REQUIRES_REDUCE', // The market forbids removing isolated margin; reduce the position instead
   TPSL_UPDATE_FAILED: 'TPSL_UPDATE_FAILED',
   TPSL_PROTECTION_LOST: 'TPSL_PROTECTION_LOST',
   TPSL_LEG_REPLACE_UNSUPPORTED: 'TPSL_LEG_REPLACE_UNSUPPORTED', // The provider cannot replace one position TP/SL leg on its own
