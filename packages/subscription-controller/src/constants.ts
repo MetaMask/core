@@ -46,20 +46,6 @@ export const REFUND_INELIGIBLE_REASONS = {
   LIMIT_REACHED: 'REFUND_LIMIT_REACHED',
 } as const;
 
-/**
- * Subscription API error codes that clients react to when withdrawing.
- */
-export const SUBSCRIPTION_API_ERROR_CODES = {
-  SUBSCRIPTION_REFUND_LIMIT_REACHED: 'E114',
-  REFUND_NOT_ALLOWED: 'E700',
-  REFUND_ALREADY_REQUESTED: 'E701',
-  REFUND_NO_PAID_INVOICE: 'E702',
-  REFUND_WINDOW_EXPIRED: 'E703',
-  REFUND_LIMIT_REACHED: 'E704',
-  REFUND_REQUIRES_IMMEDIATE_CANCEL: 'E705',
-  REFUND_AMOUNT_CHANGED: 'E706',
-} as const;
-
 export enum SubscriptionControllerErrorMessage {
   UserAlreadySubscribed = `${controllerName} - User is already subscribed`,
   UserNotSubscribed = `${controllerName} - User is not subscribed`,
@@ -70,6 +56,7 @@ export enum SubscriptionControllerErrorMessage {
   SubscriptionNotValidForCryptoApproval = `${controllerName} - Subscription is not valid for crypto approval`,
   CryptoApprovalRequiresShieldApprove = `${controllerName} - Crypto approval is only supported for Shield ERC-20 approve transactions`,
   LinkRewardsFailed = `${controllerName} - Failed to link rewards`,
+  WithdrawRequiresImmediateCancel = `${controllerName} - Withdrawing with a refund cancels immediately and cannot be combined with cancelAtPeriodEnd`,
 }
 
 export enum SubscriptionServiceErrorMessage {

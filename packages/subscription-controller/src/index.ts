@@ -55,6 +55,8 @@ export type {
   SwapsBenefitUsage,
   AuthUtils,
   CancelSubscriptionRequest,
+  StandardCancelSubscriptionRequest,
+  WithdrawSubscriptionRequest,
   CancelType,
   CancellationReasonCode,
   ISubscriptionService,
@@ -150,7 +152,6 @@ export {
   CANCELLATION_REASONS,
   REFUND_STATUSES,
   REFUND_INELIGIBLE_REASONS,
-  SUBSCRIPTION_API_ERROR_CODES,
 } from './constants.js';
 export {
   selectHasEntitlement,

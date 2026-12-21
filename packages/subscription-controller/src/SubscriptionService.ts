@@ -300,7 +300,7 @@ export class SubscriptionService extends BaseDataService<
         cancelAtPeriodEnd: params.cancelAtPeriodEnd,
         cancellationReason: params.cancellationReason,
         requestRefund: params.requestRefund,
-        expectedAmount: params.expectedAmount,
+        expectedRefundAmount: params.expectedRefundAmount,
       },
       path,
       method: 'POST',
@@ -309,7 +309,8 @@ export class SubscriptionService extends BaseDataService<
         cancellationReason: params.cancellationReason,
         cancellationFeedback: params.cancellationFeedback,
         requestRefund: params.requestRefund,
-        expectedAmount: params.expectedAmount,
+        // The API names this field `expectedAmount`.
+        expectedAmount: params.expectedRefundAmount,
       },
       errorMessage: SubscriptionServiceErrorMessage.FailedToCancelSubscription,
     });

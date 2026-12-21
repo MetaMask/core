@@ -665,6 +665,15 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   async cancelSubscription(request: CancelSubscriptionRequest): Promise<void> {
     this.#assertIsUserSubscribed({ subscriptionId: request.subscriptionId });
 
+    // Types already reject this. The check protects untyped callers.
+    const { requestRefund, cancelAtPeriodEnd }: Record<string, unknown> =
+      request;
+    if (requestRefund === true && cancelAtPeriodEnd === true) {
+      throw new Error(
+        SubscriptionControllerErrorMessage.WithdrawRequiresImmediateCancel,
+      );
+    }
+
     const cancelledSubscription = await this.messenger.call(
       'SubscriptionService:cancelSubscription',
       request,

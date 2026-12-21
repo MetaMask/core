@@ -37,6 +37,7 @@ import {
   SubscriptionBenefitsResponseStruct,
 } from './SubscriptionService-structs.js';
 import type {
+  CancelSubscriptionRequest,
   Subscription,
   SubscriptionBenefitsResponse,
   SubscriptionBenefitsState,
@@ -2200,6 +2201,26 @@ describe('SubscriptionController', () => {
   });
 
   describe('cancelSubscription', () => {
+    it('should reject a refund request with cancelAtPeriodEnd before calling the API', async () => {
+      await withController(
+        { state: { subscriptions: [MOCK_SUBSCRIPTION] } },
+        async ({ controller, mockService }) => {
+          const invalidRequest = {
+            subscriptionId: MOCK_SUBSCRIPTION.id,
+            requestRefund: true,
+            cancelAtPeriodEnd: true,
+          } as unknown as CancelSubscriptionRequest;
+
+          await expect(
+            controller.cancelSubscription(invalidRequest),
+          ).rejects.toThrow(
+            SubscriptionControllerErrorMessage.WithdrawRequiresImmediateCancel,
+          );
+          expect(mockService.cancelSubscription).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     it('should send the refund request and store the refund', async () => {
       await withController(
         { state: { subscriptions: [MOCK_SUBSCRIPTION] } },
@@ -2227,9 +2248,9 @@ describe('SubscriptionController', () => {
           const request = {
             subscriptionId: MOCK_SUBSCRIPTION.id,
             requestRefund: true,
-            expectedAmount: 4999,
+            expectedRefundAmount: 4999,
             cancellationReason: CANCELLATION_REASONS.CHANGED_MIND,
-          };
+          } as const;
 
           expect(
             await rootMessenger.call(

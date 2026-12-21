@@ -1458,7 +1458,7 @@ describe('SubscriptionService', () => {
   });
 
   describe('cancelSubscription', () => {
-    it('should serialize requestRefund and expectedAmount', async () => {
+    it('should serialize requestRefund and map expectedRefundAmount to expectedAmount', async () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
@@ -1467,7 +1467,7 @@ describe('SubscriptionService', () => {
         await service.cancelSubscription({
           subscriptionId: 'sub_123456789',
           requestRefund: true,
-          expectedAmount: 4999,
+          expectedRefundAmount: 4999,
           cancellationReason: CANCELLATION_REASONS.CHANGED_MIND,
         });
 

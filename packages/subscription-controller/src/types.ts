@@ -524,19 +524,43 @@ export type SubscriptionApiGeneralResponse = {
   message?: string;
 };
 
-export type CancelSubscriptionRequest = {
+type CancelSubscriptionRequestBase = {
   subscriptionId: string;
-  /** Whether to cancel at the end of the current period */
-  cancelAtPeriodEnd?: boolean;
   /** Stable reason code for the cancellation. */
   cancellationReason?: CancellationReasonCode;
   /** Optional free-text feedback for the cancellation. */
   cancellationFeedback?: string;
-  /** Cancel now and request a refund. Do not combine with `cancelAtPeriodEnd: true`. */
-  requestRefund?: boolean;
-  /** Refund amount in cents that the user saw in the preview. */
-  expectedAmount?: number;
 };
+
+/**
+ * Cancels a subscription, now or at the end of the current period.
+ */
+export type StandardCancelSubscriptionRequest =
+  CancelSubscriptionRequestBase & {
+    /** Whether to cancel at the end of the current period. */
+    cancelAtPeriodEnd?: boolean;
+    requestRefund?: false;
+    expectedRefundAmount?: never;
+  };
+
+/**
+ * Withdraws from a subscription: cancels now and requests a refund of the
+ * first paid invoice. A withdrawal always cancels immediately, so
+ * `cancelAtPeriodEnd` cannot be `true`.
+ */
+export type WithdrawSubscriptionRequest = CancelSubscriptionRequestBase & {
+  cancelAtPeriodEnd?: false;
+  requestRefund: true;
+  /**
+   * Refund amount the user saw in the eligibility preview, in the smallest
+   * currency unit. The API rejects the request when the amount changed.
+   */
+  expectedRefundAmount?: number;
+};
+
+export type CancelSubscriptionRequest =
+  | StandardCancelSubscriptionRequest
+  | WithdrawSubscriptionRequest;
 
 export type AuthUtils = {
   getAccessToken: () => Promise<string>;
