@@ -635,6 +635,18 @@ describe('selectSubscriptionRefund', () => {
     ).toBeUndefined();
   });
 
+  it('returns undefined when lastSubscription has no refund', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [],
+      lastSubscription: { ...WITHDRAWN, refund: null },
+    };
+
+    expect(
+      selectSubscriptionRefund(state, PRODUCT_TYPES.MONEY_ACCOUNT_PLUS),
+    ).toBeUndefined();
+  });
+
   it('returns undefined when the refund is null or missing', () => {
     const state: SubscriptionControllerState = {
       ...getDefaultSubscriptionControllerState(),

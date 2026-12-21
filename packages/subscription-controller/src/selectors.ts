@@ -109,8 +109,7 @@ export function selectHasEntitlement<TProduct extends ProductType>(
 ): boolean {
   const entitlements = state.productEntitlements?.[productType]
     ?.entitlements as
-    | Record<ProductEntitlementFeatureMap[TProduct], boolean>
-    | undefined;
+    Record<ProductEntitlementFeatureMap[TProduct], boolean> | undefined;
 
   return Boolean(entitlements?.[feature]);
 }
@@ -298,8 +297,10 @@ export function selectSubscriptionRefund(
   }
 
   const { lastSubscription } = state;
-  const hasProduct = lastSubscription?.products.some(
-    (product) => product.name === productType,
-  );
-  return hasProduct ? (lastSubscription?.refund ?? undefined) : undefined;
+  if (
+    !lastSubscription?.products.some((product) => product.name === productType)
+  ) {
+    return undefined;
+  }
+  return lastSubscription.refund ?? undefined;
 }
