@@ -646,8 +646,9 @@ export type RampsControllerRefreshWithdrawalStateAction = {
  * value, so the call does not reject for a failed part. A 404 from the
  * abilities or limit read means there is no customer yet and is not a
  * failure: the limit becomes null and the abilities stay as they are.
- * `withdrawalStateFetchedAt` is set only when every part loads. Overlapping
- * calls share one load.
+ * `withdrawalStateFetchedAt` is set only when every part loads. A call
+ * joins a running load that covers all its currencies; otherwise a new load
+ * for both sets of currencies starts once the running one ends.
  *
  * A registered account in an open currency with no open withdrawal
  * autoramp, left by an add that stopped early, gets its autoramp here,

@@ -2004,9 +2004,13 @@ export class RampsController extends BaseController<
   #withdrawalStateRefresh: Promise<WithdrawalStateSnapshot> | null = null;
 
   /**
-   * In-flight `loadWithdrawalState` run, shared by overlapping calls.
+   * In-flight `loadWithdrawalState` run and the payout currencies it covers,
+   * shared by overlapping calls for those currencies.
    */
-  #withdrawalStateLoad: Promise<WithdrawalStateLoadResult> | null = null;
+  #withdrawalStateLoad: {
+    promise: Promise<WithdrawalStateLoadResult>;
+    currencies: ReadonlySet<NeoBankPayoutCurrency>;
+  } | null = null;
 
   /**
    * Bumped when the VBA state is cleared for another profile, so a withdrawal
@@ -5539,8 +5543,9 @@ export class RampsController extends BaseController<
    * value, so the call does not reject for a failed part. A 404 from the
    * abilities or limit read means there is no customer yet and is not a
    * failure: the limit becomes null and the abilities stay as they are.
-   * `withdrawalStateFetchedAt` is set only when every part loads. Overlapping
-   * calls share one load.
+   * `withdrawalStateFetchedAt` is set only when every part loads. A call
+   * joins a running load that covers all its currencies; otherwise a new load
+   * for both sets of currencies starts once the running one ends.
    *
    * A registered account in an open currency with no open withdrawal
    * autoramp, left by an add that stopped early, gets its autoramp here,
@@ -5563,15 +5568,28 @@ export class RampsController extends BaseController<
       return { skipped: true, failed: [] };
     }
     this.#assertNetworkAccessAllowed();
-    if (!this.#withdrawalStateLoad) {
-      const load = this.#loadWithdrawalState(payoutCurrencies).finally(() => {
-        if (this.#withdrawalStateLoad === load) {
-          this.#withdrawalStateLoad = null;
-        }
-      });
-      this.#withdrawalStateLoad = load;
+    const running = this.#withdrawalStateLoad;
+    if (
+      running &&
+      payoutCurrencies.every((currency) => running.currencies.has(currency))
+    ) {
+      return await running.promise;
     }
-    return await this.#withdrawalStateLoad;
+    const currencies = new Set([
+      ...(running?.currencies ?? []),
+      ...payoutCurrencies,
+    ]);
+    // The resume only covers the currencies a load started with.
+    const promise = (async (): Promise<WithdrawalStateLoadResult> => {
+      await running?.promise;
+      return await this.#loadWithdrawalState([...currencies]);
+    })().finally(() => {
+      if (this.#withdrawalStateLoad?.promise === promise) {
+        this.#withdrawalStateLoad = null;
+      }
+    });
+    this.#withdrawalStateLoad = { promise, currencies };
+    return await promise;
   }
 
   async #loadWithdrawalState(
@@ -5777,15 +5795,14 @@ export class RampsController extends BaseController<
     details: UsBankWithdrawalAccountDetails,
   ): Promise<AddWithdrawalAccountResult> {
     this.#assertNetworkAccessAllowed();
-    const { routingNumber, accountNumber } = details;
+    // ACH numbers are digits only: separators the user typed are dropped.
+    const routingDigits = details.routingNumber.replace(/\D/gu, '');
+    const accountDigits = details.accountNumber.replace(/\D/gu, '');
     const recipient: WithdrawalRecipient = {
       currency: 'USD',
-      routingNumber,
-      accountNumber,
+      routingNumber: routingDigits,
+      accountNumber: accountDigits,
     };
-    // Compared as digits, in case MoonPay stores them without separators.
-    const routingDigits = routingNumber.replace(/\D/gu, '');
-    const accountDigits = accountNumber.replace(/\D/gu, '');
     return await this.#shareWithdrawalAccountAdd(
       `USD:${routingDigits}:${accountDigits}`,
       async () =>
@@ -5804,7 +5821,11 @@ export class RampsController extends BaseController<
           register: async () =>
             await this.messenger.call(
               'NeoBankService:registerFiatAddress',
-              buildUsBankAccountRegistration(details),
+              buildUsBankAccountRegistration({
+                ...details,
+                routingNumber: routingDigits,
+                accountNumber: accountDigits,
+              }),
             ),
           readRegisterError: (error) => {
             const reason = readProxyErrorCode(error);
@@ -5819,7 +5840,9 @@ export class RampsController extends BaseController<
           },
           toAccount: (address) =>
             readWithdrawalAccounts([{ ...address, currency: 'USD' }], [])[0],
-          toRecipient: () => recipient,
+          // The create must match the saved account as MoonPay stored it.
+          toRecipient: (address) =>
+            readUsBankWithdrawalRecipient(address) ?? recipient,
           linkLists: (address) => ({
             fiatAddresses: [address],
             pixAddresses: [],

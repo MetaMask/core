@@ -11845,6 +11845,63 @@ describe('RampsController', () => {
         });
       });
 
+      it('creates the autoramp of a saved account with its saved numbers, not the typed ones', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([fiatAddress]),
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockResolvedValue([
+                { ...withdrawalAutoramp, id: 'ar-old', status: 'Cancelled' },
+              ]),
+            createWithdrawalAutoramp: vi
+              .fn()
+              .mockResolvedValue(withdrawalAutoramp),
+          });
+
+          await settleWithTimers(
+            controller.addUsBankWithdrawalAccount({
+              ...usBankDetails,
+              routingNumber: '111-000-025',
+              accountNumber: '000 111 2223',
+            }),
+          );
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            achCreateBody,
+          );
+        });
+      });
+
+      it('registers and creates with digits only when the numbers are typed with separators', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger);
+
+          await settleWithTimers(
+            controller.addUsBankWithdrawalAccount({
+              ...usBankDetails,
+              routingNumber: '111-000-025',
+              accountNumber: '000 111 2223',
+            }),
+          );
+
+          expect(handlers.registerFiatAddress).toHaveBeenCalledWith(
+            expect.objectContaining({
+              bank_details: expect.objectContaining({
+                account_identifier: {
+                  type: 'ACH',
+                  routing_number: '111000025',
+                  account_number: '0001112223',
+                },
+              }),
+            }),
+          );
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            achCreateBody,
+          );
+        });
+      });
+
       it('rethrows a create failure without a retryable code', async () => {
         await withController(async ({ controller, rootMessenger }) => {
           const error = proxyError(503);
@@ -12376,6 +12433,45 @@ describe('RampsController', () => {
             }),
           );
           expect(handlers.getPixAddresses).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('resumes a currency that a later call adds while a load runs', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {});
+
+          const [first, second] = await Promise.all([
+            controller.loadWithdrawalState({ payoutCurrencies: ['USD'] }),
+            controller.loadWithdrawalState({
+              payoutCurrencies: ['USD', 'BRL'],
+            }),
+          ]);
+
+          expect(first).toStrictEqual({ skipped: false, failed: [] });
+          expect(second).toStrictEqual({ skipped: false, failed: [] });
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            expect.objectContaining({
+              recipient_account: { type: 'Pix', id: 'pix-1' },
+            }),
+          );
+        });
+      });
+
+      it('joins a running load that already covers every requested currency', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            pixAddresses: [],
+          });
+
+          await Promise.all([
+            controller.loadWithdrawalState({
+              payoutCurrencies: ['USD', 'BRL'],
+            }),
+            controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] }),
+          ]);
+
+          expect(handlers.getFiatAddresses).toHaveBeenCalledTimes(1);
         });
       });
 
