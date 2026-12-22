@@ -1,6 +1,6 @@
 {
   "name": "@metamask/snap-account-service",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "description": "Service for Account Management Snaps",
   "keywords": [
     "Ethereum",
@@ -53,10 +53,10 @@
   },
   "dependencies": {
     "@metamask/account-api": "^2.2.3",
-    "@metamask/accounts-controller": "^41.0.0",
+    "@metamask/accounts-controller": "^41.0.1",
     "@metamask/eth-snap-keyring": "^25.0.1",
     "@metamask/keyring-api": "^24.4.2",
-    "@metamask/keyring-controller": "^28.3.0",
+    "@metamask/keyring-controller": "^29.0.0",
     "@metamask/keyring-internal-snap-client": "^11.1.4",
     "@metamask/keyring-snap-sdk": "^10.0.3",
     "@metamask/messenger": "^3.0.0",

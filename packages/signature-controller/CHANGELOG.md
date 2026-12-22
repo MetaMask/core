@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [40.1.5]
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
 ## [40.1.4]
 
 ### Changed
@@ -916,7 +923,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1214](https://github.com/MetaMask/core/pull/1214))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.4...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.5...HEAD
+[40.1.5]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.4...@metamask/signature-controller@40.1.5
 [40.1.4]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.3...@metamask/signature-controller@40.1.4
 [40.1.3]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.2...@metamask/signature-controller@40.1.3
 [40.1.2]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.1...@metamask/signature-controller@40.1.2

@@ -43,6 +43,9 @@
     },
     {
       "path": "../type-utils"
+    },
+    {
+      "path": "../eth-json-rpc-filters"
     }
   ],
   "include": ["../../types", "./src"]

@@ -239,6 +239,8 @@ describe('orderCalculations - scale ladder', () => {
     ['10', '10', 0],
     ['10', '9', 0],
     ['10', '10.1', 100],
+    ['1', '1.00105', 11],
+    ['1', '1.001049', 10],
   ] as const)(
     'measures the adverse move from %s to %s as %s bps',
     (arrivalPrice, restingPrice, expected) => {

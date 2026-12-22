@@ -39,6 +39,7 @@ import type {
   ReconcileChaseOrderCancellationParams,
 } from '../types/index.js';
 import type { LighterChaseChildObservation } from '../utils/lighterChase.js';
+import { measuredDistanceBps } from '../utils/orderCalculations.js';
 import {
   isLighterTxHash,
   isLighterTxExpiry,
@@ -84,6 +85,7 @@ const DispatchStruct = type({
 const ObservationStruct = type({
   orderId: string(),
   terminal: boolean(),
+  rested: optional(boolean()),
   filledSize: string(),
   filledNotional: string(),
   remainingSize: string(),
@@ -598,7 +600,9 @@ export class LighterChaseService {
         'Lighter Chase authoritative child observation regressed',
       );
     }
-    child.observation = observed;
+    // A later terminal status need not independently prove the child rested.
+    child.observation =
+      previous?.rested === true ? { ...observed, rested: true } : observed;
     this.#totals(record);
   }
 
@@ -1474,16 +1478,47 @@ export class LighterChaseService {
 
 /**
  * @param record - Validated durable session observation.
+ * @returns Progress from the last child that rested, even if it is now terminal.
+ */
+function getLighterChaseProgress(
+  record: LighterChaseRecord,
+): Pick<ChaseOrder, 'restingPrice' | 'distanceChasedBps'> {
+  const restedChild = record.children
+    .filter(({ observation }) => {
+      if (!observation) {
+        return false;
+      }
+      // Older journals cannot distinguish pending from open, or a zero-fill
+      // cancellation from a refusal. Preserve only live or filled observations.
+      return (
+        observation.rested ??
+        (!observation.terminal || amount(observation.filledSize).gt(0))
+      );
+    })
+    .at(-1);
+  if (!restedChild) {
+    return {};
+  }
+  const { arrivalPrice, isBuy } = record.intent;
+  const restingPrice = restedChild.price;
+  const distanceChasedBps = measuredDistanceBps({
+    arrivalPrice,
+    isBuy,
+    restingPrice,
+  });
+  return {
+    restingPrice,
+    ...(distanceChasedBps === undefined ? {} : { distanceChasedBps }),
+  };
+}
+
+/**
+ * @param record - Validated durable session observation.
  * @returns Existing provider-bound public Chase management contract.
  */
 export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
   const { intent } = record;
   const child = record.children.at(-1);
-  const price = child?.price ?? intent.arrivalPrice;
-  const arrival = amount(intent.arrivalPrice);
-  const adverse = intent.isBuy
-    ? amount(price).minus(arrival)
-    : arrival.minus(amount(price));
   // Derived from the durable dispatch, never from the free-form error.
   const cancellation = child?.cancellations.at(-1);
   let cancellationFailure: ChaseOrder['cancellationFailure'];
@@ -1518,16 +1553,10 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
       .minus(record.executedSize)
       .toFixed(),
     arrivalPrice: intent.arrivalPrice,
-    restingPrice: price,
+    ...getLighterChaseProgress(record),
     restingOrderId: child?.observation?.terminal
       ? null
       : (child?.observation?.orderId ?? null),
-    distanceChasedBps: BigNumber.maximum(
-      0,
-      adverse.div(arrival).times(BASIS_POINTS_DIVISOR),
-    )
-      .integerValue(BigNumber.ROUND_HALF_UP)
-      .toNumber(),
     maxDistanceBps: intent.maxDistanceBps,
     repricings: record.repricings,
     startedAt: intent.startedAt,
