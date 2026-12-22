@@ -1235,31 +1235,56 @@ describe('AggregatedPerpsProvider', () => {
       },
     );
 
-    it('keeps older healthy funding in best-effort mode but bounds the strict partial range', async () => {
-      const payment = { symbol: 'BTC', amountUsd: '1', timestamp: 200 };
+    it('excludes the entire truncated funding timestamp across venues only in strict mode', async () => {
+      const payment = { symbol: 'BTC', amountUsd: '1', timestamp: 2000 };
+      const atBoundary = { ...payment, timestamp: 1000 };
       const cutoff = {
-        ...payment,
-        timestamp: 100,
+        ...atBoundary,
+        symbol: 'ETH',
         historyTruncated: true as const,
       };
       mockHLProvider.getFunding.mockResolvedValue([
         payment,
-        { ...payment, timestamp: 50 },
+        atBoundary,
+        { ...payment, timestamp: 500 },
       ]);
-      mockLighterProvider.getFunding.mockResolvedValue([cutoff]);
+      mockLighterProvider.getFunding.mockResolvedValue([
+        payment,
+        atBoundary,
+        cutoff,
+      ]);
       const rows = [
         { ...payment, providerId: 'hyperliquid' },
-        { ...cutoff, providerId: 'lighter' },
+        { ...payment, providerId: 'lighter' },
       ];
       expect(await aggregatedProvider.getFunding()).toStrictEqual([
         ...rows,
-        { ...payment, timestamp: 50, providerId: 'hyperliquid' },
+        { ...atBoundary, providerId: 'hyperliquid' },
+        { ...atBoundary, providerId: 'lighter' },
+        { ...cutoff, providerId: 'lighter' },
+        { ...payment, timestamp: 500, providerId: 'hyperliquid' },
       ]);
       await expect(
         aggregatedProvider.getFunding({ throwOnUnavailable: true }),
       ).rejects.toMatchObject({
         errorCode: 'HISTORY_TRUNCATED',
         partial: { method: 'getFunding', rows },
+        failures: [{ providerId: 'lighter', errorCode: 'HISTORY_TRUNCATED' }],
+      });
+    });
+
+    it('reports the truncated venue even if no complete funding timestamp remains', async () => {
+      const payment = { symbol: 'BTC', amountUsd: '1', timestamp: 1000 };
+      mockHLProvider.getFunding.mockResolvedValue([payment]);
+      mockLighterProvider.getFunding.mockResolvedValue([
+        { ...payment, historyTruncated: true },
+      ]);
+
+      await expect(
+        aggregatedProvider.getFunding({ throwOnUnavailable: true }),
+      ).rejects.toMatchObject({
+        errorCode: 'HISTORY_TRUNCATED',
+        partial: { method: 'getFunding', rows: [] },
         failures: [{ providerId: 'lighter', errorCode: 'HISTORY_TRUNCATED' }],
       });
     });

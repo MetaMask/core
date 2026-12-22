@@ -594,10 +594,11 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       }
       return result.value;
     });
-    // Strict callers get a common time range; best-effort callers keep every venue's available rows.
+    // A page can split payments sharing the cutoff timestamp. Only newer
+    // timestamps are complete across venues for a strict read.
     const rows =
       options.throwOnUnavailable && cutoff !== -Infinity
-        ? successful.filter((row) => options.getTimestamp(row) >= cutoff)
+        ? successful.filter((row) => options.getTimestamp(row) > cutoff)
         : successful;
     rows.sort(
       (first, second) =>

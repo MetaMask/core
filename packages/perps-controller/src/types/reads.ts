@@ -121,7 +121,7 @@ export type Funding = {
   amountUsd: string; // Funding amount in USD (positive = received, negative = paid)
   rate?: string; // Funding rate applied (undefined when not available from provider)
   timestamp: number; // Funding payment timestamp
-  /** Older payments from this venue may remain beyond the read budget. */
+  /** More payments from this venue may remain at this timestamp or earlier. */
   historyTruncated?: true;
   transactionHash?: string; // Present only if it identifies a real transaction
   providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)

@@ -547,13 +547,15 @@ describe('LighterProvider history', () => {
   });
 
   it.each([false, true])(
-    'marks incomplete annual funding without dropping the venue (strict=%s)',
+    'marks the last payment when the fifth page splits a funding hour (strict=%s)',
     async (throwOnUnavailable) => {
       const { provider, clientInstance } = buildProvider();
       const endTime = 365 * 24 * 3600 * 1000;
-      const payments = Array.from({ length: 365 * 24 * 2 }, (_, index) => ({
+      // Three markets pay each hour. Only two payments from hour 167 fit.
+      const payments = Array.from({ length: 501 }, (_, index) => ({
         ...fundingEntry,
-        timestamp: endTime / 1000 - Math.floor(index / 2) * 3600,
+        marketId: (index % 3) + 1,
+        timestamp: endTime / 1000 - Math.floor(index / 3) * 3600,
       }));
       let offset = 0;
       clientInstance.getPositionFundings.mockImplementation(async () => {
@@ -571,6 +573,10 @@ describe('LighterProvider history', () => {
         throwOnUnavailable,
       });
       expect(rows).toHaveLength(500);
+      const boundary = endTime - 166 * 3600 * 1000;
+      expect(
+        rows.filter(({ timestamp }) => timestamp === boundary),
+      ).toHaveLength(2);
       expect(rows.filter((row) => row.historyTruncated)).toStrictEqual([
         rows.at(-1),
       ]);
