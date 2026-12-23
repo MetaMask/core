@@ -68,7 +68,7 @@
     "@types/react": "^19.3.3",
     "@types/yargs": "^17.0.35",
     "rimraf": "^6.1.4",
-    "typescript": "7.1.1-rc",
+    "typescript": "7.1.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
