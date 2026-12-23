@@ -7867,7 +7867,6 @@ __metadata:
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@nktkas/hyperliquid": "npm:^0.33.3"
-    "@typescript/typescript6": "npm:^6.0.2"
     bignumber.js: "npm:^9.1.2"
     reselect: "npm:^5.3.0"
     rimraf: "npm:^6.1.5"
@@ -12162,16 +12161,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@typescript/old@patch:typescript@npm%3A6.0.3#~/.yarn/patches/typescript-npm-6.0.3-585eecd158.patch":
-  version: 6.0.3
-  resolution: "@typescript/old@patch:typescript@npm%3A6.0.3#~/.yarn/patches/typescript-npm-6.0.3-585eecd158.patch::version=6.0.3&hash=ad880d"
-  bin:
-    tsc: bin/tsc
-    tsserver: bin/tsserver
-  checksum: 10/c9f3d7f5c7f95789157ef60e1c9a043828d20691a1e7b500f6a33bb9aa5d2e80b16d2ed4fd6942d834d5173319e51eca85a06b80c843d3d8fe418fe37023bf82
-  languageName: node
-  linkType: hard
-
 "@typescript/typescript-aix-ppc64@npm:7.1.2":
   version: 7.1.2
   resolution: "@typescript/typescript-aix-ppc64@npm:7.1.2"
@@ -12316,17 +12305,6 @@ __metadata:
   version: 7.1.2
   resolution: "@typescript/typescript-win32-x64@npm:7.1.2"
   conditions: os=win32 & cpu=x64
-  languageName: node
-  linkType: hard
-
-"@typescript/typescript6@npm:^6.0.2":
-  version: 6.0.2
-  resolution: "@typescript/typescript6@npm:6.0.2"
-  dependencies:
-    "@typescript/old": "npm:typescript@^6"
-  bin:
-    tsc6: bin/tsc6
-  checksum: 10/e214aa9b2783ac924498ebbb42a4419e1d8681acc10d26daa145e938d6da0ecde46ad36690fc4e9083a4b47cf73cdc83f2c2054f32e07f10920768956c2b00a1
   languageName: node
   linkType: hard
 
@@ -25914,16 +25892,6 @@ __metadata:
   bin:
     typedoc: bin/typedoc
   checksum: 10/947172bc1bd85333aab1c6fb9dfe925e9184fcca6c6cd7310588e7d2135efcd4c412dcf9eb495c34522d3efdc793c2bc9e58d7ea06b1f917abffb7494ae04ec7
-  languageName: node
-  linkType: hard
-
-"typescript@npm:6.0.3":
-  version: 6.0.3
-  resolution: "typescript@npm:6.0.3"
-  bin:
-    tsc: bin/tsc
-    tsserver: bin/tsserver
-  checksum: 10/0ef2357a4cffd916b52b683a021cdab0f81eea4e9aa35f2d254581c9a5106da02224e3392e1b0ed42b7a48f80c966e5f52b8e1a27941fa0523c1705a9c2e0330
   languageName: node
   linkType: hard
 

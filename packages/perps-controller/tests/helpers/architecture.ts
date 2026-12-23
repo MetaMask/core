@@ -1,21 +1,50 @@
-import ts from '@typescript/typescript6';
-import fs from 'node:fs';
 import path from 'node:path';
+import {
+  isCallExpression,
+  isClassDeclaration,
+  isEnumDeclaration,
+  isExportDeclaration,
+  isExternalModuleReference,
+  isFunctionDeclaration,
+  isImportDeclaration,
+  isImportEqualsDeclaration,
+  isImportTypeNode,
+  isInterfaceDeclaration,
+  isJSDocSignature,
+  isLiteralTypeNode,
+  isMethodDeclaration,
+  isNoSubstitutionTemplateLiteral,
+  isStringLiteral,
+  isTypeAliasDeclaration,
+  isVariableStatement,
+  SyntaxKind,
+} from 'typescript/ast';
+import type {
+  Block,
+  ClassDeclaration,
+  MethodDeclaration,
+  NoSubstitutionTemplateLiteral,
+  Node,
+  SignatureDeclaration,
+  SourceFile,
+  StringLiteral,
+} from 'typescript/ast';
+import {
+  isIntersectionType,
+  isUnionType,
+  SignatureKind,
+  SymbolFlags,
+  TypeFlags,
+} from 'typescript/sync';
+import type { Checker, Project } from 'typescript/sync';
 
 import {
   getSourceFile,
   listPublicModules,
   listSourceFiles,
+  raise,
+  SOURCE_ROOT,
 } from './packageSource.js';
-
-/**
- * Throw an error from an expression.
- *
- * @param message - The error message.
- */
-function raise(message: string): never {
-  throw new Error(message);
-}
 
 /**
  * Get a declared class.
@@ -24,18 +53,26 @@ function raise(message: string): never {
  * @param name - The class name.
  * @returns The class declaration.
  */
-function getClass(
-  sourceFile: ts.SourceFile,
-  name: string,
-): ts.ClassDeclaration {
+function getClass(sourceFile: SourceFile, name: string): ClassDeclaration {
   const declaration = sourceFile.statements.find(
-    (statement): statement is ts.ClassDeclaration =>
-      ts.isClassDeclaration(statement) && statement.name?.text === name,
+    (statement): statement is ClassDeclaration =>
+      isClassDeclaration(statement) && statement.name?.text === name,
   );
   if (!declaration) {
     throw new Error(`Missing class: ${name}`);
   }
   return declaration;
+}
+
+/**
+ * Check whether a declaration is a function-like one with parameters. JSDoc
+ * signatures describe parameters with tags instead, so they do not count.
+ *
+ * @param node - The declaration to check.
+ * @returns Whether the node is a signature declaration.
+ */
+function isSignatureDeclaration(node: Node): node is SignatureDeclaration {
+  return 'parameters' in node && !isJSDocSignature(node);
 }
 
 /**
@@ -46,22 +83,22 @@ function getClass(
  * @returns Whether the parameters follow the rule.
  */
 function takesOneObject(
-  signature: ts.SignatureDeclaration,
-  checker: ts.TypeChecker,
+  signature: SignatureDeclaration,
+  checker: Checker,
 ): boolean {
   const [parameter, ...others] = signature.parameters;
   if (!parameter) {
     return true;
   }
   const type = checker.getNonNullableType(checker.getTypeAtLocation(parameter));
-  const parts = type.isUnion() ? type.types : [type];
+  const parts = isUnionType(type) ? type.getTypes() : [type];
   return (
     others.length === 0 &&
     parts.every(
       (part) =>
-        (part.flags === ts.TypeFlags.Object || part.isIntersection()) &&
+        (part.flags === TypeFlags.Object || isIntersectionType(part)) &&
         !checker.isArrayLikeType(part) &&
-        part.getCallSignatures().length === 0,
+        checker.getSignaturesOfType(part, SignatureKind.Call).length === 0,
     )
   );
 }
@@ -73,9 +110,9 @@ function takesOneObject(
  * @param sourceFile - The file that contains it.
  * @returns The number of lines without blank lines, comments and outer braces.
  */
-function countCodeLines(body: ts.Block, sourceFile: ts.SourceFile): number {
+function countCodeLines(body: Block, sourceFile: SourceFile): number {
   const lines = new Set<number>();
-  const visit = (node: ts.Node): void => {
+  const visit = (node: Node): void => {
     if (node.getChildCount(sourceFile) === 0 && node.getWidth(sourceFile) > 0) {
       const first = sourceFile.getLineAndCharacterOfPosition(
         node.getStart(sourceFile),
@@ -94,17 +131,17 @@ function countCodeLines(body: ts.Block, sourceFile: ts.SourceFile): number {
 /**
  * Describe what clients can import from each public module.
  *
- * @param program - The package program.
+ * @param project - The package project.
  * @returns One section per module, with its exported names.
  */
-export function describePublicApi(program: ts.Program): string {
-  const checker = program.getTypeChecker();
+export function describePublicApi(project: Project): string {
+  const { checker } = project;
   const sections = listPublicModules().map(({ specifier, file }) => {
-    const symbol = checker.getSymbolAtLocation(getSourceFile(program, file));
+    const symbol = checker.getSymbolAtLocation(getSourceFile(project, file));
     const names = symbol
       ? checker.getExportsOfModule(symbol).map((exported) => {
           const target =
-            exported.flags === ts.SymbolFlags.Alias
+            exported.flags === SymbolFlags.Alias
               ? checker.getAliasedSymbol(exported)
               : exported;
           return `${exported.name} (${target.valueDeclaration ? 'value' : 'type'})`;
@@ -122,20 +159,20 @@ export function describePublicApi(program: ts.Program): string {
  * @param sourceFile - The file to read.
  * @returns The declared names, sorted.
  */
-export function getTopLevelNames(sourceFile: ts.SourceFile): string[] {
+export function getTopLevelNames(sourceFile: SourceFile): string[] {
   return sourceFile.statements
     .flatMap((statement) => {
-      if (ts.isVariableStatement(statement)) {
+      if (isVariableStatement(statement)) {
         return statement.declarationList.declarations.map((declaration) =>
           declaration.name.getText(sourceFile),
         );
       }
       if (
-        ts.isFunctionDeclaration(statement) ||
-        ts.isClassDeclaration(statement) ||
-        ts.isInterfaceDeclaration(statement) ||
-        ts.isTypeAliasDeclaration(statement) ||
-        ts.isEnumDeclaration(statement)
+        isFunctionDeclaration(statement) ||
+        isClassDeclaration(statement) ||
+        isInterfaceDeclaration(statement) ||
+        isTypeAliasDeclaration(statement) ||
+        isEnumDeclaration(statement)
       ) {
         return statement.name ? [statement.name.text] : [];
       }
@@ -147,26 +184,24 @@ export function getTopLevelNames(sourceFile: ts.SourceFile): string[] {
 /**
  * Find the methods that clients call through the messenger.
  *
- * @param program - The package program.
+ * @param project - The package project.
  * @returns The method declarations on `PerpsController`.
  */
-export function getControllerActions(
-  program: ts.Program,
-): ts.MethodDeclaration[] {
+export function getControllerActions(project: Project): MethodDeclaration[] {
   const names = new Set(
     [
       ...getSourceFile(
-        program,
+        project,
         'PerpsController-method-action-types.ts',
       ).text.matchAll(/handler: PerpsController\['(\w+)'\]/gu),
     ].map(([, name]) => name),
   );
   const actions = getClass(
-    getSourceFile(program, 'PerpsController.ts'),
+    getSourceFile(project, 'PerpsController.ts'),
     'PerpsController',
   ).members.filter(
-    (member): member is ts.MethodDeclaration =>
-      ts.isMethodDeclaration(member) &&
+    (member): member is MethodDeclaration =>
+      isMethodDeclaration(member) &&
       member.body !== undefined &&
       names.has(member.name.getText()),
   );
@@ -179,14 +214,12 @@ export function getControllerActions(
 /**
  * Find controller actions that take anything but one object or nothing.
  *
- * @param program - The package program.
+ * @param project - The package project.
  * @returns The action names, sorted.
  */
-export function findActionsWithoutObjectParameter(
-  program: ts.Program,
-): string[] {
-  const checker = program.getTypeChecker();
-  return getControllerActions(program)
+export function findActionsWithoutObjectParameter(project: Project): string[] {
+  const { checker } = project;
+  return getControllerActions(project)
     .filter((action) => !takesOneObject(action, checker))
     .map((action) => action.name.getText())
     .sort();
@@ -195,15 +228,12 @@ export function findActionsWithoutObjectParameter(
 /**
  * Find controller actions with too much code in their body.
  *
- * @param program - The package program.
+ * @param project - The package project.
  * @param maxLines - The number of lines of code allowed.
  * @returns The action names, sorted.
  */
-export function findLongActions(
-  program: ts.Program,
-  maxLines: number,
-): string[] {
-  return getControllerActions(program)
+export function findLongActions(project: Project, maxLines: number): string[] {
+  return getControllerActions(project)
     .filter(
       ({ body }) =>
         body !== undefined &&
@@ -216,21 +246,22 @@ export function findLongActions(
 /**
  * Find `PerpsProvider` methods that take anything but one object or nothing.
  *
- * @param program - The package program.
+ * @param project - The package project.
  * @returns The method names, sorted.
  */
 export function findProviderMethodsWithoutObjectParameter(
-  program: ts.Program,
+  project: Project,
 ): string[] {
-  const checker = program.getTypeChecker();
-  const file = getSourceFile(program, 'types/index.ts');
+  const { checker } = project;
+  const file = getSourceFile(project, 'types/index.ts');
   const provider = checker
     .getExportsOfModule(
       checker.getSymbolAtLocation(file) ??
         raise('types/index.ts has no exports'),
     )
     .find(({ name }) => name === 'PerpsProvider');
-  const [declaration] = provider?.declarations ?? [];
+  const [handle] = provider?.declarations ?? [];
+  const declaration = handle?.resolve(project);
   const members = checker.getPropertiesOfType(
     checker.getTypeAtLocation(declaration ?? raise('Missing PerpsProvider')),
   );
@@ -240,36 +271,94 @@ export function findProviderMethodsWithoutObjectParameter(
   return members
     .filter((member) =>
       checker
-        .getNonNullableType(checker.getTypeOfSymbol(member))
-        .getCallSignatures()
-        .some(
-          ({ declaration: signature }) =>
+        .getSignaturesOfType(
+          checker.getNonNullableType(checker.getTypeOfSymbol(member)),
+          SignatureKind.Call,
+        )
+        .some(({ declaration: signatureHandle }) => {
+          const signature = signatureHandle?.resolve(project);
+          return (
             signature !== undefined &&
-            !ts.isJSDocSignature(signature) &&
-            !takesOneObject(signature, checker),
-        ),
+            isSignatureDeclaration(signature) &&
+            !takesOneObject(signature, checker)
+          );
+        }),
     )
     .map(({ name }) => name)
     .sort();
 }
 
 /**
+ * Check whether a node is a string literal, with or without quotes around a
+ * template.
+ *
+ * @param node - The node to check.
+ * @returns Whether the node has a fixed text.
+ */
+function isStringLike(
+  node: Node,
+): node is StringLiteral | NoSubstitutionTemplateLiteral {
+  return isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node);
+}
+
+/**
+ * List the module specifiers that a file imports or re-exports.
+ *
+ * @param sourceFile - The file to read.
+ * @returns The specifiers, in order of appearance.
+ */
+export function listImportedFiles(sourceFile: SourceFile): string[] {
+  const specifiers: string[] = [];
+  const visit = (node: Node): void => {
+    if (
+      (isImportDeclaration(node) || isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      isStringLike(node.moduleSpecifier)
+    ) {
+      specifiers.push(node.moduleSpecifier.text);
+    } else if (
+      isImportEqualsDeclaration(node) &&
+      isExternalModuleReference(node.moduleReference) &&
+      isStringLike(node.moduleReference.expression)
+    ) {
+      specifiers.push(node.moduleReference.expression.text);
+    } else if (
+      isCallExpression(node) &&
+      (node.expression.kind === SyntaxKind.ImportKeyword ||
+        node.expression.getText(sourceFile) === 'require') &&
+      node.arguments[0] &&
+      isStringLike(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text);
+    } else if (
+      isImportTypeNode(node) &&
+      isLiteralTypeNode(node.argument) &&
+      isStringLike(node.argument.literal)
+    ) {
+      specifiers.push(node.argument.literal.text);
+    }
+    node.forEachChild(visit);
+  };
+  visit(sourceFile);
+  return specifiers;
+}
+
+/**
  * Find imports that a venue's modules may not have.
  *
+ * @param project - The package project.
  * @param directory - The venue's directory, relative to `src`.
  * @param forbidden - Paths that its files may not import, relative to `src`.
  * @returns One line per forbidden import.
  */
 export function findForbiddenImports(
+  project: Project,
   directory: string,
   forbidden: string[],
 ): string[] {
   return listSourceFiles(directory).flatMap((file) =>
-    ts
-      .preProcessFile(fs.readFileSync(file, 'utf8'))
-      .importedFiles.map(({ fileName }) =>
-        path.join(path.dirname(file), fileName),
-      )
+    listImportedFiles(getSourceFile(project, path.relative(SOURCE_ROOT, file)))
+      .map((fileName) => path.join(path.dirname(file), fileName))
       .filter((imported) =>
         forbidden.some((entry) => imported.includes(`/src/${entry}`)),
       )

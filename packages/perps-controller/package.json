@@ -103,7 +103,6 @@
     "@metamask/remote-feature-flag-controller": "^7.1.0",
     "@metamask/subscription-controller": "^19.1.1",
     "@metamask/transaction-controller": "^75.0.0",
-    "@typescript/typescript6": "^6.0.2",
     "rimraf": "^6.1.5",
     "tsx": "^4.23.16",
     "typedoc": "^0.28.20",
