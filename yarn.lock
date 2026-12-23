@@ -3960,11 +3960,11 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@firebase/auth-compat@npm:0.6.17":
-  version: 0.6.17
-  resolution: "@firebase/auth-compat@npm:0.6.17"
+"@firebase/auth-compat@npm:0.6.18":
+  version: 0.6.18
+  resolution: "@firebase/auth-compat@npm:0.6.18"
   dependencies:
-    "@firebase/auth": "npm:1.13.12"
+    "@firebase/auth": "npm:1.13.13"
     "@firebase/auth-types": "npm:0.13.2"
     "@firebase/component": "npm:0.7.6"
     "@firebase/util": "npm:1.15.4"
@@ -3972,7 +3972,7 @@ __metadata:
   peerDependencies:
     "@firebase/app": 0.x
     "@firebase/app-compat": 0.x
-  checksum: 10/b8f5c98c01592ddba3ec3e88405bddf4cae74a4b0614de3fbb40b782d0f21577c9bbaef7352d2bc79dbc9b4a65af6c121b077a3317556df1b7644d13ced98fb4
+  checksum: 10/5f9062ae30d8403584678ea86c9db2c0bb74de705ac8be868ac8331a5a6315559889f573bcc0ba46de1dbd9b3cb714665fb50a600c07f93f656e731eda95dd21
   languageName: node
   linkType: hard
 
@@ -3993,9 +3993,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@firebase/auth@npm:1.13.12":
-  version: 1.13.12
-  resolution: "@firebase/auth@npm:1.13.12"
+"@firebase/auth@npm:1.13.13":
+  version: 1.13.13
+  resolution: "@firebase/auth@npm:1.13.13"
   dependencies:
     "@firebase/component": "npm:0.7.6"
     "@firebase/logger": "npm:0.5.2"
@@ -4007,7 +4007,7 @@ __metadata:
   peerDependenciesMeta:
     "@react-native-async-storage/async-storage":
       optional: true
-  checksum: 10/375fe5bad2705335c562cd3100b6d439a25aefee4c097d4524e76e1eee3aef145a2f536056459704d63cb7bcbe74da51f8dca1cc905c1232396dc3ea94ba9fb6
+  checksum: 10/4a1eaf8d6ec794a72c34a096db22c9347185399d8a84d49d388bb42eb8e2916bdff2f9b3a6550a542cd179c3d3a8bca46c49bcb8cd12fd0be9ddee64a3282125
   languageName: node
   linkType: hard
 
@@ -4086,12 +4086,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@firebase/database-compat@npm:2.1.9":
-  version: 2.1.9
-  resolution: "@firebase/database-compat@npm:2.1.9"
+"@firebase/database-compat@npm:2.1.10":
+  version: 2.1.10
+  resolution: "@firebase/database-compat@npm:2.1.10"
   dependencies:
     "@firebase/component": "npm:0.7.6"
-    "@firebase/database": "npm:1.1.7"
+    "@firebase/database": "npm:1.1.8"
     "@firebase/database-types": "npm:1.0.23"
     "@firebase/logger": "npm:0.5.2"
     "@firebase/util": "npm:1.15.4"
@@ -4104,7 +4104,7 @@ __metadata:
       optional: true
     "@firebase/app-compat":
       optional: true
-  checksum: 10/1f1d1cf8e3184320f669291bb23ae950dec0b9baa0f48a2eca75e363330e62a69af53188ee7f14067e2aab5667493865efb5bbdb6602ca86ef34400111f06339
+  checksum: 10/c98205a209a68e28cad6eddf6052484069ec401bc3fac93fd77e77eab9553f176e71c2f5fac02735a3595d94f22e4f4d95c888ab19e0438149d069c9b1b89ab7
   languageName: node
   linkType: hard
 
@@ -4118,9 +4118,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@firebase/database@npm:1.1.7":
-  version: 1.1.7
-  resolution: "@firebase/database@npm:1.1.7"
+"@firebase/database@npm:1.1.8":
+  version: 1.1.8
+  resolution: "@firebase/database@npm:1.1.8"
   dependencies:
     "@firebase/app-check-interop-types": "npm:0.3.6"
     "@firebase/auth-interop-types": "npm:0.2.6"
@@ -4129,7 +4129,7 @@ __metadata:
     "@firebase/util": "npm:1.15.4"
     faye-websocket: "npm:0.11.4"
     tslib: "npm:^2.1.0"
-  checksum: 10/87a3a4747c1426b83e2dfa8f51fb3493be8814e99bae13716105d045e61d198f115ec0c75fb7d64160f54fe8d3e159f6ad853742cb635d8dc3fa58975092889d
+  checksum: 10/f92ac113d920f877a6c36eea11e0aef4430e5da189735bdc9ac77a3ae3567da5d1298e66b96b27ae94e337b058bd9aa27eecda75ca406366f1bcd85ec54584ac
   languageName: node
   linkType: hard
 
@@ -5058,7 +5058,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
@@ -5091,14 +5091,14 @@ __metadata:
     "@types/readable-stream": "npm:^4.0.25"
     "@typescript/native": "npm:typescript@^7.0.2"
     ethereum-cryptography: "npm:^3.2.0"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
@@ -5132,7 +5132,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5147,7 +5147,7 @@ __metadata:
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5165,7 +5165,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5201,7 +5201,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5223,7 +5223,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5240,7 +5240,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5264,7 +5264,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5288,7 +5288,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5309,7 +5309,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5363,7 +5363,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5418,7 +5418,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
     bn.js: "npm:^5.2.5"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     jsdom: "npm:^31.3.0"
     lodash-es: "npm:^4.18.1"
     multiformats: "npm:^9.9.0"
@@ -5430,7 +5430,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
@@ -5474,7 +5474,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5513,12 +5513,12 @@ __metadata:
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5556,7 +5556,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5572,7 +5572,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   bin:
     bitcoin-regtest-up: ./dist/bin/bitcoin-regtest-up.js
@@ -5619,7 +5619,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5663,7 +5663,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5689,7 +5689,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5706,7 +5706,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5732,7 +5732,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5756,7 +5756,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5781,7 +5781,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5798,7 +5798,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5818,12 +5818,12 @@ __metadata:
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    eth-chainlist: "npm:^0.0.898"
+    eth-chainlist: "npm:^0.0.901"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5845,7 +5845,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5859,12 +5859,12 @@ __metadata:
     "@metamask/json-rpc-engine": "npm:^11.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5893,7 +5893,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5911,7 +5911,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -5952,7 +5952,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   peerDependencies:
     "@babel/runtime": ^7.0.0
@@ -5985,7 +5985,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6015,7 +6015,7 @@ __metadata:
     "@types/semver": "npm:^7.8.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     "@vitest/coverage-istanbul": "npm:^5.1.2"
-    "@vitest/istanbul-lib-coverage": "npm:^2.1.2"
+    "@vitest/istanbul-lib-coverage": "npm:^2.2.0"
     "@yarnpkg/cli": "npm:^4.19.0"
     "@yarnpkg/core": "npm:^4.9.3"
     "@yarnpkg/fslib": "npm:^3.1.5"
@@ -6026,8 +6026,8 @@ __metadata:
     comment-json: "npm:^5.0.0"
     eslint-plugin-n: "npm:^18.6.0"
     execa: "npm:^10.2.1"
-    ignore: "npm:^7.0.17"
-    knip: "npm:^6.56.0"
+    ignore: "npm:^7.0.18"
+    knip: "npm:^6.57.0"
     lodash: "npm:^4.18.1"
     nock: "npm:^15.0.7"
     outdent: "npm:^0.8.0"
@@ -6040,7 +6040,7 @@ __metadata:
     semver: "npm:^7.8.6"
     simple-git-hooks: "npm:^2.14.0"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     yargs: "npm:^18.2.1"
   languageName: unknown
@@ -6088,7 +6088,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6108,7 +6108,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6152,7 +6152,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6181,7 +6181,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6202,7 +6202,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6225,7 +6225,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6242,7 +6242,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6266,7 +6266,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6310,7 +6310,7 @@ __metadata:
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6330,7 +6330,7 @@ __metadata:
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6358,7 +6358,7 @@ __metadata:
     safe-stable-stringify: "npm:^3.0.1"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6377,13 +6377,13 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@types/lodash": "npm:^4.17.28"
     "@typescript/native": "npm:typescript@^7.0.2"
-    ethers: "npm:^6.17.0"
+    ethers: "npm:^6.18.0"
     lodash-es: "npm:^4.18.1"
     nanoid: "npm:^6.0.2"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6457,7 +6457,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6622,11 +6622,11 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     unzipper: "npm:^0.12.5"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     yaml: "npm:^2.9.1"
     yargs: "npm:^18.2.1"
-    yargs-parser: "npm:^22.0.0"
+    yargs-parser: "npm:^22.0.1"
   bin:
     mm-foundryup: ./dist/cli.js
   languageName: unknown
@@ -6655,7 +6655,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   peerDependencies:
     "@babel/runtime": ^7.0.0
@@ -6688,7 +6688,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6708,7 +6708,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6724,7 +6724,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   bin:
     java-tron-up: ./dist/bin/java-tron-up.js
@@ -6765,7 +6765,7 @@ __metadata:
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6799,7 +6799,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     webextension-polyfill-ts: "npm:^0.26.0"
   languageName: unknown
@@ -6822,14 +6822,14 @@ __metadata:
     "@metamask/scure-bip39": "npm:^2.1.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@noble/curves": "npm:^1.9.7"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@scure/base": "npm:^2.5.1"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -6876,7 +6876,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
     ethereumjs-wallet: "npm:^1.0.2"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
@@ -6884,7 +6884,7 @@ __metadata:
     typescript: "npm:@typescript/typescript6@^6.0.2"
     ulid: "npm:^2.4.0"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7004,7 +7004,7 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^2.5.0"
     "@noble/curves": "npm:^1.9.7"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@scure/base": "npm:^2.5.1"
     "@tanstack/query-core": "npm:^5.108.4"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -7014,7 +7014,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7030,7 +7030,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     yaml: "npm:^2.9.1"
   languageName: unknown
@@ -7050,7 +7050,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7071,7 +7071,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7094,7 +7094,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7114,7 +7114,7 @@ __metadata:
     prettier: "npm:^3.10.3"
     rimraf: "npm:^6.1.5"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     yargs: "npm:^18.2.1"
   peerDependencies:
@@ -7151,12 +7151,12 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   peerDependencies:
     typescript: ">=5.0.0"
@@ -7185,14 +7185,14 @@ __metadata:
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@typescript/native": "npm:typescript@^7.0.2"
     json-stable-stringify: "npm:^1.3.0"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7252,7 +7252,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7282,7 +7282,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7307,7 +7307,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7329,7 +7329,7 @@ __metadata:
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@typescript/native": "npm:typescript@^7.0.2"
     fast-deep-equal: "npm:^3.1.3"
     reselect: "npm:^5.3.0"
@@ -7337,7 +7337,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7356,14 +7356,14 @@ __metadata:
     "@metamask/money-account-utils": "npm:^2.4.1"
     "@metamask/transaction-controller": "npm:^75.0.0"
     "@metamask/type-utils": "npm:^0.1.0"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@typescript/native": "npm:typescript@^7.0.2"
-    ethers: "npm:^6.17.0"
+    ethers: "npm:^6.18.0"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7387,13 +7387,13 @@ __metadata:
     "@metamask/network-controller": "npm:^38.0.2"
     "@metamask/remote-feature-flag-controller": "npm:^7.1.0"
     "@metamask/type-utils": "npm:^0.1.0"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7416,7 +7416,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7465,7 +7465,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
@@ -7505,7 +7505,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7529,14 +7529,14 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7561,13 +7561,13 @@ __metadata:
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7587,7 +7587,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7612,7 +7612,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7651,7 +7651,7 @@ __metadata:
     deep-freeze-strict: "npm:^1.1.1"
     deepmerge: "npm:^4.3.1"
     fast-deep-equal: "npm:^3.1.3"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     lodash-es: "npm:^4.18.1"
     loglevel: "npm:^1.9.2"
     nock: "npm:^15.0.7"
@@ -7663,7 +7663,7 @@ __metadata:
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uri-js: "npm:^4.4.1"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7690,7 +7690,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7708,7 +7708,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7745,8 +7745,8 @@ __metadata:
     "@types/semver": "npm:^7.8.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
-    contentful: "npm:^11.12.10"
-    firebase: "npm:^13.5.0"
+    contentful: "npm:^11.12.11"
+    firebase: "npm:^13.5.1"
     jsdom: "npm:^31.3.0"
     lodash-es: "npm:^4.18.1"
     loglevel: "npm:^1.9.2"
@@ -7757,7 +7757,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7845,7 +7845,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7863,14 +7863,14 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^2.5.0"
     "@noble/curves": "npm:^1.9.7"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7892,13 +7892,13 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     deep-freeze-strict: "npm:^1.1.1"
     fast-deep-equal: "npm:^3.1.3"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     nanoid: "npm:^6.0.2"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7921,7 +7921,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7960,8 +7960,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    viem: "npm:^2.58.13"
-    vite: "npm:^8.4.3"
+    viem: "npm:^2.58.14"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -7977,7 +7977,7 @@ __metadata:
     "@metamask/eth-sig-util": "npm:^11.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/transaction-controller": "npm:^75.0.0"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@types/punycode": "npm:^2.1.4"
     "@typescript/native": "npm:typescript@^7.0.2"
     ethereum-cryptography: "npm:^3.2.0"
@@ -7988,7 +7988,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8019,7 +8019,7 @@ __metadata:
     rimraf: "npm:^6.1.5"
     ts-morph: "npm:^28.0.0"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     yargs: "npm:^18.2.1"
   bin:
@@ -8043,7 +8043,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8070,7 +8070,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8093,7 +8093,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8125,7 +8125,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8155,11 +8155,11 @@ __metadata:
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
     "@noble/curves": "npm:^1.9.7"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@signinwithethereum/siwe": "npm:^4.2.1"
     "@typescript/native": "npm:typescript@^7.0.2"
-    ethers: "npm:^6.17.0"
-    immer: "npm:^11.2.14"
+    ethers: "npm:^6.18.0"
+    immer: "npm:^11.2.15"
     jsdom: "npm:^31.3.0"
     loglevel: "npm:^1.9.2"
     nock: "npm:^15.0.7"
@@ -8167,7 +8167,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
@@ -8219,7 +8219,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8238,7 +8238,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8261,7 +8261,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -8294,7 +8294,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8335,7 +8335,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8371,7 +8371,7 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^2.5.0"
     "@noble/curves": "npm:^1.9.7"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@types/elliptic": "npm:^6"
     "@types/json-stable-stringify-without-jsonify": "npm:^1.0.2"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8381,7 +8381,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8401,7 +8401,7 @@ __metadata:
     "@metamask/type-utils": "npm:^0.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     jsdom: "npm:^31.3.0"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
@@ -8409,7 +8409,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8433,7 +8433,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8464,7 +8464,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8495,7 +8495,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8548,7 +8548,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8577,7 +8577,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8720,7 +8720,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8736,7 +8736,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   bin:
     solana-test-validator-up: ./dist/bin/solana-test-validator-up.js
@@ -8760,7 +8760,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8777,7 +8777,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8819,7 +8819,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8897,8 +8897,8 @@ __metadata:
     bn.js: "npm:^5.2.5"
     eth-method-registry: "npm:^4.0.0"
     ethereum-cryptography: "npm:^3.2.0"
-    fast-json-patch: "npm:^3.1.3"
-    immer: "npm:^11.2.14"
+    fast-json-patch: "npm:^3.2.0"
+    immer: "npm:^11.2.15"
     jsdom: "npm:^31.3.0"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
@@ -8907,7 +8907,7 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   peerDependencies:
     "@babel/runtime": ^7.0.0
@@ -8944,13 +8944,13 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
     bn.js: "npm:^5.2.5"
-    immer: "npm:^11.2.14"
+    immer: "npm:^11.2.15"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8979,7 +8979,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -8994,7 +8994,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -9030,7 +9030,7 @@ __metadata:
     "@metamask/scure-bip39": "npm:^2.1.1"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/type-utils": "npm:^0.1.0"
-    "@noble/hashes": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.1"
     "@types/debug": "npm:^4.1.7"
     "@types/lodash": "npm:^4.17.28"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -9042,7 +9042,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
     web3: "npm:^4.16.0"
   languageName: unknown
@@ -9074,7 +9074,7 @@ __metadata:
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -9126,7 +9126,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -9144,7 +9144,7 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.3"
+    vite: "npm:^8.4.4"
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
@@ -9317,10 +9317,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@noble/hashes@npm:^2.0.1, @noble/hashes@npm:^2.2.0, @noble/hashes@npm:^2.5.0":
+"@noble/hashes@npm:^2.0.1, @noble/hashes@npm:^2.2.0":
   version: 2.5.0
   resolution: "@noble/hashes@npm:2.5.0"
   checksum: 10/dbb6ea9196e84f06a7d94477e330b45c2bfc7cd04077a615f2d2f682f4b5f87a7978386d58b973bd53bf29896c5ba66ca4c758b883226a3e23848406ef18d31b
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:^2.5.1":
+  version: 2.5.1
+  resolution: "@noble/hashes@npm:2.5.1"
+  checksum: 10/1959aedd8b3f05a7fdcb8b559d39a9327f134903b3a9b34a7942ab8ce9eb3dd4f3d0d704dd43d22aeeb3d325d41a864e57c06f57208f558005793a039216a8c5
   languageName: node
   linkType: hard
 
@@ -10264,6 +10271,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@oxc-project/types@npm:0.163.0, @oxc-project/types@npm:=0.163.0":
+  version: 0.163.0
+  resolution: "@oxc-project/types@npm:0.163.0"
+  checksum: 10/f9580afccd38b049faa015023da0d9136e886e9883e5d3912fcd8189d92930df94e3bfece5eae4f48919f86b27f1740b09007f73fa12440ca136120e88013bc1
+  languageName: node
+  linkType: hard
+
 "@oxc-project/types@npm:^0.162.0":
   version: 0.162.0
   resolution: "@oxc-project/types@npm:0.162.0"
@@ -10983,9 +10997,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-android-arm-eabi@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-android-arm-eabi@npm:1.5.1"
+  conditions: os=android & cpu=arm
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-android-arm64@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-android-arm64@npm:1.4.0"
+  conditions: os=android & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-android-arm64@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-android-arm64@npm:1.5.1"
   conditions: os=android & cpu=arm64
   languageName: node
   linkType: hard
@@ -10997,9 +11025,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-darwin-arm64@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-darwin-arm64@npm:1.5.1"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-darwin-x64@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-darwin-x64@npm:1.4.0"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-darwin-x64@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-darwin-x64@npm:1.5.1"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
@@ -11011,9 +11053,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-freebsd-x64@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-freebsd-x64@npm:1.5.1"
+  conditions: os=freebsd & cpu=x64
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-arm-gnueabihf@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-linux-arm-gnueabihf@npm:1.4.0"
+  conditions: os=linux & cpu=arm
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-linux-arm-gnueabihf@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-linux-arm-gnueabihf@npm:1.5.1"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
@@ -11025,9 +11081,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-arm64-gnu@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-linux-arm64-gnu@npm:1.5.1"
+  conditions: os=linux & cpu=arm64 & libc=glibc
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-arm64-musl@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-linux-arm64-musl@npm:1.4.0"
+  conditions: os=linux & cpu=arm64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-linux-arm64-musl@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-linux-arm64-musl@npm:1.5.1"
   conditions: os=linux & cpu=arm64 & libc=musl
   languageName: node
   linkType: hard
@@ -11039,9 +11109,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-ppc64-gnu@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-linux-ppc64-gnu@npm:1.5.1"
+  conditions: os=linux & cpu=ppc64 & libc=glibc
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-s390x-gnu@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-linux-s390x-gnu@npm:1.4.0"
+  conditions: os=linux & cpu=s390x & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-linux-s390x-gnu@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-linux-s390x-gnu@npm:1.5.1"
   conditions: os=linux & cpu=s390x & libc=glibc
   languageName: node
   linkType: hard
@@ -11053,6 +11137,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-x64-gnu@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-linux-x64-gnu@npm:1.5.1"
+  conditions: os=linux & cpu=x64 & libc=glibc
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-x64-musl@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-linux-x64-musl@npm:1.4.0"
@@ -11060,9 +11151,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-x64-musl@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-linux-x64-musl@npm:1.5.1"
+  conditions: os=linux & cpu=x64 & libc=musl
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-openharmony-arm64@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-openharmony-arm64@npm:1.4.0"
+  conditions: os=openharmony & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-openharmony-arm64@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-openharmony-arm64@npm:1.5.1"
   conditions: os=openharmony & cpu=arm64
   languageName: node
   linkType: hard
@@ -11076,6 +11181,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-wasm32-wasi@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-wasm32-wasi@npm:1.5.1"
+  dependencies:
+    "@oxc-project/types": "npm:0.163.0"
+  conditions: cpu=wasm32
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-win32-arm64-msvc@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-win32-arm64-msvc@npm:1.4.0"
@@ -11083,9 +11197,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-win32-arm64-msvc@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-win32-arm64-msvc@npm:1.5.1"
+  conditions: os=win32 & cpu=arm64
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-win32-x64-msvc@npm:1.4.0":
   version: 1.4.0
   resolution: "@rolldown/binding-win32-x64-msvc@npm:1.4.0"
+  conditions: os=win32 & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-win32-x64-msvc@npm:1.5.1":
+  version: 1.5.1
+  resolution: "@rolldown/binding-win32-x64-msvc@npm:1.5.1"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
@@ -12537,10 +12665,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@vitest/istanbul-lib-coverage@npm:^2.1.1, @vitest/istanbul-lib-coverage@npm:^2.1.2":
+"@vitest/istanbul-lib-coverage@npm:^2.1.1":
   version: 2.1.2
   resolution: "@vitest/istanbul-lib-coverage@npm:2.1.2"
   checksum: 10/3001f8d330427fc974d56d60310330a1c90a039df0ac35036aa2418bf485770b4e683c3b4cdf8fd9903afa2ca5d6ae712916b151c6eeebc7eae1e16735d838a9
+  languageName: node
+  linkType: hard
+
+"@vitest/istanbul-lib-coverage@npm:^2.2.0":
+  version: 2.2.0
+  resolution: "@vitest/istanbul-lib-coverage@npm:2.2.0"
+  checksum: 10/0b40b584874d14cdc1cd6d2a35fd5db6ff58de42d6cb458701b8511598632a3216dd076c4d3a0475b1780eeb04f6e000f78380d590a7473347f0bed49e19afab
   languageName: node
   linkType: hard
 
@@ -13897,7 +14032,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"axios@npm:^1.15.0":
+"axios@npm:^1.22.0":
   version: 1.22.0
   resolution: "axios@npm:1.22.0"
   dependencies:
@@ -15259,19 +15394,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"contentful@npm:^11.12.10":
-  version: 11.12.10
-  resolution: "contentful@npm:11.12.10"
+"contentful@npm:^11.12.11":
+  version: 11.12.11
+  resolution: "contentful@npm:11.12.11"
   dependencies:
     "@contentful/content-source-maps": "npm:^0.12.0"
     "@contentful/rich-text-types": "npm:^17.2.7"
-    axios: "npm:^1.15.0"
+    axios: "npm:^1.22.0"
     contentful-resolve-response: "npm:^2.0.0"
     contentful-sdk-core: "npm:^10.0.0"
     json-stringify-safe: "npm:^5.0.1"
     tslib: "npm:^2.8.1"
     type-fest: "npm:^4.0.0"
-  checksum: 10/8acb6ac9da8739495c521d29dea055b840cc1bb4aadf358f274fdfd27b55347253ba1ed5f0cebaf43d086e082edc82ca7e525bce5901a04c0ae0c89bfebfd8f8
+  checksum: 10/60b825c749babea7acee96c87377ce8938501a37112dd4f3b6b031bd64ab70401dfb768a31f8bfdbb78148ceaddeb69fb350d9f649472de408b9fd1e44806d8a
   languageName: node
   linkType: hard
 
@@ -16706,10 +16841,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eth-chainlist@npm:^0.0.898":
-  version: 0.0.898
-  resolution: "eth-chainlist@npm:0.0.898"
-  checksum: 10/3ff8664b78a83410850451b52b7ef3cb56ee99a2b47468140dafacccd2c436ef7ec3d76d36fb8efe4253185761e6a386b8c959d2a40ec81ca5e4910dd3f9a0af
+"eth-chainlist@npm:^0.0.901":
+  version: 0.0.901
+  resolution: "eth-chainlist@npm:0.0.901"
+  checksum: 10/868e95d05b947044809a42bb0c3292d3f30da4e3e0a04f9069c06d9529457a3241834e50e01f0546411a6ad00a23c48ca38464ddf33cc41700b2d3cde2706b58
   languageName: node
   linkType: hard
 
@@ -16812,9 +16947,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ethers@npm:^6.17.0":
-  version: 6.17.0
-  resolution: "ethers@npm:6.17.0"
+"ethers@npm:^6.18.0":
+  version: 6.18.0
+  resolution: "ethers@npm:6.18.0"
   dependencies:
     "@adraffy/ens-normalize": "npm:1.11.1"
     "@noble/curves": "npm:1.2.0"
@@ -16822,8 +16957,8 @@ __metadata:
     "@types/node": "npm:22.7.5"
     aes-js: "npm:4.0.0-beta.5"
     tslib: "npm:2.7.0"
-    ws: "npm:8.21.0"
-  checksum: 10/bbc5ee1e81f5158bbb500308b8aac1bbe3879bffbb755fdeba01e85d7ed2128eda1b2754e9b7b6258b6337fe575d17a03677ccb3653669300235b5f2d1ced2a7
+    ws: "npm:8.23.1"
+  checksum: 10/f3c94b06af648a8818d6473731af26b716dea0bfbedd0626225e09adf8b207e9dd402c7a32ea452d8654e6353ee78c239fd437645008f589306de1ed2b0391a5
   languageName: node
   linkType: hard
 
@@ -17079,10 +17214,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fast-json-patch@npm:^3.1.3":
-  version: 3.1.3
-  resolution: "fast-json-patch@npm:3.1.3"
-  checksum: 10/7ce52aef579d8fe9750c247e5f457327ee0a0ca52495d308f65eff8d651b82ab0200e43f9fb5ac447747a42c7f973ef20bfbcbbfc4f6cbae9ffe744cfcd66638
+"fast-json-patch@npm:^3.2.0":
+  version: 3.2.0
+  resolution: "fast-json-patch@npm:3.2.0"
+  checksum: 10/fd3625926af84052b2f80809147b3ba9662bb00b8766d81703a9b838ebc266a68e475b9ffbdcdb94a197d769494eea2e517ceca13bbba965f18f913082549208
   languageName: node
   linkType: hard
 
@@ -17281,9 +17416,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"firebase@npm:^13.5.0":
-  version: 13.5.0
-  resolution: "firebase@npm:13.5.0"
+"firebase@npm:^13.5.1":
+  version: 13.5.1
+  resolution: "firebase@npm:13.5.1"
   dependencies:
     "@firebase/ai": "npm:3.2.0"
     "@firebase/analytics": "npm:0.10.27"
@@ -17293,12 +17428,12 @@ __metadata:
     "@firebase/app-check-compat": "npm:0.5.0"
     "@firebase/app-compat": "npm:0.5.24"
     "@firebase/app-types": "npm:0.9.6"
-    "@firebase/auth": "npm:1.13.12"
-    "@firebase/auth-compat": "npm:0.6.17"
+    "@firebase/auth": "npm:1.13.13"
+    "@firebase/auth-compat": "npm:0.6.18"
     "@firebase/crashlytics": "npm:0.2.1"
     "@firebase/data-connect": "npm:0.7.5"
-    "@firebase/database": "npm:1.1.7"
-    "@firebase/database-compat": "npm:2.1.9"
+    "@firebase/database": "npm:1.1.8"
+    "@firebase/database-compat": "npm:2.1.10"
     "@firebase/firestore": "npm:4.21.0"
     "@firebase/firestore-compat": "npm:0.4.19"
     "@firebase/functions": "npm:0.15.0"
@@ -17314,7 +17449,7 @@ __metadata:
     "@firebase/storage": "npm:0.14.7"
     "@firebase/storage-compat": "npm:0.4.7"
     "@firebase/util": "npm:1.15.4"
-  checksum: 10/32f619e71aae396e4e102cffeb1cd5fcfd62cfca45bd25c8091aca8186aa2964e0430879d6235e65be3310deb4d117709d4d3ada9baf0d21f73583c02b761095
+  checksum: 10/29abd75b3fe1eb5a58be12591e41899c8f94acc8b5fa7e1da559a625ed71fbb50865c0b56dea5f1bd03e47bd1be36f8fac80cb167bb34fbbb6644d402dc4f031
   languageName: node
   linkType: hard
 
@@ -17809,12 +17944,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"globster@npm:^1.0.1":
-  version: 1.0.1
-  resolution: "globster@npm:1.0.1"
+"globster@npm:^1.0.2":
+  version: 1.0.2
+  resolution: "globster@npm:1.0.2"
   dependencies:
     picomatch: "npm:^4.0.7"
-  checksum: 10/7e834d08903439195bf9df79c8dad0567b83a64ab0b376fb89fa07ded638fe27daa78a5da47e60aad6f3c806e90dbd28d45baa8f066e0db2b517f9d38160c350
+  checksum: 10/8651d345047d2a6aa7ca71c8ceb1d7c19013fad44dd7713eb0794e9c176bf0339e877e2f4bdf94446ec27141434b73b471da2b9a48c916687f9c7f0d14862043
   languageName: node
   linkType: hard
 
@@ -18512,10 +18647,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ignore@npm:^7.0.17":
-  version: 7.0.17
-  resolution: "ignore@npm:7.0.17"
-  checksum: 10/51f2101fc8fe56f9a12ceb2868b213b34864cc02fc2af17bd3b84486c0410382794fab06281fffc3e7c043d60c9dd1ef290e6489c553e3ae1b08289ca519ac58
+"ignore@npm:^7.0.18":
+  version: 7.0.18
+  resolution: "ignore@npm:7.0.18"
+  checksum: 10/35022d570b1e2c6300224711c05294c4a892d77fd7b7fa9e2ed53799a26f4ae40ac739a1842456b48082e42565478c4c0ea52cb22280a92e4647f6f12bf1e740
   languageName: node
   linkType: hard
 
@@ -18535,10 +18670,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"immer@npm:^11.2.14":
-  version: 11.2.14
-  resolution: "immer@npm:11.2.14"
-  checksum: 10/9f6f47ddc16bff6b2e227525844a317642b792d41c561e841198e892d57d000efac96e9da143e4ae2eae2d9ac1acb86923e5faa91fb7b943c043857bd3e88098
+"immer@npm:^11.2.15":
+  version: 11.2.15
+  resolution: "immer@npm:11.2.15"
+  checksum: 10/62855f1d593f5d263e91a3344ab86a439ebd0209cdbeed60fc2fc89ea583444fe52e6bc27012d06453ee3715cffd20cbdc2bb38576bf07f2a282a8fd88da67af
   languageName: node
   linkType: hard
 
@@ -19553,25 +19688,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"knip@npm:^6.56.0":
-  version: 6.56.0
-  resolution: "knip@npm:6.56.0"
+"knip@npm:^6.57.0":
+  version: 6.57.0
+  resolution: "knip@npm:6.57.0"
   dependencies:
     formatly: "npm:^0.12.3"
     get-tsconfig: "npm:4.14.7"
-    globster: "npm:^1.0.1"
+    globster: "npm:^1.0.2"
     jiti: "npm:^2.7.0"
     oxc-parser: "npm:^0.162.0"
     oxc-resolver: "npm:11.25.0"
     picomatch: "npm:^4.0.7"
     smol-toml: "npm:^1.9.1"
-    strip-json-comments: "npm:5.1.0"
+    strip-json-comments: "npm:5.0.3"
     unbash: "npm:^6.0.6"
     yaml: "npm:^2.9.1"
   bin:
     knip: bin/knip.js
     knip-bun: bin/knip-bun.js
-  checksum: 10/44c0135969063da8f7f02bb66aac7da50627fdf46dc97481b51e3241be7f36ebd2ec665174d15ce0ab35c97dc9ff73d16b78fe6f92dc6c86ef2557a674f63eee
+  checksum: 10/ebff7f79d8f2be861e2b32ce5af98531644b6b8c055b5abe356e92e6175e7cc68f27b65103429a087014b3c17d2efcc55b7b706fdf367071e7cd7048bc905feb
   languageName: node
   linkType: hard
 
@@ -21761,9 +21896,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ox@npm:0.16.4":
-  version: 0.16.4
-  resolution: "ox@npm:0.16.4"
+"ox@npm:0.16.7":
+  version: 0.16.7
+  resolution: "ox@npm:0.16.7"
   dependencies:
     "@adraffy/ens-normalize": "npm:^1.11.0"
     "@noble/ciphers": "npm:^1.3.0"
@@ -21782,7 +21917,7 @@ __metadata:
       optional: true
     typescript:
       optional: true
-  checksum: 10/a28039e51e2bad5c2424e301207d47796007c3133e323b7c862a662386e775a46eca51cf94b1d773680f3cd1225e9b870998575209244ffa90af3fc2ff072765
+  checksum: 10/dc52270c00e9fcb2c31f706a2782c422379166cb3b960d4a7550feacb9105d0dc2bc033f75e9c1e60c8d8f1b71a467a31ad8a2b5637498d8ebfa8c6230db5f4a
   languageName: node
   linkType: hard
 
@@ -24463,7 +24598,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"rolldown@npm:^1.0.0, rolldown@npm:~1.4.0":
+"rolldown@npm:^1.0.0":
   version: 1.4.0
   resolution: "rolldown@npm:1.4.0"
   dependencies:
@@ -24521,6 +24656,67 @@ __metadata:
   bin:
     rolldown: ./bin/cli.mjs
   checksum: 10/dd69d0ad01b1ec21ae61bb091ef3d017fb77b1aa4055cc93e091b197fa6147fcd9a93bb3346ff3dbf82f87cb8a6b3b13c144aa07d9578d9f019f969fcb2010d0
+  languageName: node
+  linkType: hard
+
+"rolldown@npm:~1.5.0":
+  version: 1.5.1
+  resolution: "rolldown@npm:1.5.1"
+  dependencies:
+    "@oxc-project/types": "npm:=0.163.0"
+    "@rolldown/binding-android-arm-eabi": "npm:1.5.1"
+    "@rolldown/binding-android-arm64": "npm:1.5.1"
+    "@rolldown/binding-darwin-arm64": "npm:1.5.1"
+    "@rolldown/binding-darwin-x64": "npm:1.5.1"
+    "@rolldown/binding-freebsd-x64": "npm:1.5.1"
+    "@rolldown/binding-linux-arm-gnueabihf": "npm:1.5.1"
+    "@rolldown/binding-linux-arm64-gnu": "npm:1.5.1"
+    "@rolldown/binding-linux-arm64-musl": "npm:1.5.1"
+    "@rolldown/binding-linux-ppc64-gnu": "npm:1.5.1"
+    "@rolldown/binding-linux-s390x-gnu": "npm:1.5.1"
+    "@rolldown/binding-linux-x64-gnu": "npm:1.5.1"
+    "@rolldown/binding-linux-x64-musl": "npm:1.5.1"
+    "@rolldown/binding-openharmony-arm64": "npm:1.5.1"
+    "@rolldown/binding-wasm32-wasi": "npm:1.5.1"
+    "@rolldown/binding-win32-arm64-msvc": "npm:1.5.1"
+    "@rolldown/binding-win32-x64-msvc": "npm:1.5.1"
+    "@rolldown/pluginutils": "npm:^1.0.0"
+  dependenciesMeta:
+    "@rolldown/binding-android-arm-eabi":
+      optional: true
+    "@rolldown/binding-android-arm64":
+      optional: true
+    "@rolldown/binding-darwin-arm64":
+      optional: true
+    "@rolldown/binding-darwin-x64":
+      optional: true
+    "@rolldown/binding-freebsd-x64":
+      optional: true
+    "@rolldown/binding-linux-arm-gnueabihf":
+      optional: true
+    "@rolldown/binding-linux-arm64-gnu":
+      optional: true
+    "@rolldown/binding-linux-arm64-musl":
+      optional: true
+    "@rolldown/binding-linux-ppc64-gnu":
+      optional: true
+    "@rolldown/binding-linux-s390x-gnu":
+      optional: true
+    "@rolldown/binding-linux-x64-gnu":
+      optional: true
+    "@rolldown/binding-linux-x64-musl":
+      optional: true
+    "@rolldown/binding-openharmony-arm64":
+      optional: true
+    "@rolldown/binding-wasm32-wasi":
+      optional: true
+    "@rolldown/binding-win32-arm64-msvc":
+      optional: true
+    "@rolldown/binding-win32-x64-msvc":
+      optional: true
+  bin:
+    rolldown: ./bin/cli.mjs
+  checksum: 10/77a0f3187e4864620792a199054aa4aaf363b0868ab5ee42a7e571e81e03a4e529e25cb6f0849affbc768d83e9ca8a24479b1d735f608c90a706b5127aae8c82
   languageName: node
   linkType: hard
 
@@ -25459,10 +25655,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"strip-json-comments@npm:5.1.0":
-  version: 5.1.0
-  resolution: "strip-json-comments@npm:5.1.0"
-  checksum: 10/a02e5f6ec015a34d9d177c68641ef68b7c7caa7fb516bc2443a488864cb8703dbb204e2e867d489d9080d9a937910c17110167469d280fe3cabaf031cac7e560
+"strip-json-comments@npm:5.0.3":
+  version: 5.0.3
+  resolution: "strip-json-comments@npm:5.0.3"
+  checksum: 10/3ccbf26f278220f785e4b71f8a719a6a063d72558cc63cb450924254af258a4f4c008b8c9b055373a680dc7bd525be9e543ad742c177f8a7667e0b726258e0e4
   languageName: node
   linkType: hard
 
@@ -26567,9 +26763,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"viem@npm:^2.58.13":
-  version: 2.58.13
-  resolution: "viem@npm:2.58.13"
+"viem@npm:^2.58.14":
+  version: 2.58.14
+  resolution: "viem@npm:2.58.14"
   dependencies:
     "@noble/curves": "npm:1.9.1"
     "@noble/hashes": "npm:1.8.0"
@@ -26577,7 +26773,7 @@ __metadata:
     "@scure/bip39": "npm:1.6.0"
     abitype: "npm:1.2.3"
     isows: "npm:1.0.7"
-    ox: "npm:0.16.4"
+    ox: "npm:0.16.7"
     ws: "npm:8.23.1"
   peerDependencies:
     mppx: ">=0.17.0"
@@ -26587,20 +26783,20 @@ __metadata:
       optional: true
     typescript:
       optional: true
-  checksum: 10/71b69849e6f444c8339058c31181bf60736ed1bec3e7cd20b436a91559ea8b638f9d3fedb147b71332a82e1ae6382613ac88fe78561ad08bb435a5bd360ac099
+  checksum: 10/36a0786bcc223dba7e03ef6ead5bf831b7df91635d04317cc0194aa6ea0010b469d4a5aca63907d310a6f066b2f5efdc3b48271411af7e3b88010b25b4274025
   languageName: node
   linkType: hard
 
-"vite@npm:^8.4.3":
-  version: 8.4.3
-  resolution: "vite@npm:8.4.3"
+"vite@npm:^8.4.4":
+  version: 8.4.4
+  resolution: "vite@npm:8.4.4"
   dependencies:
     fsevents: "npm:~2.3.3"
     lightningcss: "npm:^1.33.0"
     napi-windows-process-start-time: "npm:^0.1.0"
     picomatch: "npm:^4.0.7"
     postcss: "npm:^8.5.35"
-    rolldown: "npm:~1.4.0"
+    rolldown: "npm:~1.5.0"
     tinyglobby: "npm:^0.2.17"
   peerDependencies:
     "@types/node": ^20.19.0 || >=22.12.0
@@ -26647,7 +26843,7 @@ __metadata:
       optional: true
   bin:
     vite: bin/vite.js
-  checksum: 10/b5dcbbc16e45c30d17ffe8f9af4d7b065ce83b399b92a9f218314323996b15f76cf36c8ae0f49561a06b603882697471d9e0b13b8bef1a414b263ce1f4d1910c
+  checksum: 10/b43a248adb283cbd0bf78fa0aa5b89916b3419c9372979d84ee7628c5160fa752f56565b1d258d7d0dfecc915348f248167ded1820afc2d5779ea758b43193ad
   languageName: node
   linkType: hard
 
@@ -27549,21 +27745,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ws@npm:8.21.0":
-  version: 8.21.0
-  resolution: "ws@npm:8.21.0"
-  peerDependencies:
-    bufferutil: ^4.0.1
-    utf-8-validate: ">=5.0.2"
-  peerDependenciesMeta:
-    bufferutil:
-      optional: true
-    utf-8-validate:
-      optional: true
-  checksum: 10/088411956432c8f876158409d5a285cb9ad1382f593391f51d3a599bd0a5b277f876609ebd00fc3596321c4a4c9064d6fffe1ebad960e8ea7fd9ae25324f35c2
-  languageName: node
-  linkType: hard
-
 "ws@npm:8.23.1, ws@npm:^8.17.1, ws@npm:^8.18.0":
   version: 8.23.1
   resolution: "ws@npm:8.23.1"
@@ -27721,6 +27902,13 @@ __metadata:
   version: 22.0.0
   resolution: "yargs-parser@npm:22.0.0"
   checksum: 10/f13c42bad6ebed1a587a72f2db5694f5fa772bcaf409a701691d13cf74eb5adfcf61a2611de08807e319b829d3e5e6e1578b16ebe174cae8e8be3bf7b8e7a19e
+  languageName: node
+  linkType: hard
+
+"yargs-parser@npm:^22.0.1":
+  version: 22.0.1
+  resolution: "yargs-parser@npm:22.0.1"
+  checksum: 10/8bacc34ff3398c116b52ffdcb21f467c6d051c7ffe19c188f88fd775a9032ddba2727d03e3cc83944b4c4d5992b1bb1299caa03f75b6a9fcbc50719d13a71e71
   languageName: node
   linkType: hard
 

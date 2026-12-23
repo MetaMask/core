@@ -56,7 +56,7 @@
     "@metamask/byte-utils": "^0.1.0",
     "@metamask/delegation-core": "^3.0.0",
     "@metamask/type-utils": "^0.1.0",
-    "@noble/hashes": "^2.5.0"
+    "@noble/hashes": "^2.5.1"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
@@ -66,12 +66,12 @@
     "@metamask/money-account-utils": "^2.4.1",
     "@metamask/transaction-controller": "^75.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "ethers": "^6.17.0",
+    "ethers": "^6.18.0",
     "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.3",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
   "engines": {
