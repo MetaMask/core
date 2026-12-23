@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@noble/hashes` from `^2.5.0` to `^2.5.1` ([#12313](https://github.com/MetaMask/core/pull/12313))
+
 ## [13.0.2]
 
 ### Changed
