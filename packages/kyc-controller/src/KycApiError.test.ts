@@ -23,6 +23,20 @@ describe('KycApiError', () => {
   it('has no code when kyc-api sent none', () => {
     expect(new KycApiError(500, 'boom').code).toBeUndefined();
   });
+
+  it('carries the seconds to wait from Retry-After', () => {
+    const error = new KycApiError(
+      429,
+      'rate limited',
+      'vendor_rate_limited',
+      30,
+    );
+
+    expect(error.retryAfterSeconds).toBe(30);
+    expect(
+      new KycApiError(429, 'rate limited').retryAfterSeconds,
+    ).toBeUndefined();
+  });
 });
 
 describe('getKycKalshiErrorCode', () => {
@@ -41,6 +55,23 @@ describe('getKycKalshiErrorCode', () => {
       ),
     ).toBe('session_not_in_email_verification');
   });
+
+  it.each([
+    ['otp_incorrect', 400],
+    ['vendor_rate_limited', 429],
+    ['vendor_account_blocked', 409],
+    ['vendor_user_id_bound_to_other_user', 409],
+    ['session_not_in_vendor_mfa', 412],
+  ])(
+    'reads the vendor MFA code %s from a wrapped %d message',
+    (code, status) => {
+      expect(
+        getKycKalshiErrorCode(
+          new Error(`Fetching 'x' failed with status '${status}': ${code}`),
+        ),
+      ).toBe(code);
+    },
+  );
 
   it.each([
     ['an unknown code', new KycApiError(400, 'failed', 'something_else')],

@@ -9,10 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
-- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/account-tree-controller` from `^12.0.0` to `^12.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [2.0.11]
+
+### Changed
+
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12235](https://github.com/MetaMask/core/pull/12235))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-controller` from `^74.10.0` to `^75.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+
+## [2.0.10]
+
+### Changed
+
+- Bump `@metamask/perps-controller` from `^30.0.0` to `^31.0.0` ([#12253](https://github.com/MetaMask/core/pull/12253))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^74.10.0` ([#12208](https://github.com/MetaMask/core/pull/12208))
+
+## [2.0.9]
+
+### Changed
+
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/perps-controller` from `^29.0.0` to `^30.0.0` ([#12143](https://github.com/MetaMask/core/pull/12143), [#12145](https://github.com/MetaMask/core/pull/12145), [#12196](https://github.com/MetaMask/core/pull/12196))
+
+## [2.0.8]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.9.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
-- Bump `@metamask/perps-controller` from `^27.0.0` to `^28.0.0` ([#11995](https://github.com/MetaMask/core/pull/11995))
+- Bump `@metamask/perps-controller` from `^27.0.0` to `^29.0.0` ([#11995](https://github.com/MetaMask/core/pull/11995), [#12069](https://github.com/MetaMask/core/pull/12069))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
 
 ## [2.0.7]
 
@@ -99,7 +130,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/network-controller` from `^37.1.0` to `^37.1.1` ([#10982](https://github.com/MetaMask/core/pull/10982))
 - Bump `@metamask/perps-controller` from `^20.1.0` to `^21.0.0` ([#10988](https://github.com/MetaMask/core/pull/10988))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.7...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.11...HEAD
+[2.0.11]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.10...@metamask/transaction-pay-middleware@2.0.11
+[2.0.10]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.9...@metamask/transaction-pay-middleware@2.0.10
+[2.0.9]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.8...@metamask/transaction-pay-middleware@2.0.9
+[2.0.8]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.7...@metamask/transaction-pay-middleware@2.0.8
 [2.0.7]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.6...@metamask/transaction-pay-middleware@2.0.7
 [2.0.6]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.5...@metamask/transaction-pay-middleware@2.0.6
 [2.0.5]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.4...@metamask/transaction-pay-middleware@2.0.5

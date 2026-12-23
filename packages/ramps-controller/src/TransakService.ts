@@ -21,7 +21,7 @@ import {
   type as looseObject,
 } from '@metamask/superstruct';
 import type { Struct } from '@metamask/superstruct';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 
 import packageJson from '../package.json';
 import type {

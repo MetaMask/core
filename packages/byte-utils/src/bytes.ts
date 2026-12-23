@@ -351,7 +351,7 @@ export function stringToBytes(value: string): Uint8Array<ArrayBuffer> {
 export function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   assert(typeof value === 'string', 'Value must be a string.');
 
-  return base64.decode(value) as Uint8Array<ArrayBuffer>;
+  return base64.decode(value);
 }
 
 /**

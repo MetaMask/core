@@ -48,13 +48,7 @@ const config: KnipConfig = {
       ignoreDependencies: ['cockatiel'],
     },
     'packages/assets-controller': {
-      ignoreDependencies: ['@metamask/snaps-sdk'],
-    },
-    'packages/assets-controllers': {
-      ignoreDependencies: [
-        '@metamask/multichain-account-service',
-        'bitcoin-address-validation',
-      ],
+      ignoreDependencies: ['@metamask/node-utils', '@metamask/snaps-sdk'],
     },
     'packages/bridge-controller': {
       ignoreDependencies: [

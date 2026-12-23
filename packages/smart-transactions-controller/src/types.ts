@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
 import { SentinelCancellationReason } from '@metamask/sentinel-api-service';
 import type {
@@ -5,7 +6,7 @@ import type {
   SentinelMinedTxStatus,
   SentinelOriginalTransactionStatus,
 } from '@metamask/sentinel-api-service';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import type { SmartTransactionsNetworkConfig } from './featureFlags/index.js';
 

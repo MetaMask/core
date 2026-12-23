@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [19.1.1]
+
+### Changed
+
+- Bump `@metamask/delegation-controller` from `^4.1.0` to `^4.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/money-account-upgrade-controller` from `^8.0.0` to `^8.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.1` to `^13.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [19.1.0]
+
+### Added
+
+- Added optional lifetime earnings fields `lifetimeWaivedFeeMicroUsd` and `lifetimeOriginalFeeMicroUsd` to `SwapsBenefitUsage`, `PerpsBenefitUsage`, and `PredictBenefitUsage` ([#12090](https://github.com/MetaMask/core/pull/12090))
+
+### Changed
+
+- Bump `@metamask/delegation-deployments` from `^1.4.0` to `^2.1.0` ([#12073](https://github.com/MetaMask/core/pull/12073))
+- Bump `@metamask/delegation-controller` from `^4.0.0` to `^4.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/money-account-balance-service` from `^3.2.3` to `^3.2.4` ([#12111](https://github.com/MetaMask/core/pull/12111))
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/money-account-utils` from `^2.3.0` to `^2.4.1` ([#12204](https://github.com/MetaMask/core/pull/12204), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/transaction-controller` from `^74.9.0` to `^75.0.0` ([#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12230](https://github.com/MetaMask/core/pull/12230))
+
+## [19.0.0]
+
+### Changed
+
+- **BREAKING:** `SubscriptionService` now requires `baseUrl` instead of `env` and no longer defaults to production. The `Env` and `SUBSCRIPTION_URL` exports have been removed. ([#11703](https://github.com/MetaMask/core/pull/11703))
+  - Pass the API base URL without a trailing slash or `/v1`, for example `https://subscription.api.cx.metamask.io` for production.
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.0` to `^13.0.1` ([#12043](https://github.com/MetaMask/core/pull/12043))
+- Bump `@metamask/delegation-core` from `^2.2.1` to `^3.0.0` ([#12004](https://github.com/MetaMask/core/pull/12004))
+- Bump `@metamask/chomp-api-service` from `^7.1.0` to `^8.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/money-account-upgrade-controller` from `^7.0.0` to `^8.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+
+### Fixed
+
+- The `money-account-plus-payer` migrator no longer refuses or waits on a premium migration the Money Account doesn't pay for in crypto; the MPC Money Account signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly, and `checkBeforeLink` refuses it when that interval has no price ([#11930](https://github.com/MetaMask/core/pull/11930))
+
 ## [18.0.0]
 
 ### Changed
@@ -831,7 +876,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^11.12.0` to `^11.14.0` ([#6620](https://github.com/MetaMask/core/pull/6620), [#6629](https://github.com/MetaMask/core/pull/6629))
 - Bump `@metamask/utils` from `^11.4.2` to `^11.8.0` ([#6588](https://github.com/MetaMask/core/pull/6588))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@18.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.1.1...HEAD
+[19.1.1]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.1.0...@metamask/subscription-controller@19.1.1
+[19.1.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@19.0.0...@metamask/subscription-controller@19.1.0
+[19.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@18.0.0...@metamask/subscription-controller@19.0.0
 [18.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@17.0.0...@metamask/subscription-controller@18.0.0
 [17.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.1...@metamask/subscription-controller@17.0.0
 [16.0.1]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.0...@metamask/subscription-controller@16.0.1

@@ -1,4 +1,5 @@
-import { hasProperty, Hex, isHexString } from '@metamask/utils';
+import { Hex, isHexString } from '@metamask/byte-utils';
+import { hasProperty } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 
 import {
@@ -818,7 +819,7 @@ export function adaptHyperLiquidLedgerUpdateToUserHistoryItem(
     });
 }
 
-const HYPERLIQUID_ZERO_HASH = /^0x0+$/u;
+export const HYPERLIQUID_ZERO_HASH = /^0x0+$/u;
 const HYPERLIQUID_TRADE_SIDE = { B: 'buy', A: 'sell' } as const;
 
 /**

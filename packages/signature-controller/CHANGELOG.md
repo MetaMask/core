@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [40.1.5]
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [40.1.4]
+
+### Changed
+
+- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/logging-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12237](https://github.com/MetaMask/core/pull/12237))
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/gator-permissions-controller` from `^6.1.2` to `^6.1.3` ([#12261](https://github.com/MetaMask/core/pull/12261))
+
+## [40.1.3]
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/eth-sig-util` from `^10.0.1` to `^11.0.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+
 ## [40.1.2]
 
 ### Changed
@@ -897,7 +923,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1214](https://github.com/MetaMask/core/pull/1214))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.5...HEAD
+[40.1.5]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.4...@metamask/signature-controller@40.1.5
+[40.1.4]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.3...@metamask/signature-controller@40.1.4
+[40.1.3]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.2...@metamask/signature-controller@40.1.3
 [40.1.2]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.1...@metamask/signature-controller@40.1.2
 [40.1.1]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.0...@metamask/signature-controller@40.1.1
 [40.1.0]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.0.0...@metamask/signature-controller@40.1.0

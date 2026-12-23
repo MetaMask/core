@@ -1,6 +1,6 @@
 {
   "name": "@metamask/eip-7702-internal-rpc-middleware",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Implements internal JSON-RPC methods for EIP-7702 account upgrade functionality",
   "keywords": [
     "Ethereum",
@@ -50,18 +50,20 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/controller-utils": "^13.1.0",
+    "@metamask/error-utils": "^0.1.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "7.1.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

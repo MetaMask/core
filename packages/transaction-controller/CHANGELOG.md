@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `fast-json-patch` from `^3.1.2` to `^3.1.3` ([#12267](https://github.com/MetaMask/core/pull/12267))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/core-backend` from `^15.0.1` to `^15.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [75.0.0]
+
+### Changed
+
+- **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
+  - Transaction types (`TypedTransaction`, `TypedTxData`, etc.) now come from `@ethereumjs/tx` v10. Consumers must upgrade `@ethereumjs/tx` and `@ethereumjs/common` to v10 and migrate to its renamed API (e.g. `createTx` in place of `TransactionFactory.fromTxData`).
+- Bump `@metamask/accounts-controller` from `^40.2.2` to `^41.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12236](https://github.com/MetaMask/core/pull/12236))
+
+## [74.10.0]
+
+### Added
+
+- Add optional `isDappGasLimitTooLow` property to `TransactionMeta` and populate `originalGasEstimate` when a dapp supplies a gas limit ([#12149](https://github.com/MetaMask/core/pull/12149))
+
+### Changed
+
+- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+## [74.9.0]
+
+### Added
+
+- Add optional `assetId` (CAIP-19 asset type) to `RequiredAsset` to identify an asset that `address` alone does not, such as a balance held off-chain ([#11730](https://github.com/MetaMask/core/pull/11730))
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/sentinel-api-service` from `^2.4.0` to `^2.5.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
+
+### Fixed
+
+- Estimate EIP-7702 gas fee token quotes with the `ExactExecutionBatchEnforcer` caveat used when publishing, instead of the higher-cost transfer batch enforcer ([#12035](https://github.com/MetaMask/core/pull/12035))
+
+## [74.8.0]
+
 ### Added
 
 - Add `RevokeApproval` to `TransactionContainerType` ([#11928](https://github.com/MetaMask/core/pull/11928))
@@ -3011,7 +3056,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@75.0.0...HEAD
+[75.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.10.0...@metamask/transaction-controller@75.0.0
+[74.10.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.9.0...@metamask/transaction-controller@74.10.0
+[74.9.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.8.0...@metamask/transaction-controller@74.9.0
+[74.8.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...@metamask/transaction-controller@74.8.0
 [74.7.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.6.0...@metamask/transaction-controller@74.7.0
 [74.6.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.1...@metamask/transaction-controller@74.6.0
 [74.5.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.0...@metamask/transaction-controller@74.5.1

@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { TraceCallback } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 // This package purposefully relies on Node's EventEmitter module.
 // eslint-disable-next-line import-x/no-nodejs-modules
 import { EventEmitter } from 'events';
@@ -154,6 +154,7 @@ export function buildLifecycleMocks({
       } as unknown as TransactionControllerMessenger,
       publishTransaction: vi.fn().mockResolvedValue(TRANSACTION_HASH_MOCK),
       skipSimulationTransactionIds: new Set<string>(),
+      updateDappGasLimit: vi.fn().mockResolvedValue(undefined),
       updateGasEstimate: vi.fn().mockResolvedValue(undefined),
       updateSimulationData: vi.fn().mockResolvedValue(undefined),
       updateState: vi.fn(),

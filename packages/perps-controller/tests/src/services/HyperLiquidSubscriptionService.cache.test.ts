@@ -5,7 +5,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipAccountId } from '@metamask/utils';
 import type { SpotClearinghouseStateResponse } from '@nktkas/hyperliquid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
@@ -722,6 +723,7 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(callback).toHaveBeenLastCalledWith(
         expect.objectContaining({ totalBalance: '250' }),
         expect.objectContaining({ unavailableProviders: ['hyperliquid'] }),
+        'lighter',
       );
       stopAggregate();
       stopOriginal();
@@ -5015,6 +5017,38 @@ describe('HyperLiquidSubscriptionService', () => {
   });
 
   describe('Subscription Race Guards (#28141)', () => {
+    it('closes a webData3 subscription that opens after its last subscriber unsubscribes', async () => {
+      const late = createDeferred<MockSubscription>();
+      const lateSub: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      const nextSub: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      mockSubscriptionClient.webData3
+        .mockImplementationOnce(() => late.promise)
+        .mockImplementationOnce(() => Promise.resolve(nextSub));
+
+      const unsubscribe = service.subscribeToOICaps({ callback: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockSubscriptionClient.webData3).toHaveBeenCalledOnce();
+      unsubscribe();
+
+      late.resolve(lateSub);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(lateSub.unsubscribe).toHaveBeenCalledOnce();
+
+      // The late handle was not stored: the next subscriber opens its own,
+      // and its cleanup closes only that one.
+      const unsubscribeNext = service.subscribeToOICaps({ callback: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockSubscriptionClient.webData3).toHaveBeenCalledTimes(2);
+      unsubscribeNext();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(nextSub.unsubscribe).toHaveBeenCalledOnce();
+      expect(lateSub.unsubscribe).toHaveBeenCalledOnce();
+    });
+
     it('unsubscribes stale assetCtxs when a newer pending promise exists', async () => {
       vi.mocked(parseAssetName).mockImplementation((symbol: string) => ({
         symbol,
@@ -5212,6 +5246,133 @@ describe('HyperLiquidSubscriptionService', () => {
         transientError,
         expect.anything(),
       );
+    });
+
+    describe('device network error reporting', () => {
+      /**
+       * Build an error shaped like the Hyperliquid SDK's `HttpRequestError`
+       * for a fetch that failed before a response existed: the message
+       * embeds the cause and the original failure rides along as `cause`.
+       *
+       * @param cause - The transport-level failure the SDK wrapped.
+       * @returns An HttpRequestError-shaped error wrapping the cause.
+       */
+      const httpTransportFailure = (cause: unknown): Error =>
+        Object.assign(
+          new Error(
+            `Unknown HTTP request error: ${
+              cause instanceof Error ? cause.message : String(cause)
+            }`,
+          ),
+          { name: 'HttpRequestError', cause },
+        );
+
+      it.each([
+        [
+          'an iOS DNS failure',
+          'Error Domain=NSURLErrorDomain Code=-1003 "A server with the specified hostname could not be found."',
+        ],
+        [
+          'an iOS offline failure',
+          'Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline."',
+        ],
+        [
+          'a Cronet name-resolution failure',
+          'Cronet failed: Exception in CronetUrlRequest: net::ERR_NAME_NOT_RESOLVED',
+        ],
+        [
+          'a Cronet connection-reset failure',
+          'Cronet failed: Exception in CronetUrlRequest: net::ERR_CONNECTION_RESET',
+        ],
+      ])(
+        'downgrades %s to debug logging instead of Sentry',
+        async (_label, causeMessage) => {
+          const transportError = httpTransportFailure(new Error(causeMessage));
+          mockSubscriptionClient.activeAssetCtx.mockRejectedValue(
+            transportError,
+          );
+
+          await service.subscribeToPrices({
+            symbols: ['BTC'],
+            callback: vi.fn(),
+            includeMarketData: true,
+          });
+          await vi.runAllTimersAsync();
+
+          expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+            expect.stringContaining('[Perps suppressed connection error]'),
+          );
+          expect(mockDeps.logger.error).not.toHaveBeenCalledWith(
+            transportError,
+            expect.anything(),
+          );
+        },
+      );
+
+      it('downgrades an abort error to debug logging instead of Sentry', async () => {
+        const abortError = new Error('The operation was aborted.');
+        abortError.name = 'AbortError';
+        mockSubscriptionClient.activeAssetCtx.mockRejectedValue(abortError);
+
+        await service.subscribeToPrices({
+          symbols: ['BTC'],
+          callback: vi.fn(),
+          includeMarketData: true,
+        });
+        await vi.runAllTimersAsync();
+
+        expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+          expect.stringContaining('[Perps suppressed connection error]'),
+        );
+        expect(mockDeps.logger.error).not.toHaveBeenCalledWith(
+          abortError,
+          expect.anything(),
+        );
+      });
+
+      it('still reports a TLS certificate failure to Sentry', async () => {
+        const transportError = httpTransportFailure(
+          new Error(
+            'Cronet failed: Exception in CronetUrlRequest: net::ERR_CERT_AUTHORITY_INVALID',
+          ),
+        );
+        mockSubscriptionClient.activeAssetCtx.mockRejectedValue(transportError);
+
+        await service.subscribeToPrices({
+          symbols: ['BTC'],
+          callback: vi.fn(),
+          includeMarketData: true,
+        });
+        await vi.runAllTimersAsync();
+
+        expect(mockDeps.logger.error).toHaveBeenCalledWith(
+          transportError,
+          expect.anything(),
+        );
+        expect(mockDeps.debugLogger.log).not.toHaveBeenCalledWith(
+          expect.stringContaining('[Perps suppressed connection error]'),
+        );
+      });
+
+      it('still reports genuine Hyperliquid API errors to Sentry', async () => {
+        const apiError = new Error('Insufficient margin available');
+        mockSubscriptionClient.activeAssetCtx.mockRejectedValue(apiError);
+
+        await service.subscribeToPrices({
+          symbols: ['BTC'],
+          callback: vi.fn(),
+          includeMarketData: true,
+        });
+        await vi.runAllTimersAsync();
+
+        expect(mockDeps.logger.error).toHaveBeenCalledWith(
+          apiError,
+          expect.anything(),
+        );
+        expect(mockDeps.debugLogger.log).not.toHaveBeenCalledWith(
+          expect.stringContaining('[Perps suppressed connection error]'),
+        );
+      });
     });
   });
 });

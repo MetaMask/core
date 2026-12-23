@@ -32,6 +32,7 @@ export type {
   SocialServiceFetchBlockedProfilesAction,
   SocialServiceFetchClosedPositionsAction,
   SocialServiceFetchFeedAction,
+  SocialServiceFetchFeedItemByCommentIdAction,
   SocialServiceFetchFollowersAction,
   SocialServiceFetchTraderFollowingAction,
   SocialServiceFetchTokenFeedAction,
@@ -64,7 +65,6 @@ export {
   INSIDER_POSITION_FLAG,
   TRADER_RANKING_TAGS,
   TRADING_PRIVACY_VALUES,
-  TradeStruct,
   UNSUPPORTED_TOKEN_POSITION_FLAG,
 } from './social-types.js';
 export {
@@ -106,6 +106,7 @@ export type {
   FeedPagination,
   FeedResponse,
   FeedScope,
+  FetchFeedItemByCommentIdOptions,
   FetchFeedOptions,
   FetchFollowersOptions,
   FetchTraderFollowingOptions,

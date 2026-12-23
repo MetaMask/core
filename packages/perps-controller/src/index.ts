@@ -84,6 +84,12 @@ export type {
   PerpsControllerGetAccountStateAction,
   PerpsControllerGetAccountSupportAction,
   PerpsControllerGetExchangeAccountStatusAction,
+  PerpsControllerRefreshVenueAccountAction,
+  PerpsControllerGetDepositDescriptorAction,
+  PerpsControllerGetWithdrawRequiredAssetAction,
+  PerpsControllerUpdateDepositAmountAction,
+  PerpsControllerIsDepositAccountCreationAction,
+  PerpsControllerGetMaxDepositAmountAction,
   PerpsControllerResolveWithdrawalRouteAction,
   PerpsControllerGetActiveProviderAction,
   PerpsControllerGetActiveProviderOrNullAction,
@@ -250,6 +256,7 @@ export type {
   OrderEditObservation,
   AttachedOrderGroup,
   ScaleOrderChild,
+  BatchCancelChase,
   ChaseOrder,
   GetChaseOrderOwnershipParams,
   ReconcileChaseOrderCancellationParams,
@@ -259,6 +266,7 @@ export type {
   PerpsChaseOrderChild,
   PerpsChaseOrderOwnership,
   ChaseOrderMaxDistanceReached,
+  WaitingChaseSettled,
   ChaseOrderStatus,
   TwapOrder,
   TwapOrderFill,
@@ -385,6 +393,22 @@ export type {
   FeeCalculationResult,
   GetAccountSupportParams,
   GetExchangeAccountStatusParams,
+  ExchangeAccountStatusState,
+  RefreshVenueAccountParams,
+  RefreshVenueAccountResult,
+  DepositDescriptorParams,
+  GetMaxDepositAmountParams,
+  GetMaxDepositAmountResult,
+  IsDepositAccountCreationParams,
+  IsDepositAccountCreationResult,
+  PerpsCalldataUpdate,
+  PerpsDepositAmountUpdateResult,
+  PerpsDepositDescriptor,
+  PerpsEvmCall,
+  PerpsRequiredAsset,
+  PerpsWithdrawRequiredAssetDescriptor,
+  UpdateDepositAmountParams,
+  WithdrawRequiredAssetParams,
   ExchangeAccountStatus,
   PerpsAccountSupport,
   PerpsAccountUnsupportedReason,
@@ -396,6 +420,7 @@ export type {
   GetMarginAdjustmentLimitsParams,
   MarginAdjustmentLimits,
   MarginAdjustmentLimitsUnavailableReason,
+  MarginRemovalBlockedReason,
   SubscribeMarginAdjustmentLimitsParams,
   SubscribeMarketMetaParams,
   SubscribeConnectionLatencyParams,
@@ -449,6 +474,7 @@ export type {
   ProviderError,
   AggregatedAccountState,
   PerpsLogger,
+  PerpsErrorLevel,
   PerpsTraceName,
   PerpsTraceValue,
   PerpsAnalyticsProperties,
@@ -637,10 +663,15 @@ export type {
   LighterWebSocketLike,
   LighterWasmCall,
   LighterSignModifyOrderWireParams,
+  LighterIntegratorFeeWireArgs,
   LighterAuthConfig,
   LighterTransferParams,
   LighterTransferResult,
 } from './types/lighter-types.js';
+export type {
+  PerpsAccountTier,
+  LighterAccountTier,
+} from './utils/lighterAccountTier.js';
 export {
   PERPS_CONSTANTS,
   WITHDRAWAL_CONSTANTS,
@@ -686,6 +717,7 @@ export {
   getCrossMarginSpotCollateral,
   calculateAccountSummary,
   getCrossMarginRatioTone,
+  getSpendableBalanceForMarket,
 } from './utils/index.js';
 export type {
   CrossMarginRatioTone,
@@ -1010,7 +1042,7 @@ export type {
 // Error codes (explicit named exports)
 export { isPerpsErrorCode, PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 export type { PerpsErrorCode } from './perpsErrorCodes.js';
-export { OrderDiscoveryError } from './errors.js';
+export { HistoryDiscoveryError, OrderDiscoveryError } from './errors.js';
 export type {
   HyperLiquidErrorDetails,
   PerpsErrorDetails,

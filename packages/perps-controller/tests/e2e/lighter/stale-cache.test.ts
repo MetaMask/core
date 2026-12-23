@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -27,15 +28,12 @@ describe('Lighter E2E signer cache', () => {
       const preload = join(root, 'offline.mjs');
 
       await Promise.all([
-        mkdir(bridgeDir, { recursive: true }),
+        mkdir(join(workspace, 'tests', 'e2e'), { recursive: true }),
         mkdir(cache, { recursive: true }),
       ]);
       await Promise.all([
         copyFile(join(packageRoot, 'tests', 'e2e', 'lighter.e2e.ts'), driver),
-        copyFile(
-          join(import.meta.dirname, 'nodeWasmBridge.ts'),
-          join(bridgeDir, 'nodeWasmBridge.ts'),
-        ),
+        cp(import.meta.dirname, bridgeDir, { recursive: true }),
         symlink(
           join(repoRoot, 'node_modules'),
           join(root, 'node_modules'),

@@ -3,6 +3,17 @@ import { NotificationServicesController } from './NotificationServicesController
 export { NotificationServicesController as Controller };
 export default NotificationServicesController;
 export * from './NotificationServicesController.js';
+export { PerpNotificationsService } from './services/perp-notifications.js';
+export type {
+  PerpNotificationsServiceActions,
+  PerpNotificationsServiceCacheUpdatedEvent,
+  PerpNotificationsServiceEvents,
+  PerpNotificationsServiceGranularCacheUpdatedEvent,
+  PerpNotificationsServiceInvalidateQueriesAction,
+  PerpNotificationsServiceMessenger,
+  PerpNotificationsServiceOptions,
+} from './services/perp-notifications.js';
+export type { PerpNotificationsServiceCreatePerpOrderNotificationAction } from './services/perp-notifications-method-action-types.js';
 export type * as Types from './types/index.js';
 export type * from './types/index.js';
 export * as Processors from './processors/index.js';

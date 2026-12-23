@@ -1,6 +1,6 @@
 {
   "name": "@metamask/network-connection-banner-controller",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Decides when and how to surface the network connection banner based on RPC endpoint health",
   "keywords": [
     "Ethereum",
@@ -53,22 +53,23 @@
   },
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
+    "@metamask/byte-utils": "^0.1.0",
     "@metamask/client-controller": "^2.0.0",
     "@metamask/connectivity-controller": "^1.0.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-controller": "^29.0.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/network-controller": "^38.0.1",
-    "@metamask/network-enablement-controller": "^7.1.5",
+    "@metamask/network-controller": "^38.0.2",
+    "@metamask/network-enablement-controller": "^7.2.0",
     "@metamask/utils": "^12.1.0",
     "reselect": "^5.3.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "7.1.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

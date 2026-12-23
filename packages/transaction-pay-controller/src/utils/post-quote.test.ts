@@ -1,4 +1,4 @@
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { QuoteRequest, TransactionPayQuote } from '../types.js';
@@ -45,6 +45,17 @@ describe('post-quote', () => {
 
     it('returns the quote when gas is paid in native tokens from a non-native source', async () => {
       const quote = buildQuote({ isSourceGasFeeToken: false });
+      const requote = vi.fn();
+
+      expect(await reservePostQuoteGas({ quote, requote })).toBe(quote);
+      expect(requote).not.toHaveBeenCalled();
+    });
+
+    it('returns the quote when the source is not an EVM asset', async () => {
+      const quote = buildQuote({
+        isSourceGasFeeToken: false,
+        request: { sourceAssetId: 'lighter:mainnet/perps:usdc' },
+      });
       const requote = vi.fn();
 
       expect(await reservePostQuoteGas({ quote, requote })).toBe(quote);

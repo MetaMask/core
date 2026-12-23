@@ -48,7 +48,9 @@ async function getConfigPath(directory: string): Promise<string | undefined> {
  * (e.g., `packages/foo`).
  * @returns The directories that are included in the root projects.
  */
-async function getTestedPackages(directories: string[]): Promise<string[]> {
+export async function getTestedPackages(
+  directories: string[],
+): Promise<string[]> {
   const configPaths = await Promise.all(directories.map(getConfigPath));
   return directories.filter((_directory, index) => configPaths[index]);
 }
@@ -85,7 +87,7 @@ function prefixGlob(directory: string, glob: string): string {
  * @param directory - The package directory.
  * @returns The coverage options of the package.
  */
-async function loadPackageCoverage(
+export async function loadPackageCoverage(
   directory: string,
 ): Promise<CoverageOptions> {
   const loaded = await loadConfigFromFile(
@@ -106,7 +108,7 @@ async function loadPackageCoverage(
  * @param thresholds - The thresholds from the package's config.
  * @returns The thresholds, keyed by glob relative to the monorepo root.
  */
-function translateThresholds(
+export function translateThresholds(
   directory: string,
   thresholds: Exclude<CoverageOptions['thresholds'], undefined>,
 ): Record<string, unknown> {

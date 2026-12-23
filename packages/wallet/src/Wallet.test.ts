@@ -23,7 +23,7 @@ import {
 } from '@metamask/shield-controller';
 import { SignatureController } from '@metamask/signature-controller';
 import { InMemoryStorageAdapter } from '@metamask/storage-service';
-import { Json } from '@metamask/utils';
+import { Json } from '@metamask/type-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';
@@ -74,6 +74,9 @@ function getInstanceOptions(): WalletOptions['instanceOptions'] {
       storage: new InMemoryStorageAdapter(),
     },
     remoteFeatureFlagController: REMOTE_FEATURE_FLAG_OPTIONS,
+    claimsService: { baseUrl: 'https://claims.test' },
+    shieldApiService: { baseUrl: 'https://shield.test' },
+    subscriptionService: { baseUrl: 'https://subscription.test' },
   };
 }
 

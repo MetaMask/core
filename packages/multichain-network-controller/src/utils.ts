@@ -1,12 +1,12 @@
+import { hexToNumber, add0x } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkConfiguration } from '@metamask/network-controller';
 import {
   KnownCaipNamespace,
   toCaipChainId,
   parseCaipChainId,
-  hexToNumber,
-  add0x,
 } from '@metamask/utils';
-import type { Hex, CaipChainId } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import { AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS } from './constants.js';
 import type {

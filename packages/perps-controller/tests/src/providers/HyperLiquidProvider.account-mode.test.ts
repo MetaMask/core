@@ -1,5 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 /* eslint-disable */
-import type { CaipAssetId, Hex } from '@metamask/utils';
+import type { CaipAssetId } from '@metamask/utils';
 import { ExchangeClient } from '@nktkas/hyperliquid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';

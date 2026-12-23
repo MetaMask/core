@@ -1,19 +1,16 @@
 import { errorCodes, JsonRpcError, serializeError } from '@metamask/rpc-errors';
 import SafeEventEmitter from '@metamask/safe-event-emitter';
+import type { Json } from '@metamask/type-utils';
+import { hasProperty } from '@metamask/type-utils';
 import type {
   JsonRpcError as SerializedJsonRpcError,
   JsonRpcRequest,
   JsonRpcResponse,
   JsonRpcNotification,
-  Json,
   JsonRpcParams,
   PendingJsonRpcResponse,
 } from '@metamask/utils';
-import {
-  hasProperty,
-  isJsonRpcNotification,
-  isJsonRpcRequest,
-} from '@metamask/utils';
+import { isJsonRpcNotification, isJsonRpcRequest } from '@metamask/utils';
 
 import { stringify } from './v2/utils.js';
 

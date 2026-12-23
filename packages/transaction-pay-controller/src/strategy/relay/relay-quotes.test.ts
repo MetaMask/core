@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { toHex } from '@metamask/controller-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import {
@@ -10,7 +11,6 @@ import type {
   TransactionControllerGetGasFeeTokensAction,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction, MockInstance } from 'vitest';
@@ -49,6 +49,7 @@ import {
   getTokenFiatRate,
   getTokenInfo,
 } from '../../utils/token.js';
+import { QuoteError } from '../../utils/validation.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { validateRelayQuotes } from './relay-validation.js';
 import type {
@@ -61,6 +62,7 @@ vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
     'getEvmQuoteSource',
+    'isEvmQuoteRequest',
     'normalizeTokenAddress',
   ]),
 );
@@ -3562,6 +3564,36 @@ describe('Relay Quotes Utils', () => {
         });
       });
 
+      it('reports relayer gas as source network fee and subtracts it from provider fee', async () => {
+        const quoteMock = cloneDeep(QUOTE_MOCK);
+        quoteMock.metamask.isExecute = true;
+        quoteMock.fees.relayerGas = { amountUsd: '0.11' };
+
+        successfulFetchMock.mockResolvedValue({
+          ok: true,
+          json: async () => quoteMock,
+        });
+
+        const result = await getRelayQuotes({
+          accountSupports7702: true,
+          from: FROM_MOCK,
+          messenger,
+          requests: [QUOTE_REQUEST_MOCK],
+          transaction: TRANSACTION_META_MOCK,
+        });
+
+        const network = { fiat: '0.22', human: '0', raw: '0', usd: '0.11' };
+
+        expect(result[0].fees.provider).toStrictEqual({
+          usd: '1',
+          fiat: '2',
+        });
+        expect(result[0].fees.sourceNetwork).toStrictEqual({
+          estimate: network,
+          max: network,
+        });
+      });
+
       it('preserves isExecute from quote response on normalized quote', async () => {
         const quoteMock = cloneDeep(QUOTE_MOCK);
         quoteMock.metamask.isExecute = true;
@@ -5488,6 +5520,35 @@ describe('Relay Quotes Utils', () => {
           transaction: TRANSACTION_META_MOCK,
         }),
       ).rejects.toThrow('Fetch error');
+    });
+
+    it('throws an amount too high quote error if the proxy rejects the amount as above its maximum', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          errorCode: 'AMOUNT_TOO_HIGH',
+          maxAmountUsd: 500000,
+          message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+          statusCode: 400,
+        }),
+      });
+
+      await expect(
+        getRelayQuotes({
+          accountSupports7702: true,
+          from: FROM_MOCK,
+          messenger,
+          requests: [QUOTE_REQUEST_MOCK],
+          transaction: TRANSACTION_META_MOCK,
+        }),
+      ).rejects.toStrictEqual(
+        new QuoteError({
+          maxAmountUsd: 500000,
+          message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+          reason: 'amount-too-high',
+        }),
+      );
     });
 
     it('throws if source token fiat rate is unavailable', async () => {

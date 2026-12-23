@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   AddressIdentityResponse,
   AddressMonitoringRetirement,
@@ -29,7 +30,6 @@ import type {
   FeatureFlags,
   RemoteFeatureFlagControllerState,
 } from '@metamask/remote-feature-flag-controller';
-import type { Hex } from '@metamask/utils';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -85,7 +85,7 @@ export const MIGRATING_IDENTITY: DerivedIdentity & {
     from: MONEY_ACCOUNT_ADDRESS,
     to: SUCCESSOR_ADDRESS,
     steps: [
-      { step: 'SUCCESSOR_DEPOSIT_INTENT', completed: false },
+      { step: 'SUCCESSOR_STANDARD_DEPOSIT_INTENT', completed: false },
       { step: 'ROOT_DELEGATION', completed: false },
     ],
     transfer: null,
@@ -258,7 +258,7 @@ export function buildBindingMigrator({
 export function getLifecycle(
   controller: MoneyAccountLifecycleController,
 ): MoneyAccountLifecycle | undefined {
-  return controller.state.moneyAccounts[MONEY_ACCOUNT_KEY];
+  return controller.state.moneyAccountLifecycles[MONEY_ACCOUNT_KEY];
 }
 
 export async function flushPromises(): Promise<void> {

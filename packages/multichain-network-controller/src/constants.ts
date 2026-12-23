@@ -1,5 +1,11 @@
 import type { StateMetadata } from '@metamask/base-controller';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import type { CaipChainId } from '@metamask/keyring-api';
 import { NetworkStatus } from '@metamask/network-controller';
 
@@ -23,6 +29,7 @@ export const TRX_NILE_NATIVE_ASSET = `${TrxScope.Nile}/slip44:195`;
 export const TRX_SHASTA_NATIVE_ASSET = `${TrxScope.Shasta}/slip44:195`;
 export const XLM_NATIVE_ASSET = `${XlmScope.Pubnet}/slip44:148`;
 export const XLM_TESTNET_NATIVE_ASSET = `${XlmScope.Testnet}/slip44:148`;
+export const XRP_NATIVE_ASSET = `${XrpScope.Mainnet}/slip44:144`;
 
 /**
  * Supported networks by the MultichainNetworkController
@@ -109,6 +116,12 @@ export const AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS: Record<
     nativeCurrency: XLM_TESTNET_NATIVE_ASSET,
     isEvm: false,
   },
+  [XrpScope.Mainnet]: {
+    chainId: XrpScope.Mainnet,
+    name: 'Ripple',
+    nativeCurrency: XRP_NATIVE_ASSET,
+    isEvm: false,
+  },
 };
 
 /**
@@ -145,6 +158,10 @@ export const NETWORKS_METADATA: Record<string, MultichainNetworkMetadata> = {
     status: NetworkStatus.Available,
   },
   [XlmScope.Pubnet]: {
+    features: [],
+    status: NetworkStatus.Available,
+  },
+  [XrpScope.Mainnet]: {
     features: [],
     status: NetworkStatus.Available,
   },
@@ -216,6 +233,7 @@ export const MULTICHAIN_NETWORK_TICKER: Record<CaipChainId, string> = {
   [TrxScope.Shasta]: 'sTRX',
   [XlmScope.Pubnet]: 'XLM',
   [XlmScope.Testnet]: 'tXLM',
+  [XrpScope.Mainnet]: 'XRP',
 } as const;
 
 /**
@@ -236,4 +254,5 @@ export const MULTICHAIN_NETWORK_DECIMAL_PLACES: Record<CaipChainId, number> = {
   [TrxScope.Shasta]: 6,
   [XlmScope.Pubnet]: 7,
   [XlmScope.Testnet]: 7,
+  [XrpScope.Mainnet]: 6,
 } as const;

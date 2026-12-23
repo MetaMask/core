@@ -18,7 +18,6 @@ import type {
 } from '@metamask/bridge-controller';
 import {
   isNonEvmChainId,
-  isTronChainId,
   StatusTypes,
   getAccountHardwareType,
   UnifiedSwapBridgeEventName,
@@ -30,6 +29,8 @@ import {
   getAccountByAddress,
   isNativeAddress,
 } from '@metamask/bridge-controller';
+import { numberToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import {
   TransactionStatus,
@@ -38,8 +39,8 @@ import {
   generateBatchId,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import { numberToHex, parseCaipAssetType } from '@metamask/utils';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import { parseCaipAssetType } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 
 import { IntentManager } from './bridge-status-controller.intent.js';
 import {
@@ -643,8 +644,8 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
    * the source transaction as confirmed or failed on chain.
    *
    * Same-chain Solana, Stellar and Bitcoin swaps are not status-polled, so this
-   * is the only client-side signal of their outcome. Bridges and Tron swaps are
-   * finalized by polling instead. The Snap transaction id is the source tx
+   * is the only client-side signal of their outcome. Bridges and Tron/XRPL
+   * swaps are finalized by polling instead. The Snap transaction id is the source tx
    * hash, which is also the history key and quote-status `txMetaId` of these
    * swaps.
    *
@@ -660,10 +661,8 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
     // transaction, so unrelated Snap transactions are ignored.
     if (
       historyItem?.reportedSubmittedTxHash !== transactionId ||
-      historyItem.quote.intent ||
       !isNonEvmChainId(historyItem.quote.srcChainId) ||
-      isTronChainId(historyItem.quote.srcChainId) ||
-      isCrossChain(historyItem.quote.srcChainId, historyItem.quote.destChainId)
+      shouldPollHistoryItem(historyItem)
     ) {
       return;
     }

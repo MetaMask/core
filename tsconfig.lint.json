@@ -15,6 +15,9 @@
       "path": "./packages/app-metadata-controller/tsconfig.lint.json"
     },
     {
+      "path": "./packages/app-review-controller/tsconfig.lint.json"
+    },
+    {
       "path": "./packages/base-controller/tsconfig.lint.json"
     },
     {
@@ -148,6 +151,12 @@
     },
     {
       "path": "./packages/eth-block-tracker/tsconfig.lint.json"
+    },
+    {
+      "path": "./packages/eth-json-rpc-filters/tsconfig.lint.json"
+    },
+    {
+      "path": "./packages/eth-json-rpc-infura/tsconfig.lint.json"
     },
     {
       "path": "./packages/eth-json-rpc-middleware/tsconfig.lint.json"

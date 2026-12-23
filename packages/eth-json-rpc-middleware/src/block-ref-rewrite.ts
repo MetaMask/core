@@ -1,6 +1,7 @@
 import type { PollingBlockTracker } from '@metamask/eth-block-tracker';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 
 import { blockTagParamIndex } from './utils/cache.js';
 

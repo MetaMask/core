@@ -1,9 +1,9 @@
 import { Interface } from '@ethersproject/abi';
+import type { Hex } from '@metamask/byte-utils';
 import {
   createServicePolicy,
   encodeFunctionData,
 } from '@metamask/controller-utils';
-import type { Hex } from '@metamask/utils';
 
 import { ZERO_ADDRESS } from '../../../utils/constants.js';
 import type {

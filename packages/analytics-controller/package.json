@@ -53,20 +53,21 @@
   },
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/config-registry-controller": "^6.0.0",
+    "@metamask/config-registry-controller": "^6.0.1",
     "@metamask/geolocation-controller": "^2.0.0",
     "@metamask/messenger": "^3.0.0",
+    "@metamask/type-utils": "^0.1.0",
     "@metamask/utils": "^12.1.0",
     "lodash-es": "^4.18.1",
     "uuid": "^14.0.3"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "7.1.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

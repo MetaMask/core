@@ -1,7 +1,7 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { PublishHook } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { PublishHookResult } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { TransactionPayStrategy } from '../constants.js';

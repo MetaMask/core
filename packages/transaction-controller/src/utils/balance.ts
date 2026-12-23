@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { TransactionMeta } from '../index.js';

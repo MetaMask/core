@@ -3,13 +3,13 @@ import type {
   DataServiceGranularCacheUpdatedEvent,
   DataServiceInvalidateQueriesAction,
 } from '@metamask/base-data-service';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   CreateServicePolicyOptions,
   TraceContext,
   TraceRequest,
 } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
-import type { Hex } from '@metamask/utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import type { SentinelEnvironment, serviceName } from './constants.js';
@@ -309,6 +309,13 @@ export type SentinelSimulationRequest = {
     /** Whether the transaction is submitted via a delegation (EIP-7702). */
     with7702?: boolean;
 
+    /**
+     * Whether to estimate the EIP-7702 delegation with an
+     * ExactExecutionBatchEnforcer caveat instead of a transfer batch enforcer
+     * caveat.
+     */
+    withExactExecutionBatchEnforcer?: boolean;
+
     /** Whether to include the gas fee of the token transfer. */
     withFeeTransfer?: boolean;
 
@@ -505,6 +512,12 @@ export type SentinelNetwork = {
 
   /** Whether smart transactions are supported for this chain. */
   smartTransactions?: boolean;
+
+  /** Gas sponsorship configuration for this chain. */
+  sponsorship?: {
+    /** Whether gas sponsorship is enabled for this chain. */
+    enabled: boolean;
+  };
 };
 
 /**

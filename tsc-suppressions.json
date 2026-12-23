@@ -6,7 +6,7 @@
     "TS2305": {
       "count": 1
     },
-    "TS2322": {
+    "TS2330": {
       "count": 2
     },
     "TS2345": {
@@ -29,11 +29,6 @@
       "count": 2
     }
   },
-  "packages/account-tree-controller/src/rules/entropy.test.ts": {
-    "TS2322": {
-      "count": 6
-    }
-  },
   "packages/account-tree-controller/src/rules/keyring.test.ts": {
     "TS2741": {
       "count": 4
@@ -51,7 +46,7 @@
     "TS18048": {
       "count": 1
     },
-    "TS2322": {
+    "TS2330": {
       "count": 1
     },
     "TS2537": {
@@ -73,7 +68,10 @@
   },
   "packages/account-tree-controller/src/state/tests/helpers.ts": {
     "TS2322": {
-      "count": 3
+      "count": 1
+    },
+    "TS2330": {
+      "count": 2
     }
   },
   "packages/account-tree-controller/src/state/utils.test.ts": {
@@ -99,11 +97,6 @@
       "count": 1
     }
   },
-  "packages/assets-controllers/src/AccountTrackerController.test.ts": {
-    "TS2345": {
-      "count": 1
-    }
-  },
   "packages/assets-controllers/src/AssetsContractController.test.ts": {
     "TS4094": {
       "count": 1
@@ -126,11 +119,6 @@
   },
   "packages/assets-controllers/src/MultichainAssetsController/MultichainAssetsController.test.ts": {
     "TS2353": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/MultichainAssetsRatesController/MultichainAssetsRatesController.test.ts": {
-    "TS2322": {
       "count": 2
     }
   },
@@ -177,11 +165,8 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.batch.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS2769": {
       "count": 1
@@ -191,22 +176,16 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 3
+      "count": 1
     },
     "TS6305": {
       "count": 1
     }
   },
   "packages/bridge-controller/src/bridge-controller.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS6305": {
       "count": 1
@@ -270,11 +249,6 @@
       "count": 1
     }
   },
-  "packages/chain-agnostic-permission/src/operators/caip-permission-operator-session-scopes.test.ts": {
-    "TS2353": {
-      "count": 10
-    }
-  },
   "packages/client-utils/src/mappers/api-transaction-mapper.test.ts": {
     "TS2345": {
       "count": 40
@@ -336,7 +310,7 @@
     }
   },
   "packages/core-backend/src/ws/ohlcv/OHLCVService.test.ts": {
-    "TS2741": {
+    "TS2345": {
       "count": 1
     }
   },
@@ -382,6 +356,11 @@
       "count": 1
     }
   },
+  "packages/json-rpc-engine/src/v2/JsonRpcEngineV2.ts": {
+    "TS2578": {
+      "count": 1
+    }
+  },
   "packages/json-rpc-engine/src/v2/compatibility-utils.test.ts": {
     "TS2322": {
       "count": 1
@@ -395,14 +374,25 @@
       "count": 1
     }
   },
+  "packages/key-tree/src/SLIP10Node.test.ts": {
+    "TS2578": {
+      "count": 1
+    },
+    "TS2769": {
+      "count": 1
+    }
+  },
   "packages/keyring-controller/src/KeyringController.test.ts": {
     "TS2307": {
       "count": 1
     }
   },
   "packages/kyc-controller/src/ukyc/localUserSecret.test.ts": {
+    "TS2345": {
+      "count": 2
+    },
     "TS2741": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/money-account-api-data-service/src/money-account-api-data-service.test.ts": {
@@ -462,21 +452,16 @@
       "count": 1
     }
   },
-  "packages/multichain-network-controller/src/MultichainNetworkController/MultichainNetworkController.test.ts": {
-    "TS2741": {
+  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
+    "TS2345": {
+      "count": 1
+    },
+    "TS2740": {
       "count": 1
     }
   },
   "packages/network-connection-banner-controller/src/NetworkConnectionBannerController.test.ts": {
     "TS2322": {
-      "count": 1
-    }
-  },
-  "packages/network-controller/src/rpc-service/rpc-service.test.ts": {
-    "TS2578": {
-      "count": 1
-    },
-    "TS2769": {
       "count": 1
     }
   },
@@ -502,7 +487,7 @@
     }
   },
   "packages/notification-services-controller/src/NotificationServicesController/NotificationServicesController.test.ts": {
-    "TS2739": {
+    "TS2345": {
       "count": 3
     }
   },
@@ -607,7 +592,7 @@
     }
   },
   "packages/perps-controller/tests/src/providers/HyperLiquidProvider.advanced-orders.test.ts": {
-    "TS2740": {
+    "TS2345": {
       "count": 6
     }
   },
@@ -732,7 +717,7 @@
     }
   },
   "packages/perps-controller/tests/src/utils/hyperLiquidOrderBookProcessor.test.ts": {
-    "TS2741": {
+    "TS2345": {
       "count": 10
     }
   },
@@ -753,7 +738,7 @@
     }
   },
   "packages/profile-sync-controller/src/controllers/user-storage/__fixtures__/mockMessenger.ts": {
-    "TS2741": {
+    "TS2345": {
       "count": 1
     }
   },
@@ -789,7 +774,7 @@
     }
   },
   "packages/ramps-controller/src/TransakService.test.ts": {
-    "TS2739": {
+    "TS2345": {
       "count": 16
     },
     "TS2740": {
@@ -802,14 +787,11 @@
     }
   },
   "packages/ramps-controller/src/order-syncing/utils.test.ts": {
+    "TS2345": {
+      "count": 1
+    },
     "TS2352": {
-      "count": 1
-    },
-    "TS2353": {
-      "count": 1
-    },
-    "TS2741": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/ramps-controller/src/selectors.test.ts": {
@@ -941,7 +923,7 @@
     }
   },
   "packages/transaction-controller/src/utils/utils.test.ts": {
-    "TS2739": {
+    "TS2345": {
       "count": 4
     }
   },
@@ -964,27 +946,21 @@
     "TS2339": {
       "count": 3
     },
-    "TS2739": {
-      "count": 11
-    },
-    "TS2741": {
-      "count": 73
+    "TS2345": {
+      "count": 84
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/across-submit.test.ts": {
     "TS18048": {
       "count": 4
     },
-    "TS2741": {
+    "TS2345": {
       "count": 9
     }
   },
   "packages/transaction-pay-controller/src/strategy/fiat/FiatStrategy.test.ts": {
-    "TS2739": {
-      "count": 1
-    },
-    "TS2741": {
-      "count": 4
+    "TS2345": {
+      "count": 5
     }
   },
   "packages/transaction-pay-controller/src/strategy/fiat/fiat-quotes.test.ts": {
@@ -1001,11 +977,8 @@
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/RelayBridge.test.ts": {
-    "TS2739": {
-      "count": 1
-    },
-    "TS2741": {
-      "count": 1
+    "TS2345": {
+      "count": 2
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/RelayStrategy.test.ts": {
@@ -1027,14 +1000,14 @@
     "TS2322": {
       "count": 1
     },
+    "TS2345": {
+      "count": 168
+    },
     "TS2352": {
       "count": 2
     },
-    "TS2739": {
-      "count": 2
-    },
     "TS2741": {
-      "count": 167
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-submit-execute.test.ts": {
@@ -1062,27 +1035,21 @@
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/ServerStrategy.test.ts": {
-    "TS2741": {
+    "TS2345": {
       "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-quotes.test.ts": {
     "TS2345": {
-      "count": 1
+      "count": 53
     },
     "TS2352": {
       "count": 7
-    },
-    "TS2741": {
-      "count": 52
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-submit.test.ts": {
     "TS2339": {
       "count": 3
-    },
-    "TS2353": {
-      "count": 2
     },
     "TS7006": {
       "count": 1

@@ -14,7 +14,7 @@
  * vi.mock('../../../src/services/HyperLiquidClientService');
  * vi.mock('../../../src/services/HyperLiquidSubscriptionService');
  */
-import type { Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
 import { HyperliquidError } from '@nktkas/hyperliquid';
 import { vi } from 'vitest';
 import type { Mock, MockInstance, Mocked, MockedClass } from 'vitest';
@@ -392,7 +392,7 @@ export type AccountSignerFixture = {
     delivery?: 'thrown' | 'returned',
     wallet?: HyperLiquidWalletParams,
   ) => Promise<Record<string, unknown>>;
-  selectAccount: (address: Hex) => void;
+  selectAccount: (address: Hex, keyringType?: string) => void;
   deselectAccount: () => void;
 };
 

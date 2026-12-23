@@ -1,4 +1,4 @@
-import { bytesToHex, hexToBytes } from '@metamask/utils';
+import { bytesToHex, hexToBytes } from '@metamask/byte-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { decrypt, encrypt } from './aes-gcm.js';

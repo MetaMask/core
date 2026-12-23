@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import type {
   Quote as RampsQuote,
   RampsOrder,
@@ -6,7 +7,6 @@ import type {
 import { RampsOrderStatus } from '@metamask/ramps-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -56,6 +56,12 @@ const WALLET_ADDRESS_MOCK = '0x1111111111111111111111111111111111111111' as Hex;
 const ORDER_ID_MOCK = '/providers/transak/orders/order-123';
 const FIAT_TEST_FUNDING_SOURCE_MOCK =
   '0x3333333333333333333333333333333333333333' as Hex;
+
+const IGNORE_SECOND_LEG_ERROR_ENABLED_FLAGS = {
+  confirmations_pay_extended: {
+    ignoreSecondLegError: { default: true },
+  },
+};
 
 const TRANSACTION_MOCK = {
   id: TRANSACTION_ID_MOCK,
@@ -218,6 +224,7 @@ function getRequest({
   rampsQuote = RAMPS_QUOTE_MOCK,
   order = getFiatOrderMock(),
   quotes = [getFiatQuoteMock()],
+  remoteFeatureFlags = {},
   transaction = TRANSACTION_MOCK,
 }: {
   accountOverride?: string;
@@ -227,6 +234,7 @@ function getRequest({
   rampsQuote?: RampsQuote | undefined;
   order?: RampsOrder;
   quotes?: TransactionPayQuote<FiatQuote>[];
+  remoteFeatureFlags?: Record<string, unknown>;
   transaction?: TransactionMeta;
 } = {}): {
   callMock: Mock;
@@ -283,7 +291,7 @@ function getRequest({
     }
 
     if (action === 'RemoteFeatureFlagController:getState') {
-      return { remoteFeatureFlags: {} };
+      return { remoteFeatureFlags };
     }
 
     throw new Error(`Unexpected action: ${action}`);
@@ -1324,6 +1332,27 @@ describe('submitFiatQuotes', () => {
       await expect(submitFiatQuotes(request)).rejects.toThrow(
         'Post-Ramp: Direct mUSD: Second leg: Vault: Missing transaction hash',
       );
+    });
+
+    it('returns the settlement hash when the direct mUSD vault deposit fails', async () => {
+      getTransactionMock.mockReturnValue(MUSD_TRANSACTION_MOCK);
+      const { request } = getRequest({
+        order: getFiatOrderMock({ txHash: MUSD_SETTLEMENT_HASH_MOCK }),
+        quotes: [
+          getFiatQuoteMock({
+            includeRelayQuote: false,
+            request: MUSD_QUOTE_REQUEST,
+          }),
+        ],
+        remoteFeatureFlags: IGNORE_SECOND_LEG_ERROR_ENABLED_FLAGS,
+        transaction: MUSD_TRANSACTION_MOCK,
+      });
+
+      const result = await submitFiatQuotes(request);
+
+      expect(result).toStrictEqual({
+        transactionHash: MUSD_SETTLEMENT_HASH_MOCK,
+      });
     });
 
     it('prefixes direct mUSD addTransactionBatch errors as Vault errors', async () => {

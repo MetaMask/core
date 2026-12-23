@@ -1,6 +1,6 @@
 {
   "name": "@metamask/watch-only-account-service",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Service for managing watch-only accounts",
   "keywords": [
     "Ethereum",
@@ -52,17 +52,17 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/keyring-api": "^24.3.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-api": "^24.4.2",
+    "@metamask/keyring-controller": "^29.0.0",
     "@metamask/messenger": "^3.0.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "7.1.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },
   "engines": {

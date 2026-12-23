@@ -140,6 +140,14 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.depositValidation.assetIdRequired',
     defaultMessage: 'AssetId is required for deposit validation',
   },
+  [PERPS_ERROR_CODES.DEPOSIT_AMOUNT_INVALID]: {
+    key: 'perps.errors.depositValidation.amountInvalid',
+    defaultMessage: 'Enter a valid deposit amount.',
+  },
+  [PERPS_ERROR_CODES.DEPOSIT_INVALID_CALLDATA]: {
+    key: 'perps.errors.depositValidation.invalidConfirmation',
+    defaultMessage: 'Start a new deposit to continue.',
+  },
   [PERPS_ERROR_CODES.DEPOSIT_AMOUNT_REQUIRED]: {
     key: 'perps.errors.depositValidation.amountRequired',
     defaultMessage: 'Amount is required and must be greater than 0',
@@ -396,6 +404,30 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.unknownError',
     defaultMessage: 'Unknown error occurred',
   },
+  [PERPS_ERROR_CODES.SIGNING_HARDWARE_NOT_CONNECTED]: {
+    key: 'perps.errors.signingHardwareNotConnected',
+    defaultMessage:
+      'Your hardware wallet is not connected. Connect and unlock it, then try again.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_REJECTED]: {
+    key: 'perps.errors.signingRejected',
+    defaultMessage: 'The signature was rejected. Nothing was submitted.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_BLIND_SIGNING_DISABLED]: {
+    key: 'perps.errors.signingBlindSigningDisabled',
+    defaultMessage:
+      'Turn on blind signing in the Ethereum app on your hardware wallet, then try again.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_ACCOUNT_UNSUPPORTED]: {
+    key: 'perps.errors.signingAccountUnsupported',
+    defaultMessage:
+      'This account cannot sign Perps orders. Switch to another account.',
+  },
+  [PERPS_ERROR_CODES.SIGNING_FAILED]: {
+    key: 'perps.errors.signingFailed',
+    defaultMessage:
+      'Your wallet could not sign this request. Nothing was submitted. Try again.',
+  },
   [PERPS_ERROR_CODES.INVALID_ADDRESS_FORMAT]: {
     key: 'perps.errors.invalidAddressFormat',
     defaultMessage: 'Invalid address format: {{address}}',
@@ -403,6 +435,24 @@ export const PERPS_ERROR_COPY: Readonly<
   [PERPS_ERROR_CODES.EXCHANGE_ACCOUNT_NOT_FOUND]: {
     key: 'perps.errors.exchangeAccountNotFound',
     defaultMessage: 'Add funds to your account before placing an order',
+  },
+  [PERPS_ERROR_CODES.ACCOUNT_TIER_CAP_REACHED]: {
+    key: 'perps.errors.accountTierCapReached',
+    defaultMessage:
+      "This account has reached its tier's trading limit. Existing positions can still be closed or reduced.",
+  },
+  [PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED]: {
+    key: 'perps.errors.integratorApprovalRequired',
+    defaultMessage: 'Trading fee approval is still pending. Try again shortly.',
+  },
+  [PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_SLOTS_FULL]: {
+    key: 'perps.errors.integratorApprovalSlotsFull',
+    defaultMessage:
+      'Your account has approved the maximum number of partners. Revoke one to continue.',
+  },
+  [PERPS_ERROR_CODES.INTEGRATOR_FEE_REJECTED]: {
+    key: 'perps.errors.integratorFeeRejected',
+    defaultMessage: 'The trading fee was not accepted. Try again.',
   },
   [PERPS_ERROR_CODES.EXCHANGE_MULTI_SIG_REQUIRED]: {
     key: 'perps.errors.exchangeMultiSigRequired',
@@ -427,6 +477,25 @@ export const PERPS_ERROR_COPY: Readonly<
   [PERPS_ERROR_CODES.ORDERS_FAILED]: {
     key: 'perps.errors.ordersFailed',
     defaultMessage: 'Unable to load orders. Please refresh and try again.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST]: {
+    key: 'perps.errors.historyInvalidRequest',
+    defaultMessage:
+      'Check the selected account and activity history time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_TRUNCATED]: {
+    key: 'perps.errors.historyTruncated',
+    defaultMessage:
+      'Only part of the funding history was loaded. Select a shorter time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_FAILED]: {
+    key: 'perps.errors.historyFailed',
+    defaultMessage:
+      'Unable to load activity history. Please refresh and try again.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_UNSUPPORTED]: {
+    key: 'perps.errors.historyUnsupported',
+    defaultMessage: 'Activity history is unavailable for this account.',
   },
   [PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED]: {
     key: 'perps.errors.ordersStreamPaused',
@@ -503,6 +572,21 @@ export const PERPS_ERROR_COPY: Readonly<
   [PERPS_ERROR_CODES.MARGIN_ADJUSTMENT_FAILED]: {
     key: 'perps.errors.marginAdjustmentFailed',
     defaultMessage: 'Unable to adjust margin. Try again.',
+  },
+  [PERPS_ERROR_CODES.MARGIN_NOT_ISOLATED]: {
+    key: 'perps.errors.marginNotIsolated',
+    defaultMessage:
+      'Margin can only be adjusted on isolated positions. This position uses cross margin.',
+  },
+  [PERPS_ERROR_CODES.MARGIN_ADD_EXCEEDS_AVAILABLE]: {
+    key: 'perps.errors.marginAddExceedsAvailable',
+    defaultMessage:
+      'This amount is more than your available balance. Enter a smaller amount.',
+  },
+  [PERPS_ERROR_CODES.MARGIN_REMOVE_REQUIRES_REDUCE]: {
+    key: 'perps.errors.marginRemoveRequiresReduce',
+    defaultMessage:
+      "Margin can't be removed from this market. Reduce the position instead.",
   },
   [PERPS_ERROR_CODES.TPSL_UPDATE_FAILED]: {
     key: 'perps.errors.tpslUpdateFailed',

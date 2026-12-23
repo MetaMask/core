@@ -9,7 +9,7 @@
  * - `tests/src/e2e/advanced-orders.contract.test.ts` — the Jest guard that runs
  *   in CI, so the proven contract cannot silently regress.
  */
-import { hasProperty } from '@metamask/utils';
+import { hasProperty } from '@metamask/type-utils';
 
 import { PERPS_ERROR_CODES } from '../../src/perpsErrorCodes.js';
 import type {

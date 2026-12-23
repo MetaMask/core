@@ -366,7 +366,7 @@ describe('PerpsController default provider', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    delete remoteFeatureFlags.perpsMultiProviderModeEnabled;
+    delete remoteFeatureFlags.perpsLighterProviderEnabled;
 
     // The shared vitest config resets all mocks before each test, so the
     // service constructor mocks must be re-applied here.
@@ -844,6 +844,38 @@ describe('PerpsController default provider', () => {
     });
   });
 
+  it('routes explorer URLs to the named venue without switching the default', () => {
+    setupAggregatedMode('hyperliquid');
+    mockProvider.getBlockExplorerUrl.mockReturnValue(
+      'https://hl.example/account',
+    );
+    lighterProvider.getBlockExplorerUrl = vi.fn(
+      (address) => `https://lighter.example/address/${address}`,
+    );
+    mockMarketDataServiceInstance.getBlockExplorerUrl.mockImplementation(
+      ({ provider, address }: { provider: PerpsProvider; address?: string }) =>
+        provider.getBlockExplorerUrl(address),
+    );
+
+    expect(
+      controller.getBlockExplorerUrl({
+        address: selectedAddress,
+        providerId: 'lighter',
+      }),
+    ).toBe(`https://lighter.example/address/${selectedAddress}`);
+    expect(controller.getBlockExplorerUrl(selectedAddress)).toBe(
+      'https://hl.example/account',
+    );
+  });
+
+  it('rejects explorer requests for an unregistered venue', () => {
+    controller.testMarkInitialized();
+    controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+    expect(() =>
+      controller.getBlockExplorerUrl({ providerId: 'lighter' }),
+    ).toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+  });
+
   describe('getExchangeAccountStatus', () => {
     it('routes an aggregated read to the named venue instead of the default', async () => {
       const status = { registered: true, accountIndex: 28 };
@@ -1187,7 +1219,7 @@ describe('PerpsController default provider', () => {
       'commits direct Lighter responses with a HyperLiquid default (explicit selection: %s)',
       async (hasExplicitProviderSelection) => {
         if (hasExplicitProviderSelection) {
-          remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+          remoteFeatureFlags.perpsLighterProviderEnabled = {
             enabled: true,
             minimumVersion: '1.0.0',
           };
@@ -1611,111 +1643,92 @@ describe('PerpsController default provider', () => {
       expect(params.providerId).toBe('lighter');
     });
 
-    it.each([{ symbols: ['BTC'] }, { orderIds: ['colliding-id'] }])(
-      'refuses ambiguous multi-venue cancel filters %j',
-      async (params) => {
-        await expect(controller.cancelOrders(params)).resolves.toStrictEqual({
-          success: false,
-          successCount: 0,
-          failureCount: 0,
-          results: [],
-          error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-          status: 'none',
-        });
-        expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
-        aggregatedProvider.removeProvider('lighter');
-        const result = {
-          success: true,
-          successCount: 1,
-          failureCount: 0,
-          results: [],
-        };
-        mockTradingServiceInstance.cancelOrders.mockResolvedValue(result);
-        await expect(controller.cancelOrders(params)).resolves.toEqual({
-          ...result,
-          status: 'all',
-        });
-      },
-    );
+    it.each([
+      { cancelAll: true },
+      { symbols: ['BTC'] },
+      { orderIds: ['colliding-id'] },
+    ])('refuses ambiguous multi-venue cancel filters %j', async (params) => {
+      await expect(controller.cancelOrders(params)).resolves.toStrictEqual({
+        success: false,
+        successCount: 0,
+        failureCount: 0,
+        results: [],
+        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+        status: 'none',
+      });
+      expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
+      aggregatedProvider.removeProvider('lighter');
+      const result = {
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [],
+      };
+      mockTradingServiceInstance.cancelOrders.mockResolvedValue(result);
+      await expect(controller.cancelOrders(params)).resolves.toEqual({
+        ...result,
+        status: 'all',
+      });
+    });
 
-    it.each(['cancelOrders', 'closePositions'] as const)(
-      'refuses unscoped %s before any write in multi-venue mode',
-      async (method) => {
-        const result = await controller[method]({
-          cancelAll: true,
-          closeAll: true,
-        });
-        expect(result).toMatchObject({
-          status: 'none',
-          error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-          results: [],
-        });
-        expect(mockTradingServiceInstance[method]).not.toHaveBeenCalled();
-        aggregatedProvider.removeProvider('lighter');
-        await expect(
-          controller[method]({ providerId: 'lighter' }),
-        ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    it.each([
+      {
+        params: { cancelAll: true, providerId: 'hyperliquid' as const },
+        expectedIds: ['ordinary', 'waiting'],
       },
-    );
-
-    it.each(['lighter', 'hyperliquid'] as const)(
-      'closes all positions on %s without submitting to the other venue',
-      async (providerId) => {
+      {
+        params: {
+          orders: [{ orderId: 'waiting', providerId: 'hyperliquid' as const }],
+        },
+        expectedIds: ['waiting'],
+      },
+    ])(
+      'includes a waiting Chase in public batch cancellation: $params',
+      async ({ params, expectedIds }) => {
         const { TradingService } = await vi.importActual<
           typeof import('../../src/services/TradingService.js')
         >('../../src/services/TradingService.js');
-        const service = new TradingService(mockInfrastructure as never);
-        mockTradingServiceInstance.closePositions.mockImplementation(
-          (options: never) => service.closePositions(options),
+        const service = new TradingService(mockInfrastructure);
+        mockTradingServiceInstance.cancelOrders.mockImplementation((options) =>
+          service.cancelOrders(options),
         );
-        const receipt = {
+        mockMarketDataServiceInstance.getOpenOrders.mockResolvedValue([
+          createMockOrder({
+            orderId: 'ordinary',
+            symbol: 'BTC',
+            providerId: 'hyperliquid',
+          }),
+          createMockOrder({
+            orderId: 'other-venue',
+            symbol: 'ETH',
+            providerId: 'lighter',
+          }),
+        ]);
+        mockProvider.getChaseOrdersForBatchCancel = vi.fn().mockResolvedValue([
+          { handle: 'waiting', symbol: 'ETH', restingOrderId: null },
+          // Already represented by its venue child, not a third target.
+          { handle: 'rested', symbol: 'BTC', restingOrderId: 'ordinary' },
+        ]);
+        mockProvider.cancelOrders.mockImplementation(async (targets) => ({
           success: true,
-          successCount: 1,
+          successCount: targets.length,
           failureCount: 0,
-          results: [{ symbol: 'BTC', success: true }],
-        };
-        mockProvider.closePositions.mockResolvedValue(receipt);
-        const lighterClose = vi.fn().mockResolvedValue(receipt);
-        Object.assign(lighterProvider, { closePositions: lighterClose });
-        const result = await controller.closePositions({
-          closeAll: true,
-          providerId,
-        });
-        expect(result).toMatchObject({
-          status: 'all',
-          results: [{ symbol: 'BTC', providerId }],
-        });
-        expect(lighterClose).toHaveBeenCalledTimes(
-          Number(providerId === 'lighter'),
+          results: targets.map((target) => ({ ...target, success: true })),
+        }));
+        const result = await controller.cancelOrders(params);
+        expect(result.status).toBe('all');
+        expect(result.results.map(({ orderId }) => orderId)).toStrictEqual(
+          expectedIds,
         );
-        expect(mockProvider.closePositions).toHaveBeenCalledTimes(
-          Number(providerId === 'hyperliquid'),
+        expect(mockProvider.cancelOrders).toHaveBeenCalledWith(
+          expectedIds.map((orderId) => ({
+            orderId,
+            symbol: orderId === 'waiting' ? 'ETH' : 'BTC',
+            providerId: 'hyperliquid',
+          })),
         );
       },
     );
-
-    it('refuses per-item targets that contradict the selected exchange', async () => {
-      await expect(
-        controller.closePositions({
-          providerId: 'lighter',
-          targets: [{ symbol: 'BTC', providerId: 'hyperliquid' }],
-        }),
-      ).resolves.toMatchObject({
-        status: 'none',
-        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-      });
-      await expect(
-        controller.cancelOrders({
-          providerId: 'lighter',
-          orders: [{ orderId: '1', providerId: 'hyperliquid' }],
-        }),
-      ).resolves.toMatchObject({
-        status: 'none',
-        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-      });
-      expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
-      expect(mockTradingServiceInstance.closePositions).not.toHaveBeenCalled();
-    });
 
     it('sends a mixed-venue cancel batch to each venue that holds its orders', async () => {
       // Real aggregation and real trading service; venue boundaries are fakes.
@@ -1907,7 +1920,7 @@ describe('PerpsController default provider', () => {
     it.each([false, true])(
       'allows unrouted orders and closes with only HyperLiquid registered (Lighter load fails: %s)',
       async (loadFails) => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -2211,7 +2224,7 @@ describe('PerpsController default provider', () => {
 
   describe('explicit provider switches with multi-provider mode enabled', () => {
     beforeEach(() => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -2257,7 +2270,7 @@ describe('PerpsController default provider', () => {
 
     it('records an explicit no-op direct switch as a selection', async () => {
       // Flag off so construction does not migrate the direct state away.
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = undefined;
+      remoteFeatureFlags.perpsLighterProviderEnabled = undefined;
       createController({
         activeProvider: 'hyperliquid',
         hasExplicitProviderSelection: false,
@@ -2290,7 +2303,7 @@ describe('PerpsController default provider', () => {
     ] as const)(
       'rebinds an existing %s subscription to the replacement and preserves its original cleanup',
       async (method) => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -2391,7 +2404,7 @@ describe('PerpsController default provider', () => {
         };
         emit(oldListeners);
         expect(callback).toHaveBeenCalled();
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: false,
           minimumVersion: '1.0.0',
         };
@@ -2423,7 +2436,7 @@ describe('PerpsController default provider', () => {
     );
 
     it('rebinds a provider health subscription to the replacement provider', async () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -2480,7 +2493,7 @@ describe('PerpsController default provider', () => {
         expect.objectContaining({ status: 'degraded', reconnectionAttempt: 2 }),
       );
 
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: false,
         minimumVersion: '1.0.0',
       };
@@ -2514,7 +2527,7 @@ describe('PerpsController default provider', () => {
       let disableMultiProvider: () => void;
 
       beforeEach(async () => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -2547,7 +2560,7 @@ describe('PerpsController default provider', () => {
           remoteFeatureFlags: Record<string, unknown>;
         }) => void;
         disableMultiProvider = () => {
-          remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+          remoteFeatureFlags.perpsLighterProviderEnabled = {
             enabled: false,
             minimumVersion: '1.0.0',
           };
@@ -2829,7 +2842,7 @@ describe('PerpsController default provider', () => {
     });
 
     it('does not restore a subscription cancelled while rollback is replacing providers', async () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -2853,7 +2866,7 @@ describe('PerpsController default provider', () => {
       mockProvider.disconnect.mockImplementationOnce(() =>
         resumeDisconnect.promise.then(() => ({ success: true })),
       );
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: false,
         minimumVersion: '1.0.0',
       };
@@ -2873,7 +2886,7 @@ describe('PerpsController default provider', () => {
     it.each([false, true])(
       'preserves an automatically inferred default after rollback fallback and flag re-enablement (restart: %s)',
       async (restart) => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -2889,7 +2902,7 @@ describe('PerpsController default provider', () => {
         );
 
         await controller.disconnect();
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: false,
           minimumVersion: '1.0.0',
         };
@@ -2907,7 +2920,7 @@ describe('PerpsController default provider', () => {
           const persisted = JSON.parse(JSON.stringify(controller.state));
           createController(persisted, true);
         }
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -2933,7 +2946,7 @@ describe('PerpsController default provider', () => {
     );
 
     it('records an existing aggregated snapshot before a disabled flag falls back to a different direct venue', async () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: false,
         minimumVersion: '1.0.0',
       };
@@ -2948,7 +2961,7 @@ describe('PerpsController default provider', () => {
       expect(controller.state.activeProvider).toBe('hyperliquid');
       const persisted = JSON.parse(JSON.stringify(controller.state));
       await controller.disconnect();
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -2967,7 +2980,7 @@ describe('PerpsController default provider', () => {
     it.each(['hyperliquid', 'lighter'] as const)(
       'restores direct %s mode from a migrated snapshot after the flag is disabled',
       async (activeProvider) => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -2977,7 +2990,7 @@ describe('PerpsController default provider', () => {
         createController({ activeProvider }, true);
         expect(controller.state.activeProvider).toBe('aggregated');
         const persisted = JSON.parse(JSON.stringify(controller.state));
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: false,
           minimumVersion: '1.0.0',
         };
@@ -3008,7 +3021,7 @@ describe('PerpsController default provider', () => {
 
         // An automatic rollback must not become an explicit direct selection.
         await controller.disconnect();
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -3028,7 +3041,7 @@ describe('PerpsController default provider', () => {
       loadLighterProvider.mockRejectedValueOnce(
         new Error('Temporary chunk load failure'),
       );
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: false,
         minimumVersion: '1.0.0',
       };
@@ -3055,7 +3068,7 @@ describe('PerpsController default provider', () => {
     });
 
     it('does not mistake an unvalidated flag for an explicit disable', async () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -3074,7 +3087,7 @@ describe('PerpsController default provider', () => {
     });
 
     it('uses a validated disabled result when the client does not meet the flag version gate', async () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '999.0.0',
       };
@@ -3097,7 +3110,7 @@ describe('PerpsController default provider', () => {
     it.each(['hyperliquid', 'lighter'] as const)(
       'rolls back a live aggregated session to %s and lets unrouted writes wait',
       async (activeProvider) => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -3111,7 +3124,7 @@ describe('PerpsController default provider', () => {
         mockProvider.disconnect.mockImplementationOnce(() =>
           resumeDisconnect.promise.then(() => ({ success: true })),
         );
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: false,
           minimumVersion: '1.0.0',
         };
@@ -3152,7 +3165,7 @@ describe('PerpsController default provider', () => {
     );
 
     it('refuses an explicit switch back to aggregated mode while the kill switch is off', async () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: false,
         minimumVersion: '1.0.0',
       };
@@ -3188,7 +3201,7 @@ describe('PerpsController default provider', () => {
       });
       const switching = controller.switchProvider('aggregated');
       await waitStarted.promise;
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: false,
         minimumVersion: '1.0.0',
       };
@@ -3209,7 +3222,7 @@ describe('PerpsController default provider', () => {
     });
 
     it('does not use an unsafe saved default as the direct rollback venue', () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: false,
         minimumVersion: '1.0.0',
       };
@@ -3232,7 +3245,7 @@ describe('PerpsController default provider', () => {
           delete persisted.hasExplicitDefaultProviderSelection;
         }
         expect(persisted.defaultProvider).toBe('hyperliquid');
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -3254,7 +3267,7 @@ describe('PerpsController default provider', () => {
       createController({ activeProvider: 'lighter' });
       const persisted = JSON.parse(JSON.stringify(controller.state));
       createController(persisted, true);
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -3282,7 +3295,7 @@ describe('PerpsController default provider', () => {
         });
         controller.setDefaultProvider(defaultProvider);
         const persisted = JSON.parse(JSON.stringify(controller.state));
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -3301,7 +3314,7 @@ describe('PerpsController default provider', () => {
     it.each(['hyperliquid', 'lighter'] as const)(
       'preserves a %s default saved before the flag arrives and initialization',
       async (defaultProvider) => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = undefined;
+        remoteFeatureFlags.perpsLighterProviderEnabled = undefined;
         createController(
           {
             activeProvider:
@@ -3312,7 +3325,7 @@ describe('PerpsController default provider', () => {
         expect(controller.setDefaultProvider(defaultProvider).success).toBe(
           true,
         );
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -3336,12 +3349,12 @@ describe('PerpsController default provider', () => {
       'checks the actual venues for an unrouted write queued across migration (Lighter enabled: %s)',
       async (withLighter) => {
         // Flag off at construction: the persisted mode stays direct.
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = undefined;
+        remoteFeatureFlags.perpsLighterProviderEnabled = undefined;
         createController({ activeProvider: 'hyperliquid' }, withLighter);
         expect(controller.state.activeProvider).toBe('hyperliquid');
 
         // The flag arrives before initialization settles.
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -3392,11 +3405,11 @@ describe('PerpsController default provider', () => {
 
     it('refuses a withdrawal route queued across migration only after the venues are known', async () => {
       // Flag off at construction: the persisted mode stays direct.
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = undefined;
+      remoteFeatureFlags.perpsLighterProviderEnabled = undefined;
       createController({ activeProvider: 'hyperliquid' }, true);
 
       // The flag arrives before initialization settles.
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -3696,7 +3709,7 @@ describe('PerpsController default provider', () => {
     });
 
     it('migrates a persisted direct provider to aggregated mode when the multi-provider flag is on', () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };
@@ -3723,7 +3736,7 @@ describe('PerpsController default provider', () => {
     it.each(['hyperliquid', 'lighter'] as const)(
       'preserves an existing saved %s default during migration',
       (defaultProvider) => {
-        remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+        remoteFeatureFlags.perpsLighterProviderEnabled = {
           enabled: true,
           minimumVersion: '1.0.0',
         };
@@ -3743,7 +3756,7 @@ describe('PerpsController default provider', () => {
     );
 
     it('keeps a persisted direct provider when the multi-provider flag is off', () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = undefined;
+      remoteFeatureFlags.perpsLighterProviderEnabled = undefined;
 
       createController({
         activeProvider: 'lighter',
@@ -3754,7 +3767,7 @@ describe('PerpsController default provider', () => {
     });
 
     it('is a no-op when already in aggregated mode', () => {
-      remoteFeatureFlags.perpsMultiProviderModeEnabled = {
+      remoteFeatureFlags.perpsLighterProviderEnabled = {
         enabled: true,
         minimumVersion: '1.0.0',
       };

@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import {
   ORIGIN_METAMASK,
   successfulFetch,
@@ -12,7 +13,6 @@ import type {
   TransactionMeta,
   TransactionParams,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { PERPS_DEPOSIT_TYPES } from '../../constants.js';

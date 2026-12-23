@@ -22,6 +22,8 @@ export const PERPS_ERROR_ACTION = {
   PositionTpslUpdate: 'position_tpsl_update',
   UpdateMargin: 'update_margin',
   FlipPosition: 'flip_position',
+  AccountTierChange: 'account_tier_change',
+  IntegratorApproval: 'integrator_approval',
 } as const;
 
 export type PerpsErrorAction =
@@ -73,6 +75,43 @@ export function markProviderErrorReported<Result extends object>(
  */
 export function wasProviderErrorReported(result: object): boolean {
   return (result as ProviderErrorReported)[PROVIDER_ERROR_REPORTED] === true;
+}
+
+const ERROR_LOG_DATA = Symbol('errorLogData');
+
+type ErrorLogData = {
+  [ERROR_LOG_DATA]?: Record<string, unknown>;
+};
+
+/**
+ * Attach context data to a normalized error for whichever layer logs it. The
+ * error travels to that layer as a result's provider error cause.
+ *
+ * @param error - The normalized error.
+ * @param data - Context data to log with it.
+ * @returns The same error.
+ */
+export function attachErrorLogData<ErrorType extends Error>(
+  error: ErrorType,
+  data: Record<string, unknown>,
+): ErrorType {
+  return Object.defineProperty(error, ERROR_LOG_DATA, {
+    value: data,
+    enumerable: false,
+    configurable: true,
+  });
+}
+
+/**
+ * Read the context data attached to an error with `attachErrorLogData`.
+ *
+ * @param error - The error being logged, if any.
+ * @returns The attached data, or an empty object.
+ */
+export function getErrorLogData(error: unknown): Record<string, unknown> {
+  return error instanceof Error
+    ? ((error as Error & ErrorLogData)[ERROR_LOG_DATA] ?? {})
+    : {};
 }
 
 const PROVIDER_ERROR_CAUSE = Symbol('providerErrorCause');

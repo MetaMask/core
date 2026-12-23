@@ -1,6 +1,6 @@
+import { stringToBytes } from '@metamask/byte-utils';
 import type { FetchedSecretDataItem } from '@metamask/toprf-secure-backup';
 import { EncAccountDataType } from '@metamask/toprf-secure-backup';
-import { stringToBytes } from '@metamask/utils';
 
 import { SecretType } from '../../src/constants.js';
 import { SecretMetadata } from '../../src/SecretMetadata.js';

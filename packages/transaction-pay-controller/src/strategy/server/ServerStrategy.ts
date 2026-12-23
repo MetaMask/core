@@ -16,6 +16,7 @@ import {
 } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
+import { isLighterSourceRequest } from './lighter.js';
 import { getServerQuotes } from './server-quotes.js';
 import { resumeServerQuote } from './server-resume.js';
 import { submitServerQuotes } from './server-submit.js';
@@ -37,7 +38,13 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       return false;
     }
 
-    if (!request.requests.every(isEvmQuoteRequest)) {
+    if (
+      !request.requests.every(
+        (quoteRequest) =>
+          isEvmQuoteRequest(quoteRequest) ||
+          isLighterSourceRequest(quoteRequest),
+      )
+    ) {
       return false;
     }
 

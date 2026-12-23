@@ -23,6 +23,10 @@ export const PERPS_ERROR_CODES = {
   POSITIONS_FAILED: 'POSITIONS_FAILED',
   ACCOUNT_STATE_FAILED: 'ACCOUNT_STATE_FAILED',
   ORDERS_FAILED: 'ORDERS_FAILED', // An orders read failed; the order list is unknown, not empty
+  HISTORY_INVALID_REQUEST: 'HISTORY_INVALID_REQUEST', // Another account or an inverted range; retrying will not help
+  HISTORY_TRUNCATED: 'HISTORY_TRUNCATED', // A venue stopped before the beginning of the requested range
+  HISTORY_FAILED: 'HISTORY_FAILED', // A history read failed; the list is unknown, not empty
+  HISTORY_UNSUPPORTED: 'HISTORY_UNSUPPORTED', // The venue cannot serve history for this account
   ORDERS_STREAM_PAUSED: 'ORDERS_STREAM_PAUSED', // Orders stream onError: waiting for a usable trading key, not a failure. It resumes once trading is set up; the order list is unknown, not empty
   MARKETS_FAILED: 'MARKETS_FAILED',
   MARKET_NOT_FOUND: 'MARKET_NOT_FOUND', // getMarketMeta: the provider lists no market with that symbol
@@ -43,6 +47,8 @@ export const PERPS_ERROR_CODES = {
   WITHDRAW_INSUFFICIENT_BALANCE: 'WITHDRAW_INSUFFICIENT_BALANCE',
   // Validation errors - deposit
   DEPOSIT_ASSET_ID_REQUIRED: 'DEPOSIT_ASSET_ID_REQUIRED',
+  DEPOSIT_AMOUNT_INVALID: 'DEPOSIT_AMOUNT_INVALID',
+  DEPOSIT_INVALID_CALLDATA: 'DEPOSIT_INVALID_CALLDATA',
   DEPOSIT_AMOUNT_REQUIRED: 'DEPOSIT_AMOUNT_REQUIRED',
   DEPOSIT_AMOUNT_POSITIVE: 'DEPOSIT_AMOUNT_POSITIVE',
   DEPOSIT_MINIMUM_AMOUNT: 'DEPOSIT_MINIMUM_AMOUNT',
@@ -113,11 +119,35 @@ export const PERPS_ERROR_CODES = {
   // HyperLiquid agent signing, an agent that is unavailable or that the venue
   // rejected. Retryable.
   KEYRING_LOCKED: 'KEYRING_LOCKED',
+  // The wallet failed to sign before anything reached the venue. A locked
+  // keyring is KEYRING_LOCKED.
+  SIGNING_HARDWARE_NOT_CONNECTED: 'SIGNING_HARDWARE_NOT_CONNECTED', // Hardware wallet disconnected, locked or unreachable; reconnect and retry
+  SIGNING_REJECTED: 'SIGNING_REJECTED', // The user rejected or cancelled the signature (device, QR, snap or wallet)
+  SIGNING_BLIND_SIGNING_DISABLED: 'SIGNING_BLIND_SIGNING_DISABLED', // The hardware wallet app needs blind signing enabled
+  SIGNING_ACCOUNT_UNSUPPORTED: 'SIGNING_ACCOUNT_UNSUPPORTED', // The selected account's keyring cannot sign typed data
+  SIGNING_FAILED: 'SIGNING_FAILED', // The wallet failed to sign for an unrecognised reason
   INVALID_ADDRESS_FORMAT: 'INVALID_ADDRESS_FORMAT',
   // Wallet has no account on the exchange yet (HyperLiquid creates accounts
   // server-side on the first USDC credit). Actionable: the user must fund the
   // account before any order can be placed.
   EXCHANGE_ACCOUNT_NOT_FOUND: 'EXCHANGE_ACCOUNT_NOT_FOUND',
+  // The venue refused the action because the account's tier has hit its
+  // trading cap (Lighter 52002): closes and reductions still work.
+  ACCOUNT_TIER_CAP_REACHED: 'ACCOUNT_TIER_CAP_REACHED',
+  // The venue refused an order's MetaMask integrator fee because the
+  // account has not approved this collector yet, or the approval expired
+  // (Lighter 21149). Retryable after the approval lands; the same order
+  // can be signed without the fee.
+  INTEGRATOR_APPROVAL_REQUIRED: 'INTEGRATOR_APPROVAL_REQUIRED',
+  // The account already approved the venue's maximum number of integrators
+  // (Lighter 21145): the user must revoke one before MetaMask's collector
+  // can be approved.
+  INTEGRATOR_APPROVAL_SLOTS_FULL: 'INTEGRATOR_APPROVAL_SLOTS_FULL',
+  // The venue refused the MetaMask integrator fee itself (Lighter 21150 /
+  // 21152 / 21520 — above the approved or platform maximum, or the account
+  // is on a fee-free tier). The tier snapshot is stale or wrong; refresh
+  // it before the next fee-bearing order.
+  INTEGRATOR_FEE_REJECTED: 'INTEGRATOR_FEE_REJECTED',
   // HyperLiquid exchange rejects agent-signed writes for multi-sig accounts
   // without a multi-sig wrapper, or when the action nonce is stale/reused.
   EXCHANGE_MULTI_SIG_REQUIRED: 'EXCHANGE_MULTI_SIG_REQUIRED',
@@ -141,6 +171,9 @@ export const PERPS_ERROR_CODES = {
   POSITION_WOULD_FLIP: 'POSITION_WOULD_FLIP',
   POSITION_NOT_FOUND: 'POSITION_NOT_FOUND',
   MARGIN_ADJUSTMENT_FAILED: 'MARGIN_ADJUSTMENT_FAILED',
+  MARGIN_NOT_ISOLATED: 'MARGIN_NOT_ISOLATED', // Margin can only be edited on an isolated position
+  MARGIN_ADD_EXCEEDS_AVAILABLE: 'MARGIN_ADD_EXCEEDS_AVAILABLE', // The add is above the free margin getMarginAdjustmentLimits reports as maxAdd
+  MARGIN_REMOVE_REQUIRES_REDUCE: 'MARGIN_REMOVE_REQUIRES_REDUCE', // The market forbids removing isolated margin; reduce the position instead
   TPSL_UPDATE_FAILED: 'TPSL_UPDATE_FAILED',
   TPSL_PROTECTION_LOST: 'TPSL_PROTECTION_LOST',
   TPSL_LEG_REPLACE_UNSUPPORTED: 'TPSL_LEG_REPLACE_UNSUPPORTED', // The provider cannot replace one position TP/SL leg on its own

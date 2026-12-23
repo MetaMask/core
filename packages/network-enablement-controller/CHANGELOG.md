@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/config-registry-controller` from `^6.0.0` to `^6.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [7.2.0]
+
+### Added
+
+- Add Ripple network enablement: default `enabledNetworkMap` entries for XRPL namespace (mainnet on), enable Ripple mainnet during popular-network init when it exists in `MultichainNetworkController`, and include Ripple mainnet in `listPopularMultichainNetworks` ([#12023](https://github.com/MetaMask/core/pull/12023))
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^75.0.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040), [#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Bump `@metamask/slip44` from `^4.5.0` to `^4.6.0` ([#12221](https://github.com/MetaMask/core/pull/12221))
+- Import the moved helpers from `@metamask/byte-utils` instead of `@metamask/utils` ([#12242](https://github.com/MetaMask/core/pull/12242))
+- Bump `@metamask/multichain-network-controller` from `^4.1.1` to `^4.2.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+
 ## [7.1.5]
 
 ### Changed
@@ -510,7 +530,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6028](https://github.com/MetaMask/core/pull/6028))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.5...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.2.0...HEAD
+[7.2.0]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.5...@metamask/network-enablement-controller@7.2.0
 [7.1.5]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.4...@metamask/network-enablement-controller@7.1.5
 [7.1.4]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.3...@metamask/network-enablement-controller@7.1.4
 [7.1.3]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.2...@metamask/network-enablement-controller@7.1.3

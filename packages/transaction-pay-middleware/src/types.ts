@@ -3,6 +3,7 @@ import type {
   AccountsControllerGetAccountByAddressAction,
   AccountsControllerGetSelectedAccountAction,
 } from '@metamask/accounts-controller';
+import type { Hex } from '@metamask/byte-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { NetworkControllerFindNetworkClientIdByChainIdAction } from '@metamask/network-controller';
 import type {
@@ -24,7 +25,8 @@ import type {
   TransactionParams,
   TransactionType,
 } from '@metamask/transaction-controller';
-import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
+import type { JsonRpcRequest } from '@metamask/utils';
 import { HexChecksumAddressStruct } from '@metamask/utils';
 
 import type { RemoteFeatureFlags } from './utils/feature-flags.js';

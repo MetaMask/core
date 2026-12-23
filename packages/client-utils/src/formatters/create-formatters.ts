@@ -1,3 +1,8 @@
+import {
+  getOtherCurrencyDisplay,
+  isSameCurrency,
+} from './explicit-currency-symbols.js';
+import type { OtherCurrencyDisplay } from './explicit-currency-symbols.js';
 import { formatNumberWithHermesFallbacks } from './intl-fallbacks.js';
 import type {
   NumberFormatOptions,
@@ -32,6 +37,7 @@ type FormattersConfig = {
   locale: string;
   currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay'];
   trailingZeroDisplay?: TrailingZeroDisplay;
+  userCurrency?: string;
 };
 
 /**
@@ -255,6 +261,48 @@ function formatNumber(
   );
 }
 
+/**
+ * Work out how to show an amount when it is not in the user's currency.
+ *
+ * @param config - The formatters' settings.
+ * @param currency - The amount's currency.
+ * @returns The display to use, or undefined to format as usual: no
+ * `userCurrency`, the user's own currency, or formatters set to show codes or
+ * names, which already name the currency.
+ */
+function getOtherCurrencyDisplayFor(
+  config: FormattersConfig,
+  currency: Intl.NumberFormatOptions['currency'],
+): OtherCurrencyDisplay | undefined {
+  const { locale, userCurrency, currencyDisplay } = config;
+  if (
+    !userCurrency ||
+    currency === undefined ||
+    currencyDisplay === 'code' ||
+    currencyDisplay === 'name' ||
+    isSameCurrency(currency, userCurrency)
+  ) {
+    return undefined;
+  }
+  return getOtherCurrencyDisplay(
+    (code, display) =>
+      formatNumberWithHermesFallbacks(
+        getCachedNumberFormat,
+        locale,
+        {
+          style: 'currency',
+          currency: code,
+          ...(display ? { currencyDisplay: display } : {}),
+        },
+        1,
+      ),
+    locale,
+    currency,
+    userCurrency,
+    currencyDisplay,
+  );
+}
+
 function formatCurrency(
   config: FormattersConfig,
   value: Value,
@@ -268,24 +316,41 @@ function formatCurrency(
   const {
     minThreshold,
     trailingZeroDisplay = config.trailingZeroDisplay,
+    currencyDisplay: callCurrencyDisplay,
     ...callOptions
   } = options;
+  const otherCurrency =
+    callCurrencyDisplay === undefined
+      ? getOtherCurrencyDisplayFor(config, currency)
+      : undefined;
+  const currencyDisplay =
+    callCurrencyDisplay ??
+    otherCurrency?.currencyDisplay ??
+    config.currencyDisplay;
   const intlOptions: NumberFormatOptions = {
     style: 'currency',
     currency,
-    ...(config.currencyDisplay
-      ? { currencyDisplay: config.currencyDisplay }
-      : {}),
+    ...(currencyDisplay ? { currencyDisplay } : {}),
     ...callOptions,
     ...(trailingZeroDisplay ? { trailingZeroDisplay } : {}),
   };
-  const format = (number: Value, formatOptions: NumberFormatOptions): string =>
-    formatNumberWithHermesFallbacks(
+  const format = (
+    number: Value,
+    formatOptions: NumberFormatOptions,
+  ): string => {
+    const formatted = formatNumberWithHermesFallbacks(
       getCachedNumberFormat,
       config.locale,
       formatOptions,
       number,
     );
+    return otherCurrency?.replacement
+      ? formatted.replace(
+          otherCurrency.replacement.from,
+          otherCurrency.replacement.to,
+        )
+      : formatted;
+  };
 
   if (minThreshold !== undefined) {
     const currencyDigits = getCurrencyFractionDigits(
@@ -591,16 +656,39 @@ export type Formatters = {
   ) => string;
 };
 
+/**
+ * Create formatters bound to a locale.
+ *
+ * @param options - The formatters' settings.
+ * @param options.locale - The locale to format in. Defaults to `en`.
+ * @param options.currencyDisplay - How currency helpers show the currency,
+ * unless a call sets its own.
+ * @param options.trailingZeroDisplay - Whether whole currency amounts keep
+ * their zero decimals, unless a call sets its own.
+ * @param options.userCurrency - The currency the user chose to see amounts
+ * in, such as `CAD`. Amounts in any other currency then show a symbol that
+ * names the currency (`US$100.00`, not `$100.00`), unless a call sets its own
+ * `currencyDisplay`. Amounts in the user's currency are unchanged.
+ * @returns The formatters.
+ */
 export function createFormatters({
   locale = FALLBACK_LOCALE,
   currencyDisplay,
   trailingZeroDisplay,
+  userCurrency,
 }: {
   locale?: string;
   currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay'];
   trailingZeroDisplay?: TrailingZeroDisplay;
+  userCurrency?: string;
 }): Formatters {
-  const config = { locale, currencyDisplay, trailingZeroDisplay };
+  const trimmedUserCurrency = userCurrency?.trim();
+  const config = {
+    locale,
+    currencyDisplay,
+    trailingZeroDisplay,
+    userCurrency: trimmedUserCurrency === '' ? undefined : trimmedUserCurrency,
+  };
   return {
     formatNumber: formatNumber.bind(null, config),
     formatCurrency: formatCurrency.bind(null, config),

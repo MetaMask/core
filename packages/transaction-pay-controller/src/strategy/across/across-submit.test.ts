@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { successfulFetch, toHex } from '@metamask/controller-utils';
 import {
   TransactionStatus,
@@ -7,7 +8,6 @@ import type {
   TransactionControllerState,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getDefaultRemoteFeatureFlagControllerState } from '../../../../remote-feature-flag-controller/src/remote-feature-flag-controller.js';

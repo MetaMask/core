@@ -64,7 +64,6 @@ const buildService = (fetchImpl: FetchLike): WalletRegistrationService =>
     fetch: fetchImpl,
     baseUrl: BASE_URL,
     getAuthToken: async (): Promise<string> => AUTH_TOKEN,
-    getExternalId: async (): Promise<string> => EXTERNAL_ID,
   });
 
 const verifiedAddress = (
@@ -170,7 +169,7 @@ describe('extractErrorBody', () => {
 });
 
 describe('WalletRegistrationService.getMoonpayCustomerId', () => {
-  it('returns Iron customer id from GET /neobank/customers/{external_id}/external', async () => {
+  it('returns Iron customer id from GET /neobank/customers/me', async () => {
     const fetchMock = vi.fn(async (): Promise<HttpResponse> =>
       jsonResponse(200, {
         id: 'iron-customer-1',
@@ -184,7 +183,7 @@ describe('WalletRegistrationService.getMoonpayCustomerId', () => {
     );
 
     expect(fetchMock).toHaveBeenCalledWith(
-      `${BASE_URL}/neobank/customers/${EXTERNAL_ID}/external`,
+      `${BASE_URL}/neobank/customers/me`,
       expect.objectContaining({
         method: 'GET',
         headers: expect.objectContaining({
@@ -221,41 +220,23 @@ describe('WalletRegistrationService.getMoonpayCustomerId', () => {
       ).getMoonpayCustomerId(),
     ).rejects.toMatchObject({ kind: 'malformedResponse' });
   });
-
-  it('rejects an empty external id before calling the network', async () => {
-    const fetchMock = vi.fn();
-    const service = new WalletRegistrationService({
-      fetch: fetchMock,
-      baseUrl: BASE_URL,
-      getAuthToken: async (): Promise<string> => AUTH_TOKEN,
-      getExternalId: async (): Promise<string> => '',
-    });
-
-    await expect(service.getMoonpayCustomerId()).rejects.toMatchObject({
-      kind: 'malformedResponse',
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
 });
 
 describe('WalletRegistrationService.getRegistrationStatus', () => {
-  it('lists via /neobank/addresses/crypto/{customer_id}?filter=SelfHosted', async () => {
+  it('lists via /neobank/addresses/crypto?filter=SelfHosted', async () => {
     const fetchMock = vi.fn(async (): Promise<HttpResponse> =>
       jsonResponse(200, []),
     );
     const service = buildService(fetchMock);
 
     await service.getRegistrationStatus({
-      customerId: CUSTOMER_ID,
       address: EVM_ADDRESS,
       blockchain: 'Monad',
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, FetchInit];
-    expect(url).toBe(
-      `${BASE_URL}/neobank/addresses/crypto/${CUSTOMER_ID}?filter=SelfHosted`,
-    );
+    expect(url).toBe(`${BASE_URL}/neobank/addresses/crypto?filter=SelfHosted`);
     expect(url).not.toContain('iron.xyz');
     expect(url).not.toContain('/vendors/moonpay/');
     expect(init.method).toBe('GET');
@@ -272,7 +253,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
     const service = buildService(fetchMock);
 
     const status = await service.getRegistrationStatus({
-      customerId: CUSTOMER_ID,
       address: '0xabc0000000000000000000000000000000000001',
       blockchain: 'Monad',
     });
@@ -290,7 +270,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
     const service = buildService(fetchMock);
 
     const status = await service.getRegistrationStatus({
-      customerId: CUSTOMER_ID,
       address: EVM_ADDRESS,
       blockchain: 'Monad',
     });
@@ -305,7 +284,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
     const service = buildService(fetchMock);
 
     const status = await service.getRegistrationStatus({
-      customerId: CUSTOMER_ID,
       address: EVM_ADDRESS,
       blockchain: 'Monad',
     });
@@ -323,7 +301,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
     const service = buildService(fetchMock);
 
     const status = await service.getRegistrationStatus({
-      customerId: CUSTOMER_ID,
       address: EVM_ADDRESS,
       blockchain: 'Monad',
     });
@@ -345,7 +322,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 
     await expect(
       service.getRegistrationStatus({
-        customerId: CUSTOMER_ID,
         address: EVM_ADDRESS,
         blockchain: 'Monad',
       }),
@@ -360,7 +336,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 
     await expect(
       service.getRegistrationStatus({
-        customerId: CUSTOMER_ID,
         address: EVM_ADDRESS,
         blockchain: 'Monad',
       }),
@@ -375,7 +350,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 
     await expect(
       service.getRegistrationStatus({
-        customerId: CUSTOMER_ID,
         address: EVM_ADDRESS,
         blockchain: 'Monad',
       }),
@@ -393,7 +367,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 
     await expect(
       service.getRegistrationStatus({
-        customerId: CUSTOMER_ID,
         address: EVM_ADDRESS,
         blockchain: 'Monad',
       }),
@@ -412,7 +385,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 
     await expect(
       service.getRegistrationStatus({
-        customerId: CUSTOMER_ID,
         address: EVM_ADDRESS,
         blockchain: 'Monad',
       }),
@@ -427,7 +399,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 
     await expect(
       service.getRegistrationStatus({
-        customerId: CUSTOMER_ID,
         address: EVM_ADDRESS,
         blockchain: 'Monad',
       }),
@@ -442,7 +413,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 
     await expect(
       service.getRegistrationStatus({
-        customerId: CUSTOMER_ID,
         address: EVM_ADDRESS,
         blockchain: 'Monad',
       }),
@@ -451,7 +421,6 @@ describe('WalletRegistrationService.getRegistrationStatus', () => {
 });
 
 const registerRequest = {
-  customerId: CUSTOMER_ID,
   address: EVM_ADDRESS,
   blockchain: 'Monad' as const,
   message: 'I am verifying ownership ...',
@@ -490,7 +459,6 @@ describe('WalletRegistrationService.registerSelfHostedWallet', () => {
     expect(init.headers.authorization).toBe(`Bearer ${AUTH_TOKEN}`);
     expect(init.headers['Idempotency-Key']).toBe('idem-wallet-1');
     expect(JSON.parse(init.body ?? '{}')).toStrictEqual({
-      customer_id: registerRequest.customerId,
       address: registerRequest.address,
       blockchain: 'Monad',
       message: registerRequest.message,

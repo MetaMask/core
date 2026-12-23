@@ -1,5 +1,7 @@
 import { encode } from '@metamask/abi-utils';
 import type { DelegationResponse } from '@metamask/authenticated-user-storage';
+import { bytesToHex } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import type {
   AddressIdentityResponse,
   ChompApiServiceCreateIntentsV2Action,
@@ -19,9 +21,7 @@ import type {
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import { bytesToHex } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -53,8 +53,8 @@ const SIGNATURE: Hex = `0x${'cd'.repeat(65)}`;
 const USER_SIGNATURE: Hex = `0x${'ab'.repeat(65)}`;
 
 const STANDARD_STEPS: MigrationStep[] = [
-  'SUCCESSOR_DEPOSIT_INTENT',
-  'SUCCESSOR_WITHDRAWAL_INTENT',
+  'SUCCESSOR_STANDARD_DEPOSIT_INTENT',
+  'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT',
   'SUCCESSOR_MONITORED',
   'ROOT_DELEGATION',
   'TRANSFER_INTENT_MUSD',
@@ -64,6 +64,8 @@ const STANDARD_STEPS: MigrationStep[] = [
 
 const PREMIUM_STEPS: MigrationStep[] = [
   ...STANDARD_STEPS.slice(0, 2),
+  'SUCCESSOR_PREMIUM_DEPOSIT_INTENT',
+  'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT',
   'SUCCESSOR_SUBSCRIPTION_INTENT',
   ...STANDARD_STEPS.slice(2, 6),
   'TRANSFER_INTENT_PVMUSD',

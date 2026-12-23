@@ -7,7 +7,10 @@ export {
   isInternalAccountInPermittedAccountIds,
   isCaipAccountIdInPermittedAccountIds,
   getEthAccountsForScope,
+  sortAddressesByLastSelected,
+  sortCaipAccountIdsByLastSelected,
 } from './operators/caip-permission-operator-accounts.js';
+export type { GetLastSelectedActions } from './operators/caip-permission-operator-accounts.js';
 export {
   getPermittedEthChainIds,
   addPermittedEthChainId,
@@ -25,6 +28,7 @@ export {
   getSessionProperties,
   getPermittedAccountsForScopes,
 } from './operators/caip-permission-operator-session-scopes.js';
+export type { GetSessionScopesActions } from './operators/caip-permission-operator-session-scopes.js';
 export type { Caip25Authorization } from './scope/authorization.js';
 export {
   validateAndNormalizeScopes,

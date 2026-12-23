@@ -392,6 +392,39 @@ export type KycServiceVerifyPhoneOtpAction = {
 };
 
 /**
+ * Asks the vendor to send an existing account's MFA code
+ * (`POST /sessions/{id}/onboarding/vendor-mfa/send-otp`). Calling it again
+ * sends a new code. An authenticator app is sent nothing.
+ *
+ * @param params - The parameters.
+ * @param params.sessionId - UKYC session id.
+ * @param params.signedRequest - Phone-signed `users/link/challenge`, with an
+ * empty body.
+ * @returns The session status. The step read afterwards says where the code
+ * went, in the `kalshi_mfa_challenge` step's `metadata`.
+ */
+export type KycServiceSendVendorMfaOtpAction = {
+  type: `KycService:sendVendorMfaOtp`;
+  handler: KycService['sendVendorMfaOtp'];
+};
+
+/**
+ * Verifies an existing account's MFA code
+ * (`POST /sessions/{id}/onboarding/vendor-mfa/verify-otp`). The code is
+ * inside the signed body.
+ *
+ * @param params - The parameters.
+ * @param params.sessionId - UKYC session id.
+ * @param params.signedRequest - Phone-signed `users/link/verify` with the
+ * code.
+ * @returns The session status after the code is verified.
+ */
+export type KycServiceVerifyVendorMfaOtpAction = {
+  type: `KycService:verifyVendorMfaOtp`;
+  handler: KycService['verifyVendorMfaOtp'];
+};
+
+/**
  * Fetches the vendors the customer's verified identity data has been shared
  * with (`GET /api/kyc/external-user-id/{externalUserId}/shares` on the idOS
  * relay), newest first.
@@ -436,4 +469,6 @@ export type KycServiceMethodActions =
   | KycServiceVerifyEmailOtpAction
   | KycServiceSendPhoneOtpAction
   | KycServiceVerifyPhoneOtpAction
+  | KycServiceSendVendorMfaOtpAction
+  | KycServiceVerifyVendorMfaOtpAction
   | KycServiceGetDataSharesAction;

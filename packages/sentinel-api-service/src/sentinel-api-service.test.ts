@@ -1,3 +1,4 @@
+import type { Hex } from '@metamask/byte-utils';
 import { HttpError } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
@@ -6,7 +7,6 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import { validate } from '@metamask/superstruct';
-import type { Hex } from '@metamask/utils';
 import nock from 'nock';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -88,6 +88,9 @@ const MOCK_NETWORKS = {
     relayTransactions: true,
     smartTransactions: true,
     sendBundle: true,
+    sponsorship: {
+      enabled: true,
+    },
     chainID: 1,
   },
   '10': {
@@ -537,6 +540,24 @@ describe('SentinelApiService', () => {
         .get('/networks')
         .once()
         .reply(200, { '1': { confirmations: true } });
+
+      await expect(service.getNetworks()).rejects.toThrow(
+        SentinelApiResponseValidationError,
+      );
+      service.destroy();
+    });
+
+    it('throws a validation error when sponsorship is malformed', async () => {
+      const { service } = createService();
+      nock(NETWORKS_URL)
+        .get('/networks')
+        .once()
+        .reply(200, {
+          '1': {
+            network: MAINNET_SUBDOMAIN,
+            sponsorship: { enabled: 'yes' },
+          },
+        });
 
       await expect(service.getNetworks()).rejects.toThrow(
         SentinelApiResponseValidationError,

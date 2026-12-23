@@ -1,4 +1,5 @@
 import { getDefaultAnalyticsControllerState } from '@metamask/analytics-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { RegistryNetworkConfig } from '@metamask/config-registry-controller';
 import { CONNECTIVITY_STATUSES } from '@metamask/connectivity-controller';
 import type { ConnectivityStatus } from '@metamask/connectivity-controller';
@@ -18,8 +19,8 @@ import type {
   MessengerActions,
   MessengerEvents,
 } from '@metamask/messenger';
-import { getKnownPropertyNames } from '@metamask/utils';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import { getKnownPropertyNames } from '@metamask/type-utils';
+import type { CaipChainId } from '@metamask/utils';
 import { v4 as uuidV4 } from 'uuid';
 import type { Mock } from 'vitest';
 import { vi } from 'vitest';

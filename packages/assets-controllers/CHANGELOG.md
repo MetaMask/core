@@ -7,15 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [114.0.1]
+
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
-- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/keyring-api` from `^24.4.0` to `^24.4.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-controllers` from `^19.0.1` to `^24.0.2` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-sdk` from `^11.2.0` to `^13.1.0` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/snaps-utils` from `^12.1.2` to `^12.6.6` ([#12269](https://github.com/MetaMask/core/pull/12269))
+- Bump `@metamask/account-tree-controller` from `^12.0.0` to `^12.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/core-backend` from `^15.0.1` to `^15.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [114.0.0]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^75.0.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040), [#12208](https://github.com/MetaMask/core/pull/12208), [#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^41.0.0` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005), [#12261](https://github.com/MetaMask/core/pull/12261))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
-- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.1` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
 - Bump `@metamask/network-enablement-controller` from `^7.1.4` to `^7.1.5` ([#11974](https://github.com/MetaMask/core/pull/11974))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
+- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/storage-service` from `^2.0.0` to `^2.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12231](https://github.com/MetaMask/core/pull/12231))
+- Bump `@metamask/account-tree-controller` from `^11.2.0` to `^12.0.0` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.1` ([#12261](https://github.com/MetaMask/core/pull/12261))
+- Bump `@metamask/phishing-controller` from `^18.3.2` to `^18.3.3` ([#12261](https://github.com/MetaMask/core/pull/12261))
+
+### Removed
+
+- **BREAKING:** Remove the legacy fungible-asset controllers, which are superseded by `AssetsController` from `@metamask/assets-controller` ([#11959](https://github.com/MetaMask/core/pull/11959))
+  - Removed `AccountTrackerController`, `CurrencyRateController`, `MultichainAssetsRatesController`, `MultichainBalancesController`, `TokenBalancesController`, `TokenDetectionController`, `TokenListController`, `TokenRatesController` and `TokensController`.
+  - Removed their messenger, action, event and options types, including `CurrencyRateMessenger`, `CurrencyRateStateChange`, `GetTokenListState`, `TokenListStateChange`, `MultichainAssetsRatesControllerStateChange` and `MultichainBalancesControllerStateChange`.
+  - Removed `TokenListService`, `buildTokenListMap`, `getDefaultTokenRatesControllerState` and `getDefaultMultichainAssetsRatesControllerState`.
+  - The state types of these controllers are still exported, so clients can keep building these shapes from `AssetsController` data: `AccountInformation`, `AccountTrackerControllerState`, `AccountTrackerControllerGetStateAction`, `ContractExchangeRates`, `ContractMarketData`, `CurrencyRateState`, `CurrencyRateControllerGetStateAction`, `MarketDataDetails`, `MultichainAssetsRatesControllerState`, `MultichainBalancesControllerState`, `Token`, `TokenBalancesControllerState`, `TokenListMap`, `TokenListState`, `TokenListToken`, `TokenRatesControllerState` and `TokensControllerState`.
+  - `CurrencyRateControllerActions` is still exported, but is now an alias of `CurrencyRateControllerGetStateAction` only.
+- **BREAKING:** Remove `calculateBalanceForAllWallets`, `calculateBalanceChangeForAccountGroup`, and the `WalletBalance` and `AllWalletsBalance` types ([#11959](https://github.com/MetaMask/core/pull/11959))
+  - Use `calculateBalanceForAllWallets` and `calculateBalanceChangeForAccountGroup` from `@metamask/assets-controller` instead.
+- **BREAKING:** Remove the `createFormatters`, `getKeyByValue`, `isTokenDetectionSupportedForNetwork`, `SINGLE_CALL_BALANCES_ADDRESS_BY_CHAINID` and `SUPPORTED_CHAIN_IDS` exports ([#11959](https://github.com/MetaMask/core/pull/11959))
+- Remove the dependencies `@metamask/contract-metadata`, `@metamask/eth-query`, `@metamask/multichain-account-service`, `@metamask/network-enablement-controller`, `@metamask/profile-sync-controller`, `@metamask/storage-service`, `@tanstack/query-core` and `bitcoin-address-validation` ([#11959](https://github.com/MetaMask/core/pull/11959))
 
 ## [113.3.6]
 
@@ -3763,7 +3801,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Use Ethers for AssetsContractController ([#845](https://github.com/MetaMask/core/pull/845))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.6...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@114.0.1...HEAD
+[114.0.1]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@114.0.0...@metamask/assets-controllers@114.0.1
+[114.0.0]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.6...@metamask/assets-controllers@114.0.0
 [113.3.6]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.5...@metamask/assets-controllers@113.3.6
 [113.3.5]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.4...@metamask/assets-controllers@113.3.5
 [113.3.4]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.3...@metamask/assets-controllers@113.3.4

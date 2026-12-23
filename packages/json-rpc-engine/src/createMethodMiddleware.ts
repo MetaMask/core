@@ -1,8 +1,8 @@
 import type { ActionConstraint } from '@metamask/messenger';
 import type { Messenger } from '@metamask/messenger';
 import { rpcErrors } from '@metamask/rpc-errors';
+import type { Json } from '@metamask/type-utils';
 import type {
-  Json,
   JsonRpcParams,
   JsonRpcRequest,
   PendingJsonRpcResponse,
@@ -118,19 +118,22 @@ type CreateMethodMiddlewareBaseOptions<
   Handlers extends Record<string, AnyMethodHandler>,
 > = {
   handlers: Handlers;
-  // Due to a quirk of TypeScript's inference over generics, the hooks property must
-  // be present even if no hooks are needed. Otherwise, TypeScript will fail to infer
-  // the correct type for the messenger property. `Record<string, never>` is the
-  // (hopefully) least confusing way to satisfy this requirement.
-  hooks: [HandlerHooks<Handlers[keyof Handlers]>] extends [never]
-    ? Record<string, never>
-    : UnionToIntersection<HandlerHooks<Handlers[keyof Handlers]>>;
   /**
    * Called when a handler throws, before the error is forwarded to `end`.
    * Intended for logging; must not throw.
    */
   onError?: (error: unknown, request: JsonRpcRequest) => void;
-};
+} & ([HandlerHooks<Handlers[keyof Handlers]>] extends [never]
+  ? {
+      /**
+       * The hooks to be used by the handlers. May be omitted if no handler
+       * requires hooks.
+       */
+      hooks?: Record<string, never>;
+    }
+  : {
+      hooks: UnionToIntersection<HandlerHooks<Handlers[keyof Handlers]>>;
+    });
 
 /**
  * Options for {@link createMethodMiddleware}.
@@ -170,7 +173,7 @@ export function createMethodMiddleware<
   options: CreateMethodMiddlewareOptions<Handlers>,
 ): JsonRpcMiddleware<JsonRpcParams, Json> {
   const { messenger: rootMessenger, onError } = options;
-  const allHooks = options.hooks as Record<string, unknown>;
+  const allHooks = (options.hooks ?? {}) as Record<string, unknown>;
 
   const expectedHookNames = new Set(
     Object.values(options.handlers).flatMap((handler) =>

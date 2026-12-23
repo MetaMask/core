@@ -1,5 +1,8 @@
+import type { Hex } from '@metamask/byte-utils';
+import type { Messenger } from '@metamask/messenger';
+import type { Json } from '@metamask/type-utils';
 import { isCaipChainId, KnownCaipNamespace } from '@metamask/utils';
-import type { CaipAccountId, CaipChainId, Hex, Json } from '@metamask/utils';
+import type { CaipAccountId, CaipChainId } from '@metamask/utils';
 
 import type { Caip25CaveatValue } from '../caip25Permission.js';
 import {
@@ -14,7 +17,25 @@ import type {
   NormalizedScopesObject,
 } from '../scope/types.js';
 import { parseScopeString } from '../scope/types.js';
-import { getEthAccounts } from './caip-permission-operator-accounts.js';
+import {
+  getEthAccounts,
+  sortCaipAccountIdsByLastSelected,
+} from './caip-permission-operator-accounts.js';
+import type { GetLastSelectedActions } from './caip-permission-operator-accounts.js';
+import { getPermittedEthChainIds } from './caip-permission-operator-permittedChains.js';
+
+/**
+ * The `MultichainRoutingService:getSupportedMethods` action, inlined here to
+ * avoid depending on `@metamask/snaps-controllers`.
+ */
+type MultichainRoutingServiceGetSupportedMethodsAction = {
+  type: 'MultichainRoutingService:getSupportedMethods';
+  handler: (scope: CaipChainId) => string[];
+};
+
+export type GetSessionScopesActions =
+  | MultichainRoutingServiceGetSupportedMethodsAction
+  | GetLastSelectedActions;
 
 /**
  * Converts an NormalizedScopesObject to a InternalScopesObject.
@@ -99,27 +120,22 @@ const getNormalizedScopesObject = (
  * Takes the scopes from an endowment:caip25 permission caveat value,
  * hydrates them with supported methods and notifications, and returns a NormalizedScopesObject.
  *
+ * Supported methods for non EVM scopes are resolved through the
+ * `MultichainRoutingService`, and accounts within each scope are sorted by the
+ * last selected time of their account group in the `AccountTreeController`.
+ *
  * @param caip25CaveatValue - The CAIP-25 CaveatValue to convert.
- * @param hooks - An object containing the following properties:
- * @param hooks.getNonEvmSupportedMethods - A function that returns the supported methods for a non EVM scope.
- * @param [hooks.sortAccountIdsByLastSelected] - Optional function that accepts an array of CaipAccountId and returns an array of CaipAccountId sorted by last selected.
+ * @param messenger - The messenger used to resolve non EVM supported methods and
+ * the last selected order of accounts.
  * @returns A NormalizedScopesObject.
  */
 export const getSessionScopes = (
-  caip25CaveatValue: Pick<
-    Caip25CaveatValue,
-    'requiredScopes' | 'optionalScopes'
-  >,
-  {
-    getNonEvmSupportedMethods,
-    sortAccountIdsByLastSelected,
-  }: {
-    getNonEvmSupportedMethods: (scope: CaipChainId) => string[];
-    sortAccountIdsByLastSelected?: (
-      accounts: CaipAccountId[],
-    ) => CaipAccountId[];
-  },
+  caip25CaveatValue: Caip25CaveatValue,
+  messenger: Messenger<string, GetSessionScopesActions>,
 ) => {
+  const getNonEvmSupportedMethods = (scope: CaipChainId): string[] =>
+    messenger.call('MultichainRoutingService:getSupportedMethods', scope);
+
   const mergedScopes = mergeNormalizedScopes(
     getNormalizedScopesObject(caip25CaveatValue.requiredScopes, {
       getNonEvmSupportedMethods,
@@ -129,17 +145,16 @@ export const getSessionScopes = (
     }),
   );
 
-  if (sortAccountIdsByLastSelected) {
-    Object.keys(mergedScopes).forEach((scopeString) => {
-      const scope = scopeString as keyof typeof mergedScopes;
-      const scopeObject = mergedScopes[scope];
-      if (scopeObject) {
-        scopeObject.accounts = sortAccountIdsByLastSelected(
-          scopeObject.accounts,
-        );
-      }
-    });
-  }
+  Object.keys(mergedScopes).forEach((scopeString) => {
+    const scope = scopeString as keyof typeof mergedScopes;
+    const scopeObject = mergedScopes[scope];
+    if (scopeObject && scopeObject.accounts.length > 1) {
+      scopeObject.accounts = sortCaipAccountIdsByLastSelected(
+        messenger,
+        scopeObject.accounts,
+      );
+    }
+  });
 
   return mergedScopes;
 };
@@ -152,6 +167,7 @@ export const getSessionScopes = (
  * @param caip25CaveatValue - The CAIP-25 CaveatValue to get the session properties from.
  * @param hooks - An object containing the following properties:
  * @param hooks.getCapabilities - A function that resolves the per-chain capabilities for a given address.
+ * It also receives the permitted EVM `chainIds` (empty when none).
  * @returns A promise that resolves to the session properties merged with an `eip155Capabilities` record keyed by account address.
  */
 export const getSessionProperties = async (
@@ -164,17 +180,22 @@ export const getSessionProperties = async (
   }: {
     getCapabilities: (params: {
       address: string;
+      chainIds: Hex[];
     }) => Promise<Record<Hex, Record<string, Json>>>;
   },
 ): Promise<Record<string, Json>> => {
   const addresses = getEthAccounts(caip25CaveatValue);
+  const chainIds = getPermittedEthChainIds(caip25CaveatValue);
 
   const eip155Capabilities: Record<Hex, Record<string, Json>> = {};
 
   await Promise.all(
     addresses.map(async (address) => {
       try {
-        eip155Capabilities[address] = await getCapabilities({ address });
+        eip155Capabilities[address] = await getCapabilities({
+          address,
+          chainIds,
+        });
       } catch (error) {
         console.error(
           `Error getting capabilities for address ${address}: ${String(error)}`,

@@ -1,27 +1,28 @@
 import type { AccountGroupId } from '@metamask/account-api';
 import type { AccountTreeControllerState } from '@metamask/account-tree-controller';
 import type { AccountsControllerState } from '@metamask/accounts-controller';
+import { hexToBigInt } from '@metamask/byte-utils';
+import type { Hex } from '@metamask/byte-utils';
 import { convertHexToDecimal } from '@metamask/controller-utils';
 import { TrxScope } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { NetworkState } from '@metamask/network-controller';
-import { hexToBigInt, parseCaipAssetType } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import { parseCaipAssetType } from '@metamask/utils';
 import { createSelector, weakMapMemoize } from 'reselect';
 
 import { shouldIncludeNativeToken } from '../constants.js';
-import type { CurrencyRateState } from '../CurrencyRateController.js';
+import type {
+  CurrencyRateState,
+  MultichainAssetsRatesControllerState,
+  MultichainBalancesControllerState,
+  Token,
+  TokenBalancesControllerState,
+  TokenRatesControllerState,
+  TokensControllerState,
+} from '../legacy-state-types.js';
 import type { MultichainAssetsControllerState } from '../MultichainAssetsController/index.js';
-import type { MultichainAssetsRatesControllerState } from '../MultichainAssetsRatesController/index.js';
-import type { MultichainBalancesControllerState } from '../MultichainBalancesController/index.js';
 import { getNativeTokenAddress } from '../token-prices-service/codefi-v2.js';
 import { TokenRwaData } from '../token-service.js';
-import type { TokenBalancesControllerState } from '../TokenBalancesController.js';
-import type {
-  Token,
-  TokenRatesControllerState,
-} from '../TokenRatesController.js';
-import type { TokensControllerState } from '../TokensController.js';
 import {
   parseBalanceWithDecimals,
   stringifyBalanceWithDecimals,

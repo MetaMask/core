@@ -1,4 +1,5 @@
 import { deriveStateFromMetadata } from '@metamask/base-controller';
+import { hexToNumber } from '@metamask/byte-utils';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
@@ -6,7 +7,6 @@ import type {
   MessengerEvents,
   MockAnyNamespace,
 } from '@metamask/messenger';
-import { hexToNumber } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ROOT_AUTHORITY } from './constants.js';

@@ -1,6 +1,6 @@
+import type { Hex } from '@metamask/byte-utils';
 import { TransactionStatus } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { CHAIN_ID_MONAD } from '../../constants.js';

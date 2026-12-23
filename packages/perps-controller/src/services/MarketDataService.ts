@@ -218,6 +218,7 @@ export class MarketDataService {
           context.tracingContext.isTestnet ? 'testnet' : 'mainnet',
           'getOrderFills',
           resolvedAccountId,
+          params?.throwOnUnavailable ? 'strict' : 'lenient',
           params?.aggregateByTime === true ? 'agg' : 'raw',
           params?.startTime === undefined
             ? 'unbounded'
@@ -504,6 +505,7 @@ export class MarketDataService {
           context.tracingContext.isTestnet ? 'testnet' : 'mainnet',
           'getFunding',
           resolvedAccountId,
+          params?.throwOnUnavailable ? 'strict' : 'lenient',
         ].join('|'),
         () => provider.getFunding(pinnedParams, { forceRefresh }),
         { forceRefresh },
@@ -850,18 +852,20 @@ export class MarketDataService {
    * Read one venue's market data. An accepted HyperLiquid snapshot replaces
    * the venue rows. A Lighter snapshot only adds display and discovery
    * fields to the venue rows, which keep Lighter's prices and trading rules.
-   * A rejected snapshot leaves the venue rows; without a snapshot context,
-   * `useTerminalApi` adds legacy Terminal metadata to them.
+   * Once a snapshot expires, live rows keep only its identity and display
+   * fields, not its volume or open interest. A rejected snapshot leaves the
+   * venue rows; without a snapshot context, `enrichLegacyTerminalMetadata`
+   * adds legacy Terminal metadata to them.
    *
    * @param provider - The venue's provider.
    * @param globalSnapshot - The venue's snapshot context, if any.
-   * @param useTerminalApi - Whether to add legacy Terminal metadata.
+   * @param enrichLegacyTerminalMetadata - Whether to add legacy Terminal metadata.
    * @returns Venue rows with their expiry and fallback when a snapshot was applied.
    */
   async #readVenueMarketData(
     provider: PerpsProvider,
     globalSnapshot: GlobalSnapshotContext | undefined,
-    useTerminalApi = false,
+    enrichLegacyTerminalMetadata: boolean,
   ): Promise<VenueMarketData> {
     const { terminalMarketService } = this.#deps;
     if (!globalSnapshot || !terminalMarketService?.fetchGlobalSnapshot) {
@@ -869,7 +873,7 @@ export class MarketDataService {
       // provider rows (name, keywords, tags, categories) but never replaces
       // live pricing or funding.
       let terminalMetadata: Map<string, TerminalAssetMetadata> | undefined;
-      if (useTerminalApi && terminalMarketService) {
+      if (enrichLegacyTerminalMetadata && terminalMarketService) {
         try {
           const result = await terminalMarketService.fetchMarkets();
           if (result.metadata.size > 0) {
@@ -895,13 +899,22 @@ export class MarketDataService {
         this.#readCurrentGlobalSnapshot(globalSnapshot, logMethod),
       ]);
       this.#assertSnapshotCurrent(globalSnapshot);
-      if (!this.#isGlobalSnapshotFresh(snapshot)) {
+      if (!snapshot) {
         return markets;
+      }
+      // An expired snapshot still supplies the identity, so the venue keeps
+      // pairing with the others, but not its expired volume or open interest.
+      const withIdentity = (): PerpsMarketData[] =>
+        this.#mergeSnapshotMetadata(markets, snapshot.markets, {
+          liveMeasurements: true,
+        });
+      if (!this.#isGlobalSnapshotFresh(snapshot)) {
+        return withIdentity();
       }
       return {
         markets: this.#mergeSnapshotMetadata(markets, snapshot.markets),
         expiresAt: snapshot.expiresAt,
-        getFallback: async (): Promise<PerpsMarketData[]> => markets,
+        getFallback: async (): Promise<PerpsMarketData[]> => withIdentity(),
       };
     }
 
@@ -921,7 +934,11 @@ export class MarketDataService {
           this.#assertSnapshotCurrent(globalSnapshot);
           const markets = await provider.getMarketDataWithPrices();
           this.#assertSnapshotCurrent(globalSnapshot);
-          return markets;
+          // Live rows carry no `marketKey`; the expired snapshot still
+          // supplies the identity so the venue keeps pairing with the others.
+          return this.#mergeSnapshotMetadata(markets, snapshot.markets, {
+            liveMeasurements: true,
+          });
         },
       };
     }
@@ -935,15 +952,20 @@ export class MarketDataService {
    * symbol. Price, change, funding and leverage stay with the venue; a row
    * the snapshot does not list is returned unchanged. The volume and open
    * interest sort values (`numericValues`) come from the snapshot with the
-   * strings they are displayed as.
+   * strings they are displayed as, unless `liveMeasurements` keeps the
+   * venue's.
    *
    * @param markets - Rows from the venue's provider.
    * @param snapshotMarkets - Rows from the venue's snapshot.
+   * @param options - Merge options.
+   * @param options.liveMeasurements - Keep the venue's volume and open
+   * interest, for a snapshot that has expired.
    * @returns The venue rows with snapshot metadata.
    */
   #mergeSnapshotMetadata(
     markets: PerpsMarketData[],
     snapshotMarkets: PerpsMarketData[],
+    { liveMeasurements = false }: { liveMeasurements?: boolean } = {},
   ): PerpsMarketData[] {
     const snapshotBySymbol = new Map(
       snapshotMarkets.map((market) => [market.symbol, market]),
@@ -980,9 +1002,11 @@ export class MarketDataService {
       return {
         ...market,
         name,
-        volume,
-        ...(numericValues && { numericValues }),
-        ...(openInterest !== undefined && { openInterest }),
+        ...(!liveMeasurements && {
+          volume,
+          ...(numericValues && { numericValues }),
+          ...(openInterest !== undefined && { openInterest }),
+        }),
         ...(description !== undefined && { description }),
         ...(iconUrl !== undefined && { iconUrl }),
         ...(marketType !== undefined && { marketType }),
@@ -1036,7 +1060,10 @@ export class MarketDataService {
     );
     const byVenue = new Map<PerpsProviderType, Map<string, MarketInfo>>();
     for (const [venue, snapshot] of snapshots) {
-      if (this.#isGlobalSnapshotFresh(snapshot)) {
+      // Only the cross-venue identity is joined here, which does not go stale
+      // the way prices do. A snapshot that expired while the provider read was
+      // pending still keeps the venue pairing with the others.
+      if (snapshot) {
         byVenue.set(
           venue,
           new Map(snapshot.marketInfos?.map((market) => [market.name, market])),
@@ -1059,13 +1086,12 @@ export class MarketDataService {
    * Get available markets
    * Handles full orchestration: tracing, error logging, state management, and provider delegation.
    * For a direct HyperLiquid read, a configured global snapshot is the market
-   * list, whether or not `useTerminalApi` is set, and a rejected snapshot falls
-   * back to the provider. Direct Lighter and aggregated reads return provider
+   * list, and a rejected snapshot falls back to the provider. Direct Lighter and aggregated reads return provider
    * trading rules and join only each venue's snapshot `marketKey` and
    * `priceScale`, matched by venue and market name.
    * `skipFilters` uses provider discovery because the snapshot DEX set is
    * restricted to the configured allowlist.
-   * Without a snapshot URL, `useTerminalApi` still reads the legacy Terminal
+   * Without a snapshot URL, a direct HyperLiquid read uses the legacy Terminal
    * list and falls back to the provider on failure.
    *
    * @param options - The configuration options.
@@ -1089,8 +1115,7 @@ export class MarketDataService {
     // metadata (minimums, leverage caps) while another venue is active
     // would hand the UI the wrong venue's trading rules — found on
     // device as a Lighter order form defaulting below the venue floor.
-    const useTerminalApi =
-      params?.useTerminalApi && provider.protocolId === 'hyperliquid';
+    const isHyperLiquid = provider.protocolId === 'hyperliquid';
     const traceId = uuidv4();
     let traceData: { success: boolean; error?: string } | undefined;
 
@@ -1106,9 +1131,6 @@ export class MarketDataService {
             symbolCount: String(params.symbols.length),
           }),
           ...(params?.dex !== undefined && { dex: params.dex }),
-          ...(useTerminalApi !== undefined && {
-            useTerminalApi: String(useTerminalApi),
-          }),
         },
       });
 
@@ -1124,8 +1146,7 @@ export class MarketDataService {
       };
 
       // A configured snapshot URL is the list. Do not follow a rejected
-      // snapshot with the legacy /v1 market request. `useTerminalApi` does
-      // not choose this path. Lighter trading rules stay with its provider,
+      // snapshot with the legacy /v1 market request. Lighter trading rules stay with its provider,
       // so only a direct HyperLiquid read takes its list from the snapshot.
       const globalSnapshot =
         provider.protocolId === 'hyperliquid'
@@ -1163,7 +1184,7 @@ export class MarketDataService {
         }
       } else if (
         !snapshotUrlConfigured &&
-        useTerminalApi &&
+        isHyperLiquid &&
         this.#deps.terminalMarketService
       ) {
         try {
@@ -1263,8 +1284,8 @@ export class MarketDataService {
    * Each venue reads its own global snapshot when one is configured: it is
    * HyperLiquid's complete source and adds metadata to Lighter's rows. In
    * aggregated mode every venue does this inside the fan-out, and each falls
-   * back to its provider independently. `useTerminalApi` controls only legacy
-   * metadata enrichment of direct HyperLiquid provider data.
+   * back to its provider independently. Direct HyperLiquid provider data also
+   * gets legacy Terminal metadata enrichment when no snapshot applies.
    *
    * @param options - The configuration options.
    * @param options.provider - The perps provider instance.
@@ -1281,8 +1302,7 @@ export class MarketDataService {
     const { globalSnapshots } = context;
     // Legacy Terminal metadata is HyperLiquid-specific. Aggregated and
     // direct non-HyperLiquid results must retain their own venue metadata.
-    const useTerminalApi =
-      params?.useTerminalApi && provider.protocolId === 'hyperliquid';
+    const enrichLegacyTerminalMetadata = provider.protocolId === 'hyperliquid';
     const traceId = uuidv4();
     let traceData: { success: boolean; error?: string } | undefined;
 
@@ -1297,9 +1317,6 @@ export class MarketDataService {
           ...(params?.categories && {
             categoryCount: String(params.categories.length),
           }),
-          ...(useTerminalApi !== undefined && {
-            useTerminalApi: String(useTerminalApi),
-          }),
         },
       });
 
@@ -1310,6 +1327,7 @@ export class MarketDataService {
             this.#readVenueMarketData(
               venue,
               this.#snapshotContextFor(context, providerId),
+              false,
             ),
         );
         // The fan-out drops a venue whose read saw a context change, so the
@@ -1325,7 +1343,7 @@ export class MarketDataService {
         const read = await this.#readVenueMarketData(
           provider,
           this.#snapshotContextFor(context, provider.protocolId),
-          useTerminalApi,
+          enrichLegacyTerminalMetadata,
         );
         if (Array.isArray(read)) {
           markets = read;
@@ -1443,6 +1461,7 @@ export class MarketDataService {
     interval: CandlePeriod;
     limit?: number;
     endTime?: number;
+    providerId?: PerpsProviderType;
     context: ServiceContext;
   }): Promise<CandleData> {
     const {
@@ -1451,6 +1470,7 @@ export class MarketDataService {
       interval,
       limit = 100,
       endTime,
+      providerId,
       context,
     } = options;
     const traceId = uuidv4();
@@ -1478,6 +1498,7 @@ export class MarketDataService {
         interval,
         limit,
         endTime,
+        providerId,
       });
 
       traceData = { success: true };
@@ -1730,6 +1751,8 @@ export class MarketDataService {
         resolution: context.feeResolution,
         amount: params.amount,
         chargesBuilderFee: fees.chargesMetamaskBuilderFee,
+        metamaskFeeFloorRate: fees.metamaskFeeFloorRate,
+        metamaskFeeCapRate: fees.metamaskFeeCapRate,
       });
 
       return {

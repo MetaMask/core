@@ -1,4 +1,10 @@
 import {
+  areUint8ArraysEqual,
+  concatBytes,
+  hexToBytes,
+  stringToBytes,
+} from '@metamask/byte-utils';
+import {
   AUTH_CONNECTION_BY_NAMESPACE,
   parseSeedlessAuthData,
 } from '@metamask/seedless-onboarding-controller';
@@ -6,13 +12,7 @@ import type {
   AuthConnection,
   SeedlessAuthData,
 } from '@metamask/seedless-onboarding-controller';
-import {
-  areUint8ArraysEqual,
-  concatBytes,
-  hexToBytes,
-  isObject,
-  stringToBytes,
-} from '@metamask/utils';
+import { isObject } from '@metamask/type-utils';
 
 import { fromBase64Url, generateSigningKey, hash, sign } from './crypto.js';
 import { MfaRecoveryError } from './errors.js';

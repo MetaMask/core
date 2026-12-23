@@ -1,4 +1,5 @@
 import { encodeCBOR } from '@levischuck/tiny-cbor';
+import { bytesToHex, stringToBytes } from '@metamask/byte-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MessengerActions,
@@ -6,9 +7,8 @@ import type {
   MockAnyNamespace,
 } from '@metamask/messenger';
 import { AuthConnection } from '@metamask/seedless-onboarding-controller';
-import { bytesToHex, stringToBytes } from '@metamask/utils';
-import type { Json } from '@metamask/utils';
-import { sha256 } from '@noble/hashes/sha2';
+import type { Json } from '@metamask/type-utils';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { describe, expect, it } from 'vitest';
 
 import type { UserStorageTrustedIdentifierStoreMessenger } from './trusted-identifiers.js';

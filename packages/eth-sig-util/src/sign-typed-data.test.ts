@@ -17,7 +17,7 @@ import {
   hexToBytes,
   remove0x,
   stringToBytes,
-} from '@metamask/utils';
+} from '@metamask/byte-utils';
 import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 
@@ -333,6 +333,11 @@ const encodeDataErrorExamples = {
   address: [
     {
       input: '0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB0',
+      errorMessage:
+        'Unable to encode value: Invalid address value. Expected address to be 20 bytes long, but received 21 bytes.',
+    },
+    {
+      input: '9'.repeat(50),
       errorMessage:
         'Unable to encode value: Invalid address value. Expected address to be 20 bytes long, but received 21 bytes.',
     },

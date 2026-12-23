@@ -1,10 +1,11 @@
+import type { Hex } from '@metamask/byte-utils';
 import { SentinelChainNotSupportedError } from '@metamask/sentinel-api-service';
 import type { SentinelSimulationResponse } from '@metamask/sentinel-api-service';
-import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
 import {
+  addSignerAuthorization,
   build7702BatchSimulation,
   buildCallsSimulation,
   buildDelegationSimulation,
@@ -314,6 +315,117 @@ describe('build7702BatchSimulation', () => {
       expect(transaction).not.toHaveProperty('gas');
     },
   );
+});
+
+describe('addSignerAuthorization', () => {
+  const SIGNER_MOCK = '0x4444444444444444444444444444444444444444' as Hex;
+
+  const SIMULATION_MOCK = {
+    transactions: [
+      {
+        authorizationList: [{ address: DELEGATOR_MOCK, from: FROM_MOCK }],
+        data: '0x1234' as Hex,
+        from: FROM_MOCK,
+        to: FROM_MOCK,
+      },
+      { from: FROM_MOCK, to: TOKEN_ADDRESS_MOCK },
+    ],
+  };
+
+  const AUTHORIZATION_LIST_MOCK = [
+    { address: TOKEN_ADDRESS_MOCK, chainId: 56 },
+  ];
+
+  it('adds the signer authorization to the first transaction', () => {
+    expect(
+      addSignerAuthorization(SIMULATION_MOCK, {
+        authorizationList: AUTHORIZATION_LIST_MOCK,
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        signer: SIGNER_MOCK,
+      }),
+    ).toStrictEqual({
+      transactions: [
+        {
+          ...SIMULATION_MOCK.transactions[0],
+          authorizationList: [
+            { address: DELEGATOR_MOCK, from: FROM_MOCK },
+            { address: TOKEN_ADDRESS_MOCK, from: SIGNER_MOCK },
+          ],
+        },
+        SIMULATION_MOCK.transactions[1],
+      ],
+    });
+  });
+
+  it('adds an authorization list when the transaction has none', () => {
+    const simulation = {
+      transactions: [{ from: FROM_MOCK, to: TOKEN_ADDRESS_MOCK }],
+    };
+
+    expect(
+      addSignerAuthorization(simulation, {
+        authorizationList: [{ address: TOKEN_ADDRESS_MOCK, chainId: '0x38' }],
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        signer: SIGNER_MOCK,
+      }).transactions[0].authorizationList,
+    ).toStrictEqual([{ address: TOKEN_ADDRESS_MOCK, from: SIGNER_MOCK }]);
+  });
+
+  it.each([
+    ['there is no authorization list', { authorizationList: undefined }],
+    [
+      'no authorization is on the chain',
+      { authorizationList: [{ address: TOKEN_ADDRESS_MOCK, chainId: 1 }] },
+    ],
+    ['there is no signer', { signer: undefined }],
+    ['the signer is the sender', { signer: FROM_MOCK }],
+  ])('returns the simulation unchanged when %s', (_title, options) => {
+    expect(
+      addSignerAuthorization(SIMULATION_MOCK, {
+        authorizationList: AUTHORIZATION_LIST_MOCK,
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        signer: SIGNER_MOCK,
+        ...options,
+      }),
+    ).toBe(SIMULATION_MOCK);
+  });
+
+  it('returns the simulation unchanged when the signer already has an authorization', () => {
+    const simulation = {
+      transactions: [
+        {
+          authorizationList: [{ address: DELEGATOR_MOCK, from: SIGNER_MOCK }],
+          from: FROM_MOCK,
+          to: FROM_MOCK,
+        },
+      ],
+    };
+
+    expect(
+      addSignerAuthorization(simulation, {
+        authorizationList: AUTHORIZATION_LIST_MOCK,
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        signer: SIGNER_MOCK,
+      }),
+    ).toBe(simulation);
+  });
+
+  it('returns the simulation unchanged when it has no transactions', () => {
+    const simulation = { transactions: [] };
+
+    expect(
+      addSignerAuthorization(simulation, {
+        authorizationList: AUTHORIZATION_LIST_MOCK,
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        signer: SIGNER_MOCK,
+      }),
+    ).toBe(simulation);
+  });
 });
 
 describe('buildCallsSimulation', () => {

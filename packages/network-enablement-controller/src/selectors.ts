@@ -1,4 +1,5 @@
-import type { CaipChainId, CaipNamespace, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/byte-utils';
+import type { CaipChainId, CaipNamespace } from '@metamask/utils';
 import { KnownCaipNamespace } from '@metamask/utils';
 import { createSelector } from 'reselect';
 

@@ -71,6 +71,8 @@ export const KYC_STATUSES = {
  *
  * - `processing` — the vendor is working and the applicant has nothing to do.
  * - `emailOtpCollection` — waiting for the applicant's email one-time code.
+ * - `vendorMfaCollection` — the email belongs to an existing vendor account,
+ *   which wants a code from its own MFA.
  * - `phoneOtpCollection` — waiting for the applicant's phone one-time code.
  * - `capabilityAuthorization` — waiting for the capability authorization token.
  * - `kyc` — waiting for the applicant to finish document verification.
@@ -80,6 +82,7 @@ export const KYC_STATUSES = {
 export const KYC_CURRENT_STEPS = {
   processing: 'processing',
   emailOtpCollection: 'emailOtpCollection',
+  vendorMfaCollection: 'vendorMfaCollection',
   phoneOtpCollection: 'phoneOtpCollection',
   capabilityAuthorization: 'capabilityAuthorization',
   kyc: 'kyc',

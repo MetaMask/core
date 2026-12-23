@@ -7,18 +7,27 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import type { RemoteFeatureFlagControllerState } from '@metamask/remote-feature-flag-controller';
-import type { Json } from '@metamask/utils';
+import type { Json } from '@metamask/type-utils';
 import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import type { AutorampAccount } from './autorampAccount.js';
 import {
+  AutorampDestinationConflictError,
   AutorampStatus,
+  buildAutorampRequest,
   buildBrazilMusdAutorampRequest,
 } from './autorampAccount.js';
 import { MONEY_HEADLESS_ALL_PROVIDERS_FLAG_KEY } from './featureFlags.js';
-import type { NeoBankCustomerAbilities } from './NeoBankService.js';
+import type {
+  NeoBankCustomerAbilities,
+  NeoBankFiatAddress,
+  NeoBankPixAddress,
+  NeoBankWithdrawalAutorampResponse,
+  NeoBankWithdrawalLimit,
+} from './NeoBankService.js';
 import type {
   AutorampTransactionStatusChangedPayload,
   RampsControllerMessenger,
@@ -206,6 +215,10 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAccounts": [],
+            "withdrawalAutoramps": [],
+            "withdrawalLimit": null,
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -288,6 +301,10 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAccounts": [],
+            "withdrawalAutoramps": [],
+            "withdrawalLimit": null,
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -2665,6 +2682,8 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAutoramps": [],
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -2712,6 +2731,7 @@ describe('RampsController', () => {
             "userRegion": null,
             "userSelectedProviderId": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAutoramps": [],
           }
         `);
       });
@@ -2805,6 +2825,10 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "withdrawalAccounts": [],
+            "withdrawalAutoramps": [],
+            "withdrawalLimit": null,
+            "withdrawalStateFetchedAt": null,
           }
         `);
       });
@@ -6651,6 +6675,343 @@ describe('RampsController', () => {
           expect(controller.state.paymentMethods.selected).toStrictEqual(
             mockPaymentMethod,
           );
+        },
+      );
+    });
+
+    const ethNativeToken: RampsToken = {
+      assetId: 'eip155:1/slip44:60',
+      chainId: 'eip155:1',
+      name: 'Ethereum',
+      symbol: 'ETH',
+      decimals: 18,
+      iconUrl: 'https://example.com/eth.png',
+      tokenSupported: true,
+    };
+
+    const polNativeToken: RampsToken = {
+      assetId: 'eip155:137/slip44:966',
+      chainId: 'eip155:137',
+      name: 'Polygon',
+      symbol: 'POL',
+      decimals: 18,
+      iconUrl: 'https://example.com/pol.png',
+      tokenSupported: true,
+    };
+
+    const nativeTokensResponse: TokensResponse = {
+      topTokens: [ethNativeToken],
+      allTokens: [ethNativeToken, polNativeToken],
+    };
+
+    it('resolves a native slip44 placeholder to the catalog native token', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(nativeTokensResponse, null),
+            },
+          },
+        },
+        async ({ controller, rootMessenger }) => {
+          rootMessenger.call(
+            'RampsController:setSelectedToken',
+            'eip155:1/slip44:.',
+          );
+
+          expect(controller.state.tokens.selected).toStrictEqual(
+            ethNativeToken,
+          );
+        },
+      );
+    });
+
+    it('resolves the native placeholder per chain to the matching catalog token', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(nativeTokensResponse, null),
+            },
+          },
+        },
+        async ({ controller, rootMessenger }) => {
+          rootMessenger.call(
+            'RampsController:setSelectedToken',
+            'eip155:137/slip44:.',
+          );
+
+          expect(controller.state.tokens.selected).toStrictEqual(
+            polNativeToken,
+          );
+        },
+      );
+    });
+
+    it('throws a malformed-asset-id error for a structurally invalid id', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(mockTokensResponse, null),
+            },
+          },
+        },
+        async ({ rootMessenger }) => {
+          expect(() =>
+            rootMessenger.call(
+              'RampsController:setSelectedToken',
+              'not-a-caip-asset-id',
+            ),
+          ).toThrow(
+            'Malformed asset ID "not-a-caip-asset-id". Expected a CAIP-19 asset type.',
+          );
+        },
+      );
+    });
+
+    it('rejects a malformed id before the region and tokens checks', async () => {
+      // No region set and no tokens loaded: the malformed-id check must still
+      // win, proving it runs before those checks and never reaches the
+      // native-branch parse with an invalid id.
+      await withController(async ({ rootMessenger }) => {
+        expect(() =>
+          rootMessenger.call(
+            'RampsController:setSelectedToken',
+            'eip155:1/erc20',
+          ),
+        ).toThrow(
+          'Malformed asset ID "eip155:1/erc20". Expected a CAIP-19 asset type.',
+        );
+      });
+    });
+
+    it('accepts the native slip44 placeholder as a valid CAIP-19 id', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(nativeTokensResponse, null),
+            },
+          },
+        },
+        async ({ controller, rootMessenger }) => {
+          // The `.` placeholder passes CAIP-19 validation, so it is resolved
+          // rather than rejected as malformed.
+          expect(() =>
+            rootMessenger.call(
+              'RampsController:setSelectedToken',
+              'eip155:1/slip44:.',
+            ),
+          ).not.toThrow();
+          expect(controller.state.tokens.selected).toStrictEqual(
+            ethNativeToken,
+          );
+        },
+      );
+    });
+  });
+
+  describe('getCanonicalAssetId', () => {
+    const usdcToken: RampsToken = {
+      assetId: 'eip155:1/erc20:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      chainId: 'eip155:1',
+      name: 'USD Coin',
+      symbol: 'USDC',
+      decimals: 6,
+      iconUrl: 'https://example.com/usdc.png',
+      tokenSupported: true,
+    };
+
+    const ethNativeToken: RampsToken = {
+      assetId: 'eip155:1/slip44:60',
+      chainId: 'eip155:1',
+      name: 'Ethereum',
+      symbol: 'ETH',
+      decimals: 18,
+      iconUrl: 'https://example.com/eth.png',
+      tokenSupported: true,
+    };
+
+    const polNativeToken: RampsToken = {
+      assetId: 'eip155:137/slip44:966',
+      chainId: 'eip155:137',
+      name: 'Polygon',
+      symbol: 'POL',
+      decimals: 18,
+      iconUrl: 'https://example.com/pol.png',
+      tokenSupported: true,
+    };
+
+    const solanaToken: RampsToken = {
+      assetId:
+        'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+      name: 'USD Coin',
+      symbol: 'USDC',
+      decimals: 6,
+      iconUrl: 'https://example.com/usdc-sol.png',
+      tokenSupported: true,
+    };
+
+    const catalog: TokensResponse = {
+      topTokens: [usdcToken, ethNativeToken],
+      allTokens: [usdcToken, ethNativeToken, polNativeToken, solanaToken],
+    };
+
+    /**
+     * Runs a callback with a controller whose token catalog is loaded with
+     * {@link catalog}.
+     *
+     * @param test - Receives the constructed controller.
+     * @returns The callback's result.
+     */
+    async function withLoadedCatalog(
+      test: (controller: RampsController) => void,
+    ): Promise<void> {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(catalog, null),
+            },
+          },
+        },
+        async ({ controller }) => test(controller),
+      );
+    }
+
+    it('returns the catalog spelling for an exact match', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(controller.getCanonicalAssetId(usdcToken.assetId)).toBe(
+          usdcToken.assetId,
+        );
+      });
+    });
+
+    it('resolves an EVM ERC-20 id case-insensitively to the checksummed catalog spelling', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId(usdcToken.assetId.toLowerCase()),
+        ).toBe(usdcToken.assetId);
+        expect(
+          controller.getCanonicalAssetId(
+            'eip155:1/erc20:0xA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48',
+          ),
+        ).toBe(usdcToken.assetId);
+      });
+    });
+
+    it('resolves the native slip44 placeholder per chain to the catalog spelling', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(controller.getCanonicalAssetId('eip155:1/slip44:.')).toBe(
+          ethNativeToken.assetId,
+        );
+        expect(controller.getCanonicalAssetId('eip155:137/slip44:.')).toBe(
+          polNativeToken.assetId,
+        );
+      });
+    });
+
+    it('resolves a drifted native slip44 reference to the chain native token', async () => {
+      await withLoadedCatalog((controller) => {
+        // A numeric coin type that disagrees with the catalog still resolves
+        // to the chain's native token, since the native branch keys off the
+        // `slip44` namespace and chain, not the exact reference.
+        expect(controller.getCanonicalAssetId('eip155:1/slip44:999')).toBe(
+          ethNativeToken.assetId,
+        );
+      });
+    });
+
+    it('returns undefined for a native id on a chain not in the catalog', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId('eip155:999/slip44:.'),
+        ).toBeUndefined();
+      });
+    });
+
+    it('returns undefined for a non-matching ERC-20 id', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId(
+            'eip155:1/erc20:0xdAC17F958D2ee523a2206206994597C13D831ec7',
+          ),
+        ).toBeUndefined();
+      });
+    });
+
+    it('is case-sensitive for non-EVM assets', async () => {
+      await withLoadedCatalog((controller) => {
+        // Exact (checksum-equal) match resolves.
+        expect(controller.getCanonicalAssetId(solanaToken.assetId)).toBe(
+          solanaToken.assetId,
+        );
+        // A case-changed Solana reference is a different address and is not
+        // resolved. The controller is deliberately stricter than the old
+        // mobile util, which folded case for every asset.
+        expect(
+          controller.getCanonicalAssetId(solanaToken.assetId.toLowerCase()),
+        ).toBeUndefined();
+      });
+    });
+
+    it('returns undefined for a structurally malformed id', async () => {
+      await withLoadedCatalog((controller) => {
+        expect(
+          controller.getCanonicalAssetId('not-a-caip-asset-id'),
+        ).toBeUndefined();
+        expect(
+          controller.getCanonicalAssetId('eip155:1/slip44:'),
+        ).toBeUndefined();
+        expect(controller.getCanonicalAssetId('')).toBeUndefined();
+      });
+    });
+
+    it('returns undefined when the token catalog is not loaded', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+            },
+          },
+        },
+        async ({ controller }) => {
+          expect(
+            controller.getCanonicalAssetId(usdcToken.assetId),
+          ).toBeUndefined();
+          // Malformed ids are undefined regardless of load state.
+          expect(
+            controller.getCanonicalAssetId('not-a-caip-asset-id'),
+          ).toBeUndefined();
+        },
+      );
+    });
+
+    it('is exposed as a messenger action', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              userRegion: createMockUserRegion('us-ca'),
+              tokens: createResourceState(catalog, null),
+            },
+          },
+        },
+        async ({ rootMessenger }) => {
+          expect(
+            rootMessenger.call(
+              'RampsController:getCanonicalAssetId',
+              'eip155:1/slip44:.',
+            ),
+          ).toBe(ethNativeToken.assetId);
         },
       );
     });
@@ -10689,19 +11050,507 @@ describe('RampsController', () => {
       });
     });
 
-    it('injects the Profile Sync customer id and applies the created autoramp', async () => {
-      await withController(async ({ controller, rootMessenger }) => {
+    const fiatAddress: NeoBankFiatAddress = {
+      id: 'fa-1',
+      status: 'Registered',
+      currency: 'USD',
+      label: 'Checking',
+      bank_name: 'Test Bank',
+      is_third_party: false,
+      bank_account_identifier: {
+        type: 'ACH',
+        routing_number: '111000025',
+        account_number: '0001112223',
+      },
+    };
+    const pixAddress: NeoBankPixAddress = {
+      id: 'pix-1',
+      status: 'Registered',
+      recipient: { account: { type: 'EMAIL', key: 'someone@example.com' } },
+    };
+    const withdrawalAutoramp: NeoBankWithdrawalAutorampResponse = {
+      id: 'ar-withdrawal',
+      status: 'Approved',
+      kind: 'Offramp',
+      destination_currency: { type: 'Fiat', code: 'USD' },
+      deposit_rails: [{ type: 'Crypto', chain: 'Monad', address: '0xdep' }],
+      recipient: {
+        account_identifier: {
+          type: 'ACH',
+          routing_number: '111000025',
+          account_number: '0001112223',
+        },
+      },
+    };
+    const storedAccounts = [
+      {
+        id: 'fa-1',
+        currency: 'USD' as const,
+        status: 'Registered',
+        label: 'Checking',
+        bankName: 'Test Bank',
+        isThirdParty: false,
+        accountNumberLast4: '2223',
+      },
+      {
+        id: 'pix-1',
+        currency: 'BRL' as const,
+        status: 'Registered',
+        isThirdParty: false,
+        pixKeyType: 'EMAIL',
+      },
+    ];
+    const storedAutoramps = [
+      {
+        id: 'ar-withdrawal',
+        status: 'Approved',
+        currency: 'USD' as const,
+        depositAddress: '0xdep',
+        accountId: 'fa-1',
+      },
+    ];
+
+    const registerWithdrawalHandlers = (
+      rootMessenger: RootMessenger,
+      {
+        fiatAddresses = [fiatAddress],
+        pixAddresses = [pixAddress],
+        autoramps = [withdrawalAutoramp],
+      }: {
+        fiatAddresses?: NeoBankFiatAddress[];
+        pixAddresses?: NeoBankPixAddress[];
+        autoramps?: NeoBankWithdrawalAutorampResponse[];
+      } = {},
+    ): {
+      getFiatAddresses: Mock;
+      getPixAddresses: Mock;
+      getWithdrawalAutoramps: Mock;
+    } => {
+      const handlers = {
+        getFiatAddresses: vi.fn().mockResolvedValue(fiatAddresses),
+        getPixAddresses: vi.fn().mockResolvedValue(pixAddresses),
+        getWithdrawalAutoramps: vi.fn().mockResolvedValue(autoramps),
+      };
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getFiatAddresses',
+        handlers.getFiatAddresses,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getPixAddresses',
+        handlers.getPixAddresses,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getWithdrawalAutoramps',
+        handlers.getWithdrawalAutoramps,
+      );
+      return handlers;
+    };
+
+    describe('refreshWithdrawalState', () => {
+      it('stores the saved accounts and their withdrawal autoramps without account numbers', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerWithdrawalHandlers(rootMessenger);
+
+          expect(await controller.refreshWithdrawalState()).toStrictEqual({
+            accounts: storedAccounts,
+            autoramps: storedAutoramps,
+          });
+          expect(controller.state.withdrawalAccounts).toStrictEqual(
+            storedAccounts,
+          );
+          expect(controller.state.withdrawalAutoramps).toStrictEqual(
+            storedAutoramps,
+          );
+          expect(JSON.stringify(controller.state)).not.toContain('0001112223');
+          expect(JSON.stringify(controller.state)).not.toContain(
+            'someone@example.com',
+          );
+        });
+      });
+
+      it('leaves the deposit autoramps alone and publishes no autoramp status change', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerWithdrawalHandlers(rootMessenger);
+          const deposit = controller.addAutoramp({
+            id: 'ar-deposit',
+            customerId: 'cust-1',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          });
+          const statusChanged = vi.fn();
+          rootMessenger.subscribe(
+            'RampsController:autorampStatusChanged',
+            statusChanged,
+          );
+
+          await controller.refreshWithdrawalState();
+
+          expect(controller.state.autoramps).toStrictEqual([deposit]);
+          expect(statusChanged).not.toHaveBeenCalled();
+        });
+      });
+
+      it('replaces the withdrawal state with each refresh', async () => {
+        await withController(
+          {
+            options: {
+              state: {
+                withdrawalAccounts: [
+                  { ...storedAccounts[0], id: 'fa-removed' },
+                ],
+                withdrawalAutoramps: [
+                  { ...storedAutoramps[0], id: 'ar-removed' },
+                ],
+              },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            registerWithdrawalHandlers(rootMessenger, {
+              fiatAddresses: [],
+              pixAddresses: [],
+              autoramps: [],
+            });
+
+            await controller.refreshWithdrawalState();
+
+            expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+            expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
+          },
+        );
+      });
+
+      it('keeps the stored withdrawal state when one list fails', async () => {
+        await withController(
+          {
+            options: {
+              state: {
+                withdrawalAccounts: storedAccounts,
+                withdrawalAutoramps: storedAutoramps,
+              },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            const handlers = registerWithdrawalHandlers(rootMessenger, {
+              fiatAddresses: [],
+              autoramps: [],
+            });
+            handlers.getPixAddresses.mockRejectedValue(new Error('proxy down'));
+
+            await expect(controller.refreshWithdrawalState()).rejects.toThrow(
+              'proxy down',
+            );
+            expect(controller.state.withdrawalAccounts).toStrictEqual(
+              storedAccounts,
+            );
+            expect(controller.state.withdrawalAutoramps).toStrictEqual(
+              storedAutoramps,
+            );
+          },
+        );
+      });
+
+      it('shares one fetch between overlapping calls', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerWithdrawalHandlers(rootMessenger);
+
+          const [first, second] = await Promise.all([
+            controller.refreshWithdrawalState(),
+            controller.refreshWithdrawalState(),
+          ]);
+
+          expect(second).toStrictEqual(first);
+          expect(handlers.getFiatAddresses).toHaveBeenCalledTimes(1);
+          expect(handlers.getPixAddresses).toHaveBeenCalledTimes(1);
+          expect(handlers.getWithdrawalAutoramps).toHaveBeenCalledTimes(1);
+
+          await controller.refreshWithdrawalState();
+
+          expect(handlers.getWithdrawalAutoramps).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('updates the status of a known withdrawal autoramp from a push without adding a deposit autoramp', async () => {
+        await withController(
+          { options: { state: { withdrawalAutoramps: storedAutoramps } } },
+          async ({ controller, rootMessenger }) => {
+            const statusChanged = vi.fn();
+            rootMessenger.subscribe(
+              'RampsController:autorampStatusChanged',
+              statusChanged,
+            );
+
+            const applied = controller.applyAutorampStatusFromPush({
+              id: 'ar-withdrawal',
+              customerId: 'cust-1',
+              walletAddress: '',
+              status: AutorampStatus.Cancelled,
+            });
+
+            expect(applied).toMatchObject({
+              id: 'ar-withdrawal',
+              status: AutorampStatus.Cancelled,
+            });
+            expect(controller.state.withdrawalAutoramps).toStrictEqual([
+              { ...storedAutoramps[0], status: AutorampStatus.Cancelled },
+            ]);
+            expect(controller.state.autoramps).toStrictEqual([]);
+            expect(statusChanged).not.toHaveBeenCalled();
+          },
+        );
+      });
+
+      it('starts with no withdrawal state when persisted state predates it', async () => {
+        const persisted: Partial<RampsControllerState> = {
+          ...getDefaultRampsControllerState(),
+        };
+        delete persisted.withdrawalAccounts;
+        delete persisted.withdrawalAutoramps;
+
+        await withController(
+          { options: { state: persisted } },
+          async ({ controller }) => {
+            expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+            expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
+          },
+        );
+      });
+    });
+
+    describe('loadWithdrawalState', () => {
+      const payoutAbilities: NeoBankCustomerAbilities = {
+        fiat_deposit: {},
+        fiat_payout: { usd: { ach: 'Active', ach_thirdparty: 'Pending' } },
+        currencies: [],
+        blocking_abilities: {},
+      };
+      const withdrawalLimit: NeoBankWithdrawalLimit = {
+        currency: 'EUR',
+        limit: '25000.00',
+        used: '587.70',
+        remaining: '24412.30',
+      };
+
+      const registerLoadHandlers = (
+        rootMessenger: RootMessenger,
+        {
+          getCustomerAbilities = vi.fn().mockResolvedValue(payoutAbilities),
+          getWithdrawalLimit = vi.fn().mockResolvedValue(withdrawalLimit),
+        }: { getCustomerAbilities?: Mock; getWithdrawalLimit?: Mock } = {},
+      ): ReturnType<typeof registerWithdrawalHandlers> & {
+        getCustomerAbilities: Mock;
+        getWithdrawalLimit: Mock;
+      } => {
+        const listHandlers = registerWithdrawalHandlers(rootMessenger);
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: 'profile-1',
-            canonicalProfileId: 'canonical-1',
-            metaMetricsId: 'mm-1',
-          }),
+          'NeoBankService:getCustomerAbilities',
+          getCustomerAbilities,
         );
         rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
+          'NeoBankService:getWithdrawalLimit',
+          getWithdrawalLimit,
+        );
+        return { ...listHandlers, getCustomerAbilities, getWithdrawalLimit };
+      };
+
+      it('makes no network call when no payout currency is open', async () => {
+        await withController(async ({ controller }) => {
+          expect(
+            await controller.loadWithdrawalState({ payoutCurrencies: [] }),
+          ).toStrictEqual({ skipped: true, failed: [] });
+          expect(controller.state.withdrawalStateFetchedAt).toBeNull();
+        });
+      });
+
+      it('stores the saved accounts, payout abilities and limit', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+        await withController(async ({ controller, rootMessenger }) => {
+          registerLoadHandlers(rootMessenger);
+
+          expect(
+            await controller.loadWithdrawalState({
+              payoutCurrencies: ['USD', 'BRL'],
+            }),
+          ).toStrictEqual({ skipped: false, failed: [] });
+          expect(controller.state.withdrawalAccounts).toStrictEqual(
+            storedAccounts,
+          );
+          expect(controller.state.withdrawalAutoramps).toStrictEqual(
+            storedAutoramps,
+          );
+          expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+            payoutAbilities,
+          );
+          expect(controller.state.withdrawalLimit).toStrictEqual(
+            withdrawalLimit,
+          );
+          expect(controller.state.withdrawalStateFetchedAt).toBe(
+            1_700_000_000_000,
+          );
+        });
+      });
+
+      it('keeps the stored limit and still stores the accounts when the limit fails', async () => {
+        await withController(
+          {
+            options: {
+              state: { withdrawalLimit, withdrawalStateFetchedAt: 1 },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            registerLoadHandlers(rootMessenger, {
+              getWithdrawalLimit: vi
+                .fn()
+                .mockRejectedValue(new Error('proxy down')),
+            });
+
+            expect(
+              await controller.loadWithdrawalState({
+                payoutCurrencies: ['USD'],
+              }),
+            ).toStrictEqual({ skipped: false, failed: ['limit'] });
+            expect(controller.state.withdrawalLimit).toStrictEqual(
+              withdrawalLimit,
+            );
+            expect(controller.state.withdrawalAccounts).toStrictEqual(
+              storedAccounts,
+            );
+            expect(controller.state.withdrawalStateFetchedAt).toBe(1);
+          },
+        );
+      });
+
+      it('leaves the deposit state alone when the withdraw fetches fail', async () => {
+        const depositAbilities: NeoBankCustomerAbilities = {
+          ...payoutAbilities,
+          fiat_deposit: { usd: { ach: 'Active', ach_thirdparty: 'Active' } },
+        };
+        await withController(
+          { options: { state: { vbaCustomerAbilities: depositAbilities } } },
+          async ({ controller, rootMessenger }) => {
+            controller.addAutoramp({
+              id: 'autoramp-deposit',
+              customerId: 'customer-1',
+              walletAddress: '0xabc',
+              status: AutorampStatus.Approved,
+            });
+            const handlers = registerLoadHandlers(rootMessenger, {
+              getCustomerAbilities: vi
+                .fn()
+                .mockRejectedValue(new Error('proxy down')),
+              getWithdrawalLimit: vi
+                .fn()
+                .mockRejectedValue(new Error('proxy down')),
+            });
+            handlers.getFiatAddresses.mockRejectedValue(
+              new Error('proxy down'),
+            );
+            const autorampsBefore = controller.state.autoramps;
+
+            expect(
+              await controller.loadWithdrawalState({
+                payoutCurrencies: ['USD'],
+              }),
+            ).toStrictEqual({
+              skipped: false,
+              failed: ['accounts', 'abilities', 'limit'],
+            });
+            expect(controller.state.autoramps).toStrictEqual(autorampsBefore);
+            expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+              depositAbilities,
+            );
+            expect(controller.state.withdrawalStateFetchedAt).toBeNull();
+          },
+        );
+      });
+
+      it('treats a 404 from the abilities and limit reads as no customer yet', async () => {
+        await withController(
+          {
+            options: {
+              state: { vbaCustomerAbilities: payoutAbilities, withdrawalLimit },
+            },
+          },
+          async ({ controller, rootMessenger }) => {
+            registerLoadHandlers(rootMessenger, {
+              getCustomerAbilities: vi
+                .fn()
+                .mockRejectedValue(new HttpError(404, 'not found')),
+              // A non-class error carrying the status, as some layers rethrow.
+              getWithdrawalLimit: vi
+                .fn()
+                .mockRejectedValue({ httpStatus: 404, message: 'not found' }),
+            });
+
+            expect(
+              await controller.loadWithdrawalState({
+                payoutCurrencies: ['BRL'],
+              }),
+            ).toStrictEqual({ skipped: false, failed: [] });
+            expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+              payoutAbilities,
+            );
+            expect(controller.state.withdrawalLimit).toBeNull();
+            expect(controller.state.withdrawalStateFetchedAt).not.toBeNull();
+          },
+        );
+      });
+
+      it('does not overwrite abilities refreshed while the load waits on another part', async () => {
+        const newerAbilities: NeoBankCustomerAbilities = {
+          ...payoutAbilities,
+          fiat_payout: { usd: { ach: 'Active', ach_thirdparty: 'Active' } },
+        };
+        await withController(async ({ controller, rootMessenger }) => {
+          let resolveLimit: (value: NeoBankWithdrawalLimit) => void = () =>
+            undefined;
+          registerLoadHandlers(rootMessenger, {
+            getCustomerAbilities: vi
+              .fn()
+              .mockResolvedValueOnce(payoutAbilities)
+              .mockResolvedValueOnce(newerAbilities),
+            getWithdrawalLimit: vi.fn().mockImplementation(
+              async () =>
+                await new Promise<NeoBankWithdrawalLimit>((resolve) => {
+                  resolveLimit = resolve;
+                }),
+            ),
+          });
+
+          const load = controller.loadWithdrawalState({
+            payoutCurrencies: ['USD'],
+          });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          await controller.refreshCustomerAbilities();
+          resolveLimit(withdrawalLimit);
+          await load;
+
+          expect(controller.state.vbaCustomerAbilities).toStrictEqual(
+            newerAbilities,
+          );
+        });
+      });
+
+      it('shares one load between overlapping calls', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerLoadHandlers(rootMessenger);
+
+          const [first, second] = await Promise.all([
+            controller.loadWithdrawalState({ payoutCurrencies: ['USD'] }),
+            controller.loadWithdrawalState({ payoutCurrencies: ['USD'] }),
+          ]);
+
+          expect(first).toStrictEqual(second);
+          expect(handlers.getWithdrawalLimit).toHaveBeenCalledTimes(1);
+          expect(handlers.getCustomerAbilities).toHaveBeenCalledTimes(1);
+          expect(handlers.getFiatAddresses).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    it('strips any caller-supplied customer_id and applies the created autoramp', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
         const createAutoramp = vi.fn().mockResolvedValue({
@@ -10721,7 +11570,7 @@ describe('RampsController', () => {
         );
 
         expect(createAutoramp).toHaveBeenCalledWith(
-          { foo: 'bar', customer_id: 'cust-99' },
+          { foo: 'bar' },
           { idempotencyKey: 'idem-1' },
         );
         expect(created.id).toBe('ar-new');
@@ -10743,7 +11592,7 @@ describe('RampsController', () => {
           }),
         );
         rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
+          'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
         const createAutoramp = vi.fn().mockResolvedValue({
@@ -10781,7 +11630,6 @@ describe('RampsController', () => {
         expect(createAutoramp).toHaveBeenNthCalledWith(
           1,
           expect.objectContaining({
-            customer_id: 'cust-99',
             source_currencies: [{ type: 'Fiat', code: 'BRL' }],
           }),
           {
@@ -10791,7 +11639,6 @@ describe('RampsController', () => {
         expect(createAutoramp).toHaveBeenNthCalledWith(
           2,
           expect.objectContaining({
-            customer_id: 'cust-99',
             source_currencies: [{ type: 'Fiat', code: ' USD ' }],
           }),
           {
@@ -10801,23 +11648,155 @@ describe('RampsController', () => {
       });
     });
 
-    it('prefers canonicalProfileId when resolving the external customer id', async () => {
+    it('uses a destination-specific idempotency key for EUR creates', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: 'profile-1',
-            canonicalProfileId: 'canonical-1',
-            metaMetricsId: 'mm-1',
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        await controller.createAutoramp(buildAutorampRequest('0xAbC', 'EUR'));
+
+        expect(createAutoramp).toHaveBeenCalledWith(expect.anything(), {
+          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc',
+        });
+      });
+    });
+
+    it('keys EUR to USDC and EUR to mUSD separately for one wallet', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        await controller.createAutoramp(buildAutorampRequest('0xAbC', 'EUR'));
+        await controller.createAutoramp(
+          buildAutorampRequest('0xAbC', 'EUR', {
+            token: 'mUSD',
+            blockchain: 'Monad',
           }),
         );
-        const getCustomerByExternalId = vi
-          .fn()
-          .mockResolvedValue({ id: 'cust-canonical' });
+
+        expect(createAutoramp).toHaveBeenNthCalledWith(1, expect.anything(), {
+          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc',
+        });
+        expect(createAutoramp).toHaveBeenNthCalledWith(2, expect.anything(), {
+          idempotencyKey: 'eur-musd-monad:cust-99:0xabc',
+        });
+      });
+    });
+
+    it('falls back to the fiat default destination when the body has none', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
-          getCustomerByExternalId,
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        await controller.createAutoramp({
+          source_currencies: [{ type: 'Fiat', code: 'EUR' }],
+          recipient_account: { address: '0xAbC' },
+        });
+
+        // The defaulted destination only feeds the key: the body is forwarded
+        // unchanged.
+        expect(createAutoramp).toHaveBeenCalledWith(
+          {
+            source_currencies: [{ type: 'Fiat', code: 'EUR' }],
+            recipient_account: { address: '0xAbC' },
+          },
+          { idempotencyKey: 'eur-usdc-monad:cust-99:0xabc' },
+        );
+      });
+    });
+
+    it('leaves terminal route ids out of the key when the stored route differs', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi.fn().mockResolvedValue({
+          id: 'ar-new',
+          customerId: 'cust-99',
+          walletAddress: '0xabc',
+          status: AutorampStatus.Created,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const terminal = (
+          id: string,
+          route: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>,
+        ): AutorampAccount => ({
+          id,
+          customerId: 'cust-99',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Cancelled,
+          lastSeenStatus: AutorampStatus.Cancelled,
+          updatedAt: 1,
+          ...route,
+        });
+        controller.addAutoramp(
+          terminal('ar-eur-musd', {
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          }),
+        );
+        controller.addAutoramp(
+          terminal('ar-eur-usdc', {
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        );
+        controller.addAutoramp(terminal('ar-legacy', {}));
+
+        await controller.createAutoramp(buildAutorampRequest('0xAbC', 'EUR'));
+
+        expect(createAutoramp).toHaveBeenCalledWith(expect.anything(), {
+          idempotencyKey: 'eur-usdc-monad:cust-99:0xabc:ar-eur-usdc:ar-legacy',
+        });
+      });
+    });
+
+    it('resolves the caller customer via NeoBankService:getCustomer without reading session profile', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const getCustomer = vi.fn().mockResolvedValue({ id: 'cust-canonical' });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          getCustomer,
         );
         const createAutoramp = vi.fn().mockResolvedValue({
           id: 'ar-new',
@@ -10832,23 +11811,14 @@ describe('RampsController', () => {
 
         await controller.createAutoramp({});
 
-        expect(getCustomerByExternalId).toHaveBeenCalledWith('canonical-1');
+        expect(getCustomer).toHaveBeenCalledWith();
       });
     });
 
-    it('throws when no mapped external customer is available', async () => {
+    it('throws when no MoonPay customer exists for the caller', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () =>
-            ({
-              identifierId: 'id-1',
-              profileId: 'profile-1',
-              metaMetricsId: 'mm-1',
-            }) as never,
-        );
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
+          'NeoBankService:getCustomer',
           async () => null,
         );
         const createAutoramp = vi.fn();
@@ -10858,73 +11828,460 @@ describe('RampsController', () => {
         );
 
         await expect(controller.createAutoramp({})).rejects.toThrow(
-          /no MoonPay customer is mapped to external id "profile-1"/u,
+          /no MoonPay customer exists for the signed-in caller/u,
         );
         expect(createAutoramp).not.toHaveBeenCalled();
       });
     });
 
-    it('throws when the wallet is not signed in to Profile Sync', async () => {
+    it('handles 409 conflict by refetching and returning the matching autoramp', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: '',
-            canonicalProfileId: '',
-            metaMetricsId: 'mm-1',
-          }),
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
         );
-        const getCustomerByExternalId = vi.fn();
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
-          getCustomerByExternalId,
-        );
-        const createAutoramp = vi.fn();
+
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
           createAutoramp,
         );
 
-        await expect(controller.createAutoramp({})).rejects.toThrow(
-          /wallet is not signed in to Profile Sync/u,
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-existing',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
         );
-        expect(getCustomerByExternalId).not.toHaveBeenCalled();
-        expect(createAutoramp).not.toHaveBeenCalled();
+
+        const created = await controller.createAutoramp(
+          buildBrazilMusdAutorampRequest('0xabc'),
+        );
+
+        expect(createAutoramp).toHaveBeenCalled();
+        expect(getAutoramps).toHaveBeenCalledWith();
+        expect(created.id).toBe('ar-existing');
+        expect(created.status).toBe(AutorampStatus.Approved);
       });
     });
 
-    it('falls back to profileId when canonicalProfileId is empty', async () => {
+    it('handles 409 conflict and matches a stored route-unknown autoramp', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         rootMessenger.registerActionHandler(
-          'AuthenticationController:getSessionProfile',
-          async () => ({
-            identifierId: 'id-1',
-            profileId: 'profile-1',
-            canonicalProfileId: '',
-            metaMetricsId: 'mm-1',
-          }),
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
         );
-        const getCustomerByExternalId = vi
+
+        const createAutoramp = vi
           .fn()
-          .mockResolvedValue({ id: 'cust-profile' });
-        rootMessenger.registerActionHandler(
-          'NeoBankService:getCustomerByExternalId',
-          getCustomerByExternalId,
-        );
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
-          async () => ({
-            id: 'ar-new',
-            customerId: 'cust-profile',
-            walletAddress: '0xabc',
-            status: AutorampStatus.Created,
-          }),
+          createAutoramp,
         );
 
-        await controller.createAutoramp({});
+        // Existing autoramp is BRL, but we're trying to create USD
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
 
-        expect(getCustomerByExternalId).toHaveBeenCalledWith('profile-1');
+        const usdRequest = {
+          ...buildBrazilMusdAutorampRequest('0xabc'),
+          source_currencies: [{ type: 'Fiat', code: 'USD' }],
+        };
+        const created = await controller.createAutoramp(usdRequest);
+
+        expect(created.id).toBe('ar-brl');
+        expect(created.status).toBe(AutorampStatus.Approved);
+      });
+    });
+
+    it('throws descriptive error when 409 occurs but no matching autoramp is found', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        // List returns no autoramps
+        const getAutoramps = vi.fn().mockResolvedValue([]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        await expect(
+          controller.createAutoramp(buildBrazilMusdAutorampRequest('0xabc')),
+        ).rejects.toThrow(
+          /Autoramp creation returned HTTP 409 \(already exists\), but no matching autoramp was found for wallet 0xabc/u,
+        );
+      });
+    });
+
+    it('returns a route with an unknown destination on 409 instead of throwing', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        // A row persisted before the cursor carried the destination.
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-legacy',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const created = await controller.createAutoramp(
+          buildAutorampRequest('0xabc', 'EUR'),
+        );
+
+        expect(created.id).toBe('ar-legacy');
+      });
+    });
+
+    it('throws a destination conflict when the stored route funds another token', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-eur-musd',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const error = await controller
+          .createAutoramp(buildAutorampRequest('0xabc', 'EUR'))
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(AutorampDestinationConflictError);
+        expect(error).toMatchObject({
+          existingAutorampId: 'ar-eur-musd',
+          existing: {
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+          requested: {
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          },
+        });
+        expect((error as Error).message).not.toContain('0xabc');
+      });
+    });
+
+    it('throws a destination conflict when the stored route is for another fiat', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'BRL',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        await expect(
+          controller.createAutoramp(buildAutorampRequest('0xabc', 'EUR')),
+        ).rejects.toMatchObject({
+          name: 'AutorampDestinationConflictError',
+          existingAutorampId: 'ar-brl',
+          existing: { sourceCurrency: 'BRL' },
+        });
+      });
+    });
+
+    it('names the open route, not a cancelled one, on a destination conflict', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl-cancelled',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Cancelled,
+            sourceCurrency: 'BRL',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+          {
+            // On the requested route, but closed: it cannot resolve the 409.
+            id: 'ar-eur-usdc-cancelled',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Cancelled,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          },
+          {
+            id: 'ar-eur-musd-open',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        await expect(
+          controller.createAutoramp(buildAutorampRequest('0xabc', 'EUR')),
+        ).rejects.toMatchObject({
+          name: 'AutorampDestinationConflictError',
+          existingAutorampId: 'ar-eur-musd-open',
+        });
+      });
+    });
+
+    it('prefers the conflicting open route on the requested fiat', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl-musd',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'BRL',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+          {
+            id: 'ar-eur-musd',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        await expect(
+          controller.createAutoramp(buildAutorampRequest('0xabc', 'EUR')),
+        ).rejects.toMatchObject({
+          name: 'AutorampDestinationConflictError',
+          existingAutorampId: 'ar-eur-musd',
+        });
+      });
+    });
+
+    it('names the fiat a conflict settled on from the deposit rails', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-brl-rails-only',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+            depositRailsSummary: { currency: 'brl', ready: true },
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const error = await controller
+          .createAutoramp(buildAutorampRequest('0xabc', 'EUR'))
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(AutorampDestinationConflictError);
+        expect(error).toMatchObject({
+          existing: {
+            sourceCurrency: 'brl',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        });
+        expect((error as Error).message).toContain('BRL to mUSD on Monad');
+      });
+    });
+
+    it('throws the generic 409 error when the create body names no wallet', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          async () => [
+            {
+              id: 'ar-eur-musd',
+              customerId: 'cust-99',
+              walletAddress: '0xabc',
+              status: AutorampStatus.Approved,
+              sourceCurrency: 'EUR',
+              destination: { token: 'mUSD', blockchain: 'Monad' },
+            },
+          ],
+        );
+
+        await expect(
+          controller.createAutoramp({
+            source_currencies: [{ type: 'Fiat', code: 'EUR' }],
+          }),
+        ).rejects.toThrow(
+          'Autoramp creation returned HTTP 409 (already exists), but no matching autoramp was found.',
+        );
+      });
+    });
+
+    it('prefers usable autoramp over terminal one on 409', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomer',
+          async () => ({ id: 'cust-99' }),
+        );
+
+        const createAutoramp = vi
+          .fn()
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createAutoramp',
+          createAutoramp,
+        );
+
+        const getAutoramps = vi.fn().mockResolvedValue([
+          {
+            id: 'ar-cancelled',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Cancelled,
+          },
+          {
+            id: 'ar-approved',
+            customerId: 'cust-99',
+            walletAddress: '0xabc',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getAutoramps',
+          getAutoramps,
+        );
+
+        const created = await controller.createAutoramp(
+          buildBrazilMusdAutorampRequest('0xabc'),
+        );
+
+        expect(created.id).toBe('ar-approved');
       });
     });
 
@@ -11541,7 +12898,7 @@ describe('RampsController', () => {
         handlers.clearState as never,
       );
       rootMessenger.registerActionHandler(
-        'NeoBankService:getCustomerByExternalId' as never,
+        'NeoBankService:getCustomer' as never,
         handlers.getCustomerByExternalId as never,
       );
       rootMessenger.registerActionHandler(
@@ -11812,6 +13169,24 @@ describe('RampsController', () => {
                 currencies: [],
                 blocking_abilities: {},
               },
+              withdrawalAccounts: [
+                {
+                  id: 'fa-previous',
+                  currency: 'USD',
+                  status: 'Registered',
+                  isThirdParty: false,
+                },
+              ],
+              withdrawalAutoramps: [
+                { id: 'ar-previous', status: 'Approved', currency: 'USD' },
+              ],
+              withdrawalLimit: {
+                currency: 'EUR',
+                limit: '25000.00',
+                used: '0.00',
+                remaining: '25000.00',
+              },
+              withdrawalStateFetchedAt: 3,
             },
           },
         },
@@ -11846,8 +13221,308 @@ describe('RampsController', () => {
           expect(controller.state.autorampTransactionRecords).toStrictEqual({});
           expect(controller.state.vbaAutorampListFetchedAt).toBeNull();
           expect(controller.state.vbaCustomerAbilities).toBeNull();
+          expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+          expect(controller.state.withdrawalAutoramps).toStrictEqual([]);
+          expect(controller.state.withdrawalLimit).toBeNull();
+          expect(controller.state.withdrawalStateFetchedAt).toBeNull();
         },
       );
+    });
+
+    it('does not store abilities, a withdrawal limit or a load time for a profile discarded during the load', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [],
+        );
+        let resolveAbilities: (value: NeoBankCustomerAbilities) => void = () =>
+          undefined;
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomerAbilities',
+          async () =>
+            await new Promise<NeoBankCustomerAbilities>((resolve) => {
+              resolveAbilities = resolve;
+            }),
+        );
+        let resolveLimit: (value: NeoBankWithdrawalLimit) => void = () =>
+          undefined;
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalLimit',
+          async () =>
+            await new Promise<NeoBankWithdrawalLimit>((resolve) => {
+              resolveLimit = resolve;
+            }),
+        );
+
+        const load = controller.loadWithdrawalState({
+          payoutCurrencies: ['USD'],
+        });
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        resolveAbilities({
+          fiat_deposit: {},
+          fiat_payout: { usd: { ach: 'Active', ach_thirdparty: 'Active' } },
+          currencies: [],
+          blocking_abilities: {},
+        });
+        resolveLimit({
+          currency: 'EUR',
+          limit: '25000.00',
+          used: '0.00',
+          remaining: '25000.00',
+        });
+
+        expect(await load).toStrictEqual({ skipped: false, failed: [] });
+        expect(controller.state.vbaCustomerAbilities).toBeNull();
+        expect(controller.state.withdrawalLimit).toBeNull();
+        expect(controller.state.withdrawalStateFetchedAt).toBeNull();
+      });
+    });
+
+    it('starts a new withdrawal load after a profile discard instead of joining the old one', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        for (const action of [
+          'NeoBankService:getFiatAddresses',
+          'NeoBankService:getPixAddresses',
+          'NeoBankService:getWithdrawalAutoramps',
+        ] as const) {
+          rootMessenger.registerActionHandler(action, async () => []);
+        }
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomerAbilities',
+          async () => {
+            throw new HttpError(404, 'not found');
+          },
+        );
+        const currentLimit: NeoBankWithdrawalLimit = {
+          currency: 'EUR',
+          limit: '25000.00',
+          used: '0.00',
+          remaining: '25000.00',
+        };
+        let resolvePreviousLimit: (
+          value: NeoBankWithdrawalLimit,
+        ) => void = () => undefined;
+        const getWithdrawalLimit = vi
+          .fn<() => Promise<NeoBankWithdrawalLimit>>()
+          .mockImplementationOnce(
+            async () =>
+              await new Promise<NeoBankWithdrawalLimit>((resolve) => {
+                resolvePreviousLimit = resolve;
+              }),
+          )
+          .mockResolvedValueOnce(currentLimit);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalLimit',
+          getWithdrawalLimit,
+        );
+
+        const previousLoad = controller.loadWithdrawalState({
+          payoutCurrencies: ['USD'],
+        });
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        const currentLoad = controller.loadWithdrawalState({
+          payoutCurrencies: ['USD'],
+        });
+        resolvePreviousLimit({ ...currentLimit, used: '100.00' });
+        await Promise.all([previousLoad, currentLoad]);
+
+        expect(getWithdrawalLimit).toHaveBeenCalledTimes(2);
+        expect(controller.state.withdrawalLimit).toStrictEqual(currentLimit);
+      });
+    });
+
+    it('does not store withdrawal state fetched for a profile discarded during the fetch', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        let resolveFiatAddresses: (value: NeoBankFiatAddress[]) => void = () =>
+          undefined;
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          async () =>
+            await new Promise<NeoBankFiatAddress[]>((resolve) => {
+              resolveFiatAddresses = resolve;
+            }),
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [],
+        );
+
+        const refresh = controller.refreshWithdrawalState();
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        resolveFiatAddresses([
+          {
+            id: 'fa-previous',
+            status: 'Registered',
+            currency: 'USD',
+          },
+        ]);
+
+        expect(await refresh).toStrictEqual({ accounts: [], autoramps: [] });
+        expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+      });
+    });
+
+    it('starts a new withdrawal fetch after a profile discard instead of joining the old one', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        let resolvePreviousFetch: (value: NeoBankFiatAddress[]) => void = () =>
+          undefined;
+        const getFiatAddresses = vi
+          .fn<() => Promise<NeoBankFiatAddress[]>>()
+          .mockImplementationOnce(
+            async () =>
+              await new Promise<NeoBankFiatAddress[]>((resolve) => {
+                resolvePreviousFetch = resolve;
+              }),
+          )
+          .mockResolvedValueOnce([
+            { id: 'fa-current', status: 'Registered', currency: 'USD' },
+          ]);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          getFiatAddresses,
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [],
+        );
+
+        const previousRefresh = controller.refreshWithdrawalState();
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        const currentRefresh = controller.refreshWithdrawalState();
+        resolvePreviousFetch([
+          { id: 'fa-previous', status: 'Registered', currency: 'USD' },
+        ]);
+
+        const [, current] = await Promise.all([
+          previousRefresh,
+          currentRefresh,
+        ]);
+
+        expect(getFiatAddresses).toHaveBeenCalledTimes(2);
+        expect(current.accounts.map(({ id }) => id)).toStrictEqual([
+          'fa-current',
+        ]);
+        expect(
+          controller.state.withdrawalAccounts.map(({ id }) => id),
+        ).toStrictEqual(['fa-current']);
+      });
+    });
+
+    it('does not count a withdrawal autoramp as a usable deposit route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getFiatAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          async () => [],
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalAutoramps',
+          async () => [
+            {
+              id: 'ar-withdrawal',
+              status: 'Approved',
+              kind: 'Offramp',
+              destination_currency: { type: 'Fiat', code: 'USD' },
+              deposit_rails: [{ type: 'Crypto', address: '0xabc' }],
+            },
+          ],
+        );
+
+        await controller.refreshWithdrawalState();
+        const snapshot = await controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          refreshAutoramps: true,
+        });
+
+        expect(snapshot.autorampStatus).toBe('needs_wallet_registration');
+        expect(controller.state.autoramps).toStrictEqual([]);
+        expect(controller.state.withdrawalAutoramps).toMatchObject([
+          { id: 'ar-withdrawal', depositAddress: '0xabc' },
+        ]);
+      });
+    });
+
+    it('refreshes the route again after a profile switch resets the session attempt', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const unknownRouteRow = {
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        };
+        const route = {
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+        controller.addAutoramp(unknownRouteRow);
+        handlers.getAutoramps.mockResolvedValue([]);
+
+        await controller.hydrateVbaOnboarding(route);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+
+        // The next session belongs to another profile, so it is discarded and
+        // the once-per-session route refresh is armed again.
+        handlers.readSessionStatus.mockReturnValue({
+          ...approvedSession,
+          externalUserId: 'previous-identity',
+        });
+        expect(
+          await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' }),
+        ).toStrictEqual(emptySnapshot());
+
+        // The next session belongs to the signed-in profile again.
+        handlers.readSessionStatus.mockReturnValue(approvedSession);
+        controller.addAutoramp(unknownRouteRow);
+        handlers.getAutoramps.mockResolvedValue([unknownRouteRow]);
+
+        expect(await controller.hydrateVbaOnboarding(route)).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('does not let a discarded profile leave the next approved session ready or signed', async () => {
@@ -11976,9 +13651,7 @@ describe('RampsController', () => {
         expect(registerWallet).not.toHaveBeenCalled();
         expect(createAutoramp).not.toHaveBeenCalled();
         expect(controller.state.vbaAutorampListFetchedAt).toBeNull();
-        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith(
-          CANONICAL_PROFILE_ID,
-        );
+        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith();
       });
     });
 
@@ -12107,9 +13780,7 @@ describe('RampsController', () => {
 
             expect(handlers.signPersonalMessage).not.toHaveBeenCalled();
             expect(createAutoramp).not.toHaveBeenCalled();
-            expect(handlers.getAutoramps).toHaveBeenCalledWith({
-              customerId: 'customer-1',
-            });
+            expect(handlers.getAutoramps).toHaveBeenCalledWith();
           },
         );
       },
@@ -12154,6 +13825,830 @@ describe('RampsController', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('refreshes once for a stored route whose destination is unknown, then reports ready from the refreshed route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          },
+        ]);
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not report ready when the refreshed route funds another token', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not report ready from an unknown route when refreshAutoramps is set', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+            sourceCurrency: 'EUR',
+            destination: { token: 'mUSD', blockchain: 'Monad' },
+          },
+        ]);
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            refreshAutoramps: true,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('keeps a stored route that confirms the request when refreshAutoramps is set', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            refreshAutoramps: true,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('lists autoramps on every call when refreshAutoramps is set and the route stays unknown', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        const params = {
+          walletAddress: '0xabc',
+          refreshAutoramps: true,
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
+
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          expected,
+        );
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          expected,
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('answers from the stored route when a requested refresh for an unknown route fails', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockRejectedValue(
+          new Error('autoramp lookup failed'),
+        );
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            refreshAutoramps: true,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('accepts a route that stays unknown after the one refresh', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockResolvedValue([
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+          },
+        ]);
+        const params = {
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('keeps a stored matching destination ready without a list GET', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          lastSeenStatus: AutorampStatus.Approved,
+          updatedAt: 1,
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not report ready when the stored route is known to fund another token', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          lastSeenStatus: AutorampStatus.Approved,
+          updatedAt: 1,
+          sourceCurrency: 'EUR',
+          destination: { token: 'mUSD', blockchain: 'Monad' },
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not refresh for a caller that names no route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('answers from the stored route when the one-shot route refresh fails once', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockRejectedValue(
+          new Error('autoramp lookup failed'),
+        );
+        const params = {
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
+
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          expected,
+        );
+        expect(await controller.hydrateVbaOnboarding(params)).toStrictEqual(
+          expected,
+        );
+
+        // The failed fetch is not retried in this session.
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+        expect(controller.state.vbaAutorampListFetchedAt).toBeNull();
+      });
+    });
+
+    it('settles a request that names only its fiat', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          sourceCurrency: 'EUR',
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('settles a request that names only its destination', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not fetch the list when a stored route already confirms the request', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-matching',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        // A row persisted before the cursor carried its route sits next to it.
+        controller.addAutoramp({
+          id: 'autoramp-legacy',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        handlers.getAutoramps.mockRejectedValue(
+          new Error('autoramp lookup failed'),
+        );
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('fetches the route list once per wallet', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const row = (
+          id: string,
+          walletAddress: string,
+        ): {
+          id: string;
+          customerId: string;
+          walletAddress: string;
+          status: AutorampStatus;
+        } => ({
+          id,
+          customerId: 'customer-1',
+          walletAddress,
+          status: AutorampStatus.Approved,
+        });
+        const firstRow = row('autoramp-1', '0xAbC');
+        const secondRow = row('autoramp-2', '0xDeF');
+        controller.addAutoramp(firstRow);
+        controller.addAutoramp(secondRow);
+        handlers.getAutoramps.mockResolvedValue([firstRow, secondRow]);
+        const route = {
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        };
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            ...route,
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xdef',
+            ...route,
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+        );
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('does not refresh for rows of another wallet or for terminal rows', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-other-wallet',
+          customerId: 'customer-1',
+          walletAddress: '0xDeF',
+          status: AutorampStatus.Approved,
+        });
+        controller.addAutoramp({
+          id: 'autoramp-terminal',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Cancelled,
+        });
+
+        expect(
+          await controller.hydrateVbaOnboarding({
+            walletAddress: '0xabc',
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          }),
+        ).toStrictEqual(
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        );
+
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('shares one list fetch between overlapping hydrations for two wallets', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const rows = [
+          {
+            id: 'autoramp-1',
+            customerId: 'customer-1',
+            walletAddress: '0xAbC',
+            status: AutorampStatus.Approved,
+          },
+          {
+            id: 'autoramp-2',
+            customerId: 'customer-1',
+            walletAddress: '0xDeF',
+            status: AutorampStatus.Approved,
+          },
+        ];
+        for (const row of rows) {
+          controller.addAutoramp(row);
+        }
+        let releaseList: (value: unknown[]) => void = () => undefined;
+        const list = new Promise<unknown[]>((resolve) => {
+          releaseList = resolve;
+        });
+        handlers.getAutoramps.mockReturnValue(list);
+
+        const first = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        const second = controller.hydrateVbaOnboarding({
+          walletAddress: '0xdef',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        releaseList(rows);
+
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
+        expect(await Promise.all([first, second])).toStrictEqual([
+          expected,
+          expected,
+        ]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('fetches a fresh list for a caller that asked to refresh', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        });
+        let releaseFirst: (rows: unknown[]) => void = () => undefined;
+        const firstList = new Promise<unknown[]>((resolve) => {
+          releaseFirst = resolve;
+        });
+        handlers.getAutoramps
+          .mockReturnValueOnce(firstList)
+          .mockResolvedValue([]);
+
+        const opportunistic = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        // The second caller asked for a refresh, so it must not read the list
+        // fetch that was already running.
+        const refreshed = controller.hydrateVbaOnboarding({
+          walletAddress: '0xdef',
+          refreshAutoramps: true,
+        });
+        releaseFirst([]);
+
+        await Promise.all([opportunistic, refreshed]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('waits for an in-flight list fetch before answering another route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const unknownRouteRow = {
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        };
+        controller.addAutoramp(unknownRouteRow);
+        let releaseList: (rows: unknown[]) => void = () => undefined;
+        const list = new Promise<unknown[]>((resolve) => {
+          releaseList = resolve;
+        });
+        handlers.getAutoramps.mockReturnValue(list);
+
+        const eur = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        const brl = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'BRL',
+          destination: { token: 'mUSD', blockchain: 'Monad' },
+        });
+        // The list names the EUR route, so the BRL caller must not be told the
+        // route-unknown row it started from is ready.
+        releaseList([
+          {
+            ...unknownRouteRow,
+            sourceCurrency: 'EUR',
+            destination: { token: 'USDC', blockchain: 'Monad' },
+          },
+        ]);
+
+        expect(await Promise.all([eur, brl])).toStrictEqual([
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        ]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('fetches the route list once when two unknown-route hydrations overlap', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        const unknownRouteRow = {
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+        };
+        controller.addAutoramp(unknownRouteRow);
+        let releaseList: (rows: unknown[]) => void = () => undefined;
+        const list = new Promise<unknown[]>((resolve) => {
+          releaseList = resolve;
+        });
+        handlers.getAutoramps.mockReturnValue(list);
+
+        const eur = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        const brl = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'BRL',
+          destination: { token: 'mUSD', blockchain: 'Monad' },
+        });
+        releaseList([unknownRouteRow]);
+
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
+        expect(await Promise.all([eur, brl])).toStrictEqual([
+          expected,
+          expected,
+        ]);
+
+        expect(handlers.getAutoramps).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('answers overlapping hydrations for different routes separately', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          lastSeenStatus: AutorampStatus.Approved,
+          updatedAt: 1,
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        let releaseDisclaimers: (value: boolean) => void = () => undefined;
+        const disclaimers = new Promise<boolean>((resolve) => {
+          releaseDisclaimers = resolve;
+        });
+        handlers.hasCompletedVendorDisclaimers.mockReturnValue(disclaimers);
+
+        const eur = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        const brl = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: 'BRL',
+          destination: { token: 'mUSD', blockchain: 'Monad' },
+        });
+        releaseDisclaimers(true);
+
+        expect(await Promise.all([eur, brl])).toStrictEqual([
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'ready',
+          }),
+          factsSnapshot({
+            kycStatus: 'approved',
+            autorampStatus: 'needs_wallet_registration',
+          }),
+        ]);
+
+        expect(handlers.hasCompletedVendorDisclaimers).toHaveBeenCalledTimes(2);
+        expect(handlers.getAutoramps).not.toHaveBeenCalled();
+      });
+    });
+
+    it('still coalesces overlapping hydrations for the same route', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const handlers = registerKycHandlers(rootMessenger);
+        controller.addAutoramp({
+          id: 'autoramp-1',
+          customerId: 'customer-1',
+          walletAddress: '0xAbC',
+          status: AutorampStatus.Approved,
+          lastSeenStatus: AutorampStatus.Approved,
+          updatedAt: 1,
+          sourceCurrency: 'EUR',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        let releaseDisclaimers: (value: boolean) => void = () => undefined;
+        const disclaimers = new Promise<boolean>((resolve) => {
+          releaseDisclaimers = resolve;
+        });
+        handlers.hasCompletedVendorDisclaimers.mockReturnValue(disclaimers);
+
+        const first = controller.hydrateVbaOnboarding({
+          walletAddress: '0xabc',
+          sourceCurrency: ' EUR ',
+          destination: { token: 'usdc', blockchain: 'MONAD' },
+        });
+        const second = controller.hydrateVbaOnboarding({
+          walletAddress: '0xABC',
+          sourceCurrency: 'eur',
+          destination: { token: 'USDC', blockchain: 'Monad' },
+        });
+        releaseDisclaimers(true);
+
+        const expected = factsSnapshot({
+          kycStatus: 'approved',
+          autorampStatus: 'ready',
+        });
+        expect(await Promise.all([first, second])).toStrictEqual([
+          expected,
+          expected,
+        ]);
+
+        expect(handlers.hasCompletedVendorDisclaimers).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('refreshes the autoramp cursor when refreshAutoramps is set and no usable route is stored', async () => {
@@ -12398,7 +14893,7 @@ describe('RampsController', () => {
         handlers.getSessionProfile,
       );
       rootMessenger.registerActionHandler(
-        'NeoBankService:getCustomerByExternalId',
+        'NeoBankService:getCustomer',
         handlers.getCustomerByExternalId,
       );
       rootMessenger.registerActionHandler(
@@ -12431,7 +14926,6 @@ describe('RampsController', () => {
           registration,
         });
         expect(handlers.getWalletRegistrationStatus).toHaveBeenCalledWith({
-          customerId: 'iron-customer-1',
           address: '0xabc',
         });
         expect(handlers.signPersonalMessage).not.toHaveBeenCalled();
@@ -12468,7 +14962,6 @@ describe('RampsController', () => {
         expect(handlers.registerSelfHostedWallet).toHaveBeenCalledWith(
           expect.objectContaining({
             address: '0xabc',
-            customerId: 'iron-customer-1',
             signature: '0xsig',
             idempotencyKey: expect.any(String),
           }),
@@ -12518,9 +15011,7 @@ describe('RampsController', () => {
 
         await controller.registerMoneyAccountWallet({ address: '0xabc' });
 
-        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith(
-          'canonical-1',
-        );
+        expect(handlers.getCustomerByExternalId).toHaveBeenCalledWith();
       });
     });
 
@@ -15747,6 +18238,18 @@ describe('RampsController', () => {
           rootMessenger.call('RampsController:refreshCustomerAbilities'),
       },
       {
+        name: 'refreshWithdrawalState',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:refreshWithdrawalState'),
+      },
+      {
+        name: 'loadWithdrawalState',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:loadWithdrawalState', {
+            payoutCurrencies: ['USD'],
+          }),
+      },
+      {
         name: 'getBuyWidgetData',
         invoke: ({ rootMessenger }) =>
           rootMessenger.call('RampsController:getBuyWidgetData', {
@@ -15988,6 +18491,7 @@ describe('RampsController', () => {
       'setSelectedProviderForAsset',
       'selectProviderForAsset',
       'setSelectedToken',
+      'getCanonicalAssetId',
       'setSelectedPaymentMethod',
       'addAutoramp',
       'removeAutoramp',

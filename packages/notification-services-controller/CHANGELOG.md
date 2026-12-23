@@ -7,12 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [31.0.0]
+
+### Added
+
+- Add `PerpNotificationsService`, a `BaseDataService` that creates perp order notification subscriptions, along with its action, event and messenger types ([#11972](https://github.com/MetaMask/core/pull/11972))
+  - It exposes `PerpNotificationsService:createPerpOrderNotification`, `PerpNotificationsService:invalidateQueries` and the `:cacheUpdated` events.
+
 ### Changed
 
-- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
-- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
+- Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing `assert` from it ([#11796](https://github.com/MetaMask/core/pull/11796), [#12171](https://github.com/MetaMask/core/pull/12171))
+- **BREAKING:** `NotificationServicesController:sendPerpPlaceOrderNotification` now calls `PerpNotificationsService:createPerpOrderNotification` through the messenger ([#11972](https://github.com/MetaMask/core/pull/11972))
+  - `NotificationServicesControllerMessenger` now requires the `PerpNotificationsService:createPerpOrderNotification` action. Create a `PerpNotificationsService` and delegate that action to the controller's messenger.
+- The perp order notification request is no longer retried, and it now shares one circuit breaker across calls instead of creating a new policy on each call ([#11972](https://github.com/MetaMask/core/pull/11972))
+- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.2` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005), [#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^29.0.0` ([#12033](https://github.com/MetaMask/core/pull/12033), [#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `firebase` from `^13.4.0` to `^13.5.0` ([#12267](https://github.com/MetaMask/core/pull/12267))
+- Bump `@contentful/rich-text-html-renderer` from `^16.6.10` to `^17.3.0` ([#12289](https://github.com/MetaMask/core/pull/12289))
 
 ## [30.1.2]
 
@@ -1034,7 +1047,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@31.0.0...HEAD
+[31.0.0]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.2...@metamask/notification-services-controller@31.0.0
 [30.1.2]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.1...@metamask/notification-services-controller@30.1.2
 [30.1.1]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.1.0...@metamask/notification-services-controller@30.1.1
 [30.1.0]: https://github.com/MetaMask/core/compare/@metamask/notification-services-controller@30.0.1...@metamask/notification-services-controller@30.1.0

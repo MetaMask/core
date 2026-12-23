@@ -4,6 +4,7 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import type { Hex } from '@metamask/byte-utils';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
   AddressIdentityResponse,
@@ -15,6 +16,7 @@ import type {
   DerivedIdentity,
   DerivedIdentityMigration,
 } from '@metamask/chomp-api-service';
+import { getErrorMessage } from '@metamask/error-utils';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type {
   KeyringControllerGetStateAction,
@@ -45,8 +47,6 @@ import type {
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
-import { getErrorMessage } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
 import deepEqual from 'fast-deep-equal';
 
 import {
@@ -108,7 +108,7 @@ export type AddressRegistration = {
 };
 
 export type MoneyAccountLifecycleControllerState = {
-  moneyAccounts: {
+  moneyAccountLifecycles: {
     [moneyAccountAddress: string]: MoneyAccountLifecycle;
   };
   addressRegistrations: {
@@ -127,7 +127,7 @@ export type MoneyAccountLifecycleControllerState = {
 };
 
 const moneyAccountLifecycleControllerMetadata = {
-  moneyAccounts: {
+  moneyAccountLifecycles: {
     includeInDebugSnapshot: false,
     includeInStateLogs: true,
     persist: true,
@@ -155,7 +155,7 @@ const moneyAccountLifecycleControllerMetadata = {
 
 export function getDefaultMoneyAccountLifecycleControllerState(): MoneyAccountLifecycleControllerState {
   return {
-    moneyAccounts: {},
+    moneyAccountLifecycles: {},
     addressRegistrations: {},
     addressRetirements: {},
     bindingMigrations: null,
@@ -331,7 +331,17 @@ export class MoneyAccountLifecycleController extends BaseController<
 
     this.messenger.subscribe(
       'KeyringController:stateChange',
-      () => this.#sync(),
+      (isReady) => {
+        if (!isReady) {
+          this.#sync();
+          return;
+        }
+        // KeyringController publishes `stateChange` before `unlock`, and
+        // AuthenticationController only unlocks on `unlock`, so fetching now
+        // fails for want of a bearer token. Both are published in the same
+        // synchronous turn, so a microtask runs after every unlock listener.
+        queueMicrotask(() => this.#sync());
+      },
       isWalletReady,
     );
     this.messenger.subscribe('RemoteFeatureFlagController:stateChange', () =>
@@ -367,7 +377,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     }
 
     const moneyAccountKey = moneyAccount.address.toLowerCase() as Hex;
-    const lifecycle = this.state.moneyAccounts[moneyAccountKey];
+    const lifecycle = this.state.moneyAccountLifecycles[moneyAccountKey];
     if (!lifecycle) {
       return undefined;
     }
@@ -469,7 +479,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     }
 
     const lifecycle =
-      this.state.moneyAccounts[moneyAccountAddress.toLowerCase()];
+      this.state.moneyAccountLifecycles[moneyAccountAddress.toLowerCase()];
     if (lifecycle?.type !== 'sfa' && lifecycle?.type !== 'notInIdentity') {
       return;
     }
@@ -530,6 +540,9 @@ export class MoneyAccountLifecycleController extends BaseController<
    * requires the MPC Money Account of this wallet to be the identity's
    * current address.
    *
+   * First waits for a Money Account upgrade in flight to settle, whatever its
+   * outcome. No new upgrade starts from then on.
+   *
    * Reads the profile's identities fresh from CHOMP and records them, then
    * only proceeds when the wallet is still ready and the Money Account is in
    * no other identity. If the Money Account is migrating, and no other
@@ -582,9 +595,9 @@ export class MoneyAccountLifecycleController extends BaseController<
    *
    * @returns A promise that resolves once the migration run, started by this
    * call or joined by it, completes.
-   * @throws If a Money Account upgrade is in flight, the checks fail, the
-   * wallet stops being ready part way, or linking the successor, registering
-   * the intents or starting the funds transfer fails. A
+   * @throws If the checks fail, the state is cleared or the wallet stops
+   * being ready while waiting for an upgrade or part way, or linking the
+   * successor, registering the intents or starting the funds transfer fails. A
    * `BindingMigrationRefusedError`, before anything is created or linked, if
    * a binding migrator's `checkBeforeLink` refuses a migration this call
    * would start. A `BindingMigrationIncompleteError` once every binding
@@ -600,10 +613,6 @@ export class MoneyAccountLifecycleController extends BaseController<
     if (inFlight) {
       await inFlight.promise.catch(() => undefined);
       return await this.startMigration();
-    }
-
-    if (this.#upgradesInFlight.size > 0) {
-      throw new Error('A Money Account upgrade is in progress');
     }
 
     const promise = this.#startMigration().finally(() => {
@@ -753,7 +762,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     moneyAccountAddress: string,
   ): BindingMigrationContext | undefined {
     const lifecycle =
-      this.state.moneyAccounts[moneyAccountAddress.toLowerCase()];
+      this.state.moneyAccountLifecycles[moneyAccountAddress.toLowerCase()];
     if (lifecycle?.type !== 'migrating' && lifecycle?.type !== 'mfa') {
       return undefined;
     }
@@ -792,6 +801,9 @@ export class MoneyAccountLifecycleController extends BaseController<
 
   async #startMigration(): Promise<void> {
     this.#migrationGeneration = this.#generation;
+    if (this.#upgradesInFlight.size > 0) {
+      await Promise.allSettled(this.#upgradesInFlight.values());
+    }
     this.#assertReadyToMigrate();
 
     const moneyAccount = this.messenger.call(
@@ -1435,12 +1447,12 @@ export class MoneyAccountLifecycleController extends BaseController<
       );
       const moneyAccountKey = moneyAccount.address.toLowerCase();
       const hasChanged = !deepEqual(
-        this.state.moneyAccounts[moneyAccountKey],
+        this.state.moneyAccountLifecycles[moneyAccountKey],
         lifecycle,
       );
       if (hasChanged) {
         this.update((state) => {
-          state.moneyAccounts[moneyAccountKey] = lifecycle;
+          state.moneyAccountLifecycles[moneyAccountKey] = lifecycle;
         });
       }
 

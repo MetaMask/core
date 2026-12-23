@@ -4,13 +4,14 @@ import type {
   StateMetadata,
 } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
+import { bytesToHex, hexToBytes } from '@metamask/byte-utils';
 import type { Messenger } from '@metamask/messenger';
 import type {
   AuthenticationControllerRefreshCanonicalProfileIdAction,
   AuthenticationControllerRequestMfaApprovalAction,
 } from '@metamask/profile-sync-controller/auth';
 import type { SeedlessOnboardingControllerGetStateAction } from '@metamask/seedless-onboarding-controller';
-import { bytesToHex, hexToBytes, isHexAddress } from '@metamask/utils';
+import { isHexAddress } from '@metamask/utils';
 
 import { decodeAuthControllerToken } from './auth-controller-token.js';
 import {
@@ -1332,7 +1333,7 @@ export class MfaRecoveryController extends BaseController<
   }
 
   async #getAvailableEscrows(
-    escrows: RecoveryEscrowProvider[] = this.#escrows,
+    escrows: RecoveryEscrowProvider[],
   ): Promise<RecoveryEscrowProvider[]> {
     const flags = await Promise.allSettled(
       escrows.map(async (escrow) => ({

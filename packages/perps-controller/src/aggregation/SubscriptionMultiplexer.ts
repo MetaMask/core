@@ -109,8 +109,11 @@ export type MultiplexedAccountParams = {
   requireCompleteAccount?: boolean;
   /** Provider instances to subscribe through */
   providers: [PerpsProviderType, PerpsProvider][];
-  /** Callback to receive account updates (one entry per provider with data) */
-  callback: (accounts: AccountState[]) => void;
+  /** Latest accounts and the venue whose update or failure triggered this delivery. */
+  callback: (
+    accounts: AccountState[],
+    sourceProviderId: PerpsProviderType,
+  ) => void;
 };
 /**
  * SubscriptionMultiplexer manages real-time data subscriptions across
@@ -500,7 +503,7 @@ export class SubscriptionMultiplexer {
             // The failed venue's balance is not known until it recovers.
             accountCache.delete(providerId);
             params.onError?.(error, providerId);
-            callback(Array.from(accountCache.values()));
+            callback(Array.from(accountCache.values()), providerId);
           },
           open: (emit, fail) =>
             provider.subscribeToAccount({
@@ -524,8 +527,7 @@ export class SubscriptionMultiplexer {
               accountCache.set(providerId, { ...account, providerId });
             }
 
-            // Emit this subscription's cached account states
-            callback(Array.from(accountCache.values()));
+            callback(Array.from(accountCache.values()), providerId);
           },
         }),
       );

@@ -1,5 +1,5 @@
+import type { Hex } from '@metamask/byte-utils';
 import { JsonRpcError, providerErrors, rpcErrors } from '@metamask/rpc-errors';
-import type { Hex } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import { TransactionEnvelopeType, TransactionType } from '../types.js';

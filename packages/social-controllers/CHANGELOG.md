@@ -9,8 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Import the moved helpers from `@metamask/type-utils` instead of `@metamask/utils` ([#12242](https://github.com/MetaMask/core/pull/12242))
+- Bump `@metamask/core-backend` from `^15.0.0` to `^15.0.2` ([#12261](https://github.com/MetaMask/core/pull/12261), [#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+
+## [5.0.1]
+
+### Fixed
+
+- Stop `SocialService` from keeping every fetched feed page cached for 5 minutes after its fetch resolves: `fetchFeed`, `fetchTraderFeed`, and `fetchTokenFeed` now set `gcTime: 0`, so infinite-scroll pages are released once the consumer has them ([#12107](https://github.com/MetaMask/core/pull/12107))
+
+## [5.0.0]
+
+### Changed
+
+- **BREAKING:** Remove all runtime validation of data received from the Social backend over HTTP (`SocialService`) and WebSocket (`SocialRealtimeService`) ([#12083](https://github.com/MetaMask/core/pull/12083))
+  - `SocialService` methods now return parsed JSON responses directly without schema validation or item filtering.
+  - `SocialRealtimeService` no longer validates WebSocket event payloads; raw hydrated positions are still normalized into `FeedItem`.
+  - `SocialRealtimeService` still checks the event envelope's `kind` and drops an event whose payload cannot be normalized, so a single malformed message neither reaches listeners nor discards the rest of its batch.
+
+### Removed
+
+- **BREAKING:** Remove `TradeStruct` export, internal superstruct schemas, `*_INVALID_RESPONSE` constants from `SocialServiceErrorMessage`, and the `@metamask/superstruct` dependency ([#12083](https://github.com/MetaMask/core/pull/12083))
+
+## [4.0.0]
+
+### Added
+
+- Add `SocialService.fetchFeedItemByCommentId` and its messenger action to fetch a single feed item by author comment ID, preserving the HTTP status when the post is unavailable ([#11984](https://github.com/MetaMask/core/pull/11984))
+
+### Changed
+
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
-- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.1` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
 ### Removed
@@ -486,7 +517,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `unfollowTrader` — unfollows traders and removes addresses from state
     - `updateFollowing` — fetches following list and replaces addresses in state
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@5.0.1...HEAD
+[5.0.1]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@5.0.0...@metamask/social-controllers@5.0.1
+[5.0.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@4.0.0...@metamask/social-controllers@5.0.0
+[4.0.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.1...@metamask/social-controllers@4.0.0
 [3.24.1]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.0...@metamask/social-controllers@3.24.1
 [3.24.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.23.0...@metamask/social-controllers@3.24.0
 [3.23.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.22.0...@metamask/social-controllers@3.23.0

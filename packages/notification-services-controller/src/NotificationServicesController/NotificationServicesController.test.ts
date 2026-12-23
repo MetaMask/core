@@ -71,6 +71,9 @@ import { processFeatureAnnouncement } from './processors/index.js';
 import { processNotification } from './processors/process-notifications.js';
 import { processSnapNotification } from './processors/process-snap-notifications.js';
 import { notificationsConfigCache } from './services/notification-config-cache.js';
+import type { PerpNotificationsServiceCreatePerpOrderNotificationAction } from './services/perp-notifications-method-action-types.js';
+import { PerpNotificationsService } from './services/perp-notifications.js';
+import type { PerpNotificationsServiceMessenger } from './services/perp-notifications.js';
 import type { INotification, OrderInput } from './types/index.js';
 
 // Mock type used for testing purposes
@@ -3019,6 +3022,7 @@ function mockNotificationMessenger(): {
   mockPutNotificationPreferences: Mock;
   mockInvalidateQueries: Mock;
   mockAnalyticsControllerGetState: Mock;
+  perpNotificationsService: PerpNotificationsService;
 } {
   const globalMessenger = getRootMessenger();
 
@@ -3048,6 +3052,7 @@ function mockNotificationMessenger(): {
       'AuthenticatedUserStorageService:getNotificationPreferences',
       'AuthenticatedUserStorageService:putNotificationPreferences',
       'AnalyticsController:getState',
+      'PerpNotificationsService:createPerpOrderNotification',
     ],
     events: [
       'KeyringController:stateChange',
@@ -3056,6 +3061,21 @@ function mockNotificationMessenger(): {
       'NotificationServicesPushController:onNewNotifications',
       'NotificationServicesPushController:stateChange',
     ],
+  });
+
+  // The real service, on its own root messenger, so the Perps API mocks (nock)
+  // are exercised end to end.
+  const perpNotificationsRootMessenger = new Messenger<
+    MockAnyNamespace,
+    MessengerActions<PerpNotificationsServiceMessenger>,
+    MessengerEvents<PerpNotificationsServiceMessenger>
+  >({ namespace: MOCK_ANY_NAMESPACE });
+  const perpNotificationsService = new PerpNotificationsService({
+    messenger: new Messenger({
+      namespace: 'PerpNotificationsService',
+      parent: perpNotificationsRootMessenger,
+    }),
+    fetch,
   });
 
   const mockGetBearerToken =
@@ -3208,6 +3228,14 @@ function mockNotificationMessenger(): {
       return mockAnalyticsControllerGetState();
     }
 
+    if (actionType === 'PerpNotificationsService:createPerpOrderNotification') {
+      return perpNotificationsService.createPerpOrderNotification(
+        ...(params as Parameters<
+          PerpNotificationsServiceCreatePerpOrderNotificationAction['handler']
+        >),
+      );
+    }
+
     throw new Error(
       `MOCK_FAIL - unsupported messenger call: ${actionType as string}`,
     );
@@ -3216,6 +3244,7 @@ function mockNotificationMessenger(): {
   return {
     globalMessenger,
     messenger,
+    perpNotificationsService,
     mockGetBearerToken,
     mockIsSignedIn,
     mockAuthPerformSignIn,
