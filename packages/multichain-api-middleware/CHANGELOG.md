@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Emit a `Dapp Transaction Failed` analytics event when the non-EVM branch of the `wallet_invokeMethod` handler fails a transaction method, either by throwing an error or by resolving with an SEP-43 `{ error }` envelope ([#12195](https://github.com/MetaMask/core/pull/12195))
+  - Transaction methods are `signTransaction`, `signAndSendTransaction`, `signPsbt`, `sendTransfer` and `broadcastPsbt`. The event reports `anonymous`, `failure_phase`, `error_code`, `origin`, `chain_id_caip` and `method`.
+  - The event reports `originMetadata.selfReportedOrigin` as `origin` when the request carries it, falling back to the request origin otherwise.
+
 ### Changed
 
 - Bump `@metamask/eip-5792-middleware` from `^5.0.2` to `^5.0.3` ([#12266](https://github.com/MetaMask/core/pull/12266))
