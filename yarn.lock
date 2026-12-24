@@ -3343,6 +3343,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ethereumjs/common@npm:^10.2.0":
+  version: 10.2.0
+  resolution: "@ethereumjs/common@npm:10.2.0"
+  dependencies:
+    "@ethereumjs/util": "npm:^10.2.0"
+    eventemitter3: "npm:5.0.4"
+  checksum: 10/73436ae12233195cb31bac03062df01ecb509112868efa393c0ff1cb58d739abc1730ff5ee7f3f0c72df4fd2d8f7c264c26b7f4b5769264ffa537327c636a0c5
+  languageName: node
+  linkType: hard
+
 "@ethereumjs/common@npm:^3.2.0":
   version: 3.2.0
   resolution: "@ethereumjs/common@npm:3.2.0"
@@ -3359,6 +3369,15 @@ __metadata:
   bin:
     rlp: bin/rlp.cjs
   checksum: 10/133772dc63837ced485cd666feafc09402bd04195e6f854712f19ce6fb9d5a28a9515c57f12150d26a262aca8939f860dae69e42c3f934fec359d4800beef837
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/rlp@npm:^10.2.0":
+  version: 10.2.0
+  resolution: "@ethereumjs/rlp@npm:10.2.0"
+  bin:
+    rlp: bin/rlp.cjs
+  checksum: 10/3bec406119e71befad12cce429901307d89d8d4a3bf248d6240fa9f85ee8386db6f3b5c4c15210a7c8d0a698e87836f4b3b542b26580e479d6c78aa871c6b476
   languageName: node
   linkType: hard
 
@@ -3393,6 +3412,19 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ethereumjs/tx@npm:^10.2.0":
+  version: 10.2.0
+  resolution: "@ethereumjs/tx@npm:10.2.0"
+  dependencies:
+    "@ethereumjs/common": "npm:^10.2.0"
+    "@ethereumjs/rlp": "npm:^10.2.0"
+    "@ethereumjs/util": "npm:^10.2.0"
+    "@noble/curves": "npm:^2.4.0"
+    "@noble/hashes": "npm:^2.4.0"
+  checksum: 10/67524897f1b1469aded2b6e9914be54630448eb974a40ff417dac92946f8f1a2af9faa9935b0097f17ba98e024c6c0709bc73afdf4f68a5b90e4460964468edb
+  languageName: node
+  linkType: hard
+
 "@ethereumjs/tx@npm:^4.2.0":
   version: 4.2.0
   resolution: "@ethereumjs/tx@npm:4.2.0"
@@ -3413,6 +3445,17 @@ __metadata:
     "@noble/curves": "npm:^2.0.1"
     "@noble/hashes": "npm:^2.0.1"
   checksum: 10/d2c0cde3b1c2b76fa26146402207bcb9d7af0dd4c0eed1d65452e6e115e67e8aecaad491531c067c86112a6c3001277594b81470444fdd28ddf12f309ee0da95
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/util@npm:^10.2.0":
+  version: 10.2.0
+  resolution: "@ethereumjs/util@npm:10.2.0"
+  dependencies:
+    "@ethereumjs/rlp": "npm:^10.2.0"
+    "@noble/curves": "npm:^2.4.0"
+    "@noble/hashes": "npm:^2.4.0"
+  checksum: 10/6c61592456c834fc5120a83c0d66d205ef97c9c79f8a2f16cfb4bcde2f2224d63962438c776b53a647c580a0f5168fdaa0fc3fb035ec837f67858b5dd86b4d2b
   languageName: node
   linkType: hard
 
@@ -5071,7 +5114,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/accounts-controller@workspace:packages/accounts-controller"
   dependencies:
-    "@ethereumjs/util": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.2.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
@@ -5318,7 +5361,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/assets-controller@workspace:packages/assets-controller"
   dependencies:
-    "@ethereumjs/util": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.2.0"
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
     "@metamask/account-tree-controller": "npm:^12.0.1"
@@ -5373,7 +5416,7 @@ __metadata:
   resolution: "@metamask/assets-controllers@workspace:packages/assets-controllers"
   dependencies:
     "@babel/runtime": "npm:^7.29.7"
-    "@ethereumjs/util": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.2.0"
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/address": "npm:^5.8.0"
     "@ethersproject/bignumber": "npm:^5.8.0"
@@ -6441,8 +6484,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/eth-sig-util@workspace:packages/eth-sig-util"
   dependencies:
-    "@ethereumjs/rlp": "npm:^10.1.3"
-    "@ethereumjs/util": "npm:^10.1.3"
+    "@ethereumjs/rlp": "npm:^10.2.0"
+    "@ethereumjs/util": "npm:^10.2.0"
     "@metamask/abi-utils": "npm:^3.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
@@ -6852,9 +6895,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/keyring-controller@workspace:packages/keyring-controller"
   dependencies:
-    "@ethereumjs/common": "npm:^10.1.3"
-    "@ethereumjs/tx": "npm:^10.1.3"
-    "@ethereumjs/util": "npm:^10.1.3"
+    "@ethereumjs/common": "npm:^10.2.0"
+    "@ethereumjs/tx": "npm:^10.2.0"
+    "@ethereumjs/util": "npm:^10.2.0"
     "@lavamoat/allow-scripts": "npm:^5.1.1"
     "@lavamoat/preinstall-always-fail": "npm:^3.0.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
@@ -7432,7 +7475,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-account-service@workspace:packages/multichain-account-service"
   dependencies:
-    "@ethereumjs/util": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.2.0"
     "@metamask/account-api": "npm:^2.2.3"
     "@metamask/accounts-controller": "npm:^41.0.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
@@ -8861,10 +8904,10 @@ __metadata:
   resolution: "@metamask/transaction-controller@workspace:packages/transaction-controller"
   dependencies:
     "@babel/runtime": "npm:^7.29.7"
-    "@ethereumjs/common": "npm:^10.1.3"
-    "@ethereumjs/rlp": "npm:^10.1.3"
-    "@ethereumjs/tx": "npm:^10.1.3"
-    "@ethereumjs/util": "npm:^10.1.3"
+    "@ethereumjs/common": "npm:^10.2.0"
+    "@ethereumjs/rlp": "npm:^10.2.0"
+    "@ethereumjs/tx": "npm:^10.2.0"
+    "@ethereumjs/util": "npm:^10.2.0"
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/wallet": "npm:^5.8.0"
@@ -9023,7 +9066,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/utils@workspace:packages/utils"
   dependencies:
-    "@ethereumjs/tx": "npm:^10.1.3"
+    "@ethereumjs/tx": "npm:^10.2.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/byte-utils": "npm:^0.1.0"
     "@metamask/error-utils": "npm:^0.1.0"
@@ -9289,6 +9332,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@noble/curves@npm:^2.4.0":
+  version: 2.5.1
+  resolution: "@noble/curves@npm:2.5.1"
+  dependencies:
+    "@noble/hashes": "npm:2.5.1"
+  checksum: 10/fde03b28922a14ee590877c474fafe379e0bc7d35429cee516d5e3bd2033e6d6c9695edc4934b2a9bbc212632270d14cdf7bb81a4a9c54a0c94d484321368b42
+  languageName: node
+  linkType: hard
+
 "@noble/hashes@npm:1.3.2":
   version: 1.3.2
   resolution: "@noble/hashes@npm:1.3.2"
@@ -9314,6 +9366,13 @@ __metadata:
   version: 2.4.0
   resolution: "@noble/hashes@npm:2.4.0"
   checksum: 10/88d4cdd6cef00f412a39f65bda1d24cba2264c6cacdd1c6c48d7ed66fd9be865ffb7231024fb81177975c684b8a463879b89c5ae6960370b05a546c0fd8afa2c
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:2.5.1, @noble/hashes@npm:^2.4.0":
+  version: 2.5.1
+  resolution: "@noble/hashes@npm:2.5.1"
+  checksum: 10/1959aedd8b3f05a7fdcb8b559d39a9327f134903b3a9b34a7942ab8ce9eb3dd4f3d0d704dd43d22aeeb3d325d41a864e57c06f57208f558005793a039216a8c5
   languageName: node
   linkType: hard
 
@@ -16869,17 +16928,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"eventemitter3@npm:5.0.4, eventemitter3@npm:^5.0.1":
+  version: 5.0.4
+  resolution: "eventemitter3@npm:5.0.4"
+  checksum: 10/54f5c8c543650d65f92d03dbef1bb73a682a920490c44699ad8f863a6b19bbca42fb7409aa09ca09cb98a44149d9a7bc1dffd55ca88a740bd928c7be0ad666a0
+  languageName: node
+  linkType: hard
+
 "eventemitter3@npm:^4.0.0, eventemitter3@npm:^4.0.4":
   version: 4.0.7
   resolution: "eventemitter3@npm:4.0.7"
   checksum: 10/8030029382404942c01d0037079f1b1bc8fed524b5849c237b80549b01e2fc49709e1d0c557fa65ca4498fc9e24cff1475ef7b855121fcc15f9d61f93e282346
-  languageName: node
-  linkType: hard
-
-"eventemitter3@npm:^5.0.1":
-  version: 5.0.4
-  resolution: "eventemitter3@npm:5.0.4"
-  checksum: 10/54f5c8c543650d65f92d03dbef1bb73a682a920490c44699ad8f863a6b19bbca42fb7409aa09ca09cb98a44149d9a7bc1dffd55ca88a740bd928c7be0ad666a0
   languageName: node
   linkType: hard
 
