@@ -87,7 +87,9 @@ A missing or unreadable number gives `undefined` rather than 0: the whole result
 
 ## Funding history coverage
 
-Lighter's default read returns up to 50 payments and marks the oldest `historyTruncated: true` if more pages remain, even when `throwOnUnavailable` is set on the direct venue. For more coverage, fetch explicit time windows and check for the marker again. Best-effort aggregated reads keep all available rows; a different venue's older rows don't imply complete coverage for Lighter. Inspect the marker by `providerId` before advancing a window cursor. Strict aggregate reads report `HISTORY_TRUNCATED` for that venue and return the common time range in `HistoryDiscoveryError.partial` (narrow `method` to `getFunding` for the funding rows).
+Lighter's default read returns up to 50 payments and marks the oldest `historyTruncated: true` if more pages remain, even when `throwOnUnavailable` is set on the direct venue. For more coverage, fetch explicit time windows and check for the marker again. Best-effort aggregated reads keep all available rows. A different venue's older rows don't imply complete coverage for Lighter. Inspect the marker by `providerId` before advancing a window cursor. The next page may contain more payments at the marked timestamp.
+
+Strict aggregate reads report `HISTORY_TRUNCATED` for that venue. When `HistoryDiscoveryError.partial.method` is `getFunding`, `partial.rows` contains only payments strictly newer than the newest marked timestamp across venues. The rows can be empty even when the venue returned payments.
 
 ## Leverage display
 
