@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/assets-controller` from `^22.1.0` to `^22.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/keyring-controller` from `^28.3.0` to `^29.0.0` ([#12272](https://github.com/MetaMask/core/pull/12272))
 
+### Fixed
+
+- Recalculate transaction pay totals for direct routes when the transaction gas estimate changes. ([#12194](https://github.com/MetaMask/core/pull/12194))
+
 ## [35.2.0]
 
 ### Changed
