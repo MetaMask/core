@@ -87,6 +87,22 @@ describe('mnemonicToSeed', () => {
       expect(generatedSeed).toStrictEqual(seed);
     });
   });
+
+  describe('with a mnemonic that is a view into a larger buffer', () => {
+    it('generates the same seed as for the standalone mnemonic', async () => {
+      const mnemonic = mnemonicPhraseToBytes(TEST_MNEMONIC_PHRASE);
+      const expectedSeed = await mnemonicToSeed(mnemonic);
+
+      const buffer = new Uint8Array(mnemonic.length * 2);
+      buffer.set(mnemonic, mnemonic.length);
+      const view = buffer.subarray(mnemonic.length);
+
+      expect(view.byteOffset).toBeGreaterThan(0);
+      expect(view.buffer.byteLength).toBeGreaterThan(view.byteLength);
+
+      expect(await mnemonicToSeed(view)).toStrictEqual(expectedSeed);
+    });
+  });
 });
 
 describe('getDerivationPathWithSeed', () => {
@@ -138,6 +154,23 @@ describe('getDerivationPathWithSeed', () => {
       hexToBytes(fixtures.cip3[0].entropyHex),
       'bip32:0',
       'bip32:1',
+    ]);
+  });
+
+  it('returns the entropy for an `ed25519Bip32` mnemonic that is a view into a larger buffer', async () => {
+    const mnemonic = mnemonicPhraseToBytes(fixtures.cip3[0].mnemonic);
+    const buffer = new Uint8Array(mnemonic.length * 2);
+    buffer.set(mnemonic, mnemonic.length);
+    const view = buffer.subarray(mnemonic.length);
+
+    const derivationPath = await getDerivationPathWithSeed({
+      path: [view, 'bip32:0'],
+      curve: 'ed25519Bip32',
+    });
+
+    expect(derivationPath).toStrictEqual([
+      hexToBytes(fixtures.cip3[0].entropyHex),
+      'bip32:0',
     ]);
   });
 });
