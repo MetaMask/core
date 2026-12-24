@@ -192,11 +192,6 @@
       "count": 1
     }
   },
-  "packages/account-tree-controller/src/state/payload.ts": {
-    "no-redeclare": {
-      "count": 2
-    }
-  },
   "packages/account-tree-controller/src/state/roundtrip.test.ts": {
     "n/no-callback-literal": {
       "count": 2
@@ -491,9 +486,6 @@
   "packages/analytics-controller/src/AnalyticsController.ts": {
     "jsdoc/check-tag-names": {
       "count": 1
-    },
-    "no-redeclare": {
-      "count": 2
     }
   },
   "packages/analytics-data-regulation-controller/src/AnalyticsDataRegulationController.test.ts": {
@@ -1639,11 +1631,6 @@
       "count": 1
     }
   },
-  "packages/bridge-controller/src/utils/quote-metadata/types.ts": {
-    "no-redeclare": {
-      "count": 1
-    }
-  },
   "packages/bridge-controller/src/utils/quote-warnings/insufficient-gas-for-quote.test.ts": {
     "typescript/no-unsafe-return": {
       "count": 1
@@ -1677,11 +1664,6 @@
   },
   "packages/bridge-controller/src/validators/amount-and-asset.ts": {
     "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
-  "packages/bridge-controller/src/validators/quote-response.ts": {
-    "no-redeclare": {
       "count": 1
     }
   },
@@ -2171,9 +2153,6 @@
     }
   },
   "packages/controller-utils/src/types.ts": {
-    "no-redeclare": {
-      "count": 6
-    },
     "typescript/no-duplicate-enum-values": {
       "count": 4
     }
@@ -2619,11 +2598,6 @@
     },
     "typescript/no-unsafe-return": {
       "count": 2
-    }
-  },
-  "packages/eth-json-rpc-provider/src/index.ts": {
-    "no-redeclare": {
-      "count": 1
     }
   },
   "packages/eth-json-rpc-provider/src/internal-provider.test.ts": {
@@ -3135,9 +3109,6 @@
   },
   "packages/json-rpc-engine/src/v2/JsonRpcEngineV2.ts": {
     "id-length": {
-      "count": 1
-    },
-    "no-redeclare": {
       "count": 1
     },
     "no-useless-return": {
@@ -4584,11 +4555,6 @@
   },
   "packages/passkey-controller/src/ceremony-manager.test.ts": {
     "vitest/no-conditional-in-test": {
-      "count": 1
-    }
-  },
-  "packages/passkey-controller/src/constants.ts": {
-    "no-redeclare": {
       "count": 1
     }
   },
@@ -6473,11 +6439,6 @@
   "packages/subscription-controller/src/types.test.ts": {
     "vitest/no-conditional-in-test": {
       "count": 1
-    }
-  },
-  "packages/subscription-controller/src/types.ts": {
-    "no-redeclare": {
-      "count": 2
     }
   },
   "packages/transaction-controller/src/TransactionController.test.ts": {

@@ -151,7 +151,7 @@ export type QuoteResponse = Omit<
 > &
   (
     | {
-        namespace: KnownCaipNamespace.Eip155;
+        namespace: typeof KnownCaipNamespace.Eip155;
         chainId: CaipChainId;
         trade: TxData & {
           data: string;
@@ -164,13 +164,13 @@ export type QuoteResponse = Omit<
         resetApproval?: TxData;
       }
     | {
-        namespace: KnownCaipNamespace.Solana;
+        namespace: typeof KnownCaipNamespace.Solana;
         chainId: CaipChainId;
         trade: string;
         approval?: TxData;
       }
     | {
-        namespace: KnownCaipNamespace.Tron;
+        namespace: typeof KnownCaipNamespace.Tron;
         chainId: CaipChainId;
         trade: TronTradeData & {
           // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -179,19 +179,19 @@ export type QuoteResponse = Omit<
         approval?: TronTradeData;
       }
     | {
-        namespace: KnownCaipNamespace.Bip122;
+        namespace: typeof KnownCaipNamespace.Bip122;
         chainId: CaipChainId;
         trade: BitcoinTradeData;
         approval?: TxData;
       }
     | {
-        namespace: KnownCaipNamespace.Stellar;
+        namespace: typeof KnownCaipNamespace.Stellar;
         chainId: CaipChainId;
         trade: StellarTradeData;
         approval?: TxData;
       }
     | {
-        namespace: KnownCaipNamespace.Xrpl;
+        namespace: typeof KnownCaipNamespace.Xrpl;
         chainId: CaipChainId;
         trade: XrplTradeData;
         approval?: TxData;
