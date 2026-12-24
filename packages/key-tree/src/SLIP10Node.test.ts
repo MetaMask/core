@@ -543,6 +543,28 @@ describe('SLIP10Node', () => {
       expect(node.toJSON()).toStrictEqual(stringNode.toJSON());
     });
 
+    it('initializes a new node from a derivation path with a Uint8Array view into a larger buffer', async () => {
+      const bytes = new Uint8Array(defaultBip39BytesToken.length * 2);
+      bytes.set(defaultBip39BytesToken, defaultBip39BytesToken.length);
+      const view = bytes.subarray(defaultBip39BytesToken.length);
+
+      const node = await SLIP10Node.fromDerivationPath({
+        derivationPath: [view, BIP44PurposeNodeToken, `bip32:60'`],
+        curve: 'secp256k1',
+      });
+
+      const stringNode = await SLIP10Node.fromDerivationPath({
+        derivationPath: [
+          defaultBip39NodeToken,
+          BIP44PurposeNodeToken,
+          `bip32:60'`,
+        ],
+        curve: 'secp256k1',
+      });
+
+      expect(node.toJSON()).toStrictEqual(stringNode.toJSON());
+    });
+
     it('initializes a new node from a derivation path with a Uint8Array using ed25519', async () => {
       const node = await SLIP10Node.fromDerivationPath({
         derivationPath: [defaultBip39BytesToken, `slip10:44'`, `slip10:60'`],

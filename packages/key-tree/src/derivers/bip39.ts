@@ -63,7 +63,25 @@ function encodeMnemonicPhrase(
     return stringToBytes(mnemonic.normalize('NFKD'));
   }
 
-  const mnemonicString = Array.from(new Uint16Array(mnemonic.buffer))
+  // `new Uint16Array(buffer)` ignores the view's offset and length, so a
+  // mnemonic that is a view into a larger buffer (including Node.js pooled
+  // Buffers) would be decoded from the whole underlying ArrayBuffer.
+  assert(
+    mnemonic.byteOffset % 2 === 0,
+    'Invalid mnemonic phrase: The mnemonic byte array must be 2-byte aligned.',
+  );
+  assert(
+    mnemonic.byteLength % 2 === 0,
+    'Invalid mnemonic phrase: The mnemonic byte array length must be even.',
+  );
+
+  const mnemonicString = Array.from(
+    new Uint16Array(
+      mnemonic.buffer,
+      mnemonic.byteOffset,
+      mnemonic.byteLength / 2,
+    ),
+  )
     .map((i) => wordlist[i])
     .join(' ');
 
@@ -117,7 +135,9 @@ export function multipathToBip39Mnemonic(
   value: BIP39Node,
 ): string | Uint8Array<ArrayBuffer> {
   if (value instanceof Uint8Array) {
-    return value;
+    // Copy so `@metamask/scure-bip39` (which reads `mnemonic.buffer`) sees
+    // only this mnemonic when the input is a view into a larger buffer.
+    return new Uint8Array(value);
   }
 
   assert(

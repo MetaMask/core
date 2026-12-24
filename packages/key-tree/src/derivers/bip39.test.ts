@@ -44,9 +44,59 @@ describe('mnemonicToSeed', () => {
       expect(generatedSeed).toStrictEqual(seed);
     });
 
+    it('generates the right seed for a Uint8Array mnemonic view into a larger buffer', async () => {
+      const mnemonic = mnemonicPhraseToBytes(TEST_MNEMONIC_PHRASE);
+      const bytes = new Uint8Array(mnemonic.length * 2);
+      bytes.set(mnemonic, mnemonic.length);
+      const view = bytes.subarray(mnemonic.length);
+
+      const generatedSeed = await mnemonicToSeed(view);
+      expect(generatedSeed).toStrictEqual(seed);
+    });
+
+    it('generates the right seed for a Buffer allocated from the Node.js pool', async () => {
+      const mnemonic = mnemonicPhraseToBytes(TEST_MNEMONIC_PHRASE);
+      const fromPool = Buffer.from(mnemonic);
+
+      expect(fromPool.buffer.byteLength).toBeGreaterThan(fromPool.byteLength);
+
+      const generatedSeed = await mnemonicToSeed(fromPool);
+      expect(generatedSeed).toStrictEqual(seed);
+    });
+
     it('throws if the length of the mnemonic phrase is invalid', async () => {
       await expect(mnemonicToSeed('test')).rejects.toThrow(
         'Invalid mnemonic phrase: The mnemonic phrase must consist of 12, 15, 18, 21, or 24 words.',
+      );
+    });
+
+    it('throws if a Uint8Array mnemonic view has an invalid word count', async () => {
+      const mnemonic = mnemonicPhraseToBytes(TEST_MNEMONIC_PHRASE);
+      const truncated = mnemonic.subarray(0, mnemonic.length - 2);
+
+      await expect(mnemonicToSeed(truncated)).rejects.toThrow(
+        'Invalid mnemonic phrase: The mnemonic phrase must consist of 12, 15, 18, 21, or 24 words.',
+      );
+    });
+
+    it('throws if the mnemonic Uint8Array is not 2-byte aligned', async () => {
+      const mnemonic = mnemonicPhraseToBytes(TEST_MNEMONIC_PHRASE);
+      const padded = new Uint8Array(mnemonic.length + 1);
+      padded.set(mnemonic, 1);
+      const unaligned = padded.subarray(1);
+
+      await expect(mnemonicToSeed(unaligned)).rejects.toThrow(
+        'Invalid mnemonic phrase: The mnemonic byte array must be 2-byte aligned.',
+      );
+    });
+
+    it('throws if the mnemonic Uint8Array length is odd', async () => {
+      const mnemonic = mnemonicPhraseToBytes(TEST_MNEMONIC_PHRASE);
+      const odd = new Uint8Array(mnemonic.length + 1);
+      odd.set(mnemonic);
+
+      await expect(mnemonicToSeed(odd)).rejects.toThrow(
+        'Invalid mnemonic phrase: The mnemonic byte array length must be even.',
       );
     });
 
@@ -131,6 +181,24 @@ describe('getDerivationPathWithSeed', () => {
         'bip32:0',
         'bip32:1',
       ],
+      curve: 'ed25519Bip32',
+    });
+
+    expect(derivationPath).toStrictEqual([
+      hexToBytes(fixtures.cip3[0].entropyHex),
+      'bip32:0',
+      'bip32:1',
+    ]);
+  });
+
+  it('returns entropy for a Uint8Array mnemonic view on the `ed25519Bip32` curve', async () => {
+    const mnemonic = mnemonicPhraseToBytes(fixtures.cip3[0].mnemonic);
+    const bytes = new Uint8Array(mnemonic.length * 2);
+    bytes.set(mnemonic, mnemonic.length);
+    const view = bytes.subarray(mnemonic.length);
+
+    const derivationPath = await getDerivationPathWithSeed({
+      path: [view, 'bip32:0', 'bip32:1'],
       curve: 'ed25519Bip32',
     });
 
