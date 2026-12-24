@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add SELEMAN (`0x11f63`, `eip155:73571/slip44:73571`) to `SPOT_PRICES_SUPPORT_INFO` so the token prices service resolves its native asset ID ([#12087](https://github.com/MetaMask/core/pull/12087))
 
+### Changed
+
+- Bump `@ethereumjs/util` from `^10.1.3` to `^10.2.0` ([#12305](https://github.com/MetaMask/core/pull/12305))
+
 ## [114.0.1]
 
 ### Changed

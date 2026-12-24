@@ -30,6 +30,7 @@ Each package has its own `README` where you can find installation and usage inst
 - [`@metamask/analytics-data-regulation-controller`](packages/analytics-data-regulation-controller)
 - [`@metamask/announcement-controller`](packages/announcement-controller)
 - [`@metamask/app-metadata-controller`](packages/app-metadata-controller)
+- [`@metamask/app-review-controller`](packages/app-review-controller)
 - [`@metamask/approval-controller`](packages/approval-controller)
 - [`@metamask/assets-controller`](packages/assets-controller)
 - [`@metamask/assets-controllers`](packages/assets-controllers)
