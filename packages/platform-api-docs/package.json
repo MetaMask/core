@@ -67,9 +67,8 @@
     "@types/npm-which": "^3",
     "@types/react": "^19.3.4",
     "@types/yargs": "^17.0.35",
-    "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.5",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript": "7.1.2",
     "vite": "^8.4.3",
     "vitest": "^5.1.2"
   },

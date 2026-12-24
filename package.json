@@ -90,7 +90,6 @@
     "@types/lodash": "^4.17.28",
     "@types/node": "^22.13.14",
     "@types/semver": "^7.8.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.1.2",
     "@vitest/istanbul-lib-coverage": "^2.1.2",
     "@yarnpkg/cli": "^4.19.0",
@@ -116,13 +115,12 @@
     "rimraf": "^6.1.5",
     "semver": "^7.8.6",
     "simple-git-hooks": "^2.14.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript": "7.1.2",
     "vite": "^8.4.3",
     "vitest": "^5.1.2",
     "yargs": "^18.2.1"
   },
   "resolutions": {
-    "@typescript/old": "patch:typescript@npm%3A6.0.3#~/.yarn/patches/typescript-npm-6.0.3-585eecd158.patch",
     "@yarnpkg/core": "4.9.3"
   },
   "simple-git-hooks": {

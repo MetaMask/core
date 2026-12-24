@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type ts from 'typescript';
-import { beforeAll, describe, expect, it } from 'vitest';
+import type { Project } from 'typescript/sync';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   describePublicApi,
@@ -11,7 +11,7 @@ import {
   findProviderMethodsWithoutObjectParameter,
   getTopLevelNames,
 } from '../helpers/architecture.js';
-import { getSourceFile, loadPackageProgram } from '../helpers/packageSource.js';
+import { getSourceFile, loadPackageProject } from '../helpers/packageSource.js';
 
 /**
  * Compare the code that breaks a rule with the recorded exceptions. A list may
@@ -43,22 +43,27 @@ const NO_CHANGE = { added: [], fixed: [] };
 const LOAD_TIMEOUT = 60_000;
 
 describe('rules in docs/code-rules.md', { timeout: LOAD_TIMEOUT }, () => {
-  let program: ts.Program;
+  let project: Project;
+  let dispose: () => void;
 
   beforeAll(() => {
-    program = loadPackageProgram();
+    ({ project, dispose } = loadPackageProject());
   }, LOAD_TIMEOUT);
+
+  afterAll(() => {
+    dispose();
+  });
 
   // A diff in `public-api.txt` is a change to what clients can import. A removed
   // or renamed line is breaking. Update it with `yarn test --run -u`.
   it('exports only the recorded names from each public module', async () => {
-    await expect(describePublicApi(program)).toMatchFileSnapshot(
+    await expect(describePublicApi(project)).toMatchFileSnapshot(
       './public-api.txt',
     );
   });
 
   it('gives every controller action one object parameter or none', () => {
-    const violations = findActionsWithoutObjectParameter(program);
+    const violations = findActionsWithoutObjectParameter(project);
 
     expect(
       compareWithExceptions(violations, 'action-parameters'),
@@ -66,7 +71,7 @@ describe('rules in docs/code-rules.md', { timeout: LOAD_TIMEOUT }, () => {
   });
 
   it('gives every provider method one object parameter or none', () => {
-    const violations = findProviderMethodsWithoutObjectParameter(program);
+    const violations = findProviderMethodsWithoutObjectParameter(project);
 
     expect(
       compareWithExceptions(violations, 'provider-parameters'),
@@ -74,7 +79,7 @@ describe('rules in docs/code-rules.md', { timeout: LOAD_TIMEOUT }, () => {
   });
 
   it('keeps controller actions within 25 lines of code', () => {
-    const violations = findLongActions(program, 25);
+    const violations = findLongActions(project, 25);
 
     expect(compareWithExceptions(violations, 'action-length')).toStrictEqual(
       NO_CHANGE,
@@ -87,7 +92,7 @@ describe('rules in docs/code-rules.md', { timeout: LOAD_TIMEOUT }, () => {
     ['providers/LighterProvider.ts', 'top-level-lighter'],
     ['types/index.ts', 'top-level-types'],
   ])('adds no top-level declarations to %s', (file, exceptions) => {
-    const names = getTopLevelNames(getSourceFile(program, file));
+    const names = getTopLevelNames(getSourceFile(project, file));
 
     expect(compareWithExceptions(names, exceptions)).toStrictEqual(NO_CHANGE);
   });
@@ -97,7 +102,10 @@ describe('rules in docs/code-rules.md', { timeout: LOAD_TIMEOUT }, () => {
     ['providers/hyperliquid/', 'providers/lighter/', 'HyperLiquidProvider'],
   ])('keeps %s apart from %s and from %s', (directory, other, owner) => {
     expect(
-      findForbiddenImports(directory, [other, `providers/${owner}.js`]),
+      findForbiddenImports(project, directory, [
+        other,
+        `providers/${owner}.js`,
+      ]),
     ).toStrictEqual([]);
   });
 });
