@@ -349,6 +349,7 @@ async function buildPostQuoteDepositCalls({
     'TransactionPayController:getPaymentOverrideData',
     {
       amount: amountHuman,
+      secondLeg: true,
       transaction,
       transactionData: transactionData[transaction.id],
     },

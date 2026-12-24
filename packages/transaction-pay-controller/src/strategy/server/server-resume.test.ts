@@ -506,6 +506,7 @@ describe('resumeServerQuote', () => {
         expect(await getCalls?.('1500000')).toStrictEqual(OVERRIDE_CALLS_MOCK);
         expect(getPaymentOverrideDataMock).toHaveBeenLastCalledWith({
           amount: '1.5',
+          secondLeg: true,
           transaction: resumeTransaction,
           transactionData: REBUILT_TRANSACTION_DATA_MOCK,
         });

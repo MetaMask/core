@@ -578,6 +578,7 @@ async function buildPaymentOverrideCalls({
     'TransactionPayController:getPaymentOverrideData',
     {
       amount,
+      secondLeg: true,
       transaction,
       transactionData: getPaymentOverrideTransactionData(
         transaction,
