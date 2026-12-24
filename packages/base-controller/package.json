@@ -52,16 +52,16 @@
     "@metamask/messenger": "^3.0.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/type-utils": "^0.1.0",
-    "immer": "^11.2.14"
+    "immer": "^11.2.15"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "rimraf": "^6.1.5",
+    "rimraf": "^6.1.6",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.3",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   },
   "engines": {
