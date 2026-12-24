@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@ethereumjs/util` from `^10.1.3` to `^10.2.0` ([#12305](https://github.com/MetaMask/core/pull/12305))
+- Bump `immer` from `^11.2.14` to `^11.2.15` ([#12315](https://github.com/MetaMask/core/pull/12315))
 
 ## [29.0.0]
 
