@@ -81,9 +81,8 @@ describe('Lighter account tiers (accountLimits)', () => {
     });
 
     it('classifies an unmapped tier name as unknown without blocking the account', async () => {
-      // The private MetaMask tier names are not confirmed yet (TAT-4400):
-      // whatever the venue reports until the mapping lands must not gate
-      // the account or fabricate a label.
+      // Whatever the venue reports that the mapping does not carry must
+      // not gate the account or fabricate a label.
       const built = buildProvider();
       built.clientInstance.getAccountLimits.mockResolvedValue({
         code: 200,
@@ -95,6 +94,23 @@ describe('Lighter account tiers (accountLimits)', () => {
       const state = await built.provider.getAccountState();
       expect(state.accountTier).toBe('unknown');
       expect(state.totalBalance).toBe('10500');
+    });
+
+    it('classifies the confirmed MetaMask tier name Lighter reports', async () => {
+      // `mm-base` is the tier MetaMask moves its Standard users to; the
+      // account reads back under that name once it is on the tier.
+      const built = buildProvider();
+      built.clientInstance.getAccountLimits.mockResolvedValue({
+        code: 200,
+        userTier: 'mm-base',
+        userTierName: 'mm-base',
+        currentMakerFeeTick: 50,
+        currentTakerFeeTick: 50,
+      });
+      await mintAuthToken(built);
+      expect((await built.provider.getAccountState()).accountTier).toBe(
+        'metamask_base',
+      );
     });
 
     it('omits the tier instead of minting an auth token for enrichment', async () => {

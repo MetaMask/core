@@ -1505,7 +1505,7 @@ describe('LighterClientService', () => {
       });
       expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
         account_index: '768703',
-        new_tier: 'metamask',
+        new_tier: 'mm-base',
       });
     });
 

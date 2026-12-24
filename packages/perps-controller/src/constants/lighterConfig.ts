@@ -699,6 +699,16 @@ export const LIGHTER_TIER_MOVE_CONFIG = {
 } as const;
 
 /**
+ * How long an order's pre-sign warm-up waits for a tier move that is on
+ * its way for this account — the setup asked for the approval and the move
+ * follows it — so the account's first order signs with its integrator
+ * instead of integrator-less. On a decline, a wallet switch, or this
+ * deadline the order proceeds integrator-less, which the Standard tier
+ * accepts.
+ */
+export const LIGHTER_TIER_MOVE_ORDER_WAIT_MS = 10_000;
+
+/**
  * MetaMask's per-client Lighter fee collector wallets, keyed by the client
  * each belongs to. Source of truth: the Lighter partner thread with Hasan
  * Bal (Dylan Butler's message, 2026-11-12); Lighter confirmed the fee
@@ -716,6 +726,12 @@ export const LIGHTER_TIER_MOVE_CONFIG = {
  * the mobile fee wallet in Terminal), so per-repo injection would weaken
  * it. Per-client builder-fee configuration, if ever needed, can be passed
  * down separately; this skip list must stay the union.
+ *
+ * These collectors are also the integrator accounts the MetaMask tier
+ * move's prerequisite approval must cover: the venue grants the private
+ * MetaMask tier only to accounts that have approved one of them (Partner
+ * Attribution), so a client's users can only reach the tier through the
+ * collector that client configures.
  */
 export const LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES = {
   terminal: 768703,
@@ -765,42 +781,56 @@ export const LIGHTER_METAMASK_TIER_FEES = {
 } as const;
 
 /**
+ * Ticks in one basis point of integrator fee.
+ */
+export const LIGHTER_FEE_TICKS_PER_BIP = 100;
+
+/**
+ * The venue's minimum integrator fee on the private MetaMask tiers, in fee
+ * ticks per side: 1 bp (`LIGHTER_FEE_TICKS_PER_BIP`). Lighter refuses an
+ * attributed order whose integrator fee is lower on either side, whoever
+ * the discount says, so a waived side still carries the minimum rather
+ * than zero (Hasan Bal, partner thread, 2026-12-16).
+ */
+export const LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS =
+  LIGHTER_FEE_TICKS_PER_BIP;
+
+/**
  * The lowest MetaMask integrator fee the account's tier allows, in fee
  * ticks, per side: the tier's venue fee plus the integrator fee must
- * reach Lighter's public Premium fee. Derived as
+ * reach Lighter's public Premium fee, and the venue's own 1 bp per-side
+ * minimum on the private MetaMask tiers binds when the derivation would
+ * go below it (on MetaMask Base the maker derivation is negative, and on
+ * MetaMask VIP the maker derivation is 10 ticks). Derived as
  * `LIGHTER_PREMIUM_*_FEE_TICKS - LIGHTER_METAMASK_TIER_FEES[tier].*`,
- * floored at zero — on MetaMask Base (venue 0.5 bps) the maker floor is
- * negative, so any maker fee qualifies.
+ * raised to `LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS`.
  */
 export const LIGHTER_INTEGRATOR_FEE_FLOORS = {
   metamask_base: {
     makerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_MAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_base.makerFeeTicks,
     ),
     takerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_TAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_base.takerFeeTicks,
     ),
   },
   metamask_vip: {
     makerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_MAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_vip.makerFeeTicks,
     ),
     takerFeeTicks: Math.max(
-      0,
+      LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       LIGHTER_PREMIUM_TAKER_FEE_TICKS -
         LIGHTER_METAMASK_TIER_FEES.metamask_vip.takerFeeTicks,
     ),
   },
 } as const;
-
-/** Ticks in one basis point of integrator fee. */
-export const LIGHTER_FEE_TICKS_PER_BIP = 100;
 
 /**
  * Integrators a client may have approved at once
@@ -843,6 +873,12 @@ export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_APPROVED = 21150;
 export const LIGHTER_API_ERROR_INTEGRATOR_ACCOUNT_TYPE_INVALID = 21151;
 export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_SYSTEM = 21152;
 export const LIGHTER_API_ERROR_INTEGRATOR_FREE_TIER = 21520;
+/**
+ * The venue refuses an order from a MetaMask-tier account that does not
+ * carry its integrator with at least the tier's minimum fees — there is no
+ * integrator-less order from such an account.
+ */
+export const LIGHTER_API_ERROR_TIER_REQUIRES_INTEGRATOR = 62012;
 
 /**
  * How many orders one account's integrator-fee placement record retains,

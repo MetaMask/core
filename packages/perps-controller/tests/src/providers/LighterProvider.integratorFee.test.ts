@@ -4,12 +4,15 @@ import {
   LIGHTER_FEE_TICK_SCALE,
   LIGHTER_FEE_TICKS_PER_BIP,
   LIGHTER_INTEGRATOR_APPROVAL_EXPIRY_MS,
+  LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
   LIGHTER_INTEGRATOR_FEE_FLOORS,
   LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT,
+  LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
   LIGHTER_METAMASK_TIER_FEES,
   LIGHTER_PREMIUM_MAKER_FEE_TICKS,
   LIGHTER_PREMIUM_TAKER_FEE_TICKS,
   LIGHTER_TX_TYPE_APPROVE_INTEGRATOR,
+  LIGHTER_TX_TYPE_CANCEL_ORDER,
   LIGHTER_TX_TYPE_CREATE_ORDER,
 } from '../../../src/constants/lighterConfig.js';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
@@ -50,8 +53,8 @@ const APPROVAL_EXPIRY = Date.now() + 365 * 24 * 60 * 60 * 1000;
  */
 const METAMASK_LIMITS = {
   code: 200,
-  userTier: 'metamask',
-  userTierName: 'metamask',
+  userTier: 'mm-base',
+  userTierName: 'mm-base',
   currentMakerFeeTick: LIGHTER_METAMASK_TIER_FEES.metamask_base.makerFeeTicks,
   currentTakerFeeTick: LIGHTER_METAMASK_TIER_FEES.metamask_base.takerFeeTicks,
 };
@@ -154,6 +157,21 @@ const setFeeResolution = (
     source: discountBips === undefined ? 'default' : 'rewards',
     subscription: { eligible: false, reason: 'no-source' },
   });
+};
+
+/**
+ * Wait until the predicate holds, bounded across macrotask rounds.
+ *
+ * @param predicate - Completion check polled between rounds.
+ */
+const waitFor = async (predicate: () => boolean): Promise<void> => {
+  for (let index = 0; index < 200; index += 1) {
+    if (predicate()) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  throw new Error('condition not met within the wait budget');
 };
 
 /**
@@ -546,9 +564,12 @@ describe('LighterProvider integrator fee', () => {
       }
     });
 
-    it('a native edit of an order placed without a fee signs without one', async () => {
+    it('a native edit of an order placed without a record re-signs the current fee on a MetaMask tier', async () => {
       // The order predates any fee configuration (or another client placed
-      // it): the edit must not invent an attribution.
+      // it): the venue refuses an integrator-less edit on a MetaMask tier
+      // with 62012, so the edit carries the fee the account's CURRENT
+      // resolution signs — within the approval and caps — instead of
+      // inventing nothing.
       const built = buildFeeProvider();
       await populateFeeState(built);
       setFeeResolution(built);
@@ -609,7 +630,11 @@ describe('LighterProvider integrator fee', () => {
         const modify = built.calls.find(
           (call) => call.function === '_signModifyOrder',
         );
-        expect(integratorArgs(modify)).toBeNull();
+        expect(integratorArgs(modify)).toStrictEqual([
+          COLLECTOR_INDEX,
+          LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
+          LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
+        ]);
       } finally {
         vi.useRealTimers();
       }
@@ -754,7 +779,7 @@ describe('LighterProvider integrator fee', () => {
         expect(firstArgs).toStrictEqual([
           COLLECTOR_INDEX,
           LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-          50,
+          LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
         ]);
         // The placement's resolution window is gone by the time a
         // repricing signs, and an unrelated concurrent order's resolution
@@ -838,7 +863,10 @@ describe('LighterProvider integrator fee', () => {
       expect(integratorArgs(createCalls(built)[0])).toBeNull();
     });
 
-    it('charges nothing when the approval expired', async () => {
+    it('fails a MetaMask-tier order locally when the approval expired', async () => {
+      // On a MetaMask tier there is no fee-free fallback: the venue refuses
+      // an integrator-less order (62012), so an expired approval fails the
+      // order before signing, with the approval code.
       const built = buildFeeProvider();
       built.clientInstance.getAccountByIndex.mockResolvedValue(
         accountWithApproval([
@@ -847,7 +875,7 @@ describe('LighterProvider integrator fee', () => {
       );
       await populateFeeState(built);
       setFeeResolution(built);
-      await built.provider.placeOrder({
+      const result = await built.provider.placeOrder({
         symbol: 'BTC',
         isBuy: true,
         orderType: 'limit',
@@ -855,7 +883,13 @@ describe('LighterProvider integrator fee', () => {
         price: '90000',
         leverage: 1,
       });
-      expect(integratorArgs(createCalls(built).at(-1))).toBeNull();
+      expect(result.success).toBe(false);
+      expect(result.errorCode).toBe(
+        PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED,
+      );
+      expect(result.error).toContain('the integrator approval has expired');
+      expect(createCalls(built)).toHaveLength(0);
+      expect(built.clientInstance.sendTx).not.toHaveBeenCalled();
     });
 
     it('charges nothing when the account IS the collector', async () => {
@@ -892,10 +926,12 @@ describe('LighterProvider integrator fee', () => {
       expect(integratorArgs(createCalls(built).at(-1))).toBeNull();
     });
 
-    it('charges nothing when the approval state is unknown', async () => {
+    it('charges nothing when the tier is Standard and the approval state is unknown', async () => {
       const built = buildFeeProvider();
       // Sign without ever reading the approval state: no account read has
-      // run in this session.
+      // run in this session, and the Standard tier carries no fee anyway —
+      // an unconfirmed tier must not gain one on a guess.
+      built.clientInstance.getAccountLimits.mockResolvedValue(STANDARD_LIMITS);
       await built.provider.getOrders();
       setFeeResolution(built);
       await built.provider.placeOrder({
@@ -915,9 +951,10 @@ describe('LighterProvider integrator fee', () => {
       const built = buildFeeProvider();
       await populateFeeState(built);
       // A deep discount prices below the MetaMask Base taker floor
-      // (Premium taker 280 minus tier taker 50 = 230 ticks = 2.3 bps).
-      // The maker floor on this tier is zero, so the maker side keeps the
-      // discounted rate.
+      // (Premium taker 280 minus tier taker 50 = 230 ticks = 2.3 bps) and
+      // below the maker side's venue minimum, so both sides carry their
+      // floors: the venue refuses an attributed order below 1 bp per side
+      // on the MetaMask tiers.
       setFeeResolution(built, 9500);
       const result = await built.provider.placeOrder({
         symbol: 'BTC',
@@ -931,7 +968,7 @@ describe('LighterProvider integrator fee', () => {
       expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
         COLLECTOR_INDEX,
         LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-        50,
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       ]);
     });
 
@@ -964,10 +1001,12 @@ describe('LighterProvider integrator fee', () => {
       ]);
     });
 
-    it('caps at the platform maximum when it is smaller than the floor', async () => {
+    it('fails an order when the platform cap is below the venue minimum', async () => {
       const built = buildFeeProvider();
-      // The testnet cap is 10 ticks (0.1 bp): the floor cannot be met, and
-      // the cap wins.
+      // The testnet cap is 10 ticks (0.1 bp): the venue's 1 bp per-side
+      // minimum on the MetaMask tiers cannot be met under it, so the order
+      // fails with the reason instead of signing an integrator-less order
+      // the venue would reject with 62012.
       built.clientInstance.getSystemConfig.mockResolvedValue({
         code: 200,
         maxIntegratorPerpsTakerFee: 10,
@@ -985,15 +1024,14 @@ describe('LighterProvider integrator fee', () => {
         price: '90000',
         leverage: 1,
       });
-      expect(result.success).toBe(true);
-      expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
-        COLLECTOR_INDEX,
-        10,
-        10,
-      ]);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(
+        'MetaMask tier order requires integrator attribution',
+      );
+      expect(createCalls(built)).toHaveLength(0);
     });
 
-    it('derives the floors from the Premium fee minus the tier fee', () => {
+    it('derives the floors from the Premium fee minus the tier fee, raised to the venue minimum', () => {
       expect(LIGHTER_PREMIUM_TAKER_FEE_TICKS).toBe(280);
       expect(LIGHTER_PREMIUM_MAKER_FEE_TICKS).toBe(40);
       expect(LIGHTER_METAMASK_TIER_FEES.metamask_base).toStrictEqual({
@@ -1004,16 +1042,241 @@ describe('LighterProvider integrator fee', () => {
         makerFeeTicks: 30,
         takerFeeTicks: 30,
       });
+      // The venue refuses an attributed order below 1 bp per side on the
+      // MetaMask tiers, so every floor carries at least that minimum — the
+      // Base maker derivation (Premium 40 minus tier 50) is negative and
+      // the VIP maker derivation is 10 ticks, and both rise to it.
+      expect(LIGHTER_FEE_TICKS_PER_BIP).toBe(100);
+      expect(LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS).toBe(
+        LIGHTER_FEE_TICKS_PER_BIP,
+      );
       expect(LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base).toStrictEqual({
-        makerFeeTicks: 0,
+        makerFeeTicks: 100,
         takerFeeTicks: 230,
       });
       expect(LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_vip).toStrictEqual({
-        makerFeeTicks: 10,
+        makerFeeTicks: 100,
         takerFeeTicks: 250,
       });
-      expect(LIGHTER_FEE_TICKS_PER_BIP).toBe(100);
       expect(LIGHTER_FEE_TICK_SCALE).toBe(1_000_000);
+    });
+  });
+
+  describe('venue minimum integrator fee', () => {
+    it('fails an order when an approval cap sits below the venue minimum', async () => {
+      // The venue refuses an attributed order below 1 bp per side on the
+      // MetaMask tiers, and an approval whose maker maximum is under it
+      // cannot size a valid maker fee: the order fails here with the
+      // reason instead of signing an integrator-less order the venue
+      // would reject with 62012.
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([{ ...OUR_APPROVAL, maxPerpsMakerFee: 50 }]),
+      );
+      await populateFeeState(built);
+      setFeeResolution(built);
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+        leverage: 1,
+      });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(
+        'MetaMask tier order requires integrator attribution',
+      );
+      expect(result.error).toContain('below the venue minimum');
+      expect(result.errorCode).toBe(PERPS_ERROR_CODES.INTEGRATOR_FEE_REJECTED);
+      expect(createCalls(built)).toHaveLength(0);
+    });
+
+    it('fails a cold-session tier order clearly instead of sending it integrator-less', async () => {
+      // The reported incident: a MetaMask-tier account whose approval was
+      // not yet confirmed in memory signed an integrator-less order and
+      // the venue refused it with 62012. The placement warms the fee state
+      // first, and an approval the account read does not confirm fails the
+      // order here, with the reason — never an integrator-less order.
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([]),
+      );
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+        leverage: 1,
+      });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(
+        'MetaMask tier order requires integrator attribution',
+      );
+      expect(result.error).toContain('not confirmed');
+      expect(result.errorCode).toBe(
+        PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED,
+      );
+      // No order was signed, and none reached the venue.
+      expect(createCalls(built)).toHaveLength(0);
+    });
+
+    it('maps a full approved-integrator list to the slots code before signing', async () => {
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval(
+          [1, 2, 3, 4].map((index) => ({
+            ...OUR_APPROVAL,
+            accountIndex: 700000 + index,
+            name: `Other${index}`,
+          })),
+        ),
+      );
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+        leverage: 1,
+      });
+      expect(result.success).toBe(false);
+      expect(result.errorCode).toBe(
+        PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_SLOTS_FULL,
+      );
+      expect(createCalls(built)).toHaveLength(0);
+    });
+
+    it('warms the fee state at placement so a confirmed approval signs the fee', async () => {
+      // No populateFeeState and no pre-trade preparation: the placement's
+      // own pre-warm reads the tier and the account's approvals, and the
+      // confirmed approval lets the order sign attributed at once — the
+      // incident's failing shape, fixed.
+      const built = buildFeeProvider();
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+        leverage: 1,
+      });
+      expect(result.success).toBe(true);
+      expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
+        COLLECTOR_INDEX,
+        LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
+        LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
+      ]);
+    });
+
+    it('quotes no fee when a cap sits below the venue minimum', async () => {
+      // The signing path refuses the fee when a cap is under the venue's
+      // 1 bp per-side minimum, so the quote refuses it exactly there
+      // instead of promising one the order would not carry.
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([{ ...OUR_APPROVAL, maxPerpsMakerFee: 50 }]),
+      );
+      await populateFeeState(built);
+      setFeeResolution(built);
+      const quote = await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+        amount: '1000',
+      });
+      expect(quote.chargesMetamaskBuilderFee).toBe(false);
+      expect(quote.metamaskFeeRate).toBe(0);
+      expect(quote.metamaskFeeFloorRate).toBeUndefined();
+      expect(quote.metamaskFeeCapRate).toBeUndefined();
+    });
+
+    it('an edit of an order recorded below the venue minimum re-signs the current fee', async () => {
+      // A placement recorded under the floors this client signed with
+      // before the venue's minimum can carry a maker fee of zero, and the
+      // venue refuses an integrator-less edit on a MetaMask tier (62012):
+      // the edit re-signs the fee the account's CURRENT resolution signs
+      // — within the approval and caps — instead of the stale record.
+      const infrastructure = createMockInfrastructure();
+      const built = buildFeeProvider({ platformDependencies: infrastructure });
+      await populateFeeState(built);
+      setFeeResolution(built);
+      await infrastructure.diskCache.setItem(
+        `lighterIntegratorFee:testnet:${ACCOUNT_INDEX}`,
+        JSON.stringify({
+          version: 1,
+          orders: [
+            {
+              clientOrderIndex: '999',
+              integratorAccountIndex: COLLECTOR_INDEX,
+              takerFeeTicks:
+                LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
+              makerFeeTicks: 0,
+            },
+          ],
+        }),
+      );
+      let row: LighterEditableOrder = {
+        orderIndex: '555',
+        orderId: '555',
+        clientOrderIndex: 999,
+        marketIndex: 1,
+        ownerAccountIndex: ACCOUNT_INDEX,
+        initialBaseAmount: '0.001',
+        remainingBaseAmount: '0.001',
+        filledBaseAmount: '0',
+        price: '90000',
+        isAsk: false,
+        type: 'limit',
+        timeInForce: 'good-till-time',
+        reduceOnly: 0,
+        status: 'open',
+        orderExpiry: 0,
+        timestamp: 1,
+      };
+      built.clientInstance.getEditableOrders.mockImplementation(async () => ({
+        code: 200,
+        orders: [row],
+      }));
+      built.clientInstance.sendTx.mockImplementation(async () => {
+        row = { ...row, price: '91000' };
+        return { code: 200 };
+      });
+      built.clientInstance.getTx.mockImplementation(async (hash: string) => {
+        const modify = built.calls.find(
+          (call) => call.function === '_signModifyOrder',
+        );
+        return {
+          code: 200,
+          hash,
+          accountIndex: ACCOUNT_INDEX,
+          apiKeyIndex: 7,
+          nonce: Number(paramsOf(modify)[6]),
+          status: 2,
+        };
+      });
+      vi.useFakeTimers();
+      try {
+        const pending = built.provider.editOrder({
+          orderId: '555',
+          newOrder: {
+            symbol: 'BTC',
+            orderType: 'limit',
+            price: '91000',
+            size: '0.001',
+            isBuy: true,
+          },
+        });
+        await vi.advanceTimersByTimeAsync(3000);
+        const edited = await pending;
+        expect(edited.success).toBe(true);
+        const modify = built.calls.find(
+          (call) => call.function === '_signModifyOrder',
+        );
+        expect(integratorArgs(modify)).toStrictEqual([
+          COLLECTOR_INDEX,
+          LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
+          LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -1043,11 +1306,12 @@ describe('LighterProvider integrator fee', () => {
       });
       expect(result.success).toBe(true);
       // The quote's floor is the fee the order signed under the same
-      // discount; the maker side keeps the discounted rate.
+      // discount; the maker side rises to the venue's per-side minimum
+      // because the discount would take it below it.
       expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
         COLLECTOR_INDEX,
         LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-        50,
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       ]);
     });
 
@@ -1119,6 +1383,154 @@ describe('LighterProvider integrator fee', () => {
         amount: '1000',
       });
       expect(approvedQuote.chargesMetamaskBuilderFee).toBe(true);
+    });
+
+    it('does not re-prompt a declined signature when a kick was remembered', async () => {
+      // The tier move and the pre-trade session both kick the approval, so
+      // a kick can arrive while a run is parked on its signature request;
+      // the latch remembers it. A declined signature must not start the
+      // remembered attempt: the user just said no, and the decline stays
+      // retryable on the next kick instead. Fake timers drive every queued
+      // kick to completion, so the assertion checks the settled work, not
+      // elapsed time.
+      vi.useFakeTimers();
+      const built = buildFeeProvider();
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([]),
+      );
+      let declineSignature: (() => void) | undefined;
+      const signatureGate = new Promise<void>((resolve) => {
+        declineSignature = resolve;
+      });
+      built.signPersonalMessageMock.mockImplementationOnce(() =>
+        signatureGate.then(() => {
+          throw new Error('user rejected the request');
+        }),
+      );
+      const firstPreparation = built.provider.prepareTradingWallet();
+      await vi.runAllTimersAsync();
+      expect(await firstPreparation).toMatchObject({ ready: true });
+      // The detached kick started the approval run, which parks on the
+      // signature request.
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
+      // A second kick arrives while the run is parked: the latch
+      // remembers it.
+      const secondPreparation = built.provider.prepareTradingWallet();
+      await vi.runAllTimersAsync();
+      await secondPreparation;
+      declineSignature?.();
+      // Settle the decline and every queued kick.
+      await vi.runAllTimersAsync();
+      // A decline re-prompts nothing: no remembered attempt, no second
+      // signature request.
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(1);
+      expect(
+        built.calls.filter(
+          (call) => call.function === '_getApproveIntegratorTransaction',
+        ),
+      ).toHaveLength(1);
+
+      // The decline stays retryable: the next pre-trade kick prompts
+      // again.
+      const thirdPreparation = built.provider.prepareTradingWallet();
+      await vi.runAllTimersAsync();
+      await thirdPreparation;
+      expect(built.signPersonalMessageMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('never holds a cancel behind a pending approval signature', async () => {
+      // The approval's personal_sign waits on the user for as long as the
+      // prompt stays open, so it must not sit inside the account's venue
+      // write lock: a real cancel goes out while the prompt is pending.
+      const infrastructure = createMockInfrastructure();
+      const built = buildFeeProvider({ platformDependencies: infrastructure });
+      built.clientInstance.getAccountByIndex.mockResolvedValue(
+        accountWithApproval([]),
+      );
+      let releaseSignature: (() => void) | undefined;
+      const signatureGate = new Promise<void>((resolve) => {
+        releaseSignature = resolve;
+      });
+      built.signPersonalMessageMock.mockImplementationOnce(() =>
+        signatureGate.then(() => `0x${'cd'.repeat(65)}`),
+      );
+      await built.provider.prepareTradingWallet();
+      await waitFor(() => built.signPersonalMessageMock.mock.calls.length > 0);
+
+      // The prompt is still open: the cancel completes regardless.
+      const cancelled = await built.provider.cancelOrder({
+        symbol: 'BTC',
+        orderId: '555',
+        orderType: 'limit',
+      });
+      expect(cancelled).toMatchObject({ success: true });
+      expect(
+        built.clientInstance.sendTx.mock.calls.filter(
+          ([txType]) => txType === LIGHTER_TX_TYPE_CANCEL_ORDER,
+        ),
+      ).toHaveLength(1);
+
+      // The user signs AFTER the cancel used the nonce the approval was
+      // prepared with: the signed approval is superseded, nothing is
+      // dispatched, and nothing is reported as a failure.
+      releaseSignature?.();
+      await waitFor(() =>
+        (
+          infrastructure.debugLogger.log as ReturnType<typeof vi.fn>
+        ).mock.calls.some(([message]) =>
+          String(message).includes('superseded'),
+        ),
+      );
+      expect(
+        built.calls.some((call) => call.function === '_signApproveIntegrator'),
+      ).toBe(false);
+      expect(
+        built.clientInstance.sendTx.mock.calls.some(
+          ([txType]) => txType === LIGHTER_TX_TYPE_APPROVE_INTEGRATOR,
+        ),
+      ).toBe(false);
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+
+    it('never starts an approval from a venue refusal', async () => {
+      // Refusal recovery invalidates the cached fee state only: the
+      // approval's L1 signature must come from an explicit setup, never
+      // from an order's failure path such as a rejected close.
+      vi.useFakeTimers();
+      const built = buildFeeProvider();
+      await populateFeeState(built);
+      setFeeResolution(built);
+      let accountReadsAtRefusal = 0;
+      built.clientInstance.sendTx.mockImplementationOnce(async () => {
+        // From the refusal on, the account no longer reports the approval:
+        // an approval kick would now prompt.
+        built.clientInstance.getAccountByIndex.mockResolvedValue(
+          accountWithApproval([]),
+        );
+        accountReadsAtRefusal =
+          built.clientInstance.getAccountByIndex.mock.calls.length;
+        throw new LighterApiError(
+          'account tier requires orders to carry its integrator with at least the minimum fees',
+          62012,
+        );
+      });
+      const pending = built.provider.closePosition({ symbol: 'BTC' });
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      expect(result.success).toBe(false);
+      expect(result.errorCode).toBe(PERPS_ERROR_CODES.INTEGRATOR_FEE_REJECTED);
+      await vi.runAllTimersAsync();
+      // No approval run started: it would have read the account's
+      // approvals first, then asked for the signature.
+      expect(built.clientInstance.getAccountByIndex.mock.calls).toHaveLength(
+        accountReadsAtRefusal,
+      );
+      expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+      expect(
+        built.calls.some(
+          (call) => call.function === '_getApproveIntegratorTransaction',
+        ),
+      ).toBe(false);
     });
 
     it('keeps the refusal while the approved-integrator slots stay full', async () => {
@@ -1333,12 +1745,13 @@ describe('LighterProvider integrator fee', () => {
       expect(ids).not.toContain(clientIds[0]);
     });
 
-    it('keeps a record whose maker fee was waived to zero', async () => {
+    it('raises a fully waived maker fee to the venue minimum and keeps the record', async () => {
       const infrastructure = createMockInfrastructure();
       const built = buildFeeProvider({ platformDependencies: infrastructure });
       await populateFeeState(built);
-      // A full waiver resolves to zero ticks; the MetaMask Base taker floor
-      // raises the taker side but the maker side stays zero, and the edit
+      // A full waiver resolves to zero ticks; the venue refuses an
+      // attributed order below its 1 bp per-side minimum on the MetaMask
+      // tiers, so both sides carry their floors instead — and the edit
       // must still re-sign the attribution the order carried.
       built.provider.setUserFeeResolution({
         feeBips: 0,
@@ -1359,7 +1772,7 @@ describe('LighterProvider integrator fee', () => {
       expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
         COLLECTOR_INDEX,
         LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
-        0,
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
       ]);
       const raw = await infrastructure.diskCache.getItem(
         `lighterIntegratorFee:testnet:${ACCOUNT_INDEX}`,
@@ -1368,7 +1781,9 @@ describe('LighterProvider integrator fee', () => {
         orders: { clientOrderIndex: string; makerFeeTicks: number }[];
       };
       expect(doc.orders).toHaveLength(1);
-      expect(doc.orders[0]?.makerFeeTicks).toBe(0);
+      expect(doc.orders[0]?.makerFeeTicks).toBe(
+        LIGHTER_INTEGRATOR_MIN_MM_TIER_FEE_TICKS,
+      );
     });
   });
 
@@ -1395,6 +1810,78 @@ describe('LighterProvider integrator fee', () => {
       });
       expect(quote.chargesMetamaskBuilderFee).toBe(false);
     });
+
+    it('a tier-attribution refusal surfaces the structured code and clears the stale state', async () => {
+      // 62012: the venue refuses an order from a MetaMask-tier account
+      // that does not carry its integrator with the minimum fees. The
+      // refusal is an integrator condition, so the cached tier and
+      // approval state are invalidated and the next order re-prices.
+      const built = buildFeeProvider();
+      await populateFeeState(built);
+      setFeeResolution(built);
+      built.clientInstance.sendTx.mockRejectedValueOnce(
+        new LighterApiError(
+          'account tier requires orders to carry its integrator with at least the minimum fees',
+          62012,
+        ),
+      );
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'market',
+        size: '0.001',
+        leverage: 1,
+      });
+      expect(result.success).toBe(false);
+      expect(result.errorCode).toBe(PERPS_ERROR_CODES.INTEGRATOR_FEE_REJECTED);
+      const quote = await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+      });
+      expect(quote.chargesMetamaskBuilderFee).toBe(false);
+    });
+
+    it.each([
+      [
+        'an approval cap below the venue minimum',
+        [{ ...OUR_APPROVAL, maxPerpsMakerFee: 50 }],
+        PERPS_ERROR_CODES.INTEGRATOR_FEE_REJECTED,
+      ],
+      [
+        'an unconfirmed approval',
+        [],
+        PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED,
+      ],
+    ])(
+      'refuses a fixed-size TP/SL replacement before cancelling the old protection on %s',
+      async (_label, integrators, errorCode) => {
+        // A fixed-size partial replacement cancels the old protection
+        // FIRST. On a MetaMask tier an attribution that cannot resolve is
+        // knowable before that cancel, so the update is refused while the
+        // old protection is still in place.
+        const built = buildFeeProvider();
+        const venue = setupTriggerVenue(built.clientInstance, built.bridge);
+        const prior = venue.seedTrigger('stop-loss', '90000');
+        built.clientInstance.getAccountByIndex.mockResolvedValue(
+          accountWithApproval(integrators),
+        );
+        setFeeResolution(built);
+        const result = await built.provider.updatePositionTPSL({
+          symbol: 'BTC',
+          stopLossPrice: '85000',
+          stopLossSize: '0.03',
+        });
+        expect(result.success).toBe(false);
+        expect(result.errorCode).toBe(errorCode);
+        expect(
+          built.calls.some((call) => call.function === '_signCancelOrder'),
+        ).toBe(false);
+        expect(built.clientInstance.sendTx).not.toHaveBeenCalled();
+        expect(venue.rawTriggers.map((row) => row.orderIndex)).toStrictEqual([
+          prior,
+        ]);
+      },
+    );
 
     it('position TP/SL refusals surface the structured code and clear the stale state', async () => {
       const built = buildFeeProvider();
