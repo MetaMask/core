@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compact percentages are no longer 100 times too small on runtimes where compact notation or `signDisplay` is broken, such as Hermes on iOS: `15` with `{ style: 'percent', notation: 'compact' }` is now `1.5K%`, not `15%` ([#12112](https://github.com/MetaMask/core/pull/12112))
 - `formatCurrency` treats `currencyDisplay: undefined` in a call as not set, so the formatters' own `currencyDisplay` still applies ([#12012](https://github.com/MetaMask/core/pull/12012))
 - Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Map spoofed outgoing ERC-20 Transfer events (address poisoning) to `contractInteraction` instead of `send` when the subject did not sign the transaction and it is an ERC-20 `transfer` call or classified as `SPAM_TOKEN_TRANSFER` ([#11847](https://github.com/MetaMask/core/pull/11847))
 
 ## [3.5.0]
 

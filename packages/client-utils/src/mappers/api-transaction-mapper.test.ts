@@ -1500,3 +1500,121 @@ describe('mapV5ApiTransaction', () => {
     });
   });
 });
+
+describe('spoofed outgoing transfers (address poisoning)', () => {
+  // A third party that signs the transaction. The Transfer event still lists
+  // the subject as the sender, which is how poisoning tokens fake activity.
+  const thirdPartyAddress = '0x3843c61d6f8fc8b925e37f76df4fd94812745700';
+  const sentTransaction = apiTransactionFixtures.mapArgs.mapsAnErc20TransferSent
+    .transaction as V1TransactionByHashResponse;
+
+  const buildTransaction = (
+    overrides: Partial<V1TransactionByHashResponse>,
+  ): V1TransactionByHashResponse => ({ ...sentTransaction, ...overrides });
+
+  it('maps a third-party ERC-20 transfer() that emits a Transfer from the subject to a contract interaction without a token', () => {
+    const transaction = buildTransaction({
+      from: thirdPartyAddress,
+      methodId: '0xa9059cbb',
+    });
+
+    const item = mapApiTransaction({ transaction, subjectAddress });
+
+    expect(item.type).toBe('contractInteraction');
+    expect(item.data).toStrictEqual(
+      expect.objectContaining({
+        from: thirdPartyAddress,
+        to: sentTransaction.to,
+        methodId: '0xa9059cbb',
+        transactionCategory: 'TRANSFER',
+      }),
+    );
+    expect(item.data).not.toHaveProperty('token');
+  });
+
+  it('treats an uppercase transfer() method id the same way', () => {
+    const transaction = buildTransaction({
+      from: thirdPartyAddress,
+      methodId: '0xA9059CBB',
+    });
+
+    const item = mapApiTransaction({ transaction, subjectAddress });
+
+    expect(item.type).toBe('contractInteraction');
+  });
+
+  it('maps a third-party transfer the Accounts API classifies as spam to a contract interaction', () => {
+    const transaction = buildTransaction({
+      from: thirdPartyAddress,
+      methodId: '0x7111a994',
+      transactionType: 'SPAM_TOKEN_TRANSFER',
+    });
+
+    const item = mapApiTransaction({ transaction, subjectAddress });
+
+    expect(item.type).toBe('contractInteraction');
+    expect(item.data).not.toHaveProperty('token');
+  });
+
+  it('keeps a third-party transferFrom() of the subject tokens as a Send activity', () => {
+    const transaction = buildTransaction({
+      from: thirdPartyAddress,
+      methodId: '0x23b872dd',
+    });
+
+    const item = mapApiTransaction({ transaction, subjectAddress });
+
+    expect(item).toMatchObject({
+      type: 'send',
+      data: { from: subjectAddress, token: { direction: 'out' } },
+    });
+  });
+
+  it('keeps a transfer() signed by the subject as a Send activity', () => {
+    const transaction = buildTransaction({ methodId: '0xa9059cbb' });
+
+    const item = mapApiTransaction({ transaction, subjectAddress });
+
+    expect(item).toMatchObject({
+      type: 'send',
+      data: { from: subjectAddress, token: { direction: 'out' } },
+    });
+  });
+
+  it('keeps a spam-classified transfer signed by the subject as a Send activity', () => {
+    const transaction = buildTransaction({
+      transactionType: 'SPAM_TOKEN_TRANSFER',
+    });
+
+    const item = mapApiTransaction({ transaction, subjectAddress });
+
+    expect(item.type).toBe('send');
+  });
+
+  it('maps a spoofed transfer from the V5 API the same way', () => {
+    const record = toV5TransactionRecord(
+      buildTransaction({
+        from: thirdPartyAddress,
+        methodId: '0xa9059cbb',
+        valueTransfers: [
+          {
+            from: subjectAddress,
+            to: baseRecipientAddress,
+            contractAddress: baseUsdc,
+            amount: '1240000',
+            decimal: 6,
+            symbol: 'USDC',
+            transferType: 'erc20',
+          },
+        ],
+      }),
+      subjectAddress,
+    ) as V5TransactionRecord;
+    expect(record).toBeDefined();
+
+    const item = mapV5ApiTransaction({ transaction: record });
+
+    expect(item.type).toBe('contractInteraction');
+    expect(item.data).not.toHaveProperty('token');
+  });
+});

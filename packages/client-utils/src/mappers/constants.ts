@@ -25,6 +25,16 @@ export const withdrawMethodIds = new Set([
 export const wrapMethodIds = new Set(['0xd0e30db0']);
 export const unwrapMethodIds = new Set(['0x2e1a7d4d']);
 
+/**
+ * ERC-20 `transfer(address,uint256)` selector. A compliant token only moves the
+ * caller's own balance in this call, so it cannot legitimately emit a Transfer
+ * from any other address.
+ */
+export const erc20TransferMethodId = '0xa9059cbb';
+
+/** Accounts API `transactionType` for transfers of known spam tokens. */
+export const spamTokenTransferTransactionType = 'SPAM_TOKEN_TRANSFER';
+
 export const permit2ApproveMethodId = '0x87517c45';
 
 export const tokenTransferLogTopicHash =
