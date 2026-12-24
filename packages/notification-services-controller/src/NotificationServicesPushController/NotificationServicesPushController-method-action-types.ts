@@ -36,6 +36,15 @@ export type NotificationServicesPushControllerDisablePushNotificationsAction = {
 };
 
 /**
+ * Resets push notification controller state and unsubscribes any active
+ * foreground listener without calling deactivation endpoints.
+ */
+export type NotificationServicesPushControllerResetStateAction = {
+  type: `NotificationServicesPushController:resetState`;
+  handler: NotificationServicesPushController['resetState'];
+};
+
+/**
  * Adds backend push notification links for the given addresses using the current FCM token.
  * This is used when accounts are added after push notifications have already been enabled,
  * so backend can link the existing device token to the newly added addresses.
@@ -83,6 +92,7 @@ export type NotificationServicesPushControllerMethodActions =
   | NotificationServicesPushControllerSubscribeToPushNotificationsAction
   | NotificationServicesPushControllerEnablePushNotificationsAction
   | NotificationServicesPushControllerDisablePushNotificationsAction
+  | NotificationServicesPushControllerResetStateAction
   | NotificationServicesPushControllerAddPushNotificationLinksAction
   | NotificationServicesPushControllerDeletePushNotificationLinksAction
   | NotificationServicesPushControllerUpdateTriggerPushNotificationsAction;

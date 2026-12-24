@@ -4,8 +4,13 @@ import log from 'loglevel';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 
+import { deferred } from '../shared/__fixtures__/deferred.js';
 import { buildPushPlatformNotificationsControllerMessenger } from './__fixtures__/mockMessenger.js';
-import { NotificationServicesPushController } from './NotificationServicesPushController.js';
+import { mockEndpointUpdatePushNotificationLinks } from './__fixtures__/mockServices.js';
+import {
+  defaultState as pushDefaultState,
+  NotificationServicesPushController,
+} from './NotificationServicesPushController.js';
 import type {
   ControllerConfig,
   NotificationServicesPushControllerMessenger,
@@ -32,7 +37,10 @@ describe('NotificationServicesPushController', () => {
   } => {
     const activatePushNotificationsMock = vi
       .spyOn(services, 'activatePushNotifications')
-      .mockResolvedValue(token ?? MOCK_FCM_TOKEN);
+      .mockResolvedValue({
+        fcmToken: token ?? MOCK_FCM_TOKEN,
+        isPushEnabled: true,
+      });
 
     const deactivatePushNotificationsMock = vi
       .spyOn(services, 'deactivatePushNotifications')
@@ -55,6 +63,25 @@ describe('NotificationServicesPushController', () => {
   };
 
   describe('subscribeToPushNotifications', () => {
+    it('unsubscribes a listener that finishes installing after reset', async () => {
+      const listener = deferred<() => void>();
+      const unsubscribe = vi.fn();
+      const { controller } = arrangeMockMessenger({
+        pushService: {
+          createRegToken: vi.fn(),
+          deleteRegToken: vi.fn(),
+          subscribeToPushNotifications: () => listener.promise,
+        },
+      });
+
+      const pending = controller.subscribeToPushNotifications();
+      controller.resetState();
+      listener.resolve(unsubscribe);
+      await pending;
+
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
     it('should unsubscribe to old listeners and subscribe to new listeners if called multiple times', async () => {
       const mockUnsubscribe = vi.fn();
       const mockSubscribe = vi.fn().mockReturnValue(mockUnsubscribe);
@@ -77,6 +104,134 @@ describe('NotificationServicesPushController', () => {
   });
 
   describe('enablePushNotifications', () => {
+    it('shares an in-flight registration and retries a failed link with the retained token', async () => {
+      const createRegToken = vi.fn().mockResolvedValue(MOCK_FCM_TOKEN);
+      const { controller, messenger } = arrangeMockMessenger({
+        pushService: {
+          createRegToken,
+          deleteRegToken: vi.fn(),
+          subscribeToPushNotifications: vi.fn(),
+        },
+      });
+      mockAuthBearerTokenCall(messenger);
+      const failedLink = mockEndpointUpdatePushNotificationLinks({
+        status: 503,
+      });
+
+      await Promise.all([
+        controller.enablePushNotifications(MOCK_ADDRESSES),
+        controller.enablePushNotifications([...MOCK_ADDRESSES]),
+      ]);
+
+      expect(failedLink.isDone()).toBe(true);
+      expect(createRegToken).toHaveBeenCalledTimes(1);
+      expect(controller.state).toStrictEqual({
+        isPushEnabled: false,
+        fcmToken: MOCK_FCM_TOKEN,
+        isUpdatingFCMToken: false,
+      });
+
+      const retry = mockEndpointUpdatePushNotificationLinks();
+      await controller.enablePushNotifications(MOCK_ADDRESSES);
+
+      expect(retry.isDone()).toBe(true);
+      expect(controller.state.isPushEnabled).toBe(true);
+    });
+
+    it('preserves changed registration requests while a token is being created', async () => {
+      const { activatePushNotificationsMock } = arrangeServicesMocks();
+      const { controller, messenger } = arrangeMockMessenger();
+      mockAuthBearerTokenCall(messenger);
+
+      await Promise.all([
+        controller.enablePushNotifications([MOCK_ADDRESSES[0]]),
+        controller.enablePushNotifications(MOCK_ADDRESSES),
+      ]);
+
+      expect(activatePushNotificationsMock).toHaveBeenCalledTimes(2);
+      expect(activatePushNotificationsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          addresses: MOCK_ADDRESSES,
+          regToken: expect.objectContaining({ oldToken: MOCK_FCM_TOKEN }),
+        }),
+      );
+    });
+
+    it('does not post a token or install a listener after disable', async () => {
+      const token = deferred<string>();
+      const createRegToken = vi.fn().mockReturnValue(token.promise);
+      const deleteRegToken = vi.fn().mockResolvedValue(true);
+      const subscribeToPushNotifications = vi.fn();
+      const { controller, messenger } = arrangeMockMessenger({
+        pushService: {
+          createRegToken,
+          deleteRegToken,
+          subscribeToPushNotifications,
+        },
+      });
+      mockAuthBearerTokenCall(messenger);
+      const link = mockEndpointUpdatePushNotificationLinks();
+
+      const pending = controller.enablePushNotifications(MOCK_ADDRESSES);
+      await vi.waitFor(() => expect(createRegToken).toHaveBeenCalled());
+      await controller.disablePushNotifications();
+      token.resolve(MOCK_FCM_TOKEN);
+      await pending;
+
+      expect(link.isDone()).toBe(false);
+      expect(deleteRegToken).toHaveBeenCalledTimes(1);
+      expect(subscribeToPushNotifications).not.toHaveBeenCalled();
+      expect(controller.state).toStrictEqual(pushDefaultState);
+    });
+
+    it('does not let a stale link response overwrite a new wallet registration', async () => {
+      const { activatePushNotificationsMock } = arrangeServicesMocks();
+      const stale =
+        deferred<
+          Awaited<ReturnType<typeof services.activatePushNotifications>>
+        >();
+      activatePushNotificationsMock.mockReturnValueOnce(stale.promise);
+      const { controller, messenger } = arrangeMockMessenger();
+      mockAuthBearerTokenCall(messenger);
+
+      const pending = controller.enablePushNotifications(MOCK_ADDRESSES);
+      await vi.waitFor(() =>
+        expect(activatePushNotificationsMock).toHaveBeenCalled(),
+      );
+      controller.resetState();
+      await controller.enablePushNotifications(MOCK_ADDRESSES);
+      stale.resolve({ fcmToken: 'stale-token', isPushEnabled: true });
+      await pending;
+
+      expect(controller.state.fcmToken).toBe(MOCK_FCM_TOKEN);
+      expect(controller.state.isPushEnabled).toBe(true);
+    });
+
+    it('clears an unconfirmed registration on refresh but keeps the old token for cleanup', async () => {
+      const { activatePushNotificationsMock } = arrangeServicesMocks();
+      activatePushNotificationsMock.mockResolvedValueOnce(null);
+      const { controller, messenger } = arrangeMockMessenger({
+        state: { isPushEnabled: true, fcmToken: MOCK_FCM_TOKEN },
+      });
+      mockAuthBearerTokenCall(messenger);
+
+      await controller.enablePushNotifications(MOCK_ADDRESSES);
+
+      expect(controller.state).toStrictEqual({
+        isPushEnabled: false,
+        fcmToken: MOCK_FCM_TOKEN,
+        isUpdatingFCMToken: false,
+      });
+    });
+
+    it('normalizes persisted enabled state without an FCM token', () => {
+      const { controller } = arrangeMockMessenger({
+        state: { isPushEnabled: true, fcmToken: '' },
+      });
+
+      expect(controller.state.isPushEnabled).toBe(false);
+    });
+
     it('should update the state with the fcmToken', async () => {
       arrangeServicesMocks();
       const { controller, messenger } = arrangeMockMessenger();
@@ -119,6 +274,7 @@ describe('NotificationServicesPushController', () => {
       await controller.enablePushNotifications(MOCK_ADDRESSES);
 
       expect(mocks.activatePushNotificationsMock).toHaveBeenCalledWith({
+        signal: expect.any(AbortSignal),
         bearerToken: MOCK_JWT,
         addresses: MOCK_ADDRESSES,
         env: expect.any(Object),
@@ -144,6 +300,7 @@ describe('NotificationServicesPushController', () => {
       await controller.enablePushNotifications(MOCK_ADDRESSES);
 
       expect(mocks.activatePushNotificationsMock).toHaveBeenCalledWith({
+        signal: expect.any(AbortSignal),
         bearerToken: MOCK_JWT,
         addresses: MOCK_ADDRESSES,
         env: expect.any(Object),
@@ -170,6 +327,18 @@ describe('NotificationServicesPushController', () => {
       expect(controller.state.isUpdatingFCMToken).toBe(false);
     });
 
+    it('should not update reg token if push service returns null', async () => {
+      const mocks = arrangeServicesMocks('');
+      mocks.activatePushNotificationsMock.mockResolvedValue(null);
+      const { controller, messenger } = arrangeMockMessenger();
+      mockAuthBearerTokenCall(messenger);
+
+      await controller.enablePushNotifications(MOCK_ADDRESSES);
+      expect(controller.state.fcmToken).toBe('');
+      expect(controller.state.isPushEnabled).toBe(false);
+      expect(controller.state.isUpdatingFCMToken).toBe(false);
+    });
+
     it('should not update reg token if push service fails', async () => {
       const mocks = arrangeServicesMocks();
       const { controller, messenger, initialState } = arrangeMockMessenger();
@@ -180,11 +349,36 @@ describe('NotificationServicesPushController', () => {
 
       await controller.enablePushNotifications(MOCK_ADDRESSES);
       expect(controller.state.fcmToken).toBe(initialState.fcmToken);
+      expect(controller.state.isPushEnabled).toBe(false);
       expect(controller.state.isUpdatingFCMToken).toBe(false);
     });
   });
 
   describe('disablePushNotifications', () => {
+    it('shares repeated disables and lets a subsequent enable run after token deletion', async () => {
+      const { deactivatePushNotificationsMock, activatePushNotificationsMock } =
+        arrangeServicesMocks();
+      const deletion = deferred<boolean>();
+      deactivatePushNotificationsMock.mockReturnValueOnce(deletion.promise);
+      const { controller, messenger } = arrangeMockMessenger({
+        state: { isPushEnabled: true, fcmToken: MOCK_FCM_TOKEN },
+      });
+      mockAuthBearerTokenCall(messenger);
+
+      const first = controller.disablePushNotifications();
+      const second = controller.disablePushNotifications();
+      const enable = controller.enablePushNotifications(MOCK_ADDRESSES);
+      await vi.waitFor(() =>
+        expect(deactivatePushNotificationsMock).toHaveBeenCalledTimes(1),
+      );
+      expect(activatePushNotificationsMock).not.toHaveBeenCalled();
+      deletion.resolve(true);
+      await Promise.all([first, second, enable]);
+
+      expect(controller.state.isPushEnabled).toBe(true);
+      expect(controller.state.isUpdatingFCMToken).toBe(false);
+    });
+
     it('should update the state removing the fcmToken', async () => {
       arrangeServicesMocks();
       const { controller } = arrangeMockMessenger();
@@ -240,6 +434,7 @@ describe('NotificationServicesPushController', () => {
 
       // Assert - update called with correct params
       expect(mocks.activatePushNotificationsMock).toHaveBeenCalledWith({
+        signal: expect.any(AbortSignal),
         bearerToken: MOCK_JWT,
         addresses: MOCK_ADDRESSES,
         env: expect.any(Object),
@@ -305,6 +500,7 @@ describe('NotificationServicesPushController', () => {
       await controller.updateTriggerPushNotifications(MOCK_ADDRESSES);
 
       expect(mocks.activatePushNotificationsMock).toHaveBeenCalledWith({
+        signal: expect.any(AbortSignal),
         bearerToken: MOCK_JWT,
         addresses: MOCK_ADDRESSES,
         env: expect.any(Object),
@@ -464,6 +660,53 @@ describe('NotificationServicesPushController', () => {
     });
   });
 
+  describe('resetState', () => {
+    it('resets controller state to defaults without calling deactivation endpoints', () => {
+      const mocks = arrangeServicesMocks();
+      const { controller } = arrangeMockMessenger({
+        state: {
+          fcmToken: MOCK_FCM_TOKEN,
+          isPushEnabled: true,
+          isUpdatingFCMToken: true,
+        },
+      });
+
+      controller.resetState();
+
+      expect(controller.state).toStrictEqual({
+        fcmToken: '',
+        isPushEnabled: false,
+        isUpdatingFCMToken: false,
+      });
+      expect(mocks.deactivatePushNotificationsMock).not.toHaveBeenCalled();
+      expect(mocks.deleteLinksAPIMock).not.toHaveBeenCalled();
+    });
+
+    it('unsubscribes an active push listener once', async () => {
+      const mockUnsubscribe = vi.fn();
+      const mockSubscribe = vi.fn().mockReturnValue(mockUnsubscribe);
+      const { controller } = arrangeMockMessenger({
+        pushService: {
+          createRegToken: vi.fn(),
+          deleteRegToken: vi.fn(),
+          subscribeToPushNotifications: mockSubscribe,
+        },
+        state: {
+          fcmToken: MOCK_FCM_TOKEN,
+          isPushEnabled: true,
+          isUpdatingFCMToken: false,
+        },
+      });
+
+      await controller.subscribeToPushNotifications();
+
+      controller.resetState();
+      controller.resetState();
+
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('metadata', () => {
     it('includes expected state in debug snapshots', () => {
       const { controller } = arrangeMockMessenger();
@@ -477,7 +720,7 @@ describe('NotificationServicesPushController', () => {
       ).toMatchInlineSnapshot(`
         {
           "fcmToken": "",
-          "isPushEnabled": true,
+          "isPushEnabled": false,
           "isUpdatingFCMToken": false,
         }
       `);
@@ -494,7 +737,7 @@ describe('NotificationServicesPushController', () => {
         ),
       ).toMatchInlineSnapshot(`
         {
-          "isPushEnabled": true,
+          "isPushEnabled": false,
         }
       `);
     });
@@ -511,7 +754,7 @@ describe('NotificationServicesPushController', () => {
       ).toMatchInlineSnapshot(`
         {
           "fcmToken": "",
-          "isPushEnabled": true,
+          "isPushEnabled": false,
         }
       `);
     });
@@ -528,7 +771,7 @@ describe('NotificationServicesPushController', () => {
       ).toMatchInlineSnapshot(`
         {
           "fcmToken": "",
-          "isPushEnabled": true,
+          "isPushEnabled": false,
           "isUpdatingFCMToken": false,
         }
       `);
@@ -566,12 +809,7 @@ function arrangeMockMessenger(
     ...configOverride,
   };
 
-  const defaultState = {
-    fcmToken: '',
-    isPushEnabled: true,
-    isUpdatingFCMToken: false,
-  };
-  const state = { ...defaultState, ...stateOverride };
+  const state = { ...pushDefaultState, ...stateOverride };
 
   const messenger = buildPushPlatformNotificationsControllerMessenger();
   const controller = new NotificationServicesPushController({

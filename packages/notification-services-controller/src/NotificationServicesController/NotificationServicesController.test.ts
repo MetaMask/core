@@ -29,8 +29,10 @@ import type {
   NotificationServicesPushControllerDisablePushNotificationsAction,
   NotificationServicesPushControllerDeletePushNotificationLinksAction,
   NotificationServicesPushControllerEnablePushNotificationsAction,
+  NotificationServicesPushControllerResetStateAction,
   NotificationServicesPushControllerSubscribeToPushNotificationsAction,
 } from '../NotificationServicesPushController/index.js';
+import { deferred } from '../shared/__fixtures__/deferred.js';
 import {
   ADDRESS_1,
   ADDRESS_2,
@@ -512,6 +514,54 @@ describe('NotificationServicesController', () => {
       });
     });
 
+    it('retries unconfirmed activation on unlock and stops after a successful registration', async () => {
+      const { globalMessenger, mockEnablePushNotifications } =
+        arrangeActInitialisePushNotifications();
+      await waitFor(() => {
+        expect(mockEnablePushNotifications).toHaveBeenCalledTimes(1);
+      });
+
+      globalMessenger.publish('KeyringController:unlock');
+      expect(mockEnablePushNotifications).toHaveBeenCalledTimes(2);
+
+      globalMessenger.publish(
+        'NotificationServicesPushController:stateChange',
+        {
+          isPushEnabled: true,
+          fcmToken: 'test-token',
+          isUpdatingFCMToken: false,
+        },
+        [],
+      );
+      globalMessenger.publish('KeyringController:unlock');
+      expect(mockEnablePushNotifications).toHaveBeenCalledTimes(2);
+    });
+
+    it('re-arms push initialization when push state clears or loses its token', async () => {
+      const { globalMessenger, mockEnablePushNotifications } =
+        arrangeActInitialisePushNotifications();
+
+      await waitFor(() => {
+        expect(mockEnablePushNotifications).toHaveBeenCalledTimes(1);
+      });
+
+      mockEnablePushNotifications.mockClear();
+      globalMessenger.publish(
+        'NotificationServicesPushController:stateChange',
+        {
+          isPushEnabled: false,
+          fcmToken: '',
+          isUpdatingFCMToken: false,
+        },
+        [],
+      );
+      globalMessenger.publish('KeyringController:unlock');
+
+      await waitFor(() => {
+        expect(mockEnablePushNotifications).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('queues one re-fetch (not concurrent) when pushes arrive while a fetch is in-flight', async () => {
       const mocks = arrangeMocks();
       let resolveFetch!: (v: INotification[]) => void;
@@ -810,6 +860,51 @@ describe('NotificationServicesController', () => {
           ADDRESS_1.toLowerCase(),
           ADDRESS_2.toLowerCase(),
         ]);
+      });
+
+      it('enables in-app notifications without waiting for push registration', async () => {
+        const registration = deferred<void>();
+        const {
+          messenger,
+          mockEnablePushNotifications,
+          mockKeyringControllerGetState,
+        } = arrangeMocks({
+          configurePrefs: (mock) => mock.mockResolvedValueOnce(null),
+        });
+        mockEnablePushNotifications.mockReturnValueOnce(registration.promise);
+
+        mockKeyringControllerGetState.mockReturnValue({
+          isUnlocked: true,
+          keyrings: [
+            {
+              accounts: [ADDRESS_1],
+              type: KeyringTypes.hd,
+              metadata: { id: 'srp-1', name: 'SRP 1' },
+            },
+          ],
+        });
+        mockGetOnChainNotificationsConfig();
+
+        const controller = new NotificationServicesController({
+          messenger,
+          env: { featureAnnouncements: featureAnnouncementsEnv },
+        });
+        controller.init();
+
+        let settled = false;
+        const promise = controller.createOnChainTriggers().then(() => {
+          settled = true;
+        });
+
+        await waitFor(() => {
+          expect(mockEnablePushNotifications).toHaveBeenCalledTimes(1);
+        });
+        expect(settled).toBe(true);
+        expect(controller.state.isNotificationServicesEnabled).toBe(true);
+
+        registration.reject(new Error('Push registration failed'));
+        await promise;
+        expect(controller.state.isNotificationServicesEnabled).toBe(true);
       });
 
       it('fails without subscribing anything when the Trigger API config cannot be read', async () => {
@@ -2140,6 +2235,31 @@ describe('NotificationServicesController', () => {
   });
 
   describe('disableNotificationServices', () => {
+    it('stops unlock from starting a new registration during device cleanup', async () => {
+      const {
+        messenger,
+        globalMessenger,
+        mockDisablePushNotifications,
+        mockEnablePushNotifications,
+      } = mockNotificationMessenger();
+      const deletion = deferred<void>();
+      mockDisablePushNotifications.mockReturnValueOnce(deletion.promise);
+      const controller = new NotificationServicesController({
+        messenger,
+        env: { featureAnnouncements: featureAnnouncementsEnv },
+        state: { isNotificationServicesEnabled: true },
+      });
+      controller.init();
+      mockEnablePushNotifications.mockClear();
+
+      const disabling = controller.disableNotificationServices();
+      globalMessenger.publish('KeyringController:unlock');
+      deletion.resolve();
+      await disabling;
+
+      expect(mockEnablePushNotifications).not.toHaveBeenCalled();
+    });
+
     it('disable notifications and turn off push notifications', async () => {
       const { messenger, mockDisablePushNotifications } =
         mockNotificationMessenger();
@@ -2171,6 +2291,98 @@ describe('NotificationServicesController', () => {
       ]);
 
       expect(mockDisablePushNotifications).toHaveBeenCalled();
+    });
+  });
+
+  describe('resetState', () => {
+    it.each(['resetState', 'disableNotificationServices'] as const)(
+      'does not start push or restore master state after %s during setup',
+      async (stop) => {
+        const {
+          messenger,
+          mockEnablePushNotifications,
+          mockGetNotificationPreferences,
+        } = mockNotificationMessenger();
+        const preferences = deferred<NotificationPreferences>();
+        mockGetNotificationPreferences.mockReturnValueOnce(preferences.promise);
+        mockGetOnChainNotificationsConfig();
+        const controller = new NotificationServicesController({
+          messenger,
+          env: { featureAnnouncements: featureAnnouncementsEnv },
+        });
+        controller.init();
+
+        const activation = controller.enableMetamaskNotifications();
+        await vi.waitFor(() =>
+          expect(mockGetNotificationPreferences).toHaveBeenCalled(),
+        );
+        await controller[stop]();
+        preferences.resolve(mockPreferences());
+        await activation;
+
+        expect(mockEnablePushNotifications).not.toHaveBeenCalled();
+        expect(controller.state.isNotificationServicesEnabled).toBe(false);
+      },
+    );
+
+    it('resets notification state, push controller state, and setup latches', async () => {
+      const {
+        globalMessenger,
+        messenger,
+        mockKeyringControllerGetState,
+        mockEnablePushNotifications,
+        mockResetPushState,
+      } = mockNotificationMessenger();
+      mockKeyringControllerGetState.mockReturnValue({
+        isUnlocked: true,
+        keyrings: [
+          {
+            accounts: [ADDRESS_1],
+            type: KeyringTypes.hd,
+          },
+        ] as MockVar,
+      });
+
+      const controller = new NotificationServicesController({
+        messenger,
+        env: { featureAnnouncements: featureAnnouncementsEnv },
+        state: {
+          isNotificationServicesEnabled: true,
+          isFeatureAnnouncementsEnabled: true,
+          isMetamaskNotificationsFeatureSeen: true,
+          subscriptionAccountsSeen: [ADDRESS_1],
+          metamaskNotificationsReadList: ['read-1'],
+          metamaskNotificationsList: [
+            createMockSnapNotification() as INotification,
+          ],
+          isUpdatingMetamaskNotifications: true,
+          isFetchingMetamaskNotifications: true,
+          isUpdatingMetamaskNotificationsAccount: [ADDRESS_1],
+          isCheckingAccountsPresence: true,
+        },
+      });
+      controller.init();
+
+      await waitFor(() => {
+        expect(mockEnablePushNotifications).toHaveBeenCalledTimes(1);
+      });
+
+      controller.resetState();
+
+      expect(controller.state).toStrictEqual(defaultState);
+      expect(mockResetPushState).toHaveBeenCalledTimes(1);
+
+      // Setup latch reset: re-enabling and unlocking re-runs push initialization
+      mockEnablePushNotifications.mockClear();
+      mockGetOnChainNotificationsConfig();
+      await controller.createOnChainTriggers({
+        registerPushNotifications: false,
+      });
+      globalMessenger.publish('KeyringController:unlock');
+
+      await waitFor(() => {
+        expect(mockEnablePushNotifications).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -3016,6 +3228,7 @@ function mockNotificationMessenger(): {
   mockDisablePushNotifications: Mock;
   mockDeletePushNotificationLinks: Mock;
   mockEnablePushNotifications: Mock;
+  mockResetPushState: Mock;
   mockSubscribeToPushNotifications: Mock;
   mockKeyringControllerGetState: Mock;
   mockGetNotificationPreferences: Mock;
@@ -3047,6 +3260,7 @@ function mockNotificationMessenger(): {
       'NotificationServicesPushController:disablePushNotifications',
       'NotificationServicesPushController:deletePushNotificationLinks',
       'NotificationServicesPushController:enablePushNotifications',
+      'NotificationServicesPushController:resetState',
       'NotificationServicesPushController:subscribeToPushNotifications',
       'AuthenticatedUserStorageService:invalidateQueries',
       'AuthenticatedUserStorageService:getNotificationPreferences',
@@ -3108,6 +3322,9 @@ function mockNotificationMessenger(): {
 
   const mockEnablePushNotifications =
     typedMockAction<NotificationServicesPushControllerEnablePushNotificationsAction>();
+
+  const mockResetPushState =
+    typedMockAction<NotificationServicesPushControllerResetStateAction>();
 
   const mockSubscribeToPushNotifications =
     typedMockAction<NotificationServicesPushControllerSubscribeToPushNotificationsAction>();
@@ -3195,6 +3412,10 @@ function mockNotificationMessenger(): {
       return mockEnablePushNotifications(params[0]);
     }
 
+    if (actionType === 'NotificationServicesPushController:resetState') {
+      return mockResetPushState();
+    }
+
     if (
       actionType ===
       'NotificationServicesPushController:subscribeToPushNotifications'
@@ -3252,6 +3473,7 @@ function mockNotificationMessenger(): {
     mockDisablePushNotifications,
     mockDeletePushNotificationLinks,
     mockEnablePushNotifications,
+    mockResetPushState,
     mockSubscribeToPushNotifications,
     mockKeyringControllerGetState,
     mockGetNotificationPreferences,

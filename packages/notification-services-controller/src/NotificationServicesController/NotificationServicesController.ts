@@ -342,6 +342,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'updateMetamaskNotificationsList',
   'sendPerpPlaceOrderNotification',
   'updateNotificationPreferences',
+  'resetState',
 ] as const;
 
 export type NotificationServicesControllerGetStateAction =
@@ -526,6 +527,10 @@ export class NotificationServicesController extends BaseController<
     },
   };
 
+  // Invalidate setup that is awaiting auth, preferences or triggers when the
+  // user disables notifications or resets the wallet.
+  #activationGeneration = 0;
+
   readonly #pushNotifications = {
     // Flag to check is notifications have been setup when the browser/extension is initialized.
     // We want to re-initialize push notifications when the browser/extension is refreshed
@@ -607,6 +612,19 @@ export class NotificationServicesController extends BaseController<
           fetchOnPush();
         },
       );
+
+      this.messenger.subscribe(
+        'NotificationServicesPushController:stateChange',
+        (pushState): void => {
+          // A resolved enable call can be a no-op (e.g. no OS permission).
+          // Only a completed registration should suppress retries on unlock.
+          if (!pushState.isUpdatingFCMToken) {
+            this.#pushNotifications.isSetup = Boolean(
+              pushState.isPushEnabled && pushState.fcmToken,
+            );
+          }
+        },
+      );
     },
     initializePushNotifications: async (): Promise<void> => {
       if (!this.state.isNotificationServicesEnabled) {
@@ -623,7 +641,6 @@ export class NotificationServicesController extends BaseController<
           throw new Error('Keyring is locked');
         }
         await this.enablePushNotifications();
-        this.#pushNotifications.isSetup = true;
       } catch {
         await this.#pushNotifications
           .subscribeToPushNotifications()
@@ -1114,6 +1131,7 @@ export class NotificationServicesController extends BaseController<
   public async createOnChainTriggers(
     opts: NotificationServicesControllerCreateOnChainTriggersOptions = {},
   ): Promise<void> {
+    const generation = this.#activationGeneration;
     try {
       this.#setIsUpdatingMetamaskNotifications(true);
 
@@ -1125,12 +1143,18 @@ export class NotificationServicesController extends BaseController<
       }
 
       const { bearerToken } = await this.#getBearerToken();
+      if (generation !== this.#activationGeneration) {
+        return;
+      }
 
       // 1. Read existing AUS notification preferences. Their absence is what
       // marks a first-time setup, and they are initialized in step 3.
       const preferences = await this.messenger.call(
         'AuthenticatedUserStorageService:getNotificationPreferences',
       );
+      if (generation !== this.#activationGeneration) {
+        return;
+      }
 
       const isFirstTimeSetup = preferences === null;
 
@@ -1149,6 +1173,9 @@ export class NotificationServicesController extends BaseController<
         accounts,
         this.#env,
       );
+      if (generation !== this.#activationGeneration) {
+        return;
+      }
 
       if (accountsWithNotifications === null) {
         // An unreadable subscription list is not an empty one. Subscribing
@@ -1170,7 +1197,7 @@ export class NotificationServicesController extends BaseController<
       // rather than a first-time setup, so writing it earlier would let a
       // failed subscribe leave the user enabled with no accounts subscribed
       // and no second chance to seed them.
-      if (isFirstTimeSetup) {
+      if (isFirstTimeSetup && generation === this.#activationGeneration) {
         // Marketing notifications require marketing consent, read from its
         // source rather than from the caller.
         const { optedInToMarketing } = this.messenger.call(
@@ -1183,15 +1210,16 @@ export class NotificationServicesController extends BaseController<
         );
       }
 
+      if (generation !== this.#activationGeneration) {
+        return;
+      }
+
       if (opts.registerPushNotifications ?? true) {
-        // Link this device to every address it holds. Clients request OS
-        // permission separately, and wallet activity stays gated by the
-        // Trigger API subscriptions above.
+        // Link all held addresses independently of wallet-activity triggers.
+        // A slow or failed push registration must not block in-app activation.
         this.#registerPushNotifications(
           accounts.map((address) => address.toLowerCase()),
-        ).catch(() => {
-          // Do Nothing
-        });
+        ).catch(() => undefined);
       }
 
       // Update the state of the controller
@@ -1211,7 +1239,9 @@ export class NotificationServicesController extends BaseController<
       log.error('Failed to create On Chain triggers', error);
       throw new Error('Failed to create On Chain triggers');
     } finally {
-      this.#setIsUpdatingMetamaskNotifications(false);
+      if (generation === this.#activationGeneration) {
+        this.#setIsUpdatingMetamaskNotifications(false);
+      }
     }
   }
 
@@ -1225,15 +1255,20 @@ export class NotificationServicesController extends BaseController<
   public async enableMetamaskNotifications(
     opts: NotificationServicesControllerEnableMetamaskNotificationsOptions = {},
   ): Promise<void> {
+    const generation = this.#activationGeneration;
     try {
       this.#setIsUpdatingMetamaskNotifications(true);
       await this.#enableAuth();
-      await this.createOnChainTriggers(opts);
+      if (generation === this.#activationGeneration) {
+        await this.createOnChainTriggers(opts);
+      }
     } catch (error) {
       log.error('Unable to enable notifications', error);
       throw new Error('Unable to enable notifications');
     } finally {
-      this.#setIsUpdatingMetamaskNotifications(false);
+      if (generation === this.#activationGeneration) {
+        this.#setIsUpdatingMetamaskNotifications(false);
+      }
     }
   }
 
@@ -1246,20 +1281,16 @@ export class NotificationServicesController extends BaseController<
    * @throws {Error} If the user is not authenticated or if there is an error during the process.
    */
   public async disableNotificationServices(): Promise<void> {
-    this.#setIsUpdatingMetamaskNotifications(true);
+    this.#activationGeneration += 1;
+    const generation = this.#activationGeneration;
 
-    // Attempt Disable Push Notifications
-    try {
-      await this.#pushNotifications.disablePushNotifications();
-    } catch {
-      // Do nothing
-    }
-
-    // Update State: remove non-permitted notifications & disable flags
+    // Disable first so unlock and foreground sync cannot restart registration
+    // while device cleanup is pending.
     const snapNotifications = this.state.metamaskNotificationsList.filter(
       (notification) => notification.type === TRIGGER_TYPES.SNAP,
     );
     this.update((state) => {
+      state.isUpdatingMetamaskNotifications = true;
       state.isNotificationServicesEnabled = false;
       state.isFeatureAnnouncementsEnabled = false;
       // reassigning the notifications list with just snaps
@@ -1267,8 +1298,23 @@ export class NotificationServicesController extends BaseController<
       state.metamaskNotificationsList = snapNotifications;
     });
 
-    // Finish Updating State
-    this.#setIsUpdatingMetamaskNotifications(false);
+    await this.#pushNotifications.disablePushNotifications();
+    if (generation === this.#activationGeneration) {
+      this.#setIsUpdatingMetamaskNotifications(false);
+    }
+  }
+
+  /**
+   * Resets notification and push controller state and internal initialization
+   * latches (for example on wallet reset) without making network requests.
+   */
+  public resetState(): void {
+    this.#activationGeneration += 1;
+    this.messenger.call('NotificationServicesPushController:resetState');
+    this.#pushNotifications.isSetup = false;
+    this.#accounts.isNotificationAccountsSetup = false;
+    this.#preferencesWrittenSinceRefresh = false;
+    this.update(() => ({ ...defaultState }));
   }
 
   /**

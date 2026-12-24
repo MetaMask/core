@@ -154,7 +154,36 @@ describe('NotificationServicesPushController Services', () => {
       expect(params.createRegToken).toHaveBeenCalled();
       expect(apis.mockPut.isDone()).toBe(true);
 
-      expect(result).toBe(MOCK_NEW_REG_TOKEN);
+      expect(result).toStrictEqual({
+        fcmToken: MOCK_NEW_REG_TOKEN,
+        isPushEnabled: true,
+      });
+    });
+
+    it('distinguishes a local token from a rejected device link', async () => {
+      const { params, apis } = arrangeMocks({ mockPut: { status: 503 } });
+
+      const result = await activatePushNotifications(params);
+
+      expect(apis.mockPut.isDone()).toBe(true);
+      expect(result).toStrictEqual({
+        fcmToken: MOCK_NEW_REG_TOKEN,
+        isPushEnabled: false,
+      });
+    });
+
+    it('does not link a token if registration was cancelled during token creation', async () => {
+      const { params, apis } = arrangeMocks();
+      const abort = new AbortController();
+
+      const activation = activatePushNotifications({
+        ...params,
+        signal: abort.signal,
+      });
+      abort.abort();
+
+      expect(await activation).toBeNull();
+      expect(apis.mockPut.isDone()).toBe(false);
     });
 
     it('should return null if unable to create new registration token', async () => {
@@ -177,7 +206,10 @@ describe('NotificationServicesPushController Services', () => {
 
       expect(params.createRegToken).toHaveBeenCalled();
       expect(apis.mockPut.isDone()).toBe(false);
-      expect(result).toBe(MOCK_NEW_REG_TOKEN);
+      expect(result).toStrictEqual({
+        fcmToken: MOCK_NEW_REG_TOKEN,
+        isPushEnabled: true,
+      });
     });
 
     it('should handle oldToken parameter when provided', async () => {
@@ -194,7 +226,10 @@ describe('NotificationServicesPushController Services', () => {
 
       expect(params.createRegToken).toHaveBeenCalled();
       expect(apis.mockPut.isDone()).toBe(true);
-      expect(result).toBe(MOCK_NEW_REG_TOKEN);
+      expect(result).toStrictEqual({
+        fcmToken: MOCK_NEW_REG_TOKEN,
+        isPushEnabled: true,
+      });
     });
 
     it('should pass mobile metadata when provided', async () => {
@@ -223,7 +258,10 @@ describe('NotificationServicesPushController Services', () => {
 
       expect(mobileParams.createRegToken).toHaveBeenCalled();
       expect(apis.mockPut.isDone()).toBe(true);
-      expect(result).toBe(MOCK_NEW_REG_TOKEN);
+      expect(result).toStrictEqual({
+        fcmToken: MOCK_NEW_REG_TOKEN,
+        isPushEnabled: true,
+      });
     });
   });
 
