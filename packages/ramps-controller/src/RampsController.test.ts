@@ -84,6 +84,11 @@ import type {
   PatchUserRequestBody,
 } from './TransakService.js';
 import { WalletRegistrationError } from './wallet-registration-service.js';
+import type {
+  PixWithdrawalAccountDetails,
+  UsBankWithdrawalAccountDetails,
+} from './withdrawalAutoramp.js';
+import { WithdrawalAccountError } from './withdrawalAutoramp.js';
 
 /**
  * The default redirect ("fake callback") URL a staging `RampsService` returns.
@@ -11316,6 +11321,1298 @@ describe('RampsController', () => {
       });
     });
 
+    /**
+     * Builds the error the service throws for a refused proxy request.
+     *
+     * @param status - HTTP status.
+     * @param code - The proxy's stable error code, if any.
+     * @returns The error.
+     */
+    const proxyError = (status: number, code?: string): HttpError =>
+      new HttpError(
+        status,
+        `Fetching 'https://proxy.test/neobank' failed with status '${status}'${
+          code ? ` - {"statusCode":${status},"code":"${code}"}` : ''
+        }`,
+      );
+
+    /**
+     * Runs the polling timers until the promise settles.
+     *
+     * @param promise - A pending add.
+     * @returns The same promise, settled.
+     */
+    const settleWithTimers = async <Value>(
+      promise: Promise<Value>,
+    ): Promise<Value> => {
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      return await promise;
+    };
+
+    const usBankDetails: UsBankWithdrawalAccountDetails = {
+      label: 'Checking',
+      holder: { type: 'Individual', givenName: 'Ada', familyName: 'Lovelace' },
+      bankName: 'Test Bank',
+      routingNumber: '111000025',
+      accountNumber: '0001112223',
+      address: {
+        street: '1 Main Street',
+        city: 'New York',
+        state: 'NY',
+        postalCode: '10001',
+      },
+      isThirdParty: false,
+    };
+    const achCreateBody = {
+      type: 'market',
+      source_currencies: [
+        { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+      ],
+      destination_currency: { type: 'Fiat', code: 'USD' },
+      recipient_account: {
+        type: 'Fiat',
+        account_identifier: {
+          type: 'ACH',
+          routing_number: '111000025',
+          account_number: '0001112223',
+        },
+      },
+    };
+    const pendingFiatAddress: NeoBankFiatAddress = {
+      ...fiatAddress,
+      status: 'RegistrationPending',
+    };
+    const authorizedAutoramp: NeoBankWithdrawalAutorampResponse = {
+      ...withdrawalAutoramp,
+      status: 'Authorized',
+      deposit_rails: [],
+    };
+
+    type AddHandlers = {
+      getFiatAddresses: Mock;
+      getPixAddresses: Mock;
+      getWithdrawalAutoramps: Mock;
+      registerFiatAddress: Mock;
+      registerPixAddress: Mock;
+      createWithdrawalAutoramp: Mock;
+      getWithdrawalAutoramp: Mock;
+    };
+
+    /**
+     * Registers the service actions an add uses. By default a new US account
+     * is registered, turns `Registered` on the next read, and gets an
+     * autoramp whose deposit address arrives on the next read.
+     *
+     * @param rootMessenger - The root messenger.
+     * @param overrides - Handlers to use instead of the defaults.
+     * @returns Every handler.
+     */
+    const registerAddHandlers = (
+      rootMessenger: RootMessenger,
+      overrides: Partial<AddHandlers> = {},
+    ): AddHandlers => {
+      const handlers: AddHandlers = {
+        getFiatAddresses: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([fiatAddress]),
+        getPixAddresses: vi.fn().mockResolvedValue([]),
+        getWithdrawalAutoramps: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([withdrawalAutoramp]),
+        registerFiatAddress: vi.fn().mockResolvedValue(pendingFiatAddress),
+        registerPixAddress: vi.fn(),
+        createWithdrawalAutoramp: vi.fn().mockResolvedValue(authorizedAutoramp),
+        getWithdrawalAutoramp: vi.fn().mockResolvedValue(withdrawalAutoramp),
+        ...overrides,
+      };
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getFiatAddresses',
+        handlers.getFiatAddresses,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getPixAddresses',
+        handlers.getPixAddresses,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getWithdrawalAutoramps',
+        handlers.getWithdrawalAutoramps,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:registerFiatAddress',
+        handlers.registerFiatAddress,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:registerPixAddress',
+        handlers.registerPixAddress,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:createWithdrawalAutoramp',
+        handlers.createWithdrawalAutoramp,
+      );
+      rootMessenger.registerActionHandler(
+        'NeoBankService:getWithdrawalAutoramp',
+        handlers.getWithdrawalAutoramp,
+      );
+      return handlers;
+    };
+
+    describe('addUsBankWithdrawalAccount', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('registers the account, creates its autoramp and stores both once it has a deposit address', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger);
+
+          expect(
+            await settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).toStrictEqual({
+            ready: true,
+            account: storedAccounts[0],
+            autoramp: storedAutoramps[0],
+          });
+          expect(handlers.registerFiatAddress).toHaveBeenCalledWith({
+            currency: { code: 'USD' },
+            label: 'Checking',
+            bank_details: expect.objectContaining({
+              account_identifier: {
+                type: 'ACH',
+                routing_number: '111000025',
+                account_number: '0001112223',
+              },
+              is_third_party: false,
+            }),
+          });
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            achCreateBody,
+          );
+          expect(handlers.getWithdrawalAutoramp).toHaveBeenCalledWith(
+            'ar-withdrawal',
+          );
+          expect(controller.state.withdrawalAccounts).toStrictEqual([
+            storedAccounts[0],
+          ]);
+          expect(controller.state.withdrawalAutoramps).toStrictEqual(
+            storedAutoramps,
+          );
+        });
+      });
+
+      it('reuses a saved account and its open autoramp, so a second call creates nothing', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([fiatAddress]),
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockResolvedValue([withdrawalAutoramp]),
+          });
+
+          const first = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+          const second = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(second).toStrictEqual(first);
+          expect(second.ready).toBe(true);
+          expect(handlers.registerFiatAddress).not.toHaveBeenCalled();
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+        });
+      });
+
+      it('creates a new autoramp when the account only has a closed one', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([fiatAddress]),
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockResolvedValue([
+                { ...withdrawalAutoramp, id: 'ar-old', status: 'Cancelled' },
+              ]),
+            createWithdrawalAutoramp: vi
+              .fn()
+              .mockResolvedValue(withdrawalAutoramp),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+          expect(result.autoramp).toStrictEqual(storedAutoramps[0]);
+        });
+      });
+
+      it('shares one add between overlapping calls for the same account', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger);
+
+          const [first, second] = await settleWithTimers(
+            Promise.all([
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ]),
+          );
+
+          expect(second).toStrictEqual(first);
+          expect(handlers.registerFiatAddress).toHaveBeenCalledTimes(1);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('starts a new add once the previous one settled', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([]),
+            registerFiatAddress: vi.fn().mockRejectedValue(proxyError(503)),
+          });
+
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toThrow(/503/u);
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toThrow(/503/u);
+
+          expect(handlers.registerFiatAddress).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('uses the saved account when MoonPay answers that it is already registered', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            registerFiatAddress: vi
+              .fn()
+              .mockRejectedValue(
+                proxyError(409, 'BANK_ACCOUNT_ALREADY_REGISTERED'),
+              ),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(result.ready).toBe(true);
+          expect(result.account).toStrictEqual(storedAccounts[0]);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it.each([
+        [400, 'INVALID_ROUTING_NUMBER', 'invalid_details'],
+        [400, 'MISSING_POSTAL_ADDRESS', 'invalid_details'],
+        [422, 'THIRD_PARTY_NOT_AVAILABLE', 'third_party_not_allowed'],
+      ])(
+        'throws a typed error when the registration is refused with %i %s',
+        async (status, reason, code) => {
+          await withController(async ({ controller, rootMessenger }) => {
+            const handlers = registerAddHandlers(rootMessenger, {
+              registerFiatAddress: vi
+                .fn()
+                .mockRejectedValue(proxyError(status, reason)),
+            });
+
+            const result = settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            );
+
+            await expect(result).rejects.toBeInstanceOf(WithdrawalAccountError);
+            await expect(result).rejects.toMatchObject({ code, reason });
+            expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+            expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+          });
+        },
+      );
+
+      it.each([
+        ['an unavailable proxy', proxyError(503)],
+        ['a conflict for an account that is not saved', proxyError(409)],
+        ['an unprocessable request without a known code', proxyError(422)],
+        ['a network failure', new Error('network down')],
+        ['a rejection that is not an error', 'boom'],
+      ])('rethrows a registration failure from %s', async (_case, error) => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([]),
+            registerFiatAddress: vi.fn().mockRejectedValue(error),
+          });
+
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toBe(error);
+        });
+      });
+
+      it.each(['RegistrationFailed', 'AuthorizationFailed'])(
+        'throws registration_failed when the account reads %s',
+        async (status) => {
+          await withController(async ({ controller, rootMessenger }) => {
+            const handlers = registerAddHandlers(rootMessenger, {
+              getFiatAddresses: vi
+                .fn()
+                .mockResolvedValueOnce([])
+                .mockResolvedValue([{ ...fiatAddress, status }]),
+            });
+
+            await expect(
+              settleWithTimers(
+                controller.addUsBankWithdrawalAccount(usBankDetails),
+              ),
+            ).rejects.toMatchObject({
+              code: 'registration_failed',
+              reason: status,
+            });
+            expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+          });
+        },
+      );
+
+      it('returns not ready, without creating an autoramp, when the registration takes too long', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi
+              .fn()
+              .mockResolvedValueOnce([])
+              .mockResolvedValue([pendingFiatAddress]),
+          });
+
+          expect(
+            await settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).toStrictEqual({
+            ready: false,
+            account: { ...storedAccounts[0], status: 'RegistrationPending' },
+          });
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+          expect(controller.state.withdrawalAccounts).toStrictEqual([
+            { ...storedAccounts[0], status: 'RegistrationPending' },
+          ]);
+        });
+      });
+
+      it('keeps waiting on the registered account when a read leaves it out', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi
+              .fn()
+              .mockResolvedValueOnce([])
+              .mockResolvedValueOnce([])
+              .mockResolvedValue([fiatAddress]),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(result.ready).toBe(true);
+        });
+      });
+
+      it('rethrows when a saved account read fails while waiting', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi
+              .fn()
+              .mockResolvedValueOnce([])
+              .mockRejectedValue(new Error('proxy down')),
+          });
+
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toThrow('proxy down');
+        });
+      });
+
+      it('rethrows when the withdrawal autoramps cannot be read before the create', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockRejectedValue(new Error('proxy down')),
+          });
+
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toThrow('proxy down');
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+        });
+      });
+
+      it('throws limit_reached when the proxy refuses another autoramp', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            createWithdrawalAutoramp: vi
+              .fn()
+              .mockRejectedValue(proxyError(409, 'AUTORAMP_LIMIT_REACHED')),
+          });
+
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toMatchObject({
+            name: 'WithdrawalAccountError',
+            code: 'limit_reached',
+            reason: 'AUTORAMP_LIMIT_REACHED',
+          });
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it.each(['AUTORAMP_CREATE_IN_PROGRESS', 'RECIPIENT_NOT_READY'])(
+        'retries a create refused with %s',
+        async (reason) => {
+          await withController(async ({ controller, rootMessenger }) => {
+            const handlers = registerAddHandlers(rootMessenger, {
+              createWithdrawalAutoramp: vi
+                .fn()
+                .mockRejectedValueOnce(proxyError(409, reason))
+                .mockResolvedValue(withdrawalAutoramp),
+            });
+
+            const result = await settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            );
+
+            expect(result.ready).toBe(true);
+            expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(2);
+          });
+        },
+      );
+
+      it('returns not ready, with the account saved, when the create is still refused for now after three attempts', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            createWithdrawalAutoramp: vi
+              .fn()
+              .mockRejectedValue(
+                proxyError(409, 'AUTORAMP_CREATE_IN_PROGRESS'),
+              ),
+          });
+
+          expect(
+            await settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).toStrictEqual({ ready: false, account: storedAccounts[0] });
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(3);
+          expect(handlers.getWithdrawalAutoramp).not.toHaveBeenCalled();
+        });
+      });
+
+      it('reuses a saved account typed with separators', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([fiatAddress]),
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockResolvedValue([withdrawalAutoramp]),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount({
+              ...usBankDetails,
+              routingNumber: '111 000 025',
+              accountNumber: '000-111-2223',
+            }),
+          );
+
+          expect(result.account.id).toBe('fa-1');
+          expect(handlers.registerFiatAddress).not.toHaveBeenCalled();
+        });
+      });
+
+      it('creates the autoramp of a saved account with its saved numbers, not the typed ones', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([fiatAddress]),
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockResolvedValue([
+                { ...withdrawalAutoramp, id: 'ar-old', status: 'Cancelled' },
+              ]),
+            createWithdrawalAutoramp: vi
+              .fn()
+              .mockResolvedValue(withdrawalAutoramp),
+          });
+
+          await settleWithTimers(
+            controller.addUsBankWithdrawalAccount({
+              ...usBankDetails,
+              routingNumber: '111-000-025',
+              accountNumber: '000 111 2223',
+            }),
+          );
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            achCreateBody,
+          );
+        });
+      });
+
+      it('registers and creates with digits only when the numbers are typed with separators', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger);
+
+          await settleWithTimers(
+            controller.addUsBankWithdrawalAccount({
+              ...usBankDetails,
+              routingNumber: '111-000-025',
+              accountNumber: '000 111 2223',
+            }),
+          );
+
+          expect(handlers.registerFiatAddress).toHaveBeenCalledWith(
+            expect.objectContaining({
+              bank_details: expect.objectContaining({
+                account_identifier: {
+                  type: 'ACH',
+                  routing_number: '111000025',
+                  account_number: '0001112223',
+                },
+              }),
+            }),
+          );
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            achCreateBody,
+          );
+        });
+      });
+
+      it('rethrows a create failure without a retryable code', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const error = proxyError(503);
+          const handlers = registerAddHandlers(rootMessenger, {
+            createWithdrawalAutoramp: vi.fn().mockRejectedValue(error),
+          });
+
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toBe(error);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it.each(['Rejected', 'Cancelled'])(
+        'throws autoramp_rejected when the autoramp reads %s',
+        async (status) => {
+          await withController(async ({ controller, rootMessenger }) => {
+            registerAddHandlers(rootMessenger, {
+              getWithdrawalAutoramp: vi
+                .fn()
+                .mockResolvedValue({ ...authorizedAutoramp, status }),
+            });
+
+            await expect(
+              settleWithTimers(
+                controller.addUsBankWithdrawalAccount(usBankDetails),
+              ),
+            ).rejects.toMatchObject({
+              code: 'autoramp_rejected',
+              reason: status,
+            });
+          });
+        },
+      );
+
+      it('keeps waiting while the autoramp has an address but is not approved yet', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getWithdrawalAutoramp: vi
+              .fn()
+              .mockResolvedValueOnce({
+                ...withdrawalAutoramp,
+                status: 'DepositAccountAdded',
+              })
+              .mockResolvedValue(withdrawalAutoramp),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(result.ready).toBe(true);
+          expect(handlers.getWithdrawalAutoramp).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('prefers the registered one of two saved accounts with the same numbers', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi.fn().mockResolvedValue([
+              {
+                ...fiatAddress,
+                id: 'fa-failed',
+                status: 'RegistrationFailed',
+              },
+              fiatAddress,
+            ]),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(result.account.id).toBe('fa-1');
+          expect(handlers.registerFiatAddress).not.toHaveBeenCalled();
+        });
+      });
+
+      it('registers again when the only saved match failed its registration', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi
+              .fn()
+              .mockResolvedValueOnce([
+                {
+                  ...fiatAddress,
+                  id: 'fa-failed',
+                  status: 'RegistrationFailed',
+                },
+              ])
+              .mockResolvedValue([fiatAddress]),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(handlers.registerFiatAddress).toHaveBeenCalledTimes(1);
+          expect(result.ready).toBe(true);
+        });
+      });
+
+      it('returns not ready with the autoramp when its deposit address takes too long', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerAddHandlers(rootMessenger, {
+            getWithdrawalAutoramp: vi
+              .fn()
+              .mockResolvedValue(authorizedAutoramp),
+          });
+
+          expect(
+            await settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).toStrictEqual({
+            ready: false,
+            account: storedAccounts[0],
+            autoramp: {
+              id: 'ar-withdrawal',
+              status: 'Authorized',
+              currency: 'USD',
+              accountId: 'fa-1',
+            },
+          });
+          expect(handlers.getWithdrawalAutoramp).toHaveBeenCalledTimes(29);
+        });
+      });
+
+      it('rethrows when the autoramp cannot be read while waiting for its address', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerAddHandlers(rootMessenger, {
+            getWithdrawalAutoramp: vi
+              .fn()
+              .mockRejectedValue(new Error('proxy down')),
+          });
+
+          await expect(
+            settleWithTimers(
+              controller.addUsBankWithdrawalAccount(usBankDetails),
+            ),
+          ).rejects.toThrow('proxy down');
+        });
+      });
+
+      it('still returns the saved account when the refresh after it fails', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerAddHandlers(rootMessenger, {
+            getPixAddresses: vi.fn().mockRejectedValue(new Error('proxy down')),
+          });
+
+          const result = await settleWithTimers(
+            controller.addUsBankWithdrawalAccount(usBankDetails),
+          );
+
+          expect(result.ready).toBe(true);
+          expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+        });
+      });
+
+      it('stores the new account even when a refresh started before the add', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          let resolveEarlierList: (value: NeoBankFiatAddress[]) => void = () =>
+            undefined;
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi
+              .fn()
+              .mockImplementationOnce(
+                async () =>
+                  await new Promise<NeoBankFiatAddress[]>((resolve) => {
+                    resolveEarlierList = resolve;
+                  }),
+              )
+              .mockResolvedValueOnce([])
+              .mockResolvedValue([fiatAddress]),
+            registerFiatAddress: vi.fn().mockResolvedValue(fiatAddress),
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockResolvedValueOnce([])
+              .mockResolvedValueOnce([])
+              .mockResolvedValue([withdrawalAutoramp]),
+            createWithdrawalAutoramp: vi
+              .fn()
+              .mockResolvedValue(withdrawalAutoramp),
+          });
+
+          const earlierRefresh = controller.refreshWithdrawalState();
+          const add = controller.addUsBankWithdrawalAccount(usBankDetails);
+          await vi.waitFor(() =>
+            expect(handlers.createWithdrawalAutoramp).toHaveBeenCalled(),
+          );
+          resolveEarlierList([]);
+          await earlierRefresh;
+          await add;
+
+          expect(controller.state.withdrawalAccounts).toStrictEqual([
+            storedAccounts[0],
+          ]);
+          expect(controller.state.withdrawalAutoramps).toStrictEqual(
+            storedAutoramps,
+          );
+        });
+      });
+    });
+
+    describe('addUsBankWithdrawalAccount after a failed refresh', () => {
+      it('stores the new account when a refresh started before the add fails', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          let rejectEarlierList: (error: Error) => void = () => undefined;
+          const handlers = registerAddHandlers(rootMessenger, {
+            getFiatAddresses: vi
+              .fn()
+              .mockImplementationOnce(
+                async () =>
+                  await new Promise<NeoBankFiatAddress[]>(
+                    (_resolve, reject) => {
+                      rejectEarlierList = reject;
+                    },
+                  ),
+              )
+              .mockResolvedValueOnce([])
+              .mockResolvedValue([fiatAddress]),
+            registerFiatAddress: vi.fn().mockResolvedValue(fiatAddress),
+            getWithdrawalAutoramps: vi
+              .fn()
+              .mockResolvedValueOnce([])
+              .mockResolvedValueOnce([])
+              .mockResolvedValue([withdrawalAutoramp]),
+            createWithdrawalAutoramp: vi
+              .fn()
+              .mockResolvedValue(withdrawalAutoramp),
+          });
+
+          const earlierRefresh = controller.refreshWithdrawalState();
+          earlierRefresh.catch(() => undefined);
+          const add = controller.addUsBankWithdrawalAccount(usBankDetails);
+          await vi.waitFor(() =>
+            expect(handlers.createWithdrawalAutoramp).toHaveBeenCalled(),
+          );
+          rejectEarlierList(new Error('proxy down'));
+          await expect(earlierRefresh).rejects.toThrow('proxy down');
+          await add;
+
+          expect(controller.state.withdrawalAccounts).toStrictEqual([
+            storedAccounts[0],
+          ]);
+        });
+      });
+    });
+
+    describe('addPixWithdrawalAccount', () => {
+      const pixDetails: PixWithdrawalAccountDetails = {
+        label: 'Mine',
+        holder: {
+          type: 'Individual',
+          givenName: 'Ada',
+          familyName: 'Lovelace',
+        },
+        pixKeyType: 'EMAIL',
+        pixKey: 'someone@example.com',
+      };
+      const pixAutoramp: NeoBankWithdrawalAutorampResponse = {
+        id: 'ar-pix',
+        status: 'Approved',
+        kind: 'Offramp',
+        destination_currency: { type: 'Fiat', code: 'BRL' },
+        deposit_rails: [{ type: 'Crypto', chain: 'Monad', address: '0xpix' }],
+        recipient: { account: { type: 'EMAIL', key: 'someone@example.com' } },
+      };
+      const storedPixAutoramp = {
+        id: 'ar-pix',
+        status: 'Approved',
+        currency: 'BRL' as const,
+        depositAddress: '0xpix',
+        accountId: 'pix-1',
+      };
+
+      /**
+       * Registers the service actions a Pix add uses. By default a new key is
+       * registered, turns `Registered` on the next read, and gets an
+       * autoramp that already has its deposit address.
+       *
+       * @param rootMessenger - The root messenger.
+       * @param overrides - Handlers to use instead of the defaults.
+       * @returns Every handler.
+       */
+      const registerPixAddHandlers = (
+        rootMessenger: RootMessenger,
+        overrides: Partial<AddHandlers> = {},
+      ): AddHandlers =>
+        registerAddHandlers(rootMessenger, {
+          getFiatAddresses: vi.fn().mockResolvedValue([]),
+          getPixAddresses: vi
+            .fn()
+            .mockResolvedValueOnce([])
+            .mockResolvedValue([pixAddress]),
+          getWithdrawalAutoramps: vi
+            .fn()
+            .mockResolvedValueOnce([])
+            .mockResolvedValue([pixAutoramp]),
+          registerPixAddress: vi
+            .fn()
+            .mockResolvedValue({ id: 'pix-1', status: 'RegistrationPending' }),
+          createWithdrawalAutoramp: vi.fn().mockResolvedValue(pixAutoramp),
+          ...overrides,
+        });
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('registers the key, creates its autoramp and stores both', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerPixAddHandlers(rootMessenger);
+
+          expect(
+            await settleWithTimers(
+              controller.addPixWithdrawalAccount(pixDetails),
+            ),
+          ).toStrictEqual({
+            ready: true,
+            account: storedAccounts[1],
+            autoramp: storedPixAutoramp,
+          });
+          expect(handlers.registerPixAddress).toHaveBeenCalledWith({
+            label: 'Mine',
+            recipient: {
+              recipient: {
+                type: 'Individual',
+                given_name: 'Ada',
+                family_name: 'Lovelace',
+              },
+              account: { type: 'EMAIL', key: 'someone@example.com' },
+            },
+          });
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith({
+            type: 'market',
+            source_currencies: [
+              { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+            ],
+            destination_currency: { type: 'Fiat', code: 'BRL' },
+            recipient_account: { type: 'Pix', id: 'pix-1' },
+          });
+          expect(handlers.getWithdrawalAutoramp).not.toHaveBeenCalled();
+          expect(controller.state.withdrawalAccounts).toStrictEqual([
+            storedAccounts[1],
+          ]);
+          expect(controller.state.withdrawalAutoramps).toStrictEqual([
+            storedPixAutoramp,
+          ]);
+        });
+      });
+
+      it('reuses a saved key and its open autoramp', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerPixAddHandlers(rootMessenger, {
+            getPixAddresses: vi.fn().mockResolvedValue([pixAddress]),
+            getWithdrawalAutoramps: vi.fn().mockResolvedValue([pixAutoramp]),
+          });
+
+          const result = await settleWithTimers(
+            controller.addPixWithdrawalAccount(pixDetails),
+          );
+
+          expect(result.ready).toBe(true);
+          expect(handlers.registerPixAddress).not.toHaveBeenCalled();
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+        });
+      });
+
+      it('reuses a saved key that MoonPay stored in another form', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerPixAddHandlers(rootMessenger, {
+            getPixAddresses: vi.fn().mockResolvedValue([pixAddress]),
+            getWithdrawalAutoramps: vi.fn().mockResolvedValue([pixAutoramp]),
+          });
+
+          const result = await settleWithTimers(
+            controller.addPixWithdrawalAccount({
+              ...pixDetails,
+              pixKey: ' Someone@Example.com ',
+            }),
+          );
+
+          expect(result.account.id).toBe('pix-1');
+          expect(handlers.registerPixAddress).not.toHaveBeenCalled();
+        });
+      });
+
+      it('registers a key saved under another type as a new key', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerPixAddHandlers(rootMessenger);
+
+          await settleWithTimers(
+            controller.addPixWithdrawalAccount({
+              ...pixDetails,
+              pixKeyType: 'EVP',
+            }),
+          );
+
+          expect(handlers.registerPixAddress).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('uses the saved key when MoonPay answers with a conflict', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          registerPixAddHandlers(rootMessenger, {
+            registerPixAddress: vi.fn().mockRejectedValue(proxyError(409)),
+          });
+
+          const result = await settleWithTimers(
+            controller.addPixWithdrawalAccount(pixDetails),
+          );
+
+          expect(result.account).toStrictEqual(storedAccounts[1]);
+        });
+      });
+
+      it.each([
+        [400, undefined, 'HTTP 400'],
+        [422, undefined, 'HTTP 422'],
+        [422, 'PIX_KEY_INVALID', 'PIX_KEY_INVALID'],
+      ])(
+        'throws invalid_details when the key is refused with %i',
+        async (status, code, reason) => {
+          await withController(async ({ controller, rootMessenger }) => {
+            registerPixAddHandlers(rootMessenger, {
+              registerPixAddress: vi
+                .fn()
+                .mockRejectedValue(proxyError(status, code)),
+            });
+
+            await expect(
+              settleWithTimers(controller.addPixWithdrawalAccount(pixDetails)),
+            ).rejects.toMatchObject({ code: 'invalid_details', reason });
+          });
+        },
+      );
+
+      it('rethrows any other registration failure', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const error = proxyError(503);
+          registerPixAddHandlers(rootMessenger, {
+            registerPixAddress: vi.fn().mockRejectedValue(error),
+          });
+
+          await expect(
+            settleWithTimers(controller.addPixWithdrawalAccount(pixDetails)),
+          ).rejects.toBe(error);
+        });
+      });
+
+      it.each([null, { id: '', status: 'Registered' }, { id: 'pix-1' }])(
+        'throws when the registration response is %o',
+        async (response) => {
+          await withController(async ({ controller, rootMessenger }) => {
+            registerPixAddHandlers(rootMessenger, {
+              registerPixAddress: vi.fn().mockResolvedValue(response),
+            });
+
+            await expect(
+              settleWithTimers(controller.addPixWithdrawalAccount(pixDetails)),
+            ).rejects.toThrow(
+              'Saving the Pix key returned an unexpected response',
+            );
+          });
+        },
+      );
+    });
+
+    describe('loadWithdrawalState resuming an unfinished add', () => {
+      /**
+       * Registers the service actions a load uses.
+       *
+       * @param rootMessenger - The root messenger.
+       * @param lists - The saved lists to return.
+       * @param createWithdrawalAutoramp - The create handler.
+       * @returns The list and create handlers.
+       */
+      const registerResumeHandlers = (
+        rootMessenger: RootMessenger,
+        lists: Parameters<typeof registerWithdrawalHandlers>[1],
+        createWithdrawalAutoramp: Mock = vi
+          .fn()
+          .mockResolvedValue(withdrawalAutoramp),
+      ): ReturnType<typeof registerWithdrawalHandlers> & {
+        createWithdrawalAutoramp: Mock;
+      } => {
+        const handlers = registerWithdrawalHandlers(rootMessenger, lists);
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getCustomerAbilities',
+          vi.fn().mockResolvedValue({
+            fiat_deposit: {},
+            fiat_payout: {},
+            currencies: [],
+            blocking_abilities: {},
+          }),
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getWithdrawalLimit',
+          vi.fn().mockResolvedValue(null),
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:createWithdrawalAutoramp',
+          createWithdrawalAutoramp,
+        );
+        return { ...handlers, createWithdrawalAutoramp };
+      };
+
+      it('creates the missing autoramp of a registered Pix key and stores it', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {});
+
+          expect(
+            await controller.loadWithdrawalState({
+              payoutCurrencies: ['USD', 'BRL'],
+            }),
+          ).toStrictEqual({ skipped: false, failed: [] });
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            expect.objectContaining({
+              recipient_account: { type: 'Pix', id: 'pix-1' },
+            }),
+          );
+          expect(handlers.getPixAddresses).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('resumes a currency that a later call adds while a load runs', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {});
+
+          const [first, second] = await Promise.all([
+            controller.loadWithdrawalState({ payoutCurrencies: ['USD'] }),
+            controller.loadWithdrawalState({
+              payoutCurrencies: ['USD', 'BRL'],
+            }),
+          ]);
+
+          expect(first).toStrictEqual({ skipped: false, failed: [] });
+          expect(second).toStrictEqual({ skipped: false, failed: [] });
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            expect.objectContaining({
+              recipient_account: { type: 'Pix', id: 'pix-1' },
+            }),
+          );
+        });
+      });
+
+      it('joins a running load that already covers every requested currency', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            pixAddresses: [],
+          });
+
+          await Promise.all([
+            controller.loadWithdrawalState({
+              payoutCurrencies: ['USD', 'BRL'],
+            }),
+            controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] }),
+          ]);
+
+          expect(handlers.getFiatAddresses).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('creates the missing autoramp of a US account from its saved numbers', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            autoramps: [],
+          });
+
+          await controller.loadWithdrawalState({ payoutCurrencies: ['USD'] });
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            achCreateBody,
+          );
+        });
+      });
+
+      it('creates the autoramp of an account whose only autoramp is closed', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            autoramps: [{ ...withdrawalAutoramp, status: 'Cancelled' }],
+          });
+
+          await controller.loadWithdrawalState({ payoutCurrencies: ['USD'] });
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledWith(
+            achCreateBody,
+          );
+        });
+      });
+
+      it('leaves alone accounts in a closed currency, still registering, or with an open autoramp', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            pixAddresses: [{ ...pixAddress, status: 'RegistrationPending' }],
+          });
+
+          await controller.loadWithdrawalState({
+            payoutCurrencies: ['USD', 'BRL'],
+          });
+          await controller.loadWithdrawalState({ payoutCurrencies: ['USD'] });
+
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+          expect(handlers.getFiatAddresses).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('skips a US account missing from the second read', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            autoramps: [],
+          });
+          handlers.getFiatAddresses
+            .mockResolvedValueOnce([fiatAddress])
+            .mockResolvedValueOnce([]);
+
+          await controller.loadWithdrawalState({ payoutCurrencies: ['USD'] });
+
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+        });
+      });
+
+      it('creates the missing autoramp only once, even when the next load still misses it', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {});
+
+          await controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] });
+          await controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] });
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('does not create a new autoramp for an account whose last one MoonPay rejected', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            autoramps: [{ ...withdrawalAutoramp, status: 'Rejected' }],
+          });
+
+          await controller.loadWithdrawalState({ payoutCurrencies: ['USD'] });
+
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+        });
+      });
+
+      it('does not ask again after the limit refused the autoramp', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(
+            rootMessenger,
+            {},
+            vi
+              .fn()
+              .mockRejectedValue(proxyError(409, 'AUTORAMP_LIMIT_REACHED')),
+          );
+
+          await controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] });
+          await controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] });
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('asks again on the next load after another create failure, without failing the load', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(
+            rootMessenger,
+            {},
+            vi.fn().mockRejectedValue(proxyError(503)),
+          );
+
+          expect(
+            await controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] }),
+          ).toStrictEqual({ skipped: false, failed: [] });
+          await controller.loadWithdrawalState({ payoutCurrencies: ['BRL'] });
+
+          expect(handlers.createWithdrawalAutoramp).toHaveBeenCalledTimes(2);
+          expect(controller.state.withdrawalStateFetchedAt).toBe(
+            1_700_000_000_000,
+          );
+        });
+      });
+
+      it('does not fail the load when the saved numbers cannot be read', async () => {
+        await withController(async ({ controller, rootMessenger }) => {
+          const handlers = registerResumeHandlers(rootMessenger, {
+            autoramps: [],
+          });
+          handlers.getFiatAddresses
+            .mockResolvedValueOnce([fiatAddress])
+            .mockRejectedValueOnce(new Error('proxy down'));
+
+          expect(
+            await controller.loadWithdrawalState({ payoutCurrencies: ['USD'] }),
+          ).toStrictEqual({ skipped: false, failed: [] });
+          expect(handlers.createWithdrawalAutoramp).not.toHaveBeenCalled();
+        });
+      });
+    });
+
     describe('loadWithdrawalState', () => {
       const payoutAbilities: NeoBankCustomerAbilities = {
         fiat_deposit: {},
@@ -13287,6 +14584,95 @@ describe('RampsController', () => {
         expect(controller.state.vbaCustomerAbilities).toBeNull();
         expect(controller.state.withdrawalLimit).toBeNull();
         expect(controller.state.withdrawalStateFetchedAt).toBeNull();
+      });
+    });
+
+    it('stops an add for a profile discarded during it and starts a new one after', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        for (const action of [
+          'NeoBankService:getFiatAddresses',
+          'NeoBankService:getPixAddresses',
+          'NeoBankService:getWithdrawalAutoramps',
+        ] as const) {
+          rootMessenger.registerActionHandler(action, async () => []);
+        }
+        let resolvePreviousRegistration: (value: {
+          id: string;
+          status: string;
+        }) => void = () => undefined;
+        const registerPixAddress = vi
+          .fn()
+          .mockImplementationOnce(
+            async () =>
+              await new Promise((resolve) => {
+                resolvePreviousRegistration = resolve;
+              }),
+          )
+          .mockRejectedValue(new HttpError(503, 'unavailable'));
+        rootMessenger.registerActionHandler(
+          'NeoBankService:registerPixAddress',
+          registerPixAddress,
+        );
+        const details = {
+          holder: { type: 'Business' as const, name: 'Acme Ltda' },
+          pixKeyType: 'EMAIL' as const,
+          pixKey: 'someone@example.com',
+        };
+
+        const previousAdd = controller.addPixWithdrawalAccount(details);
+        await vi.waitFor(() => expect(registerPixAddress).toHaveBeenCalled());
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        const currentAdd = controller.addPixWithdrawalAccount(details);
+        resolvePreviousRegistration({ id: 'pix-1', status: 'Registered' });
+
+        await expect(previousAdd).rejects.toThrow(
+          'Stopped saving the withdrawal account: the VBA state was cleared for another profile',
+        );
+        await expect(currentAdd).rejects.toThrow('unavailable');
+        expect(registerPixAddress).toHaveBeenCalledTimes(2);
+        expect(controller.state.withdrawalAccounts).toStrictEqual([]);
+      });
+    });
+
+    it('does not register an account for a profile discarded while the saved accounts load', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        registerKycHandlers(rootMessenger, {
+          session: { ...approvedSession, externalUserId: 'previous-identity' },
+          profileCanonicalId: CANONICAL_PROFILE_ID,
+        });
+        let resolvePreviousList: (value: []) => void = () => undefined;
+        const getPixAddresses = vi.fn().mockImplementationOnce(
+          async () =>
+            await new Promise((resolve) => {
+              resolvePreviousList = resolve;
+            }),
+        );
+        rootMessenger.registerActionHandler(
+          'NeoBankService:getPixAddresses',
+          getPixAddresses,
+        );
+        const registerPixAddress = vi.fn();
+        rootMessenger.registerActionHandler(
+          'NeoBankService:registerPixAddress',
+          registerPixAddress,
+        );
+
+        const add = controller.addPixWithdrawalAccount({
+          holder: { type: 'Business', name: 'Acme Ltda' },
+          pixKeyType: 'EMAIL',
+          pixKey: 'someone@example.com',
+        });
+        await controller.hydrateVbaOnboarding({ walletAddress: '0xabc' });
+        resolvePreviousList([]);
+
+        await expect(add).rejects.toThrow(
+          'Stopped saving the withdrawal account',
+        );
+        expect(registerPixAddress).not.toHaveBeenCalled();
       });
     });
 
@@ -18247,6 +19633,32 @@ describe('RampsController', () => {
         invoke: ({ rootMessenger }) =>
           rootMessenger.call('RampsController:loadWithdrawalState', {
             payoutCurrencies: ['USD'],
+          }),
+      },
+      {
+        name: 'addUsBankWithdrawalAccount',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:addUsBankWithdrawalAccount', {
+            holder: { type: 'Business', name: 'Acme Inc' },
+            bankName: 'Test Bank',
+            routingNumber: '111000025',
+            accountNumber: '0001112223',
+            address: {
+              street: '1 Main Street',
+              city: 'New York',
+              state: 'NY',
+              postalCode: '10001',
+            },
+            isThirdParty: false,
+          }),
+      },
+      {
+        name: 'addPixWithdrawalAccount',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:addPixWithdrawalAccount', {
+            holder: { type: 'Business', name: 'Acme Ltda' },
+            pixKeyType: 'EMAIL',
+            pixKey: 'someone@example.com',
           }),
       },
       {

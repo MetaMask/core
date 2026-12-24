@@ -45,6 +45,33 @@ export type NeoBankServiceGetWithdrawalAutorampsAction = {
 };
 
 /**
+ * Fetches one withdrawal autoramp via neobank-proxy
+ * `GET /neobank/autoramps/{autoramp_id}`, never from the cache.
+ *
+ * @param autorampId - MoonPay autoramp id.
+ * @returns The autoramp, unmodified.
+ */
+export type NeoBankServiceGetWithdrawalAutorampAction = {
+  type: `NeoBankService:getWithdrawalAutoramp`;
+  handler: NeoBankService['getWithdrawalAutoramp'];
+};
+
+/**
+ * Creates a withdrawal autoramp via neobank-proxy `POST /neobank/autoramps`.
+ * For a recipient that already has an open withdrawal autoramp, the proxy
+ * returns that one. A refusal throws an {@link HttpError} whose message
+ * carries the proxy's `code` (e.g. `AUTORAMP_LIMIT_REACHED`).
+ *
+ * @param body - Market create body, e.g. from `buildWithdrawalAutorampRequest`.
+ * @param options - Optional idempotency key.
+ * @returns The autoramp, unmodified.
+ */
+export type NeoBankServiceCreateWithdrawalAutorampAction = {
+  type: `NeoBankService:createWithdrawalAutoramp`;
+  handler: NeoBankService['createWithdrawalAutoramp'];
+};
+
+/**
  * Loads PIX deposit instructions for an autoramp.
  *
  * Calls `GET /neobank/autoramps/{id}` and reads the `type: Pix` rail
@@ -326,6 +353,8 @@ export type NeoBankServiceMethodActions =
   | NeoBankServiceGetAutorampAction
   | NeoBankServiceGetAutorampsAction
   | NeoBankServiceGetWithdrawalAutorampsAction
+  | NeoBankServiceGetWithdrawalAutorampAction
+  | NeoBankServiceCreateWithdrawalAutorampAction
   | NeoBankServiceGetPixDepositInstructionsAction
   | NeoBankServiceGetDepositInstructionsAction
   | NeoBankServiceListAutorampTransactionsAction

@@ -646,8 +646,15 @@ export type RampsControllerRefreshWithdrawalStateAction = {
  * value, so the call does not reject for a failed part. A 404 from the
  * abilities or limit read means there is no customer yet and is not a
  * failure: the limit becomes null and the abilities stay as they are.
- * `withdrawalStateFetchedAt` is set only when every part loads. Overlapping
- * calls share one load.
+ * `withdrawalStateFetchedAt` is set only when every part loads. A call
+ * joins a running load that covers all its currencies; otherwise a new load
+ * for both sets of currencies starts once the running one ends.
+ *
+ * A registered account in an open currency with no open withdrawal
+ * autoramp, left by an add that stopped early, gets its autoramp here,
+ * unless MoonPay rejected the account's last one. A failed create does not
+ * fail the load. An account is asked for at most once until the profile
+ * changes, once created or refused by the limit.
  *
  * @param params - Load parameters.
  * @param params.payoutCurrencies - The payout currencies open for
@@ -658,6 +665,53 @@ export type RampsControllerRefreshWithdrawalStateAction = {
 export type RampsControllerLoadWithdrawalStateAction = {
   type: `RampsController:loadWithdrawalState`;
   handler: RampsController['loadWithdrawalState'];
+};
+
+/**
+ * Saves a US bank account for withdrawals: registers it with MoonPay, waits
+ * until it is `Registered`, creates its withdrawal autoramp (mUSD on Monad
+ * to USD by ACH) and waits until MoonPay approves it with a deposit
+ * address, then
+ * refreshes `withdrawalAccounts` and `withdrawalAutoramps`.
+ *
+ * An account already saved with the same numbers is reused, and an open
+ * withdrawal autoramp already linked to it is returned instead of a new one,
+ * so calling again for the same account creates nothing more. Overlapping
+ * calls for one account share one add. When MoonPay takes longer than the
+ * add waits, it returns with `ready: false` and a later
+ * {@link RampsController.loadWithdrawalState} finishes the save.
+ *
+ * @param details - The account to save.
+ * @returns The saved account and its autoramp.
+ * @throws {@link WithdrawalAccountError} when the details are refused
+ * (`invalid_details`), the account belongs to someone else and the
+ * customer may not withdraw to it (`third_party_not_allowed`), MoonPay
+ * fails the registration (`registration_failed`) or refuses the autoramp
+ * (`limit_reached`, `autoramp_rejected`). Other failed requests are
+ * rethrown.
+ */
+export type RampsControllerAddUsBankWithdrawalAccountAction = {
+  type: `RampsController:addUsBankWithdrawalAccount`;
+  handler: RampsController['addUsBankWithdrawalAccount'];
+};
+
+/**
+ * Saves a Pix key for withdrawals, like
+ * {@link RampsController.addUsBankWithdrawalAccount}: registers it, waits
+ * until it is `Registered`, creates its withdrawal autoramp (mUSD on Monad
+ * to BRL by Pix) and waits until MoonPay approves it with a deposit
+ * address. A key already saved with the same type is reused.
+ *
+ * @param details - The key to save.
+ * @returns The saved key and its autoramp.
+ * @throws {@link WithdrawalAccountError} when the key is refused
+ * (`invalid_details`), MoonPay fails the registration
+ * (`registration_failed`) or refuses the autoramp (`limit_reached`,
+ * `autoramp_rejected`). Other failed requests are rethrown.
+ */
+export type RampsControllerAddPixWithdrawalAccountAction = {
+  type: `RampsController:addPixWithdrawalAccount`;
+  handler: RampsController['addPixWithdrawalAccount'];
 };
 
 /**
@@ -1177,6 +1231,8 @@ export type RampsControllerMethodActions =
   | RampsControllerRefreshCustomerAbilitiesAction
   | RampsControllerRefreshWithdrawalStateAction
   | RampsControllerLoadWithdrawalStateAction
+  | RampsControllerAddUsBankWithdrawalAccountAction
+  | RampsControllerAddPixWithdrawalAccountAction
   | RampsControllerRefreshAutorampsAction
   | RampsControllerRefreshAutorampTransactionsAction
   | RampsControllerStartOrderPollingAction

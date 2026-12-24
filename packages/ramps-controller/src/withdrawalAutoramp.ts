@@ -11,6 +11,7 @@ import type {
   NeoBankFiatAddress,
   NeoBankPayoutCurrency,
   NeoBankPixAddress,
+  NeoBankPixKeyType,
   NeoBankWithdrawalAutorampResponse,
 } from './NeoBankService.js';
 
@@ -205,11 +206,7 @@ export function readWithdrawalAutoramps(
     if (currency === undefined) {
       continue;
     }
-    const depositAddress = readText(
-      autoramp.deposit_rails?.find(
-        (rail) => rail.type?.toLowerCase() === 'crypto',
-      )?.address,
-    );
+    const depositAddress = readWithdrawalDepositAddress(autoramp);
     const accountId = findWithdrawalAccountId(autoramp, currency, saved);
     withdrawalAutoramps.push({
       id: autoramp.id,
@@ -220,6 +217,261 @@ export function readWithdrawalAutoramps(
     });
   }
   return withdrawalAutoramps;
+}
+
+/**
+ * Reads a Pix key in the form used to compare it, since MoonPay may store a
+ * key in another form than it was typed: digits only for a CPF or CNPJ, a
+ * leading `+` and digits for a phone, and lowercase otherwise.
+ *
+ * @param type - Pix key type, e.g. `CPF`.
+ * @param key - The key.
+ * @returns The key to compare.
+ */
+export function normalizePixKey(type: string | undefined, key: string): string {
+  switch (type?.toUpperCase()) {
+    case 'CPF':
+    case 'CNPJ':
+      return key.replace(/\D/gu, '');
+    case 'PHONE':
+      return `${key.trim().startsWith('+') ? '+' : ''}${key.replace(/\D/gu, '')}`;
+    default:
+      return key.trim().toLowerCase();
+  }
+}
+
+/**
+ * Reads the address mUSD is sent to for a withdrawal autoramp.
+ *
+ * @param autoramp - A withdrawal autoramp.
+ * @returns The crypto deposit rail's address, or undefined until MoonPay
+ * attaches it.
+ */
+export function readWithdrawalDepositAddress(
+  autoramp: NeoBankWithdrawalAutorampResponse,
+): string | undefined {
+  return readText(
+    autoramp.deposit_rails?.find(
+      (rail) => rail.type?.toLowerCase() === 'crypto',
+    )?.address,
+  );
+}
+
+/** Statuses of a withdrawal autoramp that no longer pays out. */
+const CLOSED_WITHDRAWAL_AUTORAMP_STATUSES: ReadonlySet<string> = new Set([
+  'Cancelled',
+  'Rejected',
+]);
+
+/**
+ * Whether a withdrawal autoramp still pays out.
+ *
+ * @param autoramp - A withdrawal autoramp.
+ * @param autoramp.status - Its MoonPay status.
+ * @returns False once it is Cancelled or Rejected.
+ */
+export function isOpenWithdrawalAutoramp({
+  status,
+}: {
+  status: string;
+}): boolean {
+  return !CLOSED_WITHDRAWAL_AUTORAMP_STATUSES.has(status);
+}
+
+/** A saved account a withdrawal can be made to, with its autoramp. */
+export type WithdrawableAccount = {
+  account: WithdrawalAccount;
+  autoramp: WithdrawalAutoramp & { depositAddress: string };
+};
+
+/**
+ * Whether mUSD can be sent to a withdrawal autoramp now: MoonPay approved it
+ * and attached its deposit address.
+ *
+ * @param autoramp - A withdrawal autoramp.
+ * @param autoramp.status - Its MoonPay status.
+ * @param autoramp.depositAddress - Its deposit address, if attached.
+ * @returns True when it is `Approved` with a deposit address.
+ */
+export function isWithdrawalAutorampReady({
+  status,
+  depositAddress,
+}: Pick<WithdrawalAutoramp, 'status' | 'depositAddress'>): boolean {
+  return status === 'Approved' && depositAddress !== undefined;
+}
+
+/**
+ * Lists the saved accounts a withdrawal can be offered for: registered, with
+ * an `Approved` autoramp that has a deposit address.
+ *
+ * @param accounts - E.g. `withdrawalAccounts`.
+ * @param autoramps - E.g. `withdrawalAutoramps`.
+ * @returns Each such account with its autoramp, in the order of `accounts`.
+ */
+export function getWithdrawableAccounts(
+  accounts: readonly WithdrawalAccount[],
+  autoramps: readonly WithdrawalAutoramp[],
+): WithdrawableAccount[] {
+  const withdrawable: WithdrawableAccount[] = [];
+  for (const account of accounts) {
+    if (account.status !== 'Registered') {
+      continue;
+    }
+    const autoramp = autoramps.find(
+      (candidate) =>
+        candidate.accountId === account.id &&
+        isWithdrawalAutorampReady(candidate),
+    );
+    if (autoramp?.depositAddress !== undefined) {
+      withdrawable.push({
+        account,
+        autoramp: { ...autoramp, depositAddress: autoramp.depositAddress },
+      });
+    }
+  }
+  return withdrawable;
+}
+
+/** Who holds a bank account or Pix key. */
+export type WithdrawalAccountHolder =
+  | { type: 'Individual'; givenName: string; familyName: string }
+  | { type: 'Business'; name: string };
+
+/** A US bank account to save for withdrawals, paid out by ACH. */
+export type UsBankWithdrawalAccountDetails = {
+  label?: string;
+  holder: WithdrawalAccountHolder;
+  bankName: string;
+  routingNumber: string;
+  accountNumber: string;
+  /** The holder's postal address, in the US. */
+  address: { street: string; city: string; state: string; postalCode: string };
+  /** Whether the account belongs to someone other than the customer. */
+  isThirdParty: boolean;
+};
+
+/** A Pix key to save for withdrawals. */
+export type PixWithdrawalAccountDetails = {
+  label?: string;
+  /** The holder, e.g. as confirmed from `lookUpPixKey`. */
+  holder: WithdrawalAccountHolder;
+  pixKeyType: NeoBankPixKeyType;
+  pixKey: string;
+};
+
+/**
+ * Reads a holder in MoonPay's recipient name shape.
+ *
+ * @param holder - The holder.
+ * @returns MoonPay `RecipientName`.
+ */
+function toRecipientName(
+  holder: WithdrawalAccountHolder,
+): Record<string, string> {
+  return holder.type === 'Individual'
+    ? {
+        type: 'Individual',
+        given_name: holder.givenName,
+        family_name: holder.familyName,
+      }
+    : { type: 'Business', name: holder.name };
+}
+
+/**
+ * Builds the body that saves a US bank account, for `registerFiatAddress`.
+ * neobank-proxy sets the customer.
+ *
+ * @param details - The account to save.
+ * @returns MoonPay `RegisterFiatAddressRequest` without `customer_id`.
+ */
+export function buildUsBankAccountRegistration(
+  details: UsBankWithdrawalAccountDetails,
+): Record<string, unknown> & { bank_details: Record<string, unknown> } {
+  return {
+    currency: { code: 'USD' },
+    ...(details.label ? { label: details.label } : {}),
+    bank_details: {
+      recipient: toRecipientName(details.holder),
+      provider_name: details.bankName,
+      provider_country: { code: 'US' },
+      account_identifier: {
+        type: 'ACH',
+        routing_number: details.routingNumber,
+        account_number: details.accountNumber,
+      },
+      address: {
+        street: details.address.street,
+        city: details.address.city,
+        state: details.address.state,
+        country: { code: 'US' },
+        postal_code: details.address.postalCode,
+      },
+      is_third_party: details.isThirdParty,
+    },
+  };
+}
+
+/**
+ * Builds the body that saves a Pix key, for `registerPixAddress`.
+ * neobank-proxy sets the customer.
+ *
+ * @param details - The key to save.
+ * @returns MoonPay `RegisterPixAddressRequest` without `customer_id`.
+ */
+export function buildPixKeyRegistration(
+  details: PixWithdrawalAccountDetails,
+): Record<string, unknown> {
+  return {
+    ...(details.label ? { label: details.label } : {}),
+    recipient: {
+      recipient: toRecipientName(details.holder),
+      account: { type: details.pixKeyType, key: details.pixKey },
+    },
+  };
+}
+
+/**
+ * Why a withdrawal account was not saved.
+ *
+ * - `invalid_details`: the bank details or Pix key were refused.
+ * - `third_party_not_allowed`: the customer may not withdraw to someone
+ * else's account.
+ * - `registration_failed`: MoonPay failed the account's registration.
+ * - `limit_reached`: MoonPay allows no more withdrawal autoramps for the
+ * customer.
+ * - `autoramp_rejected`: MoonPay rejected or cancelled the account's
+ * withdrawal autoramp.
+ */
+export type WithdrawalAccountErrorCode =
+  | 'invalid_details'
+  | 'third_party_not_allowed'
+  | 'registration_failed'
+  | 'limit_reached'
+  | 'autoramp_rejected';
+
+/**
+ * Thrown when a withdrawal account cannot be saved for a reason the user can
+ * act on. It never carries account numbers or Pix keys.
+ */
+export class WithdrawalAccountError extends Error {
+  readonly code: WithdrawalAccountErrorCode;
+
+  /** The proxy's error code, when it sent one. */
+  readonly reason?: string;
+
+  constructor(
+    code: WithdrawalAccountErrorCode,
+    { reason }: { reason?: string } = {},
+  ) {
+    super(
+      `The withdrawal account was not saved: ${code}${reason ? ` (${reason})` : ''}`,
+    );
+    this.name = 'WithdrawalAccountError';
+    this.code = code;
+    if (reason) {
+      this.reason = reason;
+    }
+  }
 }
 
 /**

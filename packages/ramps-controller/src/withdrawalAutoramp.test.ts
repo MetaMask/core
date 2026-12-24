@@ -7,13 +7,24 @@ import type {
   NeoBankPixAddress,
   NeoBankWithdrawalAutorampResponse,
 } from './NeoBankService.js';
+import type {
+  WithdrawalAccount,
+  WithdrawalAutoramp,
+} from './withdrawalAutoramp.js';
 import {
+  buildPixKeyRegistration,
+  buildUsBankAccountRegistration,
   buildWithdrawalAutorampRequest,
+  getWithdrawableAccounts,
   getWithdrawalPayoutReadiness,
+  isOpenWithdrawalAutoramp,
+  isWithdrawalAutorampReady,
+  normalizePixKey,
   readPixWithdrawalRecipient,
   readUsBankWithdrawalRecipient,
   readWithdrawalAccounts,
   readWithdrawalAutoramps,
+  WithdrawalAccountError,
 } from './withdrawalAutoramp.js';
 
 const cryptoOn = (
@@ -534,6 +545,251 @@ describe('withdrawalAutoramp', () => {
           saved,
         ).map(({ id, currency }) => ({ id, currency })),
       ).toStrictEqual([{ id: 'ar-brl', currency: 'BRL' }]);
+    });
+  });
+});
+
+describe('adding a withdrawal account', () => {
+  describe('buildUsBankAccountRegistration', () => {
+    it('builds a USD ACH registration for an individual', () => {
+      expect(
+        buildUsBankAccountRegistration({
+          label: 'Checking',
+          holder: {
+            type: 'Individual',
+            givenName: 'Ada',
+            familyName: 'Lovelace',
+          },
+          bankName: 'Test Bank',
+          routingNumber: '111000025',
+          accountNumber: '0001112223',
+          address: {
+            street: '1 Main Street',
+            city: 'New York',
+            state: 'NY',
+            postalCode: '10001',
+          },
+          isThirdParty: false,
+        }),
+      ).toStrictEqual({
+        currency: { code: 'USD' },
+        label: 'Checking',
+        bank_details: {
+          recipient: {
+            type: 'Individual',
+            given_name: 'Ada',
+            family_name: 'Lovelace',
+          },
+          provider_name: 'Test Bank',
+          provider_country: { code: 'US' },
+          account_identifier: {
+            type: 'ACH',
+            routing_number: '111000025',
+            account_number: '0001112223',
+          },
+          address: {
+            street: '1 Main Street',
+            city: 'New York',
+            state: 'NY',
+            country: { code: 'US' },
+            postal_code: '10001',
+          },
+          is_third_party: false,
+        },
+      });
+    });
+
+    it('builds a third-party business registration without a label', () => {
+      const body = buildUsBankAccountRegistration({
+        holder: { type: 'Business', name: 'Acme Inc' },
+        bankName: 'Test Bank',
+        routingNumber: '111000025',
+        accountNumber: '0001112223',
+        address: {
+          street: '1 Main Street',
+          city: 'New York',
+          state: 'NY',
+          postalCode: '10001',
+        },
+        isThirdParty: true,
+      });
+
+      expect(body).not.toHaveProperty('label');
+      expect(body.bank_details).toMatchObject({
+        recipient: { type: 'Business', name: 'Acme Inc' },
+        is_third_party: true,
+      });
+    });
+  });
+
+  describe('buildPixKeyRegistration', () => {
+    it('builds a Pix key registration', () => {
+      expect(
+        buildPixKeyRegistration({
+          label: 'Mine',
+          holder: {
+            type: 'Individual',
+            givenName: 'Ada',
+            familyName: 'Lovelace',
+          },
+          pixKeyType: 'EMAIL',
+          pixKey: 'ada@example.com',
+        }),
+      ).toStrictEqual({
+        label: 'Mine',
+        recipient: {
+          recipient: {
+            type: 'Individual',
+            given_name: 'Ada',
+            family_name: 'Lovelace',
+          },
+          account: { type: 'EMAIL', key: 'ada@example.com' },
+        },
+      });
+    });
+
+    it('leaves out an empty label', () => {
+      expect(
+        buildPixKeyRegistration({
+          label: '',
+          holder: { type: 'Business', name: 'Acme Ltda' },
+          pixKeyType: 'CNPJ',
+          pixKey: '12345678000195',
+        }),
+      ).not.toHaveProperty('label');
+    });
+  });
+
+  describe('isOpenWithdrawalAutoramp', () => {
+    it.each(['Created', 'Authorized', 'Approved'])(
+      'treats %s as open',
+      (status) => {
+        expect(isOpenWithdrawalAutoramp({ status })).toBe(true);
+      },
+    );
+
+    it.each(['Cancelled', 'Rejected'])('treats %s as closed', (status) => {
+      expect(isOpenWithdrawalAutoramp({ status })).toBe(false);
+    });
+  });
+
+  describe('normalizePixKey', () => {
+    it.each([
+      ['CPF', '123.456.789-09', '12345678909'],
+      ['cnpj', '12.345.678/0001-95', '12345678000195'],
+      ['PHONE', ' +55 (11) 98765-4321', '+5511987654321'],
+      ['PHONE', '11 98765-4321', '11987654321'],
+      ['EMAIL', ' Ada@Example.com ', 'ada@example.com'],
+      ['EVP', 'ABCDEF12-3456', 'abcdef12-3456'],
+      [undefined, 'Key', 'key'],
+    ])('reads a %s key %s as %s', (type, key, expected) => {
+      expect(normalizePixKey(type, key)).toBe(expected);
+    });
+  });
+
+  describe('isWithdrawalAutorampReady', () => {
+    it('is ready once Approved with a deposit address', () => {
+      expect(
+        isWithdrawalAutorampReady({
+          status: 'Approved',
+          depositAddress: '0x1',
+        }),
+      ).toBe(true);
+    });
+
+    it.each([
+      { status: 'Approved' },
+      { status: 'DepositAccountAdded', depositAddress: '0x1' },
+      { status: 'Cancelled', depositAddress: '0x1' },
+    ])('is not ready for %o', (autoramp) => {
+      expect(isWithdrawalAutorampReady(autoramp)).toBe(false);
+    });
+  });
+
+  describe('getWithdrawableAccounts', () => {
+    const account: WithdrawalAccount = {
+      id: 'fa-1',
+      currency: 'USD',
+      status: 'Registered',
+      isThirdParty: false,
+    };
+    const autoramp: WithdrawalAutoramp = {
+      id: 'ar-1',
+      status: 'Approved',
+      currency: 'USD',
+      depositAddress: '0xdep',
+      accountId: 'fa-1',
+    };
+
+    it('pairs a registered account with its approved autoramp that has a deposit address', () => {
+      expect(getWithdrawableAccounts([account], [autoramp])).toStrictEqual([
+        { account, autoramp },
+      ]);
+    });
+
+    it('prefers the open autoramp over a closed one for the same account', () => {
+      const closed = { ...autoramp, id: 'ar-0', status: 'Cancelled' };
+
+      expect(
+        getWithdrawableAccounts([account], [closed, autoramp]),
+      ).toStrictEqual([{ account, autoramp }]);
+    });
+
+    it.each([
+      [
+        'the account is not registered',
+        { ...account, status: 'RegistrationPending' },
+        [autoramp],
+      ],
+      [
+        'the autoramp has no deposit address',
+        account,
+        [{ ...autoramp, depositAddress: undefined }],
+      ],
+      [
+        'the only autoramp is closed',
+        account,
+        [{ ...autoramp, status: 'Rejected' }],
+      ],
+      [
+        'the autoramp is not approved yet',
+        account,
+        [{ ...autoramp, status: 'DepositAccountAdded' }],
+      ],
+      [
+        'no autoramp is linked to the account',
+        account,
+        [{ ...autoramp, accountId: 'other' }],
+      ],
+    ])('leaves the account out when %s', (_case, savedAccount, autoramps) => {
+      expect(getWithdrawableAccounts([savedAccount], autoramps)).toStrictEqual(
+        [],
+      );
+    });
+  });
+
+  describe('WithdrawalAccountError', () => {
+    it('carries the code and the proxy reason', () => {
+      const error = new WithdrawalAccountError('invalid_details', {
+        reason: 'INVALID_ROUTING_NUMBER',
+      });
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error.name).toBe('WithdrawalAccountError');
+      expect(error.code).toBe('invalid_details');
+      expect(error.reason).toBe('INVALID_ROUTING_NUMBER');
+      expect(error.message).toBe(
+        'The withdrawal account was not saved: invalid_details (INVALID_ROUTING_NUMBER)',
+      );
+    });
+
+    it('has no reason when none is given', () => {
+      const error = new WithdrawalAccountError('limit_reached');
+
+      expect(error.reason).toBeUndefined();
+      expect(error.message).toBe(
+        'The withdrawal account was not saved: limit_reached',
+      );
     });
   });
 });

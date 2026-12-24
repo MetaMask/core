@@ -131,6 +131,12 @@ const PayoutAddressStruct = type({
 
 const PayoutAddressListResponseStruct = pagedListStruct(PayoutAddressStruct);
 
+/** A withdrawal autoramp, checked only for its id and status. */
+const WithdrawalAutorampResponseStruct = type({
+  id: size(string(), 1, Infinity),
+  status: string(),
+});
+
 const PixKeyInfoResponseStruct = type({
   name: string(),
   bank_name: optional(nullable(string())),
@@ -478,6 +484,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'getAutoramp',
   'getAutoramps',
   'getWithdrawalAutoramps',
+  'getWithdrawalAutoramp',
+  'createWithdrawalAutoramp',
   'registerPixAddress',
   'getAutorampQuote',
   'createAutoramp',
@@ -1237,6 +1245,56 @@ export class NeoBankService extends BaseDataService<
     return autoramps.filter(
       isWithdrawalAutoramp,
     ) as NeoBankWithdrawalAutorampResponse[];
+  }
+
+  /**
+   * Fetches one withdrawal autoramp via neobank-proxy
+   * `GET /neobank/autoramps/{autoramp_id}`, never from the cache.
+   *
+   * @param autorampId - MoonPay autoramp id.
+   * @returns The autoramp, unmodified.
+   */
+  async getWithdrawalAutoramp(
+    autorampId: string,
+  ): Promise<NeoBankWithdrawalAutorampResponse> {
+    const response = await this.fetchQuery({
+      queryKey: [`${this.name}:getWithdrawalAutoramp`, autorampId],
+      staleTime: 0,
+      gcTime: 0,
+      responseStruct: WithdrawalAutorampResponseStruct,
+      queryFn: async () =>
+        await this.#getJson<Infer<typeof WithdrawalAutorampResponseStruct>>(
+          `autoramps/${encodeURIComponent(autorampId)}`,
+        ),
+    });
+    return response;
+  }
+
+  /**
+   * Creates a withdrawal autoramp via neobank-proxy `POST /neobank/autoramps`.
+   * For a recipient that already has an open withdrawal autoramp, the proxy
+   * returns that one. A refusal throws an {@link HttpError} whose message
+   * carries the proxy's `code` (e.g. `AUTORAMP_LIMIT_REACHED`).
+   *
+   * @param body - Market create body, e.g. from `buildWithdrawalAutorampRequest`.
+   * @param options - Optional idempotency key.
+   * @returns The autoramp, unmodified.
+   */
+  async createWithdrawalAutoramp(
+    body: Record<string, unknown>,
+    options: NeoBankRequestOptions = {},
+  ): Promise<NeoBankWithdrawalAutorampResponse> {
+    const response = await this.executeMutation({
+      mutationKey: [`${this.name}:createWithdrawalAutoramp`],
+      responseStruct: WithdrawalAutorampResponseStruct,
+      mutationFn: async () =>
+        await this.#postJson<Infer<typeof WithdrawalAutorampResponseStruct>>(
+          'autoramps',
+          body,
+          options,
+        ),
+    });
+    return response;
   }
 
   /**

@@ -902,6 +902,135 @@ describe('NeoBankService', () => {
     });
   });
 
+  describe('createWithdrawalAutoramp', () => {
+    const body = {
+      type: 'market',
+      source_currencies: [
+        { type: 'Crypto', token: 'mUSD', blockchain: 'Monad' },
+      ],
+      destination_currency: { type: 'Fiat', code: 'BRL' },
+      recipient_account: { type: 'Pix', id: 'pix-1' },
+    };
+
+    it('posts the create with bearer auth and returns the autoramp unmodified', async () => {
+      const created = {
+        id: 'ar-1',
+        status: 'Authorized',
+        kind: 'Offramp',
+        destination_currency: { type: 'Fiat', code: 'BRL' },
+        deposit_rails: [],
+      };
+      const scope = nock(STAGING_BASE)
+        .post('/neobank/autoramps', body)
+        .query(true)
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(201, created);
+
+      const { service } = createService();
+
+      expect(await service.createWithdrawalAutoramp(body)).toStrictEqual(
+        created,
+      );
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('forwards Idempotency-Key when provided', async () => {
+      const scope = nock(STAGING_BASE)
+        .post('/neobank/autoramps')
+        .query(true)
+        .matchHeader('Idempotency-Key', 'idem-1')
+        .reply(200, { id: 'ar-1', status: 'Approved' });
+
+      const { service } = createService();
+      await service.createWithdrawalAutoramp(body, {
+        idempotencyKey: 'idem-1',
+      });
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('throws an HttpError carrying the proxy error code', async () => {
+      nock(STAGING_BASE)
+        .post('/neobank/autoramps')
+        .query(true)
+        .reply(409, { code: 'AUTORAMP_LIMIT_REACHED' });
+
+      const { service } = createService();
+      const result = service.createWithdrawalAutoramp(body);
+
+      await expect(result).rejects.toMatchObject({ httpStatus: 409 });
+      await expect(result).rejects.toThrow(/AUTORAMP_LIMIT_REACHED/u);
+    });
+
+    it('rejects a response without a status', async () => {
+      nock(STAGING_BASE)
+        .post('/neobank/autoramps')
+        .query(true)
+        .reply(201, { id: 'ar-1' });
+
+      const { service } = createService();
+
+      await expect(service.createWithdrawalAutoramp(body)).rejects.toThrow(
+        /Mutation function for "NeoBankService:createWithdrawalAutoramp" returned an unexpected response/u,
+      );
+    });
+  });
+
+  describe('getWithdrawalAutoramp', () => {
+    it('gets /neobank/autoramps/{id} and returns the autoramp unmodified', async () => {
+      const autoramp = {
+        id: 'ar-1',
+        status: 'Approved',
+        kind: 'Offramp',
+        deposit_rails: [{ type: 'Crypto', chain: 'Monad', address: '0xdep' }],
+      };
+      const scope = nock(STAGING_BASE)
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .matchHeader('Authorization', 'Bearer test-token')
+        .reply(200, autoramp);
+
+      const { service } = createService();
+
+      expect(await service.getWithdrawalAutoramp('ar-1')).toStrictEqual(
+        autoramp,
+      );
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('fetches again on every call', async () => {
+      const scope = nock(STAGING_BASE)
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .reply(200, { id: 'ar-1', status: 'Authorized' })
+        .get('/neobank/autoramps/ar-1')
+        .query(true)
+        .reply(200, { id: 'ar-1', status: 'Approved' });
+
+      const { service } = createService();
+      await service.getWithdrawalAutoramp('ar-1');
+
+      expect(await service.getWithdrawalAutoramp('ar-1')).toStrictEqual({
+        id: 'ar-1',
+        status: 'Approved',
+      });
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it('throws HttpError when the proxy returns a non-2xx status', async () => {
+      nock(STAGING_BASE)
+        .get('/neobank/autoramps/missing')
+        .query(true)
+        .reply(404);
+
+      const { service } = createService();
+
+      await expect(
+        service.getWithdrawalAutoramp('missing'),
+      ).rejects.toMatchObject({ httpStatus: 404 });
+    });
+  });
+
   describe('getPixDepositInstructions', () => {
     it('reads the PIX rail from the autoramp', async () => {
       nock(STAGING_BASE)
