@@ -2,7 +2,11 @@ import type { Hex } from '@metamask/byte-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { CaipAccountId } from '@metamask/utils';
 
-import type { CANCELLATION_REASONS } from './constants.js';
+import type {
+  CANCELLATION_REASONS,
+  REFUND_INELIGIBLE_REASONS,
+  REFUND_STATUSES,
+} from './constants.js';
 
 /**
  * Error response from the Subscription API.
@@ -146,6 +150,56 @@ export type CancelType = (typeof CANCEL_TYPES)[keyof typeof CANCEL_TYPES];
 export type CancellationReasonCode =
   (typeof CANCELLATION_REASONS)[keyof typeof CANCELLATION_REASONS];
 
+export type RefundStatus =
+  (typeof REFUND_STATUSES)[keyof typeof REFUND_STATUSES];
+
+export type RefundIneligibleReason =
+  (typeof REFUND_INELIGIBLE_REASONS)[keyof typeof REFUND_INELIGIBLE_REASONS];
+
+/**
+ * The accepted refund request of a withdrawn subscription.
+ */
+export type SubscriptionRefund = {
+  /** Refund ID. Same value as the subscription ID. */
+  id: string;
+  status: RefundStatus;
+  /** Refund amount in the smallest currency unit (cents for `usd`). */
+  unitAmount: number;
+  /** Decimals of `unitAmount`, as on the product price. */
+  unitDecimals: number;
+  currency: string;
+  /** When the refund request was accepted. */
+  requestedAt: string; // ISO 8601
+  /** The refund is paid on or before this date. */
+  deadline: string; // ISO 8601
+};
+
+/**
+ * Preview of whether a subscription can be withdrawn with a refund.
+ */
+export type RefundEligibilityResponse = {
+  eligible: boolean;
+  /** The first failed check. Null when eligible. */
+  reason: RefundIneligibleReason | null;
+  /** Refund amount in the smallest currency unit. Null when not known yet. */
+  unitAmount: number | null;
+  /** Decimals of `unitAmount`, as on the product price. */
+  unitDecimals: number;
+  currency: string | null;
+  breakdown: {
+    /** Amount paid on the first paid invoice, in the smallest currency unit. */
+    paidUnitAmount: number;
+    /** Fee kept from the refund, in the smallest currency unit. */
+    deliveryFeeUnitAmount: number;
+  };
+  /** End of the refund window. Null when not known yet. */
+  windowEndsAt: string | null; // ISO 8601
+};
+
+export type GetRefundEligibilityRequest = {
+  subscriptionId: string;
+};
+
 export const CRYPTO_PAYMENT_METHOD_ERRORS = {
   APPROVAL_TRANSACTION_TOO_OLD: 'approval_transaction_too_old',
   APPROVAL_TRANSACTION_REVERTED: 'approval_transaction_reverted',
@@ -214,6 +268,8 @@ export type Subscription = {
   trialEnd?: string; // ISO 8601
   /** Crypto payment only: next billing cycle date (e.g after 12 months) */
   endDate?: string; // ISO 8601
+  /** When the subscription was created (the contract date). */
+  createdAt?: string; // ISO 8601
   /** The date the subscription was canceled. */
   canceledAt?: string; // ISO 8601
   /** The cancellation type indicating what cancellation options are available for this subscription. */
@@ -225,6 +281,8 @@ export type Subscription = {
   billingCycles?: number;
   /** The most recent invoice associated with the subscription. */
   lastInvoice?: SubscriptionInvoice;
+  /** The accepted refund request. Null or omitted when there is none. */
+  refund?: SubscriptionRefund | null;
 };
 
 export type SubscriptionInvoice = {
@@ -470,15 +528,43 @@ export type SubscriptionApiGeneralResponse = {
   message?: string;
 };
 
-export type CancelSubscriptionRequest = {
+type CancelSubscriptionRequestBase = {
   subscriptionId: string;
-  /** Whether to cancel at the end of the current period */
-  cancelAtPeriodEnd?: boolean;
   /** Stable reason code for the cancellation. */
   cancellationReason?: CancellationReasonCode;
   /** Optional free-text feedback for the cancellation. */
   cancellationFeedback?: string;
 };
+
+/**
+ * Cancels a subscription, now or at the end of the current period.
+ */
+export type StandardCancelSubscriptionRequest =
+  CancelSubscriptionRequestBase & {
+    /** Whether to cancel at the end of the current period. */
+    cancelAtPeriodEnd?: boolean;
+    requestRefund?: false;
+    expectedRefundAmount?: never;
+  };
+
+/**
+ * Withdraws from a subscription: cancels now and requests a refund of the
+ * first paid invoice. A withdrawal always cancels immediately, so
+ * `cancelAtPeriodEnd` cannot be `true`.
+ */
+export type WithdrawSubscriptionRequest = CancelSubscriptionRequestBase & {
+  cancelAtPeriodEnd?: false;
+  requestRefund: true;
+  /**
+   * Refund amount the user saw in the eligibility preview, in the smallest
+   * currency unit. The API rejects the request when the amount changed.
+   */
+  expectedRefundAmount?: number;
+};
+
+export type CancelSubscriptionRequest =
+  | StandardCancelSubscriptionRequest
+  | WithdrawSubscriptionRequest;
 
 export type AuthUtils = {
   getAccessToken: () => Promise<string>;
@@ -771,6 +857,9 @@ export type SubmitSponsorshipIntentsMethodParams = Pick<
 export type ISubscriptionService = {
   getSubscriptions(): Promise<GetSubscriptionsResponse>;
   getBenefits(): Promise<SubscriptionBenefitsResponse>;
+  getRefundEligibility(
+    request: GetRefundEligibilityRequest,
+  ): Promise<RefundEligibilityResponse>;
   cancelSubscription(request: CancelSubscriptionRequest): Promise<Subscription>;
   unCancelSubscription(request: {
     subscriptionId: string;

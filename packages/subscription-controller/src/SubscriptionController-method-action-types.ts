@@ -75,6 +75,20 @@ export type SubscriptionControllerGetSubscriptionsEligibilitiesAction = {
   handler: SubscriptionController['getSubscriptionsEligibilities'];
 };
 
+/**
+ * Previews whether a subscription can be withdrawn with a refund, and for
+ * how much. The result is not stored in state.
+ *
+ * @param request - The refund eligibility request.
+ * @param request.subscriptionId - The subscription ID to check.
+ * @returns The refund eligibility preview.
+ * @throws If the user does not own the subscription.
+ */
+export type SubscriptionControllerGetRefundEligibilityAction = {
+  type: `SubscriptionController:getRefundEligibility`;
+  handler: SubscriptionController['getRefundEligibility'];
+};
+
 export type SubscriptionControllerCancelSubscriptionAction = {
   type: `SubscriptionController:cancelSubscription`;
   handler: SubscriptionController['cancelSubscription'];
@@ -369,6 +383,7 @@ export type SubscriptionControllerMethodActions =
   | SubscriptionControllerGetSubscriptionByProductAction
   | SubscriptionControllerIsUserEligibleForTrialAction
   | SubscriptionControllerGetSubscriptionsEligibilitiesAction
+  | SubscriptionControllerGetRefundEligibilityAction
   | SubscriptionControllerCancelSubscriptionAction
   | SubscriptionControllerUnCancelSubscriptionAction
   | SubscriptionControllerStartSubscriptionWithCardAction

@@ -11,6 +11,8 @@ import type { Mock } from 'vitest';
 
 import {
   CANCELLATION_REASONS,
+  REFUND_INELIGIBLE_REASONS,
+  REFUND_STATUSES,
   SubscriptionControllerErrorMessage,
   SubscriptionServiceErrorMessage,
 } from './constants.js';
@@ -1372,7 +1374,208 @@ describe('SubscriptionService', () => {
     });
   });
 
+  describe('getRefundEligibility', () => {
+    const MOCK_ELIGIBILITY = {
+      eligible: true,
+      reason: null,
+      unitAmount: 4999,
+      unitDecimals: 2,
+      currency: 'usd',
+      breakdown: { paidUnitAmount: 4999, deliveryFeeUnitAmount: 0 },
+      windowEndsAt: '2026-12-31T10:00:00.000Z',
+    };
+
+    it('should fetch the refund eligibility', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: MOCK_ELIGIBILITY }),
+        );
+
+        const result = await service.getRefundEligibility({
+          subscriptionId: 'sub_123456789',
+        });
+
+        expect(result).toStrictEqual(MOCK_ELIGIBILITY);
+        expect(fetchMock).toHaveBeenCalledWith(
+          subscriptionUrl('subscriptions/sub_123456789/refund-eligibility'),
+          { method: 'GET', headers: MOCK_HEADERS, body: undefined },
+        );
+      });
+    });
+
+    it('should accept an ineligible response with null fields', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        const ineligible = {
+          eligible: false,
+          reason: REFUND_INELIGIBLE_REASONS.WINDOW_EXPIRED,
+          unitAmount: null,
+          unitDecimals: 2,
+          currency: null,
+          breakdown: { paidUnitAmount: 0, deliveryFeeUnitAmount: 0 },
+          windowEndsAt: null,
+        };
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: ineligible }),
+        );
+
+        const result = await service.getRefundEligibility({
+          subscriptionId: 'sub_123456789',
+        });
+
+        expect(result).toStrictEqual(ineligible);
+      });
+    });
+
+    it('should reject an unknown ineligible reason', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({
+            jsonData: { ...MOCK_ELIGIBILITY, reason: 'UNKNOWN' },
+          }),
+        );
+
+        await expect(
+          service.getRefundEligibility({ subscriptionId: 'sub_123456789' }),
+        ).rejects.toThrow(/reason/u);
+      });
+    });
+
+    it('should throw a service error when the request fails', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({
+            ok: false,
+            status: 400,
+            jsonData: { message: 'bad', errorCode: 'E700' },
+          }),
+        );
+
+        await expect(
+          service.getRefundEligibility({ subscriptionId: 'sub_123456789' }),
+        ).rejects.toThrow(
+          `Failed to make request. ${SubscriptionServiceErrorMessage.FailedToGetRefundEligibility} (url: ${TEST_BASE_URL}/v1/subscriptions/sub_123456789/refund-eligibility)`,
+        );
+      });
+    });
+  });
+
   describe('cancelSubscription', () => {
+    it('should serialize requestRefund and serialize expectedRefundAmount', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
+        );
+
+        await service.cancelSubscription({
+          subscriptionId: 'sub_123456789',
+          requestRefund: true,
+          expectedRefundAmount: 4999,
+          cancellationReason: CANCELLATION_REASONS.CHANGED_MIND,
+        });
+
+        expect(fetchMock).toHaveBeenCalledWith(
+          subscriptionUrl('subscriptions/sub_123456789/cancel'),
+          {
+            method: 'POST',
+            headers: MOCK_HEADERS,
+            body: JSON.stringify({
+              cancellationReason: CANCELLATION_REASONS.CHANGED_MIND,
+              requestRefund: true,
+              expectedRefundAmount: 4999,
+            }),
+          },
+        );
+      });
+    });
+
+    it('should parse the refund and createdAt in the response', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        const withdrawn = {
+          ...MOCK_SUBSCRIPTION,
+          status: SUBSCRIPTION_STATUSES.canceled,
+          createdAt: '2026-12-11T08:00:00.000Z',
+          refund: {
+            id: 'sub_123456789',
+            status: REFUND_STATUSES.PENDING,
+            unitAmount: 4999,
+            unitDecimals: 2,
+            currency: 'usd',
+            requestedAt: '2026-12-11T08:06:00.000Z',
+            deadline: '2026-12-25T08:06:00.000Z',
+          },
+        };
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: withdrawn }),
+        );
+
+        const result = await service.cancelSubscription({
+          subscriptionId: 'sub_123456789',
+          requestRefund: true,
+        });
+
+        expect(result).toStrictEqual(withdrawn);
+      });
+    });
+
+    it.each(Object.values(REFUND_STATUSES))(
+      'should parse the %s refund status',
+      async (status) => {
+        await withMockSubscriptionService(async ({ service, fetchMock }) => {
+          const refund = {
+            id: 'sub_123456789',
+            status,
+            unitAmount: 4999,
+            unitDecimals: 2,
+            currency: 'usd',
+            requestedAt: '2026-12-11T08:06:00.000Z',
+            deadline: '2026-12-25T08:06:00.000Z',
+          };
+          fetchMock.mockResolvedValue(
+            createMockResponse({ jsonData: { ...MOCK_SUBSCRIPTION, refund } }),
+          );
+
+          const result = await service.cancelSubscription({
+            subscriptionId: 'sub_123456789',
+          });
+
+          expect(result.refund).toStrictEqual(refund);
+        });
+      },
+    );
+
+    it('should accept a null refund and reject a bad refund status', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        fetchMock.mockResolvedValueOnce(
+          createMockResponse({
+            jsonData: { ...MOCK_SUBSCRIPTION, refund: null },
+          }),
+        );
+        expect(
+          (await service.cancelSubscription({ subscriptionId: 'sub_1' }))
+            .refund,
+        ).toBeNull();
+
+        fetchMock.mockResolvedValueOnce(
+          createMockResponse({
+            jsonData: {
+              ...MOCK_SUBSCRIPTION,
+              refund: {
+                id: 'sub_1',
+                status: 'bogus',
+                amount: 1,
+                currency: 'usd',
+                requestedAt: 'a',
+                deadline: 'b',
+              },
+            },
+          }),
+        );
+        await expect(
+          service.cancelSubscription({ subscriptionId: 'sub_1' }),
+        ).rejects.toThrow(/refund/u);
+      });
+    });
+
     it('should cancel subscription successfully', async () => {
       await withMockSubscriptionService(
         async ({ service, fetchMock, getBearerToken }) => {

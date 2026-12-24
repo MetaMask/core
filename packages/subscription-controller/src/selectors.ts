@@ -13,6 +13,7 @@ import type {
   ProductType,
   Subscription,
   SubscriptionCryptoPaymentMethod,
+  SubscriptionRefund,
 } from './types.js';
 
 /**
@@ -273,4 +274,34 @@ export function selectIsChargeRetryInProgress(
     (subscription?.paymentMethod.type === PAYMENT_TYPES.byCrypto &&
       subscription.lastInvoice?.status === INVOICE_PAYMENT_STATUSES.PROCESSING)
   );
+}
+
+/**
+ * Returns the refund of the subscription that includes the product.
+ *
+ * Checks the current `subscriptions` first, then `lastSubscription`, because a
+ * withdrawn (canceled) subscription can move to `lastSubscription`.
+ *
+ * @param state - The subscription controller state.
+ * @param productType - The product to look up.
+ * @returns The refund, or undefined when there is none.
+ */
+export function selectSubscriptionRefund(
+  state: SubscriptionControllerState,
+  productType: ProductType,
+): SubscriptionRefund | undefined {
+  // A current subscription is authoritative. Do not fall back to
+  // `lastSubscription`, or a resubscribe would show the old withdrawal.
+  const currentSubscription = getSubscriptionByProduct(state, productType);
+  if (currentSubscription) {
+    return currentSubscription.refund ?? undefined;
+  }
+
+  const { lastSubscription } = state;
+  if (
+    !lastSubscription?.products.some((product) => product.name === productType)
+  ) {
+    return undefined;
+  }
+  return lastSubscription.refund ?? undefined;
 }

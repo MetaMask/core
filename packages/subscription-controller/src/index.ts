@@ -11,6 +11,7 @@ export type {
   SubscriptionControllerGetPricingAction,
   SubscriptionControllerGetSubscriptionsAction,
   SubscriptionControllerGetBenefitsAction,
+  SubscriptionControllerGetRefundEligibilityAction,
   SubscriptionControllerGetSubscriptionByProductAction,
   SubscriptionControllerIsUserEligibleForTrialAction,
   SubscriptionControllerGetSubscriptionsEligibilitiesAction,
@@ -54,6 +55,8 @@ export type {
   SwapsBenefitUsage,
   AuthUtils,
   CancelSubscriptionRequest,
+  StandardCancelSubscriptionRequest,
+  WithdrawSubscriptionRequest,
   CancelType,
   CancellationReasonCode,
   ISubscriptionService,
@@ -120,6 +123,11 @@ export type {
   ProductEntitlementFeatureMap,
   ProductEntitlements,
   ShieldEntitlements,
+  RefundStatus,
+  RefundIneligibleReason,
+  SubscriptionRefund,
+  RefundEligibilityResponse,
+  GetRefundEligibilityRequest,
 } from './types.js';
 export {
   CANCEL_TYPES,
@@ -140,7 +148,11 @@ export {
   MoneyAccountFeature,
   ShieldFeature,
 } from './types.js';
-export { CANCELLATION_REASONS } from './constants.js';
+export {
+  CANCELLATION_REASONS,
+  REFUND_STATUSES,
+  REFUND_INELIGIBLE_REASONS,
+} from './constants.js';
 export {
   selectHasEntitlement,
   selectIsActiveSubscriber,
@@ -152,6 +164,7 @@ export {
   selectIsChargeRetryPending,
   selectIsChargeRetryInProgress,
   isSubscriptionChargeRetryable,
+  selectSubscriptionRefund,
 } from './selectors.js';
 export { SubscriptionServiceError } from './errors.js';
 export {
@@ -175,6 +188,7 @@ export {
 export type {
   SubscriptionServiceGetSubscriptionsAction,
   SubscriptionServiceGetBenefitsAction,
+  SubscriptionServiceGetRefundEligibilityAction,
   SubscriptionServiceCancelSubscriptionAction,
   SubscriptionServiceUnCancelSubscriptionAction,
   SubscriptionServiceStartSubscriptionWithCardAction,

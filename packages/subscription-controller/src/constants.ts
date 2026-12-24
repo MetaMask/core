@@ -16,8 +16,36 @@ export const CANCELLATION_REASONS = {
   SOMETHING_DID_NOT_WORK: 'something_did_not_work',
   // Unhappy with support
   UNHAPPY_WITH_SUPPORT: 'unhappy_with_support',
+  // I changed my mind
+  CHANGED_MIND: 'changed_mind',
+  // I subscribed by mistake
+  SUBSCRIBED_BY_MISTAKE: 'subscribed_by_mistake',
   // Other
   OTHER: 'other',
+} as const;
+
+/**
+ * Status of a refund requested when withdrawing from a subscription.
+ */
+export const REFUND_STATUSES = {
+  PENDING: 'pending',
+  PROCESSING: 'processing',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
+  /** Ops declined the refund on purpose, before any payout. Terminal. */
+  REJECTED: 'rejected',
+} as const;
+
+/**
+ * Reasons a subscription cannot be withdrawn with a refund. Only the first
+ * failed check is returned by the API.
+ */
+export const REFUND_INELIGIBLE_REASONS = {
+  NOT_ALLOWED: 'REFUND_NOT_ALLOWED',
+  ALREADY_REQUESTED: 'REFUND_ALREADY_REQUESTED',
+  NO_PAID_INVOICE: 'REFUND_NO_PAID_INVOICE',
+  WINDOW_EXPIRED: 'REFUND_WINDOW_EXPIRED',
+  LIMIT_REACHED: 'REFUND_LIMIT_REACHED',
 } as const;
 
 export enum SubscriptionControllerErrorMessage {
@@ -30,11 +58,13 @@ export enum SubscriptionControllerErrorMessage {
   SubscriptionNotValidForCryptoApproval = `${controllerName} - Subscription is not valid for crypto approval`,
   CryptoApprovalRequiresShieldApprove = `${controllerName} - Crypto approval is only supported for Shield ERC-20 approve transactions`,
   LinkRewardsFailed = `${controllerName} - Failed to link rewards`,
+  WithdrawRequiresImmediateCancel = `${controllerName} - Withdrawing with a refund cancels immediately and cannot be combined with cancelAtPeriodEnd`,
 }
 
 export enum SubscriptionServiceErrorMessage {
   FailedToGetSubscriptions = 'Failed to get subscriptions',
   FailedToGetBenefits = 'Failed to get benefits',
+  FailedToGetRefundEligibility = 'Failed to get refund eligibility',
   FailedToCancelSubscription = 'Failed to cancel subscription',
   FailedToUncancelSubscription = 'Failed to uncancel subscription',
   FailedToStartSubscriptionWithCard = 'Failed to start subscription with card',
