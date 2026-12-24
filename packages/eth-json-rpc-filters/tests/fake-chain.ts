@@ -1,4 +1,3 @@
-import { isStrictHexString } from '@metamask/byte-utils';
 import { InternalProvider } from '@metamask/eth-json-rpc-provider';
 import {
   createAsyncMiddleware,
@@ -7,6 +6,9 @@ import {
 import type { Json } from '@metamask/utils';
 
 const ACCOUNT = '0x1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
+
+// A hexadecimal number in its most compact form, as JSON-RPC quantities are.
+const QUANTITY_REGEX = /^0x(?:0|[1-9a-f][0-9a-f]*)$/iu;
 
 /**
  * A block of the fake chain, in the shape that `eth_getBlockByNumber` returns
@@ -181,9 +183,9 @@ export class FakeChain {
    * @param blockRef - A block number as a quantity, `latest`, `pending` or
    * `earliest`.
    * @returns The block number.
-   * @throws If the reference is not a hexadecimal string. A real node rejects
-   * these, and `parseInt` would accept values like `0x2oops`. Leading zeros are
-   * accepted, since the middleware still sends them (see issue #70).
+   * @throws If the reference is not a quantity: a hexadecimal number in its
+   * most compact form, without leading zeros. Real nodes reject the others, and
+   * `parseInt` would accept values like `0x2oops`.
    */
   #resolveBlockNumber(blockRef: string): number {
     if (blockRef === 'earliest') {
@@ -192,7 +194,7 @@ export class FakeChain {
     if (blockRef === 'latest' || blockRef === 'pending') {
       return this.#blocks.length - 1;
     }
-    if (!isStrictHexString(blockRef)) {
+    if (!QUANTITY_REGEX.test(blockRef)) {
       throw new Error(`Invalid block number "${blockRef}"`);
     }
     return Number.parseInt(blockRef, 16);
