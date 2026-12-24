@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the `moonpay-wallet-ownership` rule, which whitelists MoonPay's wallet ownership message when signed by the Money Account for its own address with a fresh date ([#TRAM-4555](https://github.com/MetaMask/core/pull/TRAM-4555))
+  - The message proves ownership of the address for MoonPay's self-hosted crypto address registration. The customer ID must be a lowercase UUID and the date must be yesterday, today, or tomorrow UTC. This enables VBA autoramp migration without MFA
 - Add the `subscription-delegation` rule, which whitelists the Money Account Plus subscription delegation to the CHOMP delegate, and the optional `subscription` config it is checked against ([#11782](https://github.com/MetaMask/core/pull/11782))
   - The period transfer must be of `subscription.tokenAddress`, over 28 or 365 days, up to `maxMonthlyAmount` or `maxYearlyAmount`, and may only `transfer` to `subscription.treasuryAddress`. Subscription delegations require MFA when `subscription` is not set
 
