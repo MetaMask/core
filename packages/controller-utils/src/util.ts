@@ -540,8 +540,11 @@ export function normalizeEnsName(ensName: string): string | null {
   if (ensName && typeof ensName === 'string') {
     try {
       const normalized = ensNamehash.normalize(ensName.trim());
-      // this regex is only sufficient with the above call to ensNamehash.normalize
-      if (normalized.match(/^(([\w\d-]+)\.)*[\w\d-]{3,}\.(eth|test)$/u)) {
+      // `ensNamehash.normalize` throws for labels with invalid characters, so
+      // this regex only checks the shape of the name. Labels may contain any
+      // Unicode characters (such as emoji or accented letters), and the last
+      // label before the TLD must be at least 3 code points long.
+      if (normalized.match(/^([^.\s]+\.)*[^.\s]{3,}\.(eth|test)$/u)) {
         return normalized;
       }
     } catch {
