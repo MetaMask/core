@@ -236,7 +236,8 @@ export class SLIP10Node implements SLIP10NodeInterface {
     if (typeof options === 'string') {
       const extendedKey = decodeExtendedKey(options);
 
-      const { chainCode, depth, parentFingerprint, index } = extendedKey;
+      const { chainCode, depth, parentFingerprint, index, network } =
+        extendedKey;
 
       if (extendedKey.type === 'private') {
         const { privateKey } = extendedKey;
@@ -245,6 +246,7 @@ export class SLIP10Node implements SLIP10NodeInterface {
           depth,
           parentFingerprint,
           index,
+          network,
           privateKey,
           chainCode,
           // BIP-32 key serialisation assumes `secp256k1`.
@@ -258,6 +260,7 @@ export class SLIP10Node implements SLIP10NodeInterface {
         depth,
         parentFingerprint,
         index,
+        network,
         publicKey,
         chainCode,
         // BIP-32 key serialisation assumes `secp256k1`.
