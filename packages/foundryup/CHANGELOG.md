@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
 
+### Fixed
+
+- Fix empty or partially-populated cache directory being treated as a valid cache, which caused `foundryup` to skip installing binaries and leave dangling symlinks ([#11715](https://github.com/MetaMask/core/pull/11715))
+
 ### Changed
 
 - Bump `tar` from `^7.4.3` to `^8.1.12` ([#10444](https://github.com/MetaMask/core/pull/10444), [#11645](https://github.com/MetaMask/core/pull/11645), [#11793](https://github.com/MetaMask/core/pull/11793), [#11896](https://github.com/MetaMask/core/pull/11896), [#11946](https://github.com/MetaMask/core/pull/11946), [#11953](https://github.com/MetaMask/core/pull/11953), [#11965](https://github.com/MetaMask/core/pull/11965), [#12062](https://github.com/MetaMask/core/pull/12062), [#12115](https://github.com/MetaMask/core/pull/12115), [#12201](https://github.com/MetaMask/core/pull/12201), [#12267](https://github.com/MetaMask/core/pull/12267), [#12276](https://github.com/MetaMask/core/pull/12276), [#12307](https://github.com/MetaMask/core/pull/12307), [#12311](https://github.com/MetaMask/core/pull/12311))
