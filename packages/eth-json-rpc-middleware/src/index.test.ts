@@ -295,6 +295,7 @@ describe('index module', () => {
         "createFetchMiddleware": [Function],
         "createInflightCacheMiddleware": [Function],
         "createRetryOnEmptyMiddleware": [Function],
+        "createTypedDataNormalizationMiddleware": [Function],
         "createWalletMiddleware": [Function],
         "providerAsMiddleware": [Function],
         "providerAsMiddlewareV2": [Function],

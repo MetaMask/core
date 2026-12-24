@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `TypedDataUtils.normalizeTypedData` to convert the values of a V3 or V4 typed message to the values that are signed for them ([#12039](https://github.com/MetaMask/core/pull/12039))
+  - Values that are not in a canonical format are converted. For example, an `address` that is a number, a short hex string or a decimal string is converted to the `0x`-prefixed, 20-byte hex address that is signed.
+  - The hash of the normalized message is the same as the hash of the original message.
+
 ### Changed
 
 - Bump `@noble/ciphers` from `^1.3.0` to `^2.5.0` ([#12138](https://github.com/MetaMask/core/pull/12138))
