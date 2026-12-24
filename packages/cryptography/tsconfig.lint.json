@@ -1,9 +1,11 @@
 {
   "extends": ["./tsconfig.json", "../../tsconfig.packages.lint.json"],
   "compilerOptions": {
+    "resolveJsonModule": true,
     "outDir": "./.tsc-lint-cache",
     "tsBuildInfoFile": "./.tsc-lint-cache/tsconfig.tsbuildinfo"
   },
+  "include": ["./src", "./tests/*.json"],
   "references": [
     {
       "path": "../byte-utils/tsconfig.lint.json"
