@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lighter `updateMargin` returns `MARGIN_NOT_ISOLATED` for a cross position and `MARGIN_ADD_EXCEEDS_AVAILABLE` for an add above available collateral, as both `error` and `errorCode`, instead of free-text errors ([#12263](https://github.com/MetaMask/core/pull/12263))
 - `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Cross margin uses the mark price, and previews retain the exact live fraction when placement would skip a leverage update, including an explicit matching margin mode at the same leverage. Cross liquidation is withheld for Unified Trading Accounts and enabled non-USDC margin assets. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown. Previews never reuse a client position after an account read fails. ([#11865](https://github.com/MetaMask/core/pull/11865))
 - Lighter order placement skips `UpdateLeverage` when the order explicitly matches an open position's margin mode and the requested leverage differs from the reported leverage by less than `0.5x`. The position keeps its exact live initial margin fraction. ([#11865](https://github.com/MetaMask/core/pull/11865))
+- Bump `reselect` from `^5.3.0` to `^5.4.0` ([#12314](https://github.com/MetaMask/core/pull/12314))
 
 ### Fixed
 

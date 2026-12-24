@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `fast-json-patch` from `^3.1.2` to `^3.1.3` ([#12267](https://github.com/MetaMask/core/pull/12267))
+- Bump `fast-json-patch` from `^3.1.2` to `^3.2.0` ([#12267](https://github.com/MetaMask/core/pull/12267), [#12314](https://github.com/MetaMask/core/pull/12314))
 - Bump `@metamask/accounts-controller` from `^41.0.0` to `^41.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/core-backend` from `^15.0.1` to `^15.0.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
 

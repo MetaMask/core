@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Replace `@metamask/utils` dependency with `@metamask/type-utils`, importing the `Json` and `PublicInterface` types from it ([#11107](https://github.com/MetaMask/core/pull/11107), [#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796), [#12166](https://github.com/MetaMask/core/pull/12166))
-- Bump `immer` from `^11.1.18` to `^11.2.14` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815), [#11965](https://github.com/MetaMask/core/pull/11965))
+- Bump `immer` from `^11.1.18` to `^11.2.15` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815), [#11965](https://github.com/MetaMask/core/pull/11965), [#12314](https://github.com/MetaMask/core/pull/12314))
 
 ## [10.1.0]
 
