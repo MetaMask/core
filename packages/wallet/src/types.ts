@@ -7,6 +7,13 @@ import type {
 } from './initialization/defaults.js';
 import type { AnalyticsControllerInstanceOptions } from './initialization/instances/analytics-controller/types.js';
 import type { ApprovalControllerInstanceOptions } from './initialization/instances/approval-controller/types.js';
+import type {
+  AssetsContractControllerInstanceOptions,
+  DeFiPositionsControllerInstanceOptions,
+  NftControllerInstanceOptions,
+  NftDetectionControllerInstanceOptions,
+  RatesControllerInstanceOptions,
+} from './initialization/instances/assets-controllers/types.js';
 import type { ClaimsServiceInstanceOptions } from './initialization/instances/claims-service/types.js';
 import type { ConfigRegistryApiServiceInstanceOptions } from './initialization/instances/config-registry-api-service/types.js';
 import type { ConfigRegistryControllerInstanceOptions } from './initialization/instances/config-registry-controller/types.js';
@@ -59,4 +66,9 @@ export type InstanceSpecificOptions = {
   selectedNetworkController: SelectedNetworkControllerInstanceOptions;
   shieldApiService: ShieldApiServiceInstanceOptions;
   shieldController?: ShieldControllerInstanceOptions;
+  assetsContractController?: AssetsContractControllerInstanceOptions;
+  deFiPositionsController?: DeFiPositionsControllerInstanceOptions;
+  nftController?: NftControllerInstanceOptions;
+  nftDetectionController?: NftDetectionControllerInstanceOptions;
+  ratesController?: RatesControllerInstanceOptions;
 };
