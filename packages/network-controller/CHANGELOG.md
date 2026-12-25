@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Import the moved helpers from `@metamask/byte-utils`, `@metamask/type-utils` and `@metamask/error-utils` instead of `@metamask/utils` ([#12241](https://github.com/MetaMask/core/pull/12241))
 - Bump `@metamask/config-registry-controller` from `^6.0.0` to `^6.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `immer` from `^11.2.14` to `^11.2.20` ([#12316](https://github.com/MetaMask/core/pull/12316))
+- Bump `reselect` from `^5.3.0` to `^5.4.0` ([#12316](https://github.com/MetaMask/core/pull/12316))
 
 ## [38.0.2]
 
