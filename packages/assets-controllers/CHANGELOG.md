@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Call `init` once the controllers it reads from are registered. Until then, `NftController` reads the selected account on demand.
 - **BREAKING:** `NftControllerMessenger` and `AssetsContractControllerMessenger` must allow the `PreferencesController:getState` action ([#11315](https://github.com/MetaMask/core/pull/11315))
   - `NftController.init` and `AssetsContractController.init` call it. A missing handler is reported through `messenger.captureException` and does not reject `init`.
+- Bump `@ethereumjs/util` from `^10.1.3` to `^10.2.0` ([#12305](https://github.com/MetaMask/core/pull/12305))
 
 ### Fixed
 
