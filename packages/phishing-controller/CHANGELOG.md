@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 - Bump `@noble/hashes` from `^1.8.0` to `^2.5.0` ([#12137](https://github.com/MetaMask/core/pull/12137))
 
+### Fixed
+
+- Remove empty path segments (trailing or repeated slashes) from the `url` parameter that `scanUrl` sends to the dapp-scanning API for path-based hosts (e.g. `sites.google.com`, IPFS gateways), so `example/path/`, `example//path//` and `example/path` are all scanned as `example/path` ([#11846](https://github.com/MetaMask/core/pull/11846))
+  - This matches the normalization already applied to the local `blocklistPaths` trie.
+
 ## [18.3.2]
 
 ### Changed

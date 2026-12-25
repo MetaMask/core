@@ -3002,6 +3002,39 @@ describe('PhishingController', () => {
       expect(scope.isDone()).toBe(true);
     });
 
+    it('should normalize trailing and repeated slashes in path-based URLs before scanning', async () => {
+      const scope = nock(PHISHING_DETECTION_BASE_URL)
+        .get(`/${PHISHING_DETECTION_SCAN_ENDPOINT}`)
+        .query({ url: 'sites.google.com/view/ledger-wallet-application' })
+        .reply(200, {
+          recommendedAction: RecommendedAction.Block,
+        });
+
+      const fetchSpy = vi.spyOn(global, 'fetch');
+
+      const canonical = await rootMessenger.call(
+        'PhishingController:scanUrl',
+        'https://sites.google.com/view/ledger-wallet-application',
+      );
+      const trailingSlash = await rootMessenger.call(
+        'PhishingController:scanUrl',
+        'https://sites.google.com/view/ledger-wallet-application/',
+      );
+      const repeatedSlashes = await rootMessenger.call(
+        'PhishingController:scanUrl',
+        'https://sites.google.com//view//ledger-wallet-application//',
+      );
+
+      expect(canonical).toMatchObject({
+        hostname: 'sites.google.com',
+        recommendedAction: RecommendedAction.Block,
+      });
+      expect(trailingSlash).toStrictEqual(canonical);
+      expect(repeatedSlashes).toStrictEqual(canonical);
+      expect(scope.isDone()).toBe(true);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
     it('should send hostname and path for path-based gateways and cache per path', async () => {
       const urlA = 'https://ipfs.io/ipfs/QmAAA';
       const urlB = 'https://ipfs.io/ipfs/QmBBB';
