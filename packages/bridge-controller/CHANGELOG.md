@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/assets-controller` from `^22.1.0` to `^22.1.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/assets-controllers` from `^114.0.0` to `^114.0.1` ([#12272](https://github.com/MetaMask/core/pull/12272))
 - Bump `@metamask/profile-sync-controller` from `^36.3.1` to `^36.3.2` ([#12272](https://github.com/MetaMask/core/pull/12272))
+- Bump `reselect` from `^5.3.0` to `^5.4.0` ([#12316](https://github.com/MetaMask/core/pull/12316))
 
 ## [86.0.0]
 

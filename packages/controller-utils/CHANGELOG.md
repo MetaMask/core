@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Import the moved helpers from `@metamask/byte-utils` and `@metamask/type-utils` instead of `@metamask/utils` ([#12240](https://github.com/MetaMask/core/pull/12240))
+- Bump `@signinwithethereum/siwe-parser` from `^4.2.1` to `^4.2.2` ([#12316](https://github.com/MetaMask/core/pull/12316))
 
 ## [13.1.0]
 
