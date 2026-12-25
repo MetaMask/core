@@ -21,7 +21,8 @@ import type { MarketingConsentSyncService } from './MarketingConsentSyncService.
  *
  * @param enabled - Whether the user consents to marketing.
  * @throws If AUS did not save the change. AUS is the source of truth, so
- * the change is then dropped and local consent is re-read from AUS.
+ * the change is then dropped and local consent is reverted to its pre-call
+ * state.
  */
 export type MarketingConsentSyncServiceSetMarketingConsentAction = {
   type: `MarketingConsentSyncService:setMarketingConsent`;
