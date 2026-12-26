@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ListKeys, ListNames } from './PhishingController.js';
 import type { PhishingListState } from './PhishingController.js';
+import { RecommendedAction } from './types.js';
 import type { TokenScanResultType } from './types.js';
 import {
   applyDiffs,
@@ -15,6 +16,7 @@ import {
   getHostnameFromUrl,
   getHostnameFromWebUrl,
   getPhishingDetectionScanUrlParam,
+  getRecommendedActionSeverity,
   isAddressScanSupportedChain,
   isAddressScanSupportedChainId,
   isPhishingDetectionPathBasedHostname,
@@ -1254,6 +1256,18 @@ describe('isTokenScanSupportedChain', () => {
   it('returns false for unknown chains', () => {
     expect(isTokenScanSupportedChain('unknown-chain')).toBe(false);
     expect(isTokenScanSupportedChain('')).toBe(false);
+  });
+});
+
+describe('getRecommendedActionSeverity', () => {
+  it.each([
+    [RecommendedAction.Block, 2],
+    [RecommendedAction.Warn, 1],
+    [RecommendedAction.None, 0],
+    [RecommendedAction.Verified, 0],
+    [undefined, 0],
+  ])('ranks %s as %i', (recommendedAction, expected) => {
+    expect(getRecommendedActionSeverity(recommendedAction)).toBe(expected);
   });
 });
 

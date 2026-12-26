@@ -3002,6 +3002,248 @@ describe('PhishingController', () => {
       expect(scope.isDone()).toBe(true);
     });
 
+    describe('path-based hosts', () => {
+      const hostname = 'sites.google.com';
+      const maliciousUrl = 'https://sites.google.com/view/malicious-page/app';
+      const maliciousParam = 'sites.google.com/view/malicious-page/app';
+      const benignUrl = 'https://sites.google.com/view/benign-page';
+      const benignParam = 'sites.google.com/view/benign-page';
+
+      const mockScan = (
+        url: string,
+        recommendedAction: RecommendedAction,
+      ): nock.Scope =>
+        nock(PHISHING_DETECTION_BASE_URL)
+          .get(`/${PHISHING_DETECTION_SCAN_ENDPOINT}`)
+          .query({ url })
+          .reply(200, { recommendedAction });
+
+      it.each([RecommendedAction.Block, RecommendedAction.Warn])(
+        'copies a %s result to the bare hostname cache key',
+        async (recommendedAction) => {
+          const { controller, rootMessenger: messenger } =
+            getPhishingController();
+          const scope = mockScan(maliciousParam, recommendedAction);
+
+          await messenger.call('PhishingController:scanUrl', maliciousUrl);
+
+          expect(scope.isDone()).toBe(true);
+          expect(
+            controller.state.urlScanCache[maliciousParam]?.data,
+          ).toStrictEqual({ hostname, recommendedAction });
+          expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+            hostname,
+            recommendedAction,
+          });
+        },
+      );
+
+      it.each([RecommendedAction.None, RecommendedAction.Verified])(
+        'does not copy a %s result to the bare hostname cache key',
+        async (recommendedAction) => {
+          const { controller, rootMessenger: messenger } =
+            getPhishingController();
+          const scope = mockScan(benignParam, recommendedAction);
+
+          await messenger.call('PhishingController:scanUrl', benignUrl);
+
+          expect(scope.isDone()).toBe(true);
+          expect(
+            controller.state.urlScanCache[benignParam]?.data,
+          ).toStrictEqual({ hostname, recommendedAction });
+          expect(controller.state.urlScanCache[hostname]).toBeUndefined();
+        },
+      );
+
+      it('does not let a later benign path clear a BLOCK on the hostname key', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        mockScan(maliciousParam, RecommendedAction.Block);
+        mockScan(benignParam, RecommendedAction.None);
+
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+        await messenger.call('PhishingController:scanUrl', benignUrl);
+
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
+      it('does not downgrade a BLOCK on the hostname key to WARN', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        mockScan(maliciousParam, RecommendedAction.Block);
+        mockScan(benignParam, RecommendedAction.Warn);
+
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+        await messenger.call('PhishingController:scanUrl', benignUrl);
+
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
+      it('upgrades a WARN on the hostname key to BLOCK', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        mockScan(benignParam, RecommendedAction.Warn);
+        mockScan(maliciousParam, RecommendedAction.Block);
+
+        await messenger.call('PhishingController:scanUrl', benignUrl);
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
+      it('overrides an existing NONE hostname-level result with BLOCK', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        mockScan(hostname, RecommendedAction.None);
+        mockScan(maliciousParam, RecommendedAction.Block);
+
+        await messenger.call(
+          'PhishingController:scanUrl',
+          'https://sites.google.com/',
+        );
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.None,
+        });
+
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
+      /**
+       * Mock a hostname-level scan whose response is held until the returned
+       * `release` function is called.
+       *
+       * @param request - Adds the request matcher to the nock scope.
+       * @param body - The response body.
+       * @returns A function that lets the response through.
+       */
+      const mockHeldScan = (
+        request: (scope: nock.Scope) => nock.Interceptor,
+        body: object,
+      ): (() => void) => {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        request(nock(PHISHING_DETECTION_BASE_URL)).reply(async () => {
+          await held;
+          return [200, body];
+        });
+        return release;
+      };
+
+      it('does not let an in-flight hostname scan clear a BLOCK mirrored while it was pending', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        const release = mockHeldScan(
+          (scope) =>
+            scope
+              .get(`/${PHISHING_DETECTION_SCAN_ENDPOINT}`)
+              .query({ url: hostname }),
+          { recommendedAction: RecommendedAction.None },
+        );
+        mockScan(maliciousParam, RecommendedAction.Block);
+
+        const hostnameScan = messenger.call(
+          'PhishingController:scanUrl',
+          'https://sites.google.com/',
+        );
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+        release();
+        const hostnameResult = await hostnameScan;
+
+        expect(hostnameResult.recommendedAction).toBe(RecommendedAction.None);
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
+      it('does not let an in-flight bulk scan clear a BLOCK mirrored while it was pending', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        const release = mockHeldScan(
+          (scope) => scope.post(`/${PHISHING_DETECTION_BULK_SCAN_ENDPOINT}`),
+          {
+            results: {
+              [benignUrl]: {
+                hostname,
+                recommendedAction: RecommendedAction.None,
+              },
+            },
+            errors: {},
+          },
+        );
+        mockScan(maliciousParam, RecommendedAction.Block);
+
+        const bulkScan = messenger.call('PhishingController:bulkScanUrls', [
+          benignUrl,
+        ]);
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+        release();
+        const bulkResult = await bulkScan;
+
+        expect(bulkResult.results[benignUrl]?.recommendedAction).toBe(
+          RecommendedAction.None,
+        );
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
+      it('refreshes the hostname key when the path result is served from cache', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        const scope = mockScan(maliciousParam, RecommendedAction.Block);
+        const fetchSpy = vi.spyOn(global, 'fetch');
+
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+        vi.advanceTimersByTime(30 * 1000);
+        const cached = await messenger.call(
+          'PhishingController:scanUrl',
+          maliciousUrl,
+        );
+
+        expect(scope.isDone()).toBe(true);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(cached.recommendedAction).toBe(RecommendedAction.Block);
+        expect(controller.state.urlScanCache[maliciousParam]?.timestamp).toBe(
+          0,
+        );
+        expect(controller.state.urlScanCache[hostname]?.timestamp).toBe(30);
+      });
+
+      it('only writes the hostname key for hosts that are not path-based', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        mockScan('example.com', RecommendedAction.Block);
+
+        await messenger.call(
+          'PhishingController:scanUrl',
+          'https://example.com/some/path',
+        );
+
+        expect(Object.keys(controller.state.urlScanCache)).toStrictEqual([
+          'example.com',
+        ]);
+      });
+    });
+
     it('should send hostname and path for path-based gateways and cache per path', async () => {
       const urlA = 'https://ipfs.io/ipfs/QmAAA';
       const urlB = 'https://ipfs.io/ipfs/QmBBB';
