@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mockBridgeQuotesErc20Erc20V2Migration } from '../../tests/mock-quotes-erc20-erc20-migration-v2.js';
 import { mockBridgeQuotesErc20Erc20V1 } from '../../tests/mock-quotes-erc20-erc20.js';
+import { getSentAmountFeeCases } from '../../tests/mock-quotes-sent-amount-fees.js';
 import { mergeQuoteMetadata } from '../utils/quote-metadata/merge.js';
 import { toQuoteMetadataV1 } from '../utils/quote-metadata/to-quote-metadata-v1.js';
 import type { QuoteMetadata } from '../utils/quote-metadata/types.js';
@@ -170,6 +171,46 @@ describe('quote-response-v2 migration', () => {
     it('should throw an error for a null input', () => {
       expect(() => toQuoteResponseV2(null)).toThrow(
         'Expected an object, but received: null',
+      );
+    });
+
+    describe('source amount fee placement', () => {
+      const cases = getSentAmountFeeCases();
+
+      it.each(cases.conventional)(
+        'adds each fee charged in the source asset to the committed amount exactly once for conventional quotes: $name',
+        ({ quoteResponse, expectedAtomicAmount }) => {
+          expect(toQuoteResponseV2(quoteResponse).quote.src.amount).toBe(
+            expectedAtomicAmount.toFixed(),
+          );
+        },
+      );
+
+      it.each(cases.chargedInOtherAssets)(
+        'does not add fees charged in the destination asset or a third asset: $name',
+        ({ quoteResponse, expectedAtomicAmount }) => {
+          expect(toQuoteResponseV2(quoteResponse).quote.src.amount).toBe(
+            expectedAtomicAmount.toFixed(),
+          );
+        },
+      );
+
+      it.each(cases.chargedInDifferentLetterCase)(
+        'matches the fee asset to the source asset regardless of address letter case: $name',
+        ({ quoteResponse, expectedAtomicAmount }) => {
+          expect(toQuoteResponseV2(quoteResponse).quote.src.amount).toBe(
+            expectedAtomicAmount.toFixed(),
+          );
+        },
+      );
+
+      it.each(cases.intent)(
+        'keeps the committed amount unchanged for intent quotes whatever asset the fees are charged in: $name',
+        ({ quoteResponse, expectedAtomicAmount }) => {
+          expect(toQuoteResponseV2(quoteResponse).quote.src.amount).toBe(
+            expectedAtomicAmount.toFixed(),
+          );
+        },
       );
     });
   });

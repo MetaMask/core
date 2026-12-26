@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getMockBridgeQuotesErc20Erc20V1 } from '../../../tests/mock-quotes-erc20-erc20.js';
 import { getMockBridgeQuotesNativeErc20V1 } from '../../../tests/mock-quotes-native-erc20.js';
+import { getSentAmountFeeCases } from '../../../tests/mock-quotes-sent-amount-fees.js';
 import { getMockBridgeQuotesSolErc20V1 } from '../../../tests/mock-quotes-sol-erc20.js';
 import type { GenericQuoteRequest, L1GasFees } from '../../types.js';
 import { isValidQuoteRequest } from '../../validators/quote-request.js';
@@ -321,6 +322,50 @@ describe('Quote Metadata Utils', () => {
       expect(result.amount).toBe('10');
       expect(result.valueInCurrency).toBe('10');
       expect(result.usd).toBe('10');
+    });
+
+    describe('fee placement', () => {
+      const cases = getSentAmountFeeCases();
+
+      it.each(cases.conventional)(
+        'adds each fee charged in the source asset to the committed amount exactly once for conventional quotes: $name',
+        ({ quoteResponse, expectedAtomicAmount, srcDecimals }) => {
+          const { amount } = calcSentAmount(quoteResponse.quote, {});
+          expect(amount).toBe(
+            expectedAtomicAmount.shiftedBy(-srcDecimals).toFixed(),
+          );
+        },
+      );
+
+      it.each(cases.chargedInOtherAssets)(
+        'does not add fees charged in the destination asset or a third asset: $name',
+        ({ quoteResponse, expectedAtomicAmount, srcDecimals }) => {
+          const { amount } = calcSentAmount(quoteResponse.quote, {});
+          expect(amount).toBe(
+            expectedAtomicAmount.shiftedBy(-srcDecimals).toFixed(),
+          );
+        },
+      );
+
+      it.each(cases.chargedInDifferentLetterCase)(
+        'matches the fee asset to the source asset regardless of address letter case: $name',
+        ({ quoteResponse, expectedAtomicAmount, srcDecimals }) => {
+          const { amount } = calcSentAmount(quoteResponse.quote, {});
+          expect(amount).toBe(
+            expectedAtomicAmount.shiftedBy(-srcDecimals).toFixed(),
+          );
+        },
+      );
+
+      it.each(cases.intent)(
+        'keeps the committed amount unchanged for intent quotes whatever asset the fees are charged in: $name',
+        ({ quoteResponse, expectedAtomicAmount, srcDecimals }) => {
+          const { amount } = calcSentAmount(quoteResponse.quote, {});
+          expect(amount).toBe(
+            expectedAtomicAmount.shiftedBy(-srcDecimals).toFixed(),
+          );
+        },
+      );
     });
   });
 
