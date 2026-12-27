@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
+import { PaymentOverride } from '../constants.js';
 import type {
   QuoteRequest,
   TransactionPayControllerMessenger,
@@ -626,24 +627,130 @@ describe('quote gas estimation', () => {
       });
     });
 
-    it('adds the payment override allowance ahead of the original transaction gas', async () => {
+    it('prepends fallback gas instead of original gas for an atomic Money Account override', async () => {
       const result = await estimateSourceGas({
         messenger: sourceMessenger,
         request: {
           ...REQUEST_MOCK,
           from: SAFE_MOCK,
           isPostQuote: true,
-          paymentOverride: 'moneyAccount',
-        } as QuoteRequest,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
         transaction: TRANSACTION_MOCK,
         transactions: [QUOTE_TRANSACTION_MOCK],
       });
 
       expect(result).toStrictEqual({
-        gasLimits: [75000, 21000, 50000],
+        gasLimits: [FALLBACK_GAS_MOCK.max, 50000],
         is7702: false,
-        totalGasEstimate: 146000,
-        totalGasLimit: 146000,
+        totalGasEstimate: 50000 + FALLBACK_GAS_MOCK.estimate,
+        totalGasLimit: 50000 + FALLBACK_GAS_MOCK.max,
+      });
+    });
+
+    it.each([true, undefined])(
+      'prepends fallback gas for Money Account override when atomic is %s',
+      async (atomic) => {
+        const result = await estimateSourceGas({
+          messenger: sourceMessenger,
+          request: {
+            ...REQUEST_MOCK,
+            atomic,
+            paymentOverride: PaymentOverride.MoneyAccount,
+          },
+          transaction: TRANSACTION_MOCK,
+          transactions: [QUOTE_TRANSACTION_MOCK],
+        });
+
+        expect(result).toStrictEqual({
+          gasLimits: [FALLBACK_GAS_MOCK.max, 50000],
+          is7702: false,
+          totalGasEstimate: 50000 + FALLBACK_GAS_MOCK.estimate,
+          totalGasLimit: 50000 + FALLBACK_GAS_MOCK.max,
+        });
+      },
+    );
+
+    it('adds fallback gas to a combined 7702 limit for an atomic Money Account override', async () => {
+      mockBatchGas([50000]);
+
+      const result = await estimateSourceGas({
+        messenger: sourceMessenger,
+        request: {
+          ...REQUEST_MOCK,
+          atomic: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+        transaction: TRANSACTION_MOCK,
+        transactions: [QUOTE_TRANSACTION_MOCK, QUOTE_TRANSACTION_MOCK],
+      });
+
+      expect(result).toStrictEqual({
+        gasLimits: [50000 + FALLBACK_GAS_MOCK.max],
+        is7702: true,
+        totalGasEstimate: 50000 + FALLBACK_GAS_MOCK.estimate,
+        totalGasLimit: 50000 + FALLBACK_GAS_MOCK.max,
+      });
+    });
+
+    it('does not prepend override gas when atomic is false', async () => {
+      const result = await estimateSourceGas({
+        messenger: sourceMessenger,
+        request: {
+          ...REQUEST_MOCK,
+          atomic: false,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+        transaction: TRANSACTION_MOCK,
+        transactions: [QUOTE_TRANSACTION_MOCK],
+      });
+
+      expect(result).toStrictEqual({
+        gasLimits: [50000],
+        is7702: false,
+        totalGasEstimate: 50000,
+        totalGasLimit: 50000,
+      });
+    });
+
+    it('prepends only original gas for a non-atomic post-quote Money Account override', async () => {
+      const result = await estimateSourceGas({
+        messenger: sourceMessenger,
+        request: {
+          ...REQUEST_MOCK,
+          atomic: false,
+          from: SAFE_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+        transaction: TRANSACTION_MOCK,
+        transactions: [QUOTE_TRANSACTION_MOCK],
+      });
+
+      expect(result).toStrictEqual({
+        gasLimits: [21000, 50000],
+        is7702: false,
+        totalGasEstimate: 71000,
+        totalGasLimit: 71000,
+      });
+    });
+
+    it('does not prepend override gas for PerpsLighter override', async () => {
+      const result = await estimateSourceGas({
+        messenger: sourceMessenger,
+        request: {
+          ...REQUEST_MOCK,
+          paymentOverride: PaymentOverride.PerpsLighter,
+        },
+        transaction: TRANSACTION_MOCK,
+        transactions: [QUOTE_TRANSACTION_MOCK],
+      });
+
+      expect(result).toStrictEqual({
+        gasLimits: [50000],
+        is7702: false,
+        totalGasEstimate: 50000,
+        totalGasLimit: 50000,
       });
     });
 

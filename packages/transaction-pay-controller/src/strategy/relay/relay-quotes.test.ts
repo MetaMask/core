@@ -33,6 +33,8 @@ import type {
   QuoteRequest,
 } from '../../types.js';
 import {
+  DEFAULT_FALLBACK_GAS_ESTIMATE,
+  DEFAULT_FALLBACK_GAS_MAX,
   DEFAULT_RELAY_ORIGIN_GAS_OVERHEAD,
   DEFAULT_RELAY_QUOTE_URL,
   DEFAULT_SLIPPAGE,
@@ -3670,11 +3672,20 @@ describe('Relay Quotes Utils', () => {
         });
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
-          expect.objectContaining({ gas: 21000 + 75000 }),
+          expect.objectContaining({
+            gas: 21000 + DEFAULT_FALLBACK_GAS_ESTIMATE,
+          }),
+        );
+        expect(calculateGasCostMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            gas: 21000 + DEFAULT_FALLBACK_GAS_MAX,
+            isMax: true,
+          }),
         );
 
         expect(result[0].original.metamask.gasLimits).toStrictEqual([
-          75000, 21000,
+          DEFAULT_FALLBACK_GAS_MAX,
+          21000,
         ]);
       });
 
@@ -3718,7 +3729,7 @@ describe('Relay Quotes Utils', () => {
         });
 
         expect(result[0].original.metamask.gasLimits).toStrictEqual([
-          51000 + 75000,
+          51000 + DEFAULT_FALLBACK_GAS_MAX,
         ]);
         expect(result[0].original.metamask.is7702).toBe(true);
       });

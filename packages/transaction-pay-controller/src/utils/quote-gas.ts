@@ -7,6 +7,7 @@ import type {
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
+import { PaymentOverride } from '../constants.js';
 import type { TransactionPayControllerMessenger } from '../index.js';
 import { projectLogger } from '../logger.js';
 import type { QuoteRequest } from '../types.js';
@@ -14,9 +15,6 @@ import { getFeatureFlags, getGasBuffer } from './feature-flags.js';
 import { estimateGasLimit } from './gas.js';
 
 const log = createModuleLogger(projectLogger, 'quote-gas');
-
-// Hardcoded gas allowance for the prepended payment override transaction(s).
-const PAYMENT_OVERRIDE_GAS = 75_000;
 
 export type QuoteGasTransaction = {
   chainId: Hex;
@@ -95,7 +93,7 @@ export async function estimateQuoteGasLimits({
  * the quote transactions to let batch estimation detect EIP-7702 support.
  * Without it a single quote step is estimated alone, gets `is7702: false`, and
  * the batch falls back to separate transactions that each need native gas.
- * When the original transaction cannot be estimated, fixed allowances for the
+ * When the original transaction cannot be estimated, allowances for the
  * prepended transactions are added instead.
  *
  * @param options - Options bag.
@@ -144,7 +142,9 @@ export async function estimateSourceGas({
     totalGasLimit: result.totalGasLimit,
   };
 
-  return originalTransaction ? gas : addPrependedGas(gas, request, transaction);
+  return originalTransaction
+    ? gas
+    : addPrependedGas(gas, request, transaction, messenger);
 }
 
 /**
@@ -379,34 +379,44 @@ function addPrependedGas(
   gas: SourceGas,
   request: QuoteRequest,
   transaction: TransactionMeta,
+  messenger: TransactionPayControllerMessenger,
 ): SourceGas {
+  // Submit prepends either the override call or the original transaction.
+  if (
+    request.paymentOverride === PaymentOverride.MoneyAccount &&
+    request.atomic !== false
+  ) {
+    // Building the override call signs a delegation, so it cannot be estimated
+    // while quoting. Use the configured fallback gas instead.
+    return prependGas(gas, getFeatureFlags(messenger).relayFallbackGas);
+  }
+
   const originalGas = request.isPostQuote
     ? getOriginalGas(transaction)
     : undefined;
 
-  const withOriginal = originalGas
-    ? prependGas(gas, new BigNumber(originalGas).toNumber())
-    : gas;
+  if (!originalGas) {
+    return gas;
+  }
 
-  return request.paymentOverride
-    ? prependGas(withOriginal, PAYMENT_OVERRIDE_GAS)
-    : withOriginal;
+  const limit = new BigNumber(originalGas).toNumber();
+  return prependGas(gas, { estimate: limit, max: limit });
 }
 
-function prependGas(gas: SourceGas, prependedGas: number): SourceGas {
+function prependGas(gas: SourceGas, prependedGas: QuoteGasLimit): SourceGas {
   // A combined 7702 limit stays a single limit, otherwise the prepended
   // transaction gets its own limit ahead of the quote transactions.
   const gasLimits = gas.is7702
-    ? [gas.gasLimits[0] + prependedGas]
-    : [prependedGas, ...gas.gasLimits];
+    ? [gas.gasLimits[0] + prependedGas.max]
+    : [prependedGas.max, ...gas.gasLimits];
 
   log('Added prepended transaction gas', { gasLimits, prependedGas });
 
   return {
     gasLimits,
     is7702: gas.is7702,
-    totalGasEstimate: gas.totalGasEstimate + prependedGas,
-    totalGasLimit: gas.totalGasLimit + prependedGas,
+    totalGasEstimate: gas.totalGasEstimate + prependedGas.estimate,
+    totalGasLimit: gas.totalGasLimit + prependedGas.max,
   };
 }
 
