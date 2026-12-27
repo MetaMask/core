@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Use the configured `relayFallbackGas` feature flag instead of the hardcoded `75_000` gas allowance for atomic `MoneyAccount` payment overrides, and stop prepending override gas for non-atomic (`atomic: false`) or non-`MoneyAccount` overrides ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Use the configured `relayFallbackGas` feature flag instead of the hardcoded `75_000` gas allowance for atomic `MoneyAccount` payment overrides, and stop prepending override gas for non-atomic (`atomic: false`) or non-`MoneyAccount` overrides ([#12320](https://github.com/MetaMask/core/pull/12320))
 
 ## [35.3.0]
 
