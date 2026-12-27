@@ -169,7 +169,7 @@ sequenceDiagram
   C->>M: register / updateRecoverySecret / updateIdentifiers
   M->>M: lock, reject if a mutation is already pending
   M->>E: isAvailable (every escrow required)
-  M->>E: getIdentifiers (AAL1); differing versions → replica_lagging
+  M->>E: getIdentifiers (AAL1)#59; differing versions → replica_lagging
   M->>M: update identifier not enrolled everywhere → identifier_not_enrolled
   M->>A: refreshCanonicalProfileId
   M->>M: expectedVersion from caller epoch (register uses 0)
