@@ -239,6 +239,9 @@
       "path": "./packages/network-enablement-controller/tsconfig.build.json"
     },
     {
+      "path": "./packages/networks/tsconfig.build.json"
+    },
+    {
       "path": "./packages/node-utils/tsconfig.build.json"
     },
     {

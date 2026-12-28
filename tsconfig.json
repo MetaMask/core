@@ -246,6 +246,9 @@
       "path": "./packages/network-enablement-controller"
     },
     {
+      "path": "./packages/networks"
+    },
+    {
       "path": "./packages/node-utils"
     },
     {
