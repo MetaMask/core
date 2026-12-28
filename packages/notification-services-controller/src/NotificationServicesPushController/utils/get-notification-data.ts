@@ -9,6 +9,21 @@ const defaultFormatOptions = {
 };
 
 /**
+ * Creates a BigNumber from a value, returning NaN instead of throwing when the
+ * value is not a valid number.
+ *
+ * @param value - The value to parse.
+ * @returns The parsed BigNumber, or a NaN BigNumber if the value is invalid.
+ */
+function parseBigNumber(value: string): BigNumber {
+  try {
+    return new BigNumber(value);
+  } catch {
+    return new BigNumber(NaN);
+  }
+}
+
+/**
  * Calculates the token amount based on the given value and decimals.
  *
  * @param value - The value to calculate the token amount from.
@@ -17,7 +32,7 @@ const defaultFormatOptions = {
  */
 export function calcTokenAmount(value: string, decimals: number): BigNumber {
   const multiplier = Math.pow(10, Number(decimals || 0));
-  return new BigNumber(String(value)).div(multiplier);
+  return parseBigNumber(String(value)).div(multiplier);
 }
 
 /**
@@ -33,7 +48,7 @@ export function calcTokenAmount(value: string, decimals: number): BigNumber {
  * @returns The count of leading zeros in the fractional part of the number.
  */
 export const getLeadingZeroCount = (numericValue: number | string): number => {
-  const numToString = new BigNumber(numericValue, 10).toString(10);
+  const numToString = new BigNumber(numericValue).toString(10);
   const fractionalPart = numToString.split('.')[1] ?? '';
   return fractionalPart.match(/^0*/u)?.[0]?.length ?? 0;
 };
