@@ -7,7 +7,7 @@ import type { BridgeHistoryItem } from '../types.js';
 
 const calcGasInHexWei = (gasLimit?: string, gasPrice?: string) => {
   return gasLimit && gasPrice
-    ? new BigNumber(gasLimit, 16).times(new BigNumber(gasPrice, 16))
+    ? new BigNumber(gasLimit).times(new BigNumber(gasPrice))
     : null;
 };
 

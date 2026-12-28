@@ -5,6 +5,7 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { BigNumber } from 'bignumber.js';
 
 import type { BridgeHistoryItem } from '../types.js';
+import { parseBigNumber } from './bignumber.js';
 
 const getReceivedNativeAmount = (
   historyItem: BridgeHistoryItem,
@@ -16,14 +17,14 @@ const getReceivedNativeAmount = (
   if (!preTxBalance || !postTxBalance || preTxBalance === postTxBalance) {
     // If preTxBalance and postTxBalance are equal, postTxBalance hasn't been updated on time
     // because of the RPC provider delay, so we return an estimated receiving amount instead.
-    return new BigNumber(historyItem.quote.destTokenAmount)
+    return parseBigNumber(historyItem.quote.destTokenAmount)
       .div(new BigNumber(10).pow(historyItem.quote.destAsset.decimals))
       .toString(10);
   }
 
   return actualGas && postTxBalance && preTxBalance
-    ? new BigNumber(postTxBalance, 16)
-        .minus(preTxBalance, 16)
+    ? new BigNumber(postTxBalance)
+        .minus(preTxBalance)
         .minus(actualGas.amount)
         .div(10 ** historyItem.quote.destAsset.decimals)
     : null;
@@ -61,7 +62,7 @@ export const getReceivedERC20Amount = (
 
   const totalReceivedAmount = tokenTransferLogs.reduce(
     (sum, tokenTransferLog) =>
-      tokenTransferLog?.data ? sum.plus(tokenTransferLog.data, 16) : sum,
+      tokenTransferLog?.data ? sum.plus(tokenTransferLog.data) : sum,
     new BigNumber(0),
   );
 
@@ -102,7 +103,7 @@ export const getActualSwapReceivedAmount = (
   const returnUsdExchangeRate =
     pricingData?.quotedReturnInUsd && quotedReturnAmount
       ? new BigNumber(pricingData.quotedReturnInUsd)
-          .div(quotedReturnAmount)
+          .div(parseBigNumber(quotedReturnAmount))
           .multipliedBy(10 ** historyItem.quote.destAsset.decimals)
       : null;
 
@@ -128,14 +129,18 @@ export const getActualBridgeReceivedAmount = (
   const { quote, pricingData, status } = historyItem;
 
   const usdExchangeRate = pricingData?.quotedReturnInUsd
-    ? new BigNumber(pricingData.quotedReturnInUsd).div(quote.destTokenAmount)
+    ? new BigNumber(pricingData.quotedReturnInUsd).div(
+        parseBigNumber(quote.destTokenAmount),
+      )
     : null;
 
   const actualAmount = status.destChain?.amount;
   return actualAmount && usdExchangeRate
     ? {
         amount: actualAmount,
-        usd: usdExchangeRate.multipliedBy(actualAmount).toString(10),
+        usd: usdExchangeRate
+          .multipliedBy(parseBigNumber(actualAmount))
+          .toString(10),
       }
     : null;
 };
