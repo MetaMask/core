@@ -1,9 +1,16 @@
 import type { CaipAssetType } from '@metamask/utils';
+import { BigNumber } from 'bignumber.js';
 import { describe, expect, it } from 'vitest';
 
 import type { DeepPartial } from '../types.js';
 import type { AmountsAndAsset } from '../validators/amount-and-asset.js';
-import { sumAmounts, sumAmountsByAssetId } from './number-formatters.js';
+import {
+  calcAtomicTokenAmount,
+  calcNormalizedTokenAmount,
+  parseBigNumber,
+  sumAmounts,
+  sumAmountsByAssetId,
+} from './number-formatters.js';
 
 const ETH = 'eip155:1/slip44:60' as CaipAssetType;
 const USDC =
@@ -41,6 +48,71 @@ const dest = ({
   ...(usd && { usd }),
   ...(minAmountValueInCurrency && { minAmountValueInCurrency }),
   ...(minAmountUsd && { minAmountUsd }),
+});
+
+describe('parseBigNumber', () => {
+  it('parses valid values', () => {
+    expect(parseBigNumber('1.5').toFixed()).toBe('1.5');
+    expect(parseBigNumber(2).toFixed()).toBe('2');
+    expect(parseBigNumber('0x1a').toFixed()).toBe('26');
+    expect(parseBigNumber(new BigNumber('3')).toFixed()).toBe('3');
+  });
+
+  it('parses values in the given base', () => {
+    expect(parseBigNumber('ff', 16).toFixed()).toBe('255');
+    expect(parseBigNumber(new BigNumber('11'), 2).toFixed()).toBe('3');
+  });
+
+  it.each(['abc', '', '1.2.3'])('returns NaN for invalid value %p', (value) => {
+    expect(parseBigNumber(value).isNaN()).toBe(true);
+  });
+
+  it('returns NaN for a value that is invalid in the given base', () => {
+    expect(parseBigNumber('xyz', 16).isNaN()).toBe(true);
+  });
+});
+
+describe('calcNormalizedTokenAmount', () => {
+  it('returns undefined when the value or decimals are missing', () => {
+    expect(calcNormalizedTokenAmount(undefined, 18)).toBeUndefined();
+    expect(calcNormalizedTokenAmount(null, 18)).toBeUndefined();
+    expect(calcNormalizedTokenAmount('1', undefined)).toBeUndefined();
+  });
+
+  it('normalizes a string or BigNumber value', () => {
+    expect(calcNormalizedTokenAmount('1500000', 6)).toBe('1.5');
+    expect(calcNormalizedTokenAmount(new BigNumber('1500000'), 6)).toBe('1.5');
+  });
+
+  it('rounds the value to the configured decimal places', () => {
+    expect(calcNormalizedTokenAmount('1.1234567890123456789012345', 0)).toBe(
+      '1.1234567890123456789',
+    );
+  });
+
+  it('normalizes a value in another base', () => {
+    expect(calcNormalizedTokenAmount('100', 1, 16)).toBe('16');
+  });
+
+  it('returns NaN for an invalid value', () => {
+    expect(calcNormalizedTokenAmount('abc', 18)).toBe('NaN');
+  });
+});
+
+describe('calcAtomicTokenAmount', () => {
+  it('returns undefined when the value or decimals are missing', () => {
+    expect(calcAtomicTokenAmount(undefined, 18)).toBeUndefined();
+    expect(calcAtomicTokenAmount('1', undefined)).toBeUndefined();
+  });
+
+  it('converts a string or BigNumber value to an atomic amount', () => {
+    expect(calcAtomicTokenAmount('1.5', 6)).toBe('1500000');
+    expect(calcAtomicTokenAmount(new BigNumber('1.5'), 6)).toBe('1500000');
+  });
+
+  it('returns NaN for an invalid value', () => {
+    expect(calcAtomicTokenAmount('abc', 6)).toBe('NaN');
+  });
 });
 
 describe('sumAmounts', () => {
@@ -138,6 +210,15 @@ describe('sumAmounts', () => {
     });
   });
 
+  it('returns NaN for an invalid fiat value', () => {
+    expect(
+      sumAmounts([
+        dest({ assetId: ETH, usd: '1' }),
+        dest({ assetId: ETH, usd: 'abc' }),
+      ])?.usd,
+    ).toBe('NaN');
+  });
+
   it('skips null and undefined fees', () => {
     expect(
       sumAmounts([
@@ -179,6 +260,15 @@ describe('sumAmountsByAssetId', () => {
         usd: '333',
       },
     ]);
+  });
+
+  it('returns NaN for an invalid fiat value', () => {
+    expect(
+      sumAmountsByAssetId([
+        dest({ assetId: ETH, usd: 'abc' }),
+        dest({ assetId: ETH, usd: '1' }),
+      ])[0]?.usd,
+    ).toBe('NaN');
   });
 
   it('keeps separate entries when assetIds do not match', () => {

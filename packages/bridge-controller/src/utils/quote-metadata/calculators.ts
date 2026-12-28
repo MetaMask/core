@@ -22,7 +22,10 @@ import type { QuoteResponse } from '../../validators/quote-response.js';
 import type { TxData } from '../../validators/trade.js';
 import { assetIdsMatch } from '../assets.js';
 import { isEvmQuoteResponse, isNativeAddress } from '../bridge.js';
-import { calcNormalizedTokenAmount } from '../number-formatters.js';
+import {
+  calcNormalizedTokenAmount,
+  parseBigNumber,
+} from '../number-formatters.js';
 import { includeIfTruthy } from './include-if-truthy.js';
 import type { QuoteMetadata, TokenAmountValues } from './types.js';
 
@@ -76,7 +79,7 @@ export const calcSentAmount = (
   // excluded), so the src-token fees must be added to get the wallet deduction.
   const sentAmount =
     intent || isQuoteV2
-      ? new BigNumber(srcTokenAmount)
+      ? parseBigNumber(srcTokenAmount)
       : Object.values(feeData)
           .filter(
             (fee) =>
@@ -85,7 +88,7 @@ export const calcSentAmount = (
           )
           .reduce(
             (acc, { amount }) => acc.plus(amount),
-            new BigNumber(srcTokenAmount),
+            parseBigNumber(srcTokenAmount),
           );
   const maybeNormalizedSentAmount = calcNormalizedTokenAmount(
     sentAmount,

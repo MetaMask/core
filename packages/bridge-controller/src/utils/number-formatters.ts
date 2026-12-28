@@ -6,6 +6,46 @@ import type { QuoteResponse } from '../validators/quote-response.js';
 import { assetIdsMatch } from './assets.js';
 
 /**
+ * Creates a BigNumber from a value that may not be a valid number, such as an
+ * amount returned by the bridge API. Returns NaN for invalid input instead of
+ * throwing, which keeps the behavior consistent across bignumber.js versions
+ * (v9 returns NaN, newer versions throw).
+ *
+ * @param value - The value to parse.
+ * @param base - The base of the value. When omitted, the value is parsed as a
+ * decimal number (or a prefixed hex, octal or binary string).
+ * @returns The parsed BigNumber, or a NaN BigNumber if the value is invalid.
+ */
+export const parseBigNumber = (
+  value: string | number | BigNumber,
+  base?: number,
+): BigNumber => {
+  try {
+    return base === undefined
+      ? new BigNumber(value)
+      : new BigNumber(value.toString(), base);
+  } catch {
+    return new BigNumber(NaN);
+  }
+};
+
+/**
+ * Parses a value in the given base the same way as `new BigNumber(value, base)`
+ * in bignumber.js v9, which accepted non-string values and, for base 10,
+ * rounded the result to `DECIMAL_PLACES`.
+ *
+ * @param value - The value to parse.
+ * @param base - The base of the value.
+ * @returns The parsed BigNumber.
+ */
+const parseInBase = (value: string | BigNumber, base: number): BigNumber =>
+  base === 10
+    ? parseBigNumber(value).decimalPlaces(
+        BigNumber.config().DECIMAL_PLACES as number,
+      )
+    : parseBigNumber(value, base);
+
+/**
  * 1500000 -> 1.5
  *
  * @param value - The value to convert to token amount
@@ -22,7 +62,7 @@ export const calcNormalizedTokenAmount = (
     return;
   }
   const divisor = new BigNumber(base).pow(decimals ?? 0);
-  return new BigNumber(value, base).div(divisor).toFixed();
+  return parseInBase(value, base).div(divisor).toFixed();
 };
 
 /**
@@ -42,7 +82,7 @@ export const calcAtomicTokenAmount = (
     return;
   }
   const divisor = new BigNumber(base).pow(decimals);
-  return new BigNumber(value, base).times(divisor).toFixed();
+  return parseInBase(value, base).times(divisor).toFixed();
 };
 
 /**
@@ -119,8 +159,8 @@ export const sumAmountsByAssetId = (
       KEYS.forEach((key) => {
         const value = fee[key];
         if (value) {
-          aggregatedFees[key] = new BigNumber(aggregatedFees[key] ?? 0)
-            .plus(value)
+          aggregatedFees[key] = parseBigNumber(aggregatedFees[key] ?? 0)
+            .plus(parseBigNumber(value))
             .toFixed();
         }
       });
@@ -178,14 +218,18 @@ export const sumAmounts = (
     AMOUNT_KEYS.forEach((key) => {
       const value = fee[key];
       if (value && isSameAssetForAllFees) {
-        newAcc[key] = new BigNumber(acc[key] ?? 0).plus(value).toFixed();
+        newAcc[key] = new BigNumber(acc[key] ?? 0)
+          .plus(parseBigNumber(value))
+          .toFixed();
       }
     });
 
     FIAT_OR_USD_KEYS.forEach((key) => {
       const value = fee[key];
       if (value) {
-        newAcc[key] = new BigNumber(acc[key] ?? 0).plus(value).toFixed();
+        newAcc[key] = new BigNumber(acc[key] ?? 0)
+          .plus(parseBigNumber(value))
+          .toFixed();
       }
     });
 

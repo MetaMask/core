@@ -4,6 +4,7 @@ import type { DeepPartial } from '../../types.js';
 import type { AmountsAndAsset } from '../../validators/amount-and-asset.js';
 import type { QuoteResponse } from '../../validators/quote-response.js';
 import { FeeType } from '../../validators/quote.js';
+import { parseBigNumber } from '../number-formatters.js';
 
 const toCurrency = (
   fee?: Pick<AmountsAndAsset, 'usd' | 'valueInCurrency'>,
@@ -11,7 +12,11 @@ const toCurrency = (
 ): Pick<AmountsAndAsset, 'valueInCurrency'> | undefined => {
   const { usd, valueInCurrency } = fee ?? {};
   if (usd && usdToFiatExchangeRate) {
-    return { valueInCurrency: usdToFiatExchangeRate.times(usd).toFixed() };
+    return {
+      valueInCurrency: usdToFiatExchangeRate
+        .times(parseBigNumber(usd))
+        .toFixed(),
+    };
   }
   if (valueInCurrency) {
     return { valueInCurrency };
