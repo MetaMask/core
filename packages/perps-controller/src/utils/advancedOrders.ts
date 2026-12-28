@@ -6,6 +6,7 @@ import {
   CHASE_ORDER_STATUS,
   ORDER_PRICE_WARNING_CONFIG,
 } from '../constants/perpsConfig.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type {
   ChaseOrder,
@@ -161,12 +162,14 @@ export function reconcileTwapExecution(order: TwapOrder): TwapOrder {
   let filledSize = new BigNumber(0);
   let filledNotional = new BigNumber(0);
   for (const fill of order.fills) {
-    const size = new BigNumber(fill.size);
+    const size = parseBigNumber(fill.size);
     filledSize = filledSize.plus(size);
-    filledNotional = filledNotional.plus(size.multipliedBy(fill.price));
+    filledNotional = filledNotional.plus(
+      size.multipliedBy(parseBigNumber(fill.price)),
+    );
   }
-  const totalSize = new BigNumber(order.size);
-  const reportedSize = new BigNumber(order.executedSize);
+  const totalSize = parseBigNumber(order.size);
+  const reportedSize = parseBigNumber(order.executedSize);
   if (
     !filledSize.isFinite() ||
     !filledNotional.isFinite() ||
@@ -306,7 +309,7 @@ export function validateTwapOrder(params: {
     };
   }
   if (usdAmount !== undefined) {
-    const amount = new BigNumber(usdAmount);
+    const amount = parseBigNumber(usdAmount);
     if (!amount.isFinite() || amount.isLessThan(rules.minNotionalUsd)) {
       return {
         isValid: false,
@@ -346,7 +349,7 @@ export function computeTwapSlicePreview(params: {
   const sliceCount = Math.floor(
     (durationMinutes * SECONDS_PER_MINUTE) / rules.sliceIntervalSeconds,
   );
-  const size = new BigNumber(params.size ?? Number.NaN);
+  const size = parseBigNumber(params.size ?? Number.NaN);
   if (
     !Number.isFinite(sliceCount) ||
     sliceCount < 1 ||
@@ -362,7 +365,7 @@ export function computeTwapSlicePreview(params: {
     .dividedBy(sliceCount)
     .decimalPlaces(sizeDecimals, BigNumber.ROUND_DOWN);
   const minimumSize = new BigNumber(1).shiftedBy(-sizeDecimals);
-  const price = new BigNumber(params.price ?? Number.NaN);
+  const price = parseBigNumber(params.price ?? Number.NaN);
   return {
     sliceCount,
     sliceIntervalSeconds: rules.sliceIntervalSeconds,
@@ -719,14 +722,14 @@ export function validateScaleOrder(params: {
     // Each rung is its own order, so the venue minimum applies to every rung,
     // not to the ladder's total. An unreadable preview, or one without exactly
     // `count` rungs, fails.
-    const minimum = new BigNumber(preview.minimumQuoteAmount);
+    const minimum = parseBigNumber(preview.minimumQuoteAmount);
     const belowMinimum =
       preview.prices.length !== count ||
       preview.sizes.length !== count ||
       preview.sizes.some(
         (size, index) =>
-          !new BigNumber(size)
-            .times(preview.prices[index])
+          !parseBigNumber(size)
+            .times(parseBigNumber(preview.prices[index]))
             .isGreaterThanOrEqualTo(minimum),
       );
     if (belowMinimum) {
@@ -769,7 +772,7 @@ export function classifyScalePriceWarnings(params: {
   reduceOnly?: boolean;
 }): ScalePriceWarning[] {
   const { isBuy } = params;
-  const prices = params.prices.map((price) => new BigNumber(price));
+  const prices = params.prices.map((price) => parseBigNumber(price));
   if (
     prices.length === 0 ||
     prices.some((price) => !price.isFinite() || !price.isGreaterThan(0))
@@ -777,7 +780,7 @@ export function classifyScalePriceWarnings(params: {
     return [];
   }
   const touch = (price?: string | number): BigNumber | undefined => {
-    const parsed = new BigNumber(price ?? Number.NaN);
+    const parsed = parseBigNumber(price ?? Number.NaN);
     return parsed.isFinite() && parsed.isGreaterThan(0) ? parsed : undefined;
   };
   const oppositeTouch = touch(isBuy ? params.bestAsk : params.bestBid);

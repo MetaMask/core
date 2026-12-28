@@ -18,6 +18,7 @@ import {
   LIGHTER_MIN_TRADING_API_KEY_INDEX,
   LIGHTER_MAX_TRADING_API_KEY_INDEX,
 } from '../constants/lighterConfig.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { isLighterTxHash } from '../services/lighterDispatchIdentity.js';
 import type { OrderParams, OrderResult } from '../types/index.js';
 import type {
@@ -740,9 +741,9 @@ export function lighterNativeEditResult(
     params.orderType === 'limit' &&
     params.isBuy === !record.intent.isAsk &&
     (params.price === undefined ||
-      new BigNumber(params.price).eq(record.intent.price)) &&
+      parseBigNumber(params.price).eq(record.intent.price)) &&
     (params.size === undefined ||
-      new BigNumber(params.size).eq(record.intent.size)) &&
+      parseBigNumber(params.size).eq(record.intent.size)) &&
     (params.reduceOnly === undefined ||
       params.reduceOnly === record.intent.reduceOnly) &&
     (params.timeInForce === undefined ||

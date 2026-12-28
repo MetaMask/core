@@ -8,6 +8,7 @@ import {
   ORDER_SLIPPAGE_CONFIG,
 } from '../constants/perpsConfig.js';
 import { createPriceMovedError } from '../errors.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { SDKOrderParams } from '../types/hyperliquid-types.js';
 import type { PerpsDebugLogger } from '../types/index.js';
@@ -449,8 +450,8 @@ export function measuredDistanceBps(params: {
   restingPrice: string;
   arrivalPrice: string;
 }): number | undefined {
-  const arrival = new BigNumber(params.arrivalPrice);
-  const resting = new BigNumber(params.restingPrice);
+  const arrival = parseBigNumber(params.arrivalPrice);
+  const resting = parseBigNumber(params.restingPrice);
   if (
     !arrival.isFinite() ||
     arrival.lte(0) ||

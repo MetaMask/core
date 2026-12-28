@@ -11,6 +11,7 @@ import {
   DECIMAL_PRECISION_CONFIG,
   ORDER_SLIPPAGE_CONFIG,
 } from '../constants/perpsConfig.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type {
   AssetPosition,
@@ -266,9 +267,9 @@ function deriveCrossDisplayMarginUsed(
   marginUsed: string,
   crossMarginSummary: ClearinghouseStateResponse['crossMarginSummary'],
 ): string | undefined {
-  const margin = new BigNumber(marginUsed);
-  const accountValue = new BigNumber(crossMarginSummary.accountValue);
-  const totalMarginUsed = new BigNumber(crossMarginSummary.totalMarginUsed);
+  const margin = parseBigNumber(marginUsed);
+  const accountValue = parseBigNumber(crossMarginSummary.accountValue);
+  const totalMarginUsed = parseBigNumber(crossMarginSummary.totalMarginUsed);
   if (
     !margin.isFinite() ||
     !accountValue.isFinite() ||

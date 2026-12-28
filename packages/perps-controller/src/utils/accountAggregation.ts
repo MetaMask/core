@@ -1,6 +1,7 @@
 import { BigNumber } from 'bignumber.js';
 
 import { accountReturnOnEquity } from '../internal/accountReturnOnEquity.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type {
   AccountAggregateMetadata,
   AccountState,
@@ -49,7 +50,7 @@ function sumField(
   field: (typeof ADDITIVE_FIELDS)[number],
 ): string {
   const total = states.reduce(
-    (acc, state) => acc.plus(state[field]),
+    (acc, state) => acc.plus(parseBigNumber(state[field])),
     new BigNumber(0),
   );
   return total.toFixed();
@@ -107,8 +108,8 @@ export type AccountReturnOnEquityParams = {
 export function calculateAccountReturnOnEquity(
   params: AccountReturnOnEquityParams,
 ): number | undefined {
-  const unrealizedPnl = new BigNumber(params.unrealizedPnl);
-  const marginUsed = new BigNumber(params.marginUsed);
+  const unrealizedPnl = parseBigNumber(params.unrealizedPnl);
+  const marginUsed = parseBigNumber(params.marginUsed);
   if (!unrealizedPnl.isFinite() || !marginUsed.isFinite()) {
     return undefined;
   }
@@ -137,7 +138,7 @@ export function getAccountAggregateMetadata(
       ADDITIVE_FIELDS.every(
         (field) =>
           typeof entry.state[field] === 'string' &&
-          new BigNumber(entry.state[field]).isFinite(),
+          parseBigNumber(entry.state[field]).isFinite(),
       )
     ) {
       availableProviders.push(entry.providerId);

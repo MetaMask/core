@@ -1,5 +1,4 @@
 import { assertExhaustive } from '@metamask/type-utils';
-import { BigNumber } from 'bignumber.js';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
@@ -18,6 +17,7 @@ import {
   OrderDiscoveryError,
   PerpsControllerError,
 } from '../errors.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from '../providers/AggregatedPerpsProvider.js';
 import { isPerpsProviderType } from '../routing/isPerpsProviderType.js';
@@ -502,7 +502,7 @@ export class TradingService {
     // Keep execution quantities intact on the receipt and partial-fill event.
     const trackedFillSize =
       result?.filledSize !== undefined &&
-      new BigNumber(result.filledSize).isZero()
+      parseBigNumber(result.filledSize).isZero()
         ? (result.acceptedSize ?? result.filledSize)
         : result?.filledSize;
     const trackedOrderSize = parseFloat(
@@ -707,11 +707,11 @@ export class TradingService {
     const acceptedSize =
       acceptedSizeString === undefined
         ? undefined
-        : new BigNumber(acceptedSizeString);
+        : parseBigNumber(acceptedSizeString);
     const filledSize =
       result?.filledSize === undefined
         ? undefined
-        : new BigNumber(result.filledSize);
+        : parseBigNumber(result.filledSize);
     if (
       result?.success === true &&
       acceptedSize !== undefined &&

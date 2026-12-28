@@ -5,6 +5,7 @@ import {
   DECIMAL_PRECISION_CONFIG,
   ORDER_BOOK_GROUPING_CONFIG,
 } from '../constants/perpsConfig.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type {
   OrderBookData,
   OrderBookLevel,
@@ -31,7 +32,7 @@ export function aggregateOrderBookLevels(
   grouping: number | string,
   side: 'bid' | 'ask',
 ): OrderBookLevel[] {
-  const step = new BigNumber(grouping);
+  const step = parseBigNumber(grouping);
   if (levels.length === 0 || !step.isFinite() || step.lte(0)) {
     return [...levels];
   }
@@ -42,12 +43,12 @@ export function aggregateOrderBookLevels(
   >();
 
   for (const level of levels) {
-    const price = new BigNumber(level.price);
-    const size = new BigNumber(level.size);
+    const price = parseBigNumber(level.price);
+    const size = parseBigNumber(level.size);
     if (!price.isFinite() || !size.isFinite()) {
       continue;
     }
-    const reportedNotional = new BigNumber(level.notional);
+    const reportedNotional = parseBigNumber(level.notional);
     const notional = reportedNotional.isFinite()
       ? reportedNotional
       : price.multipliedBy(size);
@@ -72,8 +73,8 @@ export function aggregateOrderBookLevels(
 
   const sorted = [...buckets.values()].sort((left, right) =>
     side === 'bid'
-      ? right.price.comparedTo(left.price)
-      : left.price.comparedTo(right.price),
+      ? (right.price.comparedTo(left.price) ?? 0)
+      : (left.price.comparedTo(right.price) ?? 0),
   );
 
   let total = new BigNumber(0);
@@ -365,8 +366,8 @@ export function calculateOrderBookSpread(params: {
   bestBid: number | string | undefined;
   bestAsk: number | string | undefined;
 }): OrderBookSpread | undefined {
-  const bid = new BigNumber(params.bestBid ?? Number.NaN);
-  const ask = new BigNumber(params.bestAsk ?? Number.NaN);
+  const bid = parseBigNumber(params.bestBid ?? Number.NaN);
+  const ask = parseBigNumber(params.bestAsk ?? Number.NaN);
   if (!bid.isFinite() || !ask.isFinite() || bid.lte(0) || ask.lte(0)) {
     return undefined;
   }

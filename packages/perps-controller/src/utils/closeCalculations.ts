@@ -5,6 +5,7 @@
 import { BigNumber } from 'bignumber.js';
 
 import { CLOSE_POSITION_CONFIG } from '../constants/perpsConfig.js';
+import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type { PerpsProviderType, Position } from '../types/index.js';
 
 /**
@@ -94,7 +95,7 @@ function toDecimal(value: number | string | undefined): BigNumber | undefined {
   if (value === undefined) {
     return undefined;
   }
-  const decimal = new BigNumber(value);
+  const decimal = parseBigNumber(value);
   return decimal.isFinite() ? decimal : undefined;
 }
 

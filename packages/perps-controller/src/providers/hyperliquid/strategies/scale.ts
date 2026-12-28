@@ -5,6 +5,7 @@ import { HyperliquidError } from '@nktkas/hyperliquid';
 import { BigNumber } from 'bignumber.js';
 import { v4 as uuidv4 } from 'uuid';
 
+import { parseBigNumber } from '../../../internal/parseBigNumber.js';
 import { HYPERLIQUID_SCALE_CLOID_MARKER } from '../../../utils/hyperLiquidAdapter.js';
 import { isStatusObject } from '../responses.js';
 
@@ -76,10 +77,10 @@ export const parseScaleBulkOrderStatus = (
       Number.isSafeInteger(order.oid) &&
       order.oid >= 0 &&
       typeof order.avgPx === 'string' &&
-      new BigNumber(order.avgPx).isFinite() &&
+      parseBigNumber(order.avgPx).isFinite() &&
       new BigNumber(order.avgPx).gt(0) &&
       typeof order.totalSz === 'string' &&
-      new BigNumber(order.totalSz).isFinite() &&
+      parseBigNumber(order.totalSz).isFinite() &&
       new BigNumber(order.totalSz).gt(0)
     ) {
       return {

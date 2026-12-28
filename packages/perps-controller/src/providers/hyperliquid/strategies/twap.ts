@@ -1,6 +1,7 @@
 import type { InfoClient } from '@nktkas/hyperliquid';
 import { BigNumber } from 'bignumber.js';
 
+import { parseBigNumber } from '../../../internal/parseBigNumber.js';
 import type { TwapOrderFill, TwapOrderStatus } from '../../../types/index.js';
 import type { Hip3TransferContext } from '../collateral.js';
 import { MILLISECONDS_PER_SECOND } from '../time.js';
@@ -131,9 +132,9 @@ export const isReadableTwapHistoryEntry = (
     twapId !== undefined &&
     Number.isSafeInteger(twapId) &&
     twapId >= 0 &&
-    new BigNumber(state.sz).isFinite() &&
-    new BigNumber(state.executedSz).isFinite() &&
-    new BigNumber(state.executedNtl).isFinite() &&
+    parseBigNumber(state.sz).isFinite() &&
+    parseBigNumber(state.executedSz).isFinite() &&
+    parseBigNumber(state.executedNtl).isFinite() &&
     Number.isFinite(state.timestamp) &&
     Number.isFinite(entry.time) &&
     Number.isFinite(state.minutes)
