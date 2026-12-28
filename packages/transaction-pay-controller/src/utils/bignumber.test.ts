@@ -1,14 +1,9 @@
-import { BigNumber } from 'bignumber.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { parseBigNumber } from './bignumber.js';
 
 describe('Bignumber Utils', () => {
   describe('parseBigNumber', () => {
-    afterEach(() => {
-      BigNumber.DEBUG = false;
-    });
-
     it.each([
       ['123', '123'],
       ['0x1a', '26'],
@@ -26,9 +21,13 @@ describe('Bignumber Utils', () => {
     );
 
     it('returns NaN if the constructor throws', () => {
-      BigNumber.DEBUG = true;
+      const value = {
+        toString(): string {
+          throw new Error('Cannot convert');
+        },
+      };
 
-      expect(parseBigNumber('abc').isNaN()).toBe(true);
+      expect(parseBigNumber(value).isNaN()).toBe(true);
     });
   });
 });
