@@ -3,9 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { parseBigNumber } from './parseBigNumber.js';
 
+// `DEBUG` exists at runtime in bignumber.js v9 but is missing from the v11
+// typings, so access it through a local type to type-check on both.
+const BigNumberWithDebug = BigNumberJS as unknown as { DEBUG?: boolean };
+
 describe('parseBigNumber', () => {
   afterEach(() => {
-    BigNumberJS.DEBUG = false;
+    BigNumberWithDebug.DEBUG = false;
   });
 
   it('parses valid numeric strings', () => {
@@ -26,7 +30,7 @@ describe('parseBigNumber', () => {
   it('returns NaN when the constructor throws on invalid input', () => {
     // In DEBUG mode the constructor throws on invalid input, as it always
     // does in bignumber.js v10+.
-    BigNumberJS.DEBUG = true;
+    BigNumberWithDebug.DEBUG = true;
 
     const result = parseBigNumber('abc');
 
