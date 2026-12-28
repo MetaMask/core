@@ -30,20 +30,31 @@ export const parseBigNumber = (
 };
 
 /**
+ * Matches a `0x` or `0X` prefix (after an optional minus sign) followed by at
+ * least one character, the same pattern bignumber.js v9 strips for base 16.
+ */
+const HEX_PREFIX_REGEX = /^(-?)0x(?=\w[\w.]*$)/iu;
+
+/**
  * Parses a value in the given base the same way as `new BigNumber(value, base)`
- * in bignumber.js v9, which accepted non-string values and, for base 10,
- * rounded the result to `DECIMAL_PLACES`.
+ * in bignumber.js v9, which accepted non-string values, accepted a `0x` prefix
+ * for base 16 and, for base 10, rounded the result to `DECIMAL_PLACES`.
  *
  * @param value - The value to parse.
  * @param base - The base of the value.
  * @returns The parsed BigNumber.
  */
-const parseInBase = (value: string | BigNumber, base: number): BigNumber =>
-  base === 10
-    ? parseBigNumber(value).decimalPlaces(
-        BigNumber.config().DECIMAL_PLACES as number,
-      )
-    : parseBigNumber(value, base);
+const parseInBase = (value: string | BigNumber, base: number): BigNumber => {
+  if (base === 10) {
+    return parseBigNumber(value).decimalPlaces(
+      BigNumber.config().DECIMAL_PLACES as number,
+    );
+  }
+  if (base === 16 && typeof value === 'string') {
+    return parseBigNumber(value.replace(HEX_PREFIX_REGEX, '$1'), base);
+  }
+  return parseBigNumber(value, base);
+};
 
 /**
  * 1500000 -> 1.5

@@ -94,6 +94,19 @@ describe('calcNormalizedTokenAmount', () => {
     expect(calcNormalizedTokenAmount('100', 1, 16)).toBe('16');
   });
 
+  it.each([
+    ['0x1a', '26'],
+    ['0X1A', '26'],
+    ['1a', '26'],
+    ['-0x1a', '-26'],
+    ['0x1a.8', '26.5'],
+    ['0x', 'NaN'],
+    ['0x-1a', 'NaN'],
+    ['0xzz', 'NaN'],
+  ])('normalizes the hex value %p', (value, expected) => {
+    expect(calcNormalizedTokenAmount(value, 0, 16)).toBe(expected);
+  });
+
   it('returns NaN for an invalid value', () => {
     expect(calcNormalizedTokenAmount('abc', 18)).toBe('NaN');
   });
