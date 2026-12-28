@@ -252,6 +252,11 @@ describe('src/utils.js', () => {
       const incrementedNonce = utils.incrementNonceInHex('0x56');
       expect(incrementedNonce).toBe('0x57');
     });
+
+    it('returns "0x57" if we pass "56" without a 0x prefix', () => {
+      const incrementedNonce = utils.incrementNonceInHex('56');
+      expect(incrementedNonce).toBe('0x57');
+    });
   });
 
   describe('mapKeysToCamel', () => {

@@ -1,6 +1,7 @@
 import { arrayify, hexlify } from '@ethersproject/bytes';
 import { keccak256 } from '@ethersproject/keccak256';
 import { parse } from '@ethersproject/transactions';
+import { remove0x } from '@metamask/byte-utils';
 import {
   SentinelCancellationReason,
   SentinelMinedTxStatus,
@@ -131,7 +132,7 @@ export const isSmartTransactionCancellable = (
 };
 
 export const incrementNonceInHex = (nonceInHex: string): string => {
-  const nonceInDec = new BigNumber(nonceInHex, 16).toString(10);
+  const nonceInDec = new BigNumber(remove0x(nonceInHex), 16).toString(10);
   return hexlify(Number(nonceInDec) + 1);
 };
 
