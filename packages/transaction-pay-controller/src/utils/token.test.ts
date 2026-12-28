@@ -16,7 +16,10 @@ import {
   NATIVE_TOKEN_ADDRESS,
   POLYGON_USDCE_ADDRESS,
 } from '../constants.js';
-import type { TransactionPaymentToken } from '../types.js';
+import type {
+  TransactionPayControllerMessenger,
+  TransactionPaymentToken,
+} from '../types.js';
 import {
   buildCaipAssetType,
   computeRawFromFiatAmount,
@@ -1208,6 +1211,19 @@ describe('Token Utils', () => {
       });
     });
 
+    it('returns NaN if eth_call returns empty data', async () => {
+      PROVIDER_MOCK.request.mockResolvedValue('0x');
+
+      const result = await getLiveTokenBalance(
+        messenger as TransactionPayControllerMessenger,
+        ACCOUNT_MOCK,
+        CHAIN_ID_MOCK,
+        ERC20_ADDRESS_MOCK,
+      );
+
+      expect(result).toBe('NaN');
+    });
+
     it('returns native balance via eth_getBalance', async () => {
       PROVIDER_MOCK.request.mockResolvedValue('0xde0b6b3a7640000');
 
@@ -1590,6 +1606,11 @@ describe('Token Utils', () => {
 
     it('returns undefined for negative fiat amount', () => {
       const result = computeRawFromFiatAmount('-5', 6, '2');
+      expect(result).toBeUndefined();
+    });
+
+    it('returns undefined for non-numeric fiat amount', () => {
+      const result = computeRawFromFiatAmount('.', 6, '2');
       expect(result).toBeUndefined();
     });
 

@@ -371,6 +371,7 @@ describe('Fiat Utils', () => {
       ['0', 'Invalid fiat order crypto amount: 0'],
       ['-1', 'Invalid fiat order crypto amount: -1'],
       ['NaN', 'Invalid fiat order crypto amount: NaN'],
+      ['abc', 'Invalid fiat order crypto amount: abc'],
     ])('throws for invalid crypto amount %s', (cryptoAmount, expectedError) => {
       expect(() =>
         getRawSourceAmountFromOrderCryptoAmount({ cryptoAmount, decimals: 18 }),

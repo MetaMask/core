@@ -32,6 +32,7 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPaymentToken,
 } from '../types.js';
+import { parseBigNumber } from './bignumber.js';
 import { getStablecoins, isChainExcludedFromInfura } from './feature-flags.js';
 import { rpcRequest } from './provider.js';
 
@@ -499,7 +500,7 @@ export function computeRawFromFiatAmount(
     return undefined;
   }
 
-  const humanAmount = new BigNumber(fiatAmount).dividedBy(rate);
+  const humanAmount = parseBigNumber(fiatAmount).dividedBy(rate);
   if (!humanAmount.isFinite() || !humanAmount.gt(0)) {
     return undefined;
   }
@@ -567,7 +568,7 @@ export async function getLiveTokenBalance(
       }),
     );
 
-    return new BigNumber(result, 16).toString(10);
+    return new BigNumber(result).toString(10);
   }
 
   const calldata = new Interface(abiERC20).encodeFunctionData('balanceOf', [
@@ -584,7 +585,8 @@ export async function getLiveTokenBalance(
     }),
   );
 
-  return new BigNumber(result, 16).toString(10);
+  // `eth_call` returns `0x` when the token address has no code.
+  return parseBigNumber(result).toString(10);
 }
 
 /**

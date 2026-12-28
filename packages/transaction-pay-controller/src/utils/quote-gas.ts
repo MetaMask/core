@@ -10,6 +10,7 @@ import { BigNumber } from 'bignumber.js';
 import type { TransactionPayControllerMessenger } from '../index.js';
 import { projectLogger } from '../logger.js';
 import type { QuoteRequest } from '../types.js';
+import { parseBigNumber } from './bignumber.js';
 import { getFeatureFlags, getGasBuffer } from './feature-flags.js';
 import { estimateGasLimit } from './gas.js';
 
@@ -338,7 +339,7 @@ function parseGasLimit(gas?: number | string): number | undefined {
     return undefined;
   }
 
-  const parsedGas = new BigNumber(gas);
+  const parsedGas = parseBigNumber(gas);
 
   if (
     !parsedGas.isFinite() ||

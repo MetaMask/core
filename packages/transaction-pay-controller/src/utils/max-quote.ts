@@ -10,6 +10,7 @@ import type {
   TransactionPayQuote,
 } from '../types.js';
 import { accountRequiresMfa } from './account.js';
+import { parseBigNumber } from './bignumber.js';
 import { prefixError } from './error-prefix.js';
 import {
   getMaxBalanceRefreshInterval,
@@ -413,7 +414,7 @@ async function buildAtomicMaxRequest({
 }
 
 function validatePositiveIntegerString(value: string): string {
-  const amount = new BigNumber(value);
+  const amount = parseBigNumber(value);
 
   if (!amount.isFinite() || !amount.isInteger() || !amount.isGreaterThan(0)) {
     throw new Error(`Invalid target amount: ${value}`);

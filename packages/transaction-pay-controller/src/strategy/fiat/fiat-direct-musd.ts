@@ -17,6 +17,7 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
+import { parseBigNumber } from '../../utils/bignumber.js';
 import { prefixError } from '../../utils/error-prefix.js';
 import { getFiatVaultDisabled } from '../../utils/feature-flags.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
@@ -294,7 +295,7 @@ function getDirectMusdTargetAmountFiat(
 }
 
 function getSafeFee(value: BigNumber.Value | undefined): BigNumber {
-  const fee = new BigNumber(value ?? 0);
+  const fee = parseBigNumber(value ?? 0);
   return fee.isFinite() && fee.isGreaterThanOrEqualTo(0)
     ? fee
     : new BigNumber(0);

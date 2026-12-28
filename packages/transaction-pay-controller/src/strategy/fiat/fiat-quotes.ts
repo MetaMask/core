@@ -16,6 +16,7 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
+import { parseBigNumber } from '../../utils/bignumber.js';
 import { getDirectMoneyMusdEnabled } from '../../utils/feature-flags.js';
 import {
   buildCaipAssetType,
@@ -155,7 +156,8 @@ async function executeFiatQuotePipeline(
     const relayTotalFeeUsd = gasDeductedFromSource
       ? getRelayTotalFeeUsd(relayQuote)
       : getNonGasRelayFeeUsd(relayQuote);
-    const adjustedAmountFiat = new BigNumber(amountFiat).plus(relayTotalFeeUsd);
+    const adjustedAmountFiat =
+      parseBigNumber(amountFiat).plus(relayTotalFeeUsd);
 
     if (
       !adjustedAmountFiat.isFinite() ||

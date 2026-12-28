@@ -14,6 +14,7 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
+import { parseBigNumber } from '../../utils/bignumber.js';
 import {
   getFiatAssetPerTransactionType,
   getFiatEnabledTypes,
@@ -245,7 +246,7 @@ export function getRawSourceAmountFromOrderCryptoAmount({
   cryptoAmount: RampsOrder['cryptoAmount'];
   decimals: number;
 }): string {
-  const normalizedAmount = new BigNumber(String(cryptoAmount));
+  const normalizedAmount = parseBigNumber(String(cryptoAmount));
 
   if (!normalizedAmount.isFinite() || normalizedAmount.lte(0)) {
     throw new Error(
