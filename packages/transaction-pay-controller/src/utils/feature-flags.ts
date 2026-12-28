@@ -5,7 +5,6 @@ import {
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
-import { BigNumber } from 'bignumber.js';
 import { uniq } from 'lodash-es';
 
 import {
@@ -31,6 +30,7 @@ import {
 } from '../strategy/server/constants.js';
 import { DEFAULT_SERVER_ENABLED_TRANSACTION_TYPES } from '../strategy/server/server-support.js';
 import type { TransactionPayControllerMessenger } from '../types.js';
+import { parseBigNumber } from './bignumber.js';
 
 const log = createModuleLogger(projectLogger, 'feature-flags');
 
@@ -564,11 +564,11 @@ export function getFeatureFlags(
       | FeatureFlagsRaw
       | undefined) ?? {};
 
-  const estimate = new BigNumber(
+  const estimate = parseBigNumber(
     featureFlags.relayFallbackGas?.estimate ?? DEFAULT_FALLBACK_GAS_ESTIMATE,
   ).toNumber();
 
-  const max = new BigNumber(
+  const max = parseBigNumber(
     featureFlags.relayFallbackGas?.max ?? DEFAULT_FALLBACK_GAS_MAX,
   ).toNumber();
 
