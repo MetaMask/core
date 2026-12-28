@@ -17,6 +17,7 @@ import type {
   DataResponse,
 } from '../types.js';
 import { safeNormalizeAssetId } from '../utils/index.js';
+import { parseBigNumber } from '../utils/parseBigNumber.js';
 import { AbstractDataSource } from './AbstractDataSource.js';
 import type {
   DataSourceState,
@@ -77,7 +78,7 @@ function processAccountActivityBalanceUpdates(
       ? BigInt(postBalance.amount).toString()
       : postBalance.amount;
 
-    const humanReadableAmount = new BigNumberJS(rawBalanceStr)
+    const humanReadableAmount = parseBigNumber(rawBalanceStr)
       .dividedBy(new BigNumberJS(10).pow(asset.decimals))
       .toFixed();
 

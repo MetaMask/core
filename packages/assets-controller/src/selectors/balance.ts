@@ -20,6 +20,7 @@ import type {
   AssetPreferences,
   Caip19AssetId,
 } from '../types.js';
+import { parseBigNumber } from '../utils/parseBigNumber.js';
 import { emitTrace, withTrace } from '../utils/trace.js';
 
 // ============================================================================
@@ -103,7 +104,7 @@ const getAmountFromBalance = (balance: AssetBalance): string => {
 };
 
 const toBigNumberOrZero = (value: string): BigNumberJS => {
-  const parsed = new BigNumberJS(value);
+  const parsed = parseBigNumber(value);
   return parsed.isNaN() || !parsed.isFinite() ? new BigNumberJS(0) : parsed;
 };
 
