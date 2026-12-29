@@ -119,7 +119,7 @@ describe('LighterProvider', () => {
       ['hashless unconsumed', null, 42, 1, 1, 'unknown'],
       ['absent unexpired', 'beef', 42, 9999999999999, 1, 'unknown'],
       ['absent expired', 'beef', 42, 1, 0, undefined],
-      ['absent consumed', 'beef', 43, 9999999999999, 0, undefined],
+      ['absent consumed', 'beef', 43, 9999999999999, 1, 'unknown'],
     ])(
       'handles %s using exact nonce and validity evidence',
       async (_name, hash, nonce, expiry, count, outcome) => {

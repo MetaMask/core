@@ -4343,6 +4343,17 @@ export class LighterProvider implements PerpsProvider {
           continue;
         }
         if (nonceResponse.nonce > entry.nonce) {
+          if (
+            entry.kind === LIGHTER_TX_TYPE_TRANSFER ||
+            entry.kind === LIGHTER_TX_TYPE_WITHDRAW
+          ) {
+            // Our own accepted transfer also advances the nonce, and its hash
+            // can be missing from the lookup. Funds may have left, so record
+            // an unknown outcome that blocks writes until acknowledged.
+            doc.consumedFloor = Math.max(doc.consumedFloor, entry.nonce + 1);
+            quarantine(entry, 'unknown', 'nonce-advance-tx-absent');
+            continue;
+          }
           // The venue moved past this nonce while OUR exact hash is
           // absent: another dispatch (e.g. a second device) consumed it.
           // Our payload can never land now — retry-safe never-landed,
@@ -20283,7 +20294,9 @@ export class LighterProvider implements PerpsProvider {
             undefined,
             {
               ...extractDispatchIdentity(signed),
-              intent: `withdraw:${params.amount}`,
+              // The parsed amount keeps the intent within the length the
+              // recovery ledger accepts, however the caller padded it.
+              intent: `withdraw:${String(amount)}`,
             },
           );
         },
@@ -20390,6 +20403,9 @@ export class LighterProvider implements PerpsProvider {
           if (prepared.error || !prepared.body) {
             throw new Error(prepared.error ?? 'transfer plaintext is empty');
           }
+          // The wallet can switch while the plaintext is built. Never ask the
+          // new wallet to sign the previous wallet's transfer.
+          this.#assertSession(generationAtIntent);
           const l1Signature = await this.#walletService.signPersonalMessage(
             prepared.body,
           );
