@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `fast-deep-equal` from `^3.1.3` to `^3.1.5` ([#12330](https://github.com/MetaMask/core/pull/12330))
+- Bump `reselect` from `^5.3.0` to `^5.4.0` ([#12330](https://github.com/MetaMask/core/pull/12330))
+
 ## [3.0.2]
 
 ### Changed
