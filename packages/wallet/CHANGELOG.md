@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
 - Allow `SubscriptionService:getRefundEligibility` on the `SubscriptionController` messenger ([#12304](https://github.com/MetaMask/core/pull/12304))
 
