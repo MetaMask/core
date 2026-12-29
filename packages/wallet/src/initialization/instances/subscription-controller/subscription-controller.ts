@@ -25,6 +25,7 @@ const SUBSCRIPTION_SERVICE_ACTIONS = [
   'SubscriptionService:getPricing',
   'SubscriptionService:getBillingPortalUrl',
   'SubscriptionService:getBenefits',
+  'SubscriptionService:getRefundEligibility',
 ] as const;
 
 export const subscriptionController: InitializationConfiguration<

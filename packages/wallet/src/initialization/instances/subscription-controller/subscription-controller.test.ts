@@ -131,6 +131,7 @@ describe('subscriptionController', () => {
         'SubscriptionService:getPricing',
         'SubscriptionService:getBillingPortalUrl',
         'SubscriptionService:getBenefits',
+        'SubscriptionService:getRefundEligibility',
         'AuthenticationController:performSignOut',
         'GeolocationController:getGeolocationData',
         'SeedlessOnboardingController:getIsUserAuthenticated',
