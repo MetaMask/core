@@ -1,12 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import { LIGHTER_TX_TYPE_TRANSFER } from '../../../src/constants/lighterConfig.js';
-import type { LighterTransferParams } from '../../../src/types/lighter-types.js';
+import {
+  LIGHTER_TX_TYPE_TRANSFER,
+  LIGHTER_TX_TYPE_WITHDRAW,
+} from '../../../src/constants/lighterConfig.js';
+import type { WithdrawResult } from '../../../src/types/index.js';
+import type {
+  LighterTransferParams,
+  LighterTransferResult,
+} from '../../../src/types/lighter-types.js';
 import {
   buildProvider,
   finishPendingTimersAfterEach,
 } from '../../helpers/lighterProvider.js';
+import type { BuiltProvider } from '../../helpers/lighterProvider.js';
+import {
+  createDeferred,
+  createMockInfrastructure,
+} from '../../helpers/serviceMocks.js';
 
 vi.mock(
   import('../../../src/services/LighterClientService'),
@@ -198,5 +210,193 @@ describe('LighterProvider.submitTransfer', () => {
     expect(
       built.calls.some((call) => call.function === '_getTransferTransaction'),
     ).toBe(false);
+  });
+});
+
+/**
+ * Hold the signer while it builds the transfer plaintext.
+ *
+ * @param built - Provider under test.
+ * @returns A promise for the signer reaching that step, and its release.
+ */
+const holdTransferPreparation = (
+  built: BuiltProvider,
+): { reached: Promise<void>; release: () => void } => {
+  const execute = vi.mocked(built.bridge.execute);
+  const original = execute.getMockImplementation() as (
+    call: unknown,
+  ) => Promise<unknown>;
+  const reached = createDeferred<void>();
+  const release = createDeferred<void>();
+  execute.mockImplementation((async (call: { function: string }) => {
+    if (call.function === '_getTransferTransaction') {
+      reached.resolve();
+      await release.promise;
+    }
+    return await original(call);
+  }) as never);
+  return {
+    reached: reached.promise,
+    release: (): void => release.resolve(),
+  };
+};
+
+/**
+ * Model a venue that accepts every transaction and consumes its nonce, loses
+ * the first response, and never finds a transaction by hash.
+ *
+ * @param built - Provider under test.
+ * @returns The transactions the venue accepted, in order.
+ */
+const loseFirstResponse = (
+  built: BuiltProvider,
+): { type: number; nonce: number }[] => {
+  const accepted: { type: number; nonce: number }[] = [];
+  let nextNonce = 42;
+  built.clientInstance.getNextNonce.mockImplementation(async () => ({
+    code: 200,
+    nonce: nextNonce,
+  }));
+  built.clientInstance.getTx.mockResolvedValue(null);
+  built.clientInstance.sendTx.mockImplementation(
+    async (type: number, txInfo: string) => {
+      const { Nonce: nonce } = JSON.parse(txInfo) as { Nonce: number };
+      if (nonce !== nextNonce) {
+        throw new Error('invalid nonce');
+      }
+      accepted.push({ type, nonce });
+      nextNonce += 1;
+      if (accepted.length === 1) {
+        throw new Error('network timeout');
+      }
+      return { code: 200, txHash: '0xsent' };
+    },
+  );
+  return accepted;
+};
+
+describe('LighterProvider fund movements with a lost response', () => {
+  finishPendingTimersAfterEach();
+
+  it.each([
+    {
+      name: 'transfer',
+      type: LIGHTER_TX_TYPE_TRANSFER,
+      intent: `transfer:${MEMO}`,
+      send: async ({
+        provider,
+      }: BuiltProvider): Promise<LighterTransferResult> =>
+        await provider.submitTransfer(TRANSFER),
+    },
+    {
+      name: 'withdrawal',
+      type: LIGHTER_TX_TYPE_WITHDRAW,
+      intent: expect.stringMatching(/^withdraw:/u),
+      send: async ({ provider }: BuiltProvider): Promise<WithdrawResult> =>
+        await provider.withdraw({ amount: '25' }),
+    },
+  ])(
+    'refuses to repeat a $name until its unknown outcome is acknowledged',
+    async ({ type, intent, send }) => {
+      const built = buildProvider({ registeredKey: '9c'.repeat(40) });
+      const accepted = loseFirstResponse(built);
+
+      expect((await send(built)).success).toBe(false);
+      const retry = await send(built);
+      const repeatedRetry = await send(built);
+
+      expect(retry.success).toBe(false);
+      expect(retry.error).toContain('UNKNOWN outcome');
+      expect(repeatedRetry.error).toContain('UNKNOWN outcome');
+      expect(accepted).toStrictEqual([{ type, nonce: 42 }]);
+      const rows = await built.provider.getRecoveredDispatches();
+      expect(rows).toStrictEqual([
+        expect.objectContaining({
+          kind: type,
+          intent,
+          outcome: 'unknown',
+          evidence: 'nonce-advance-tx-absent',
+        }),
+      ]);
+      expect(rows[0].acknowledgeable).toBeUndefined();
+
+      await built.provider.acknowledgeRecoveredDispatch(rows[0].recoveryId);
+
+      expect((await send(built)).success).toBe(true);
+      expect(accepted).toStrictEqual([
+        { type, nonce: 42 },
+        { type, nonce: 43 },
+      ]);
+    },
+  );
+
+  it('keeps a withdrawal with a long amount string recoverable', async () => {
+    const built = buildProvider({ registeredKey: '9c'.repeat(40) });
+    loseFirstResponse(built);
+    const amount = `25.${'0'.repeat(200)}`;
+    await built.provider.withdraw({ amount });
+    await built.provider.withdraw({ amount });
+
+    const rows = await built.provider.getRecoveredDispatches();
+
+    expect(rows).toStrictEqual([
+      expect.objectContaining({ intent: 'withdraw:25', outcome: 'unknown' }),
+    ]);
+    await built.provider.acknowledgeRecoveredDispatch(rows[0].recoveryId);
+    expect(await built.provider.getRecoveredDispatches()).toStrictEqual([]);
+  });
+
+  it('refuses a transfer with a new memo after a restart', async () => {
+    const platformDependencies = createMockInfrastructure();
+    const first = buildProvider({
+      registeredKey: '9c'.repeat(40),
+      platformDependencies,
+    });
+    loseFirstResponse(first);
+    await first.provider.submitTransfer(TRANSFER);
+
+    const restarted = buildProvider({
+      registeredKey: '9c'.repeat(40),
+      platformDependencies,
+    });
+    restarted.clientInstance.getNextNonce.mockResolvedValue({
+      code: 200,
+      nonce: 43,
+    });
+    restarted.clientInstance.getTx.mockResolvedValue(null);
+    restarted.clientInstance.sendTx.mockClear();
+
+    const retry = await restarted.provider.submitTransfer({
+      ...TRANSFER,
+      memo: `0x${'cd'.repeat(32)}`,
+    });
+
+    expect(retry.success).toBe(false);
+    expect(retry.error).toContain('UNKNOWN outcome');
+    expect(restarted.clientInstance.sendTx).not.toHaveBeenCalled();
+  });
+});
+
+describe('LighterProvider transfer wallet switch', () => {
+  finishPendingTimersAfterEach();
+
+  it('does not ask the new wallet to sign when the wallet switches while the plaintext is built', async () => {
+    const built = buildProvider({ registeredKey: '9c'.repeat(40) });
+    const preparation = holdTransferPreparation(built);
+    built.signPersonalMessageMock.mockClear();
+    built.clientInstance.sendTx.mockClear();
+
+    const pending = built.provider.submitTransfer(TRANSFER);
+    await preparation.reached;
+    built.getUserAddressMock.mockReturnValue(
+      '0x1111111111111111111111111111111111111111',
+    );
+    preparation.release();
+    const result = await pending;
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('switched accounts');
+    expect(built.signPersonalMessageMock).not.toHaveBeenCalled();
+    expect(built.clientInstance.sendTx).not.toHaveBeenCalled();
   });
 });

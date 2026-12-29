@@ -447,6 +447,13 @@ when the venue account returns; they are never deleted or reset during absence.
 Account capacity is bounded by `LIGHTER_RECOVERY_ACCOUNT_INDEX_LIMIT`, exported through
 `constants` and `constants/lighterConfig`.
 
+`submitLighterTransfer` works while another provider is active, so the
+controller's `getRecoveredDispatches`, `reconcileRecoveredDispatches` and
+`acknowledgeRecoveredDispatch` also cover a registered Lighter provider that is
+not active. A transfer or withdrawal whose nonce was consumed while its hash
+lookup finds nothing is recorded as `unknown` and blocks Lighter writes until it
+is acknowledged. Check the account balance and history before acknowledging it.
+
 Call `reconcileRecoveredDispatches()` only when the user requests a status check.
 This non-financial operation reads venue evidence and updates local ledgers.
 It does not initialize a signer, register a key, sign, submit, cancel, acknowledge

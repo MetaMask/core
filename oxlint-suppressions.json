@@ -4706,7 +4706,7 @@
       "count": 2
     },
     "typescript/return-await": {
-      "count": 46
+      "count": 45
     }
   },
   "packages/perps-controller/src/providers/AggregatedPerpsProvider.ts": {

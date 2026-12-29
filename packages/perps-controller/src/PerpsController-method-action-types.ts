@@ -746,9 +746,11 @@ export type PerpsControllerGetAttachedOrderGroupsAction = {
 };
 
 /**
- * READ-ONLY list of the active provider's recovered-dispatch outcomes
- * (previously ambiguous submissions later resolved). Providers without
- * durable dispatch state return an empty list. Lighter scans the bounded
+ * READ-ONLY list of recovered-dispatch outcomes (previously ambiguous
+ * submissions later resolved) from the active provider, and from a registered
+ * Lighter provider that is not active. Providers without durable dispatch
+ * state contribute no rows. Any failure rejects the whole list, so a blocked
+ * provider is never reported as clear. Lighter scans the bounded
  * local trading-slot range, including skipped keys, without signing or
  * changing quarantine. After controller initialization, this works before
  * Lighter signer initialization and after signer setup failure; an in-flight
@@ -814,10 +816,10 @@ export type PerpsControllerReviewRecoveryVenueAction = {
 /**
  * Explicit non-financial reconciliation with local persistence. Never signs,
  * retries or acknowledges dispatches. Unsupported providers return their local
- * listed state, or an empty list when neither capability is available.
- * Rejects account, network or provider changes while controller readiness,
- * reconciliation or fallback listing completes. Provider rejections propagate
- * unchanged.
+ * listed state, or an empty list when neither capability is available. Covers
+ * the same providers as {@link getRecoveredDispatches}. Rejects account,
+ * network or provider changes while controller readiness, reconciliation or
+ * fallback listing completes. Provider rejections propagate unchanged.
  *
  * @returns Newly scoped pending and recovered dispatches.
  */
@@ -828,8 +830,9 @@ export type PerpsControllerReconcileRecoveredDispatchesAction = {
 
 /**
  * Acknowledge ONE recovered-dispatch outcome by its stable id, after
- * refreshing venue state. Throws when the active provider has no
- * durable dispatch state or the id no longer matches. Lighter scopes IDs to
+ * refreshing venue state. Goes to the active provider, or to a registered
+ * Lighter provider when the active one has no durable dispatch state. Throws
+ * when neither has it or the id no longer matches. Lighter scopes IDs to
  * wallet/network/account/key and accepts legacy IDs only when unambiguous
  * across local account ledgers. Acknowledgment removes one stored outcome,
  * never an unresolved dispatch or a TP/SL journal, and authorizes no retry.

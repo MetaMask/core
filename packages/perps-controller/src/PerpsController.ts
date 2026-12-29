@@ -6195,9 +6195,52 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * READ-ONLY list of the active provider's recovered-dispatch outcomes
-   * (previously ambiguous submissions later resolved). Providers without
-   * durable dispatch state return an empty list. Lighter scans the bounded
+   * The registered Lighter provider when the active provider does not cover it.
+   * Lighter transfers and explicitly routed withdrawals work while another
+   * provider is active, so their recovery must be reachable there too.
+   *
+   * @param activeProvider - The active provider instance.
+   * @returns The inactive Lighter provider, if any.
+   */
+  #getInactiveLighterProvider(
+    activeProvider: PerpsProvider,
+  ): PerpsProvider | undefined {
+    const lighterProvider = this.providers.get('lighter');
+    return this.state.activeProvider === 'aggregated' ||
+      lighterProvider === activeProvider
+      ? undefined
+      : lighterProvider;
+  }
+
+  /**
+   * Read recovered dispatches from the active provider, plus an inactive
+   * Lighter provider when one is registered.
+   *
+   * @param activeProvider - The active provider instance.
+   * @param read - Reads one provider's rows.
+   * @returns The rows of every covered provider.
+   */
+  async #readRecoveredDispatches(
+    activeProvider: PerpsProvider,
+    read: (provider: PerpsProvider) => Promise<PerpsRecoveredDispatch[]>,
+  ): Promise<PerpsRecoveredDispatch[]> {
+    const lighterProvider = this.#getInactiveLighterProvider(activeProvider);
+    if (!lighterProvider) {
+      return await read(activeProvider);
+    }
+    const rows = await Promise.all([
+      read(activeProvider),
+      read(lighterProvider),
+    ]);
+    return rows.flat();
+  }
+
+  /**
+   * READ-ONLY list of recovered-dispatch outcomes (previously ambiguous
+   * submissions later resolved) from the active provider, and from a registered
+   * Lighter provider that is not active. Providers without durable dispatch
+   * state contribute no rows. Any failure rejects the whole list, so a blocked
+   * provider is never reported as clear. Lighter scans the bounded
    * local trading-slot range, including skipped keys, without signing or
    * changing quarantine. After controller initialization, this works before
    * Lighter signer initialization and after signer setup failure; an in-flight
@@ -6213,10 +6256,10 @@ export class PerpsController extends BaseController<
    */
   async getRecoveredDispatches(): Promise<PerpsRecoveredDispatch[]> {
     const provider = await this.#getActiveProviderWhenReady();
-    if (!provider.getRecoveredDispatches) {
-      return [];
-    }
-    return provider.getRecoveredDispatches();
+    return await this.#readRecoveredDispatches(
+      provider,
+      async (target) => (await target.getRecoveredDispatches?.()) ?? [],
+    );
   }
 
   /**
@@ -6396,10 +6439,10 @@ export class PerpsController extends BaseController<
   /**
    * Explicit non-financial reconciliation with local persistence. Never signs,
    * retries or acknowledges dispatches. Unsupported providers return their local
-   * listed state, or an empty list when neither capability is available.
-   * Rejects account, network or provider changes while controller readiness,
-   * reconciliation or fallback listing completes. Provider rejections propagate
-   * unchanged.
+   * listed state, or an empty list when neither capability is available. Covers
+   * the same providers as {@link getRecoveredDispatches}. Rejects account,
+   * network or provider changes while controller readiness, reconciliation or
+   * fallback listing completes. Provider rejections propagate unchanged.
    *
    * @returns Newly scoped pending and recovered dispatches.
    */
@@ -6409,9 +6452,13 @@ export class PerpsController extends BaseController<
     if (this.#getActionContext() !== issuedContext) {
       throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
     }
-    const dispatches = provider.reconcileRecoveredDispatches
-      ? await provider.reconcileRecoveredDispatches()
-      : ((await provider.getRecoveredDispatches?.()) ?? []);
+    const dispatches = await this.#readRecoveredDispatches(
+      provider,
+      async (target) =>
+        target.reconcileRecoveredDispatches
+          ? await target.reconcileRecoveredDispatches()
+          : ((await target.getRecoveredDispatches?.()) ?? []),
+    );
     if (this.#getActionContext() !== issuedContext) {
       throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
     }
@@ -6420,8 +6467,9 @@ export class PerpsController extends BaseController<
 
   /**
    * Acknowledge ONE recovered-dispatch outcome by its stable id, after
-   * refreshing venue state. Throws when the active provider has no
-   * durable dispatch state or the id no longer matches. Lighter scopes IDs to
+   * refreshing venue state. Goes to the active provider, or to a registered
+   * Lighter provider when the active one has no durable dispatch state. Throws
+   * when neither has it or the id no longer matches. Lighter scopes IDs to
    * wallet/network/account/key and accepts legacy IDs only when unambiguous
    * across local account ledgers. Acknowledgment removes one stored outcome,
    * never an unresolved dispatch or a TP/SL journal, and authorizes no retry.
@@ -6460,12 +6508,15 @@ export class PerpsController extends BaseController<
     ) {
       throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
     }
-    if (!provider.acknowledgeRecoveredDispatch) {
+    const owner = provider.acknowledgeRecoveredDispatch
+      ? provider
+      : this.#getInactiveLighterProvider(provider);
+    if (!owner?.acknowledgeRecoveredDispatch) {
       throw new Error(
         'The active perps provider has no recovered dispatches to acknowledge',
       );
     }
-    await provider.acknowledgeRecoveredDispatch(recoveryId);
+    await owner.acknowledgeRecoveredDispatch(recoveryId);
     if (
       isIssuingLifetimeStale() ||
       this.getActiveProviderOrNull() !== provider
