@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `parseBigNumber`, which creates a `BigNumber` from a value and returns `NaN` instead of throwing when the value is not a valid number, on every bignumber.js version ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Add `parseBigNumber`, which creates a `BigNumber` from a value and returns `NaN` instead of throwing when the value is not a valid number, on every bignumber.js version ([#12334](https://github.com/MetaMask/core/pull/12334))
 
 ### Changed
 
