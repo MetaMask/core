@@ -1,5 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { GasFeeEstimates } from '@metamask/gas-fee-controller';
 import type {
   GasFeeToken,
@@ -10,7 +10,6 @@ import { BigNumber } from 'bignumber.js';
 import type { TransactionPayControllerMessenger } from '../index.js';
 import { createModuleLogger, projectLogger } from '../logger.js';
 import type { Amount } from '../types.js';
-import { parseBigNumber } from './bignumber.js';
 import { getFallbackGas, getGasBuffer } from './feature-flags.js';
 import { getNetworkClientId } from './provider.js';
 import { getNativeToken, getTokenBalance, getTokenFiatRate } from './token.js';

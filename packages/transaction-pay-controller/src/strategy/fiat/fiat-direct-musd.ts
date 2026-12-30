@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type {
   Quote as RampsQuote,
   RampsOrder,
@@ -17,7 +18,6 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
-import { parseBigNumber } from '../../utils/bignumber.js';
 import { prefixError } from '../../utils/error-prefix.js';
 import { getFiatVaultDisabled } from '../../utils/feature-flags.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';

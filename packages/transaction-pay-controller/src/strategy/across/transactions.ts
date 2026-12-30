@@ -1,7 +1,7 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { TransactionType } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 
-import { parseBigNumber } from '../../utils/bignumber.js';
 import type { AcrossSwapApprovalResponse } from './types.js';
 
 export type AcrossOrderedTransaction = {

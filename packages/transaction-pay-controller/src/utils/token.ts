@@ -2,6 +2,7 @@ import { Interface } from '@ethersproject/abi';
 import type { AssetsControllerState } from '@metamask/assets-controller';
 import { hexToBigInt, numberToHex } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import {
   createModuleLogger,
@@ -32,7 +33,6 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPaymentToken,
 } from '../types.js';
-import { parseBigNumber } from './bignumber.js';
 import { getStablecoins, isChainExcludedFromInfura } from './feature-flags.js';
 import { rpcRequest } from './provider.js';
 

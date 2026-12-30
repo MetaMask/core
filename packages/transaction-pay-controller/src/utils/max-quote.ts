@@ -1,4 +1,4 @@
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { BigNumber } from 'bignumber.js';
 
@@ -10,7 +10,6 @@ import type {
   TransactionPayQuote,
 } from '../types.js';
 import { accountRequiresMfa } from './account.js';
-import { parseBigNumber } from './bignumber.js';
 import { prefixError } from './error-prefix.js';
 import {
   getMaxBalanceRefreshInterval,

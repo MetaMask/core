@@ -1,5 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type {
   BatchTransactionParams,
   TransactionMeta,
@@ -10,7 +10,6 @@ import { BigNumber } from 'bignumber.js';
 import type { TransactionPayControllerMessenger } from '../index.js';
 import { projectLogger } from '../logger.js';
 import type { QuoteRequest } from '../types.js';
-import { parseBigNumber } from './bignumber.js';
 import { getFeatureFlags, getGasBuffer } from './feature-flags.js';
 import { estimateGasLimit } from './gas.js';
 

@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import {
   hasTransactionType,
   TransactionType,
@@ -30,7 +31,6 @@ import {
 } from '../strategy/server/constants.js';
 import { DEFAULT_SERVER_ENABLED_TRANSACTION_TYPES } from '../strategy/server/server-support.js';
 import type { TransactionPayControllerMessenger } from '../types.js';
-import { parseBigNumber } from './bignumber.js';
 
 const log = createModuleLogger(projectLogger, 'feature-flags');
 

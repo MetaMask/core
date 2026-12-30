@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { Quote as RampsQuote } from '@metamask/ramps-controller';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
@@ -16,7 +17,6 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
-import { parseBigNumber } from '../../utils/bignumber.js';
 import { getDirectMoneyMusdEnabled } from '../../utils/feature-flags.js';
 import {
   buildCaipAssetType,

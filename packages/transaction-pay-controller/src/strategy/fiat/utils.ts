@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type {
   Quote as RampsQuote,
   RampsOrder,
@@ -14,7 +15,6 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
-import { parseBigNumber } from '../../utils/bignumber.js';
 import {
   getFiatAssetPerTransactionType,
   getFiatEnabledTypes,
