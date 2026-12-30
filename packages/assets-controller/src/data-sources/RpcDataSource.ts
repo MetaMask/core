@@ -1,7 +1,7 @@
 import { Web3Provider } from '@ethersproject/providers';
 import { isStrictHexString, hexToNumber } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { ApiPlatformClient } from '@metamask/core-backend';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type {
@@ -40,7 +40,6 @@ import type { GetAssetVisibility } from '../utils/assetVisibility.js';
 import { ZERO_ADDRESS } from '../utils/constants.js';
 import { filterFailedChainBalances } from '../utils/filterFailedChainBalances.js';
 import { normalizeAssetId } from '../utils/index.js';
-import { parseBigNumber } from '../utils/parseBigNumber.js';
 import { AbstractDataSource } from './AbstractDataSource.js';
 import type {
   DataSourceState,

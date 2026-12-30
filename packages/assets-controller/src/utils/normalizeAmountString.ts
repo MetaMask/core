@@ -1,6 +1,5 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber as BigNumberJS } from 'bignumber.js';
-
-import { parseBigNumber } from './parseBigNumber.js';
 
 /**
  * Normalize an asset balance `amount` string into a canonical plain-decimal

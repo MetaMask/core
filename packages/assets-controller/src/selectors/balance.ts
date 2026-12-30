@@ -1,7 +1,7 @@
 import type { AccountTreeControllerState } from '@metamask/account-tree-controller';
 import type { Hex } from '@metamask/byte-utils';
 import { isStrictHexString } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { TraceCallback } from '@metamask/controller-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { CaipChainId } from '@metamask/utils';
@@ -20,7 +20,6 @@ import type {
   AssetPreferences,
   Caip19AssetId,
 } from '../types.js';
-import { parseBigNumber } from '../utils/parseBigNumber.js';
 import { emitTrace, withTrace } from '../utils/trace.js';
 
 // ============================================================================

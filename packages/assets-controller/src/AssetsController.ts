@@ -26,6 +26,7 @@ import type {
 } from '@metamask/client-controller';
 import { clientControllerSelectors } from '@metamask/client-controller';
 import type { ConfigRegistryControllerGetNetworkConfigByCaip2ChainIdAction } from '@metamask/config-registry-controller';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { TraceCallback, TraceContext } from '@metamask/controller-utils';
 import type {
   ApiPlatformClient,
@@ -180,7 +181,6 @@ import type {
   BridgeExchangeRatesFormat,
   TransactionPayLegacyFormat,
 } from './utils/index.js';
-import { parseBigNumber } from './utils/parseBigNumber.js';
 import { emitTrace, withTrace } from './utils/trace.js';
 import type { TraceSpanData } from './utils/trace.js';
 

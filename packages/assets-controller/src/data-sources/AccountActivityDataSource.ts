@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import type {
   AccountActivityServiceBalanceUpdatedEvent,
   AccountActivityServiceStatusChangedEvent,
@@ -17,7 +18,6 @@ import type {
   DataResponse,
 } from '../types.js';
 import { safeNormalizeAssetId } from '../utils/index.js';
-import { parseBigNumber } from '../utils/parseBigNumber.js';
 import { AbstractDataSource } from './AbstractDataSource.js';
 import type {
   DataSourceState,
