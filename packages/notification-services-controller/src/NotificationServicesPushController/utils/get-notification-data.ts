@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 type FormatOptions = {
@@ -7,21 +8,6 @@ type FormatOptions = {
 const defaultFormatOptions = {
   decimalPlaces: 4,
 };
-
-/**
- * Creates a BigNumber from a value, returning NaN instead of throwing when the
- * value is not a valid number.
- *
- * @param value - The value to parse.
- * @returns The parsed BigNumber, or a NaN BigNumber if the value is invalid.
- */
-function parseBigNumber(value: string): BigNumber {
-  try {
-    return new BigNumber(value);
-  } catch {
-    return new BigNumber(NaN);
-  }
-}
 
 /**
  * Calculates the token amount based on the given value and decimals.
