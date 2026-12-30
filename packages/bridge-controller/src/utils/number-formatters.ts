@@ -1,9 +1,38 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { DeepPartial } from '../types.js';
 import type { QuoteResponse } from '../validators/quote-response.js';
 import { assetIdsMatch } from './assets.js';
+
+/**
+ * Matches a `0x` or `0X` prefix (after an optional minus sign) followed by at
+ * least one character, the same pattern bignumber.js v9 strips for base 16.
+ */
+const HEX_PREFIX_REGEX = /^(-?)0x(?=\w[\w.]*$)/iu;
+
+/**
+ * Parses a value in the given base the same way as `new BigNumber(value, base)`
+ * in bignumber.js v9, which accepted non-string values, accepted a `0x` prefix
+ * for base 16 and, for base 10, rounded the result to `DECIMAL_PLACES`.
+ *
+ * @param value - The value to parse.
+ * @param base - The base of the value.
+ * @returns The parsed BigNumber.
+ */
+const parseInBase = (value: string | BigNumber, base: number): BigNumber => {
+  if (base === 10) {
+    return parseBigNumber(value).decimalPlaces(
+      BigNumber.config().DECIMAL_PLACES as number,
+    );
+  }
+  const stringValue = value.toString();
+  return parseBigNumber(
+    base === 16 ? stringValue.replace(HEX_PREFIX_REGEX, '$1') : stringValue,
+    base,
+  );
+};
 
 /**
  * 1500000 -> 1.5
@@ -22,7 +51,7 @@ export const calcNormalizedTokenAmount = (
     return;
   }
   const divisor = new BigNumber(base).pow(decimals ?? 0);
-  return new BigNumber(value, base).div(divisor).toFixed();
+  return parseInBase(value, base).div(divisor).toFixed();
 };
 
 /**
@@ -42,7 +71,7 @@ export const calcAtomicTokenAmount = (
     return;
   }
   const divisor = new BigNumber(base).pow(decimals);
-  return new BigNumber(value, base).times(divisor).toFixed();
+  return parseInBase(value, base).times(divisor).toFixed();
 };
 
 /**
@@ -119,8 +148,8 @@ export const sumAmountsByAssetId = (
       KEYS.forEach((key) => {
         const value = fee[key];
         if (value) {
-          aggregatedFees[key] = new BigNumber(aggregatedFees[key] ?? 0)
-            .plus(value)
+          aggregatedFees[key] = parseBigNumber(aggregatedFees[key] ?? 0)
+            .plus(parseBigNumber(value))
             .toFixed();
         }
       });
@@ -178,14 +207,18 @@ export const sumAmounts = (
     AMOUNT_KEYS.forEach((key) => {
       const value = fee[key];
       if (value && isSameAssetForAllFees) {
-        newAcc[key] = new BigNumber(acc[key] ?? 0).plus(value).toFixed();
+        newAcc[key] = new BigNumber(acc[key] ?? 0)
+          .plus(parseBigNumber(value))
+          .toFixed();
       }
     });
 
     FIAT_OR_USD_KEYS.forEach((key) => {
       const value = fee[key];
       if (value) {
-        newAcc[key] = new BigNumber(acc[key] ?? 0).plus(value).toFixed();
+        newAcc[key] = new BigNumber(acc[key] ?? 0)
+          .plus(parseBigNumber(value))
+          .toFixed();
       }
     });
 

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import {
   convertHexToDecimal,
+  parseBigNumber,
   toHex,
   weiHexToGweiDec,
 } from '@metamask/controller-utils';
@@ -76,7 +77,7 @@ export const calcSentAmount = (
   // excluded), so the src-token fees must be added to get the wallet deduction.
   const sentAmount =
     intent || isQuoteV2
-      ? new BigNumber(srcTokenAmount)
+      ? parseBigNumber(srcTokenAmount)
       : Object.values(feeData)
           .filter(
             (fee) =>
@@ -85,7 +86,7 @@ export const calcSentAmount = (
           )
           .reduce(
             (acc, { amount }) => acc.plus(amount),
-            new BigNumber(srcTokenAmount),
+            parseBigNumber(srcTokenAmount),
           );
   const maybeNormalizedSentAmount = calcNormalizedTokenAmount(
     sentAmount,

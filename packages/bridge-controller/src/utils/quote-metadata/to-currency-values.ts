@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { DeepPartial } from '../../types.js';
@@ -11,7 +12,11 @@ const toCurrency = (
 ): Pick<AmountsAndAsset, 'valueInCurrency'> | undefined => {
   const { usd, valueInCurrency } = fee ?? {};
   if (usd && usdToFiatExchangeRate) {
-    return { valueInCurrency: usdToFiatExchangeRate.times(usd).toFixed() };
+    return {
+      valueInCurrency: usdToFiatExchangeRate
+        .times(parseBigNumber(usd))
+        .toFixed(),
+    };
   }
   if (valueInCurrency) {
     return { valueInCurrency };
