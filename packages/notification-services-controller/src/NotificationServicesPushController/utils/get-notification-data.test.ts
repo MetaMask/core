@@ -65,6 +65,9 @@ describe('getNotificationData - getAmount() tests', () => {
     expect(getAmount('10', '5', formatOptions)).toBe('0.0001');
     expect(getAmount('1', '5', formatOptions)).toBe('0.0000...');
   });
+  it('should return NaN for a non-numeric amount', () => {
+    expect(getAmount('abc', '2')).toBe('NaN');
+  });
 });
 
 describe('getNotificationData - getLeadingZeroCount() tests', () => {
