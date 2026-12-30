@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import type {
   AccountActivityServiceBalanceUpdatedEvent,
   AccountActivityServiceStatusChangedEvent,
@@ -77,7 +78,7 @@ function processAccountActivityBalanceUpdates(
       ? BigInt(postBalance.amount).toString()
       : postBalance.amount;
 
-    const humanReadableAmount = new BigNumberJS(rawBalanceStr)
+    const humanReadableAmount = parseBigNumber(rawBalanceStr)
       .dividedBy(new BigNumberJS(10).pow(asset.decimals))
       .toFixed();
 

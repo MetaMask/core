@@ -1,7 +1,7 @@
 import type { AccountTreeControllerState } from '@metamask/account-tree-controller';
 import type { Hex } from '@metamask/byte-utils';
 import { isStrictHexString } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { TraceCallback } from '@metamask/controller-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { CaipChainId } from '@metamask/utils';
@@ -103,7 +103,7 @@ const getAmountFromBalance = (balance: AssetBalance): string => {
 };
 
 const toBigNumberOrZero = (value: string): BigNumberJS => {
-  const parsed = new BigNumberJS(value);
+  const parsed = parseBigNumber(value);
   return parsed.isNaN() || !parsed.isFinite() ? new BigNumberJS(0) : parsed;
 };
 

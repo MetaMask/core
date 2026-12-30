@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 /**
@@ -40,7 +41,7 @@ export function normalizeAmountString(
   if (typeof amount !== 'string' || amount.length === 0) {
     return '0';
   }
-  const bn = new BigNumberJS(amount);
+  const bn = parseBigNumber(amount);
   if (!bn.isFinite()) {
     return '0';
   }

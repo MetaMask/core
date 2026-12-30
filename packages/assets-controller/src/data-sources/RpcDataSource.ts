@@ -1,7 +1,7 @@
 import { Web3Provider } from '@ethersproject/providers';
 import { isStrictHexString, hexToNumber } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { ApiPlatformClient } from '@metamask/core-backend';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type {
@@ -359,7 +359,7 @@ export class RpcDataSource extends AbstractDataSource<
       return '0';
     }
 
-    const rawAmount = new BigNumberJS(rawBalance);
+    const rawAmount = parseBigNumber(rawBalance);
     if (!rawAmount.isFinite()) {
       log('Invalid raw balance — defaulting to "0"', { rawBalance, decimals });
       return '0';
