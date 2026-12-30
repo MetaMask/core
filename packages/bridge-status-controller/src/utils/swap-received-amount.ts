@@ -1,11 +1,11 @@
 import type { Web3Provider } from '@ethersproject/providers';
 import type { TokenAmountValues } from '@metamask/bridge-controller';
 import { isNativeAddress } from '@metamask/bridge-controller';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { BigNumber } from 'bignumber.js';
 
 import type { BridgeHistoryItem } from '../types.js';
-import { parseBigNumber } from './bignumber.js';
 
 const getReceivedNativeAmount = (
   historyItem: BridgeHistoryItem,
