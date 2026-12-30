@@ -52,6 +52,40 @@ describe('util', () => {
     expect(util.BNToHex(new BigNumber('1337'))).toBe('0x539');
   });
 
+  describe('parseBigNumber', () => {
+    it.each([
+      ['1.5', '1.5'],
+      ['0x1a', '26'],
+      [42, '42'],
+      [new BigNumber('2.25'), '2.25'],
+    ])('parses %p', (value, expected) => {
+      expect(util.parseBigNumber(value).toString(10)).toBe(expected);
+    });
+
+    it('parses a value in the given base', () => {
+      expect(util.parseBigNumber('1a', 16).toString(10)).toBe('26');
+    });
+
+    it.each(['abc', '', '1.2.3', undefined, null, {}])(
+      'returns NaN for the invalid value %p',
+      (value) => {
+        expect(util.parseBigNumber(value).isNaN()).toBe(true);
+      },
+    );
+
+    it('returns NaN when the BigNumber constructor throws', () => {
+      // bignumber.js v9 returns NaN for most invalid input, while v10 and
+      // later throw. A value whose toString throws makes every version throw.
+      const value = {
+        toString: (): string => {
+          throw new Error('boom');
+        },
+      };
+
+      expect(util.parseBigNumber(value).isNaN()).toBe(true);
+    });
+  });
+
   it('fractionBN', () => {
     expect(util.fractionBN(new BN('1337'), 9, 10).toNumber()).toBe(1203);
   });
