@@ -1,5 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { GasFeeEstimates } from '@metamask/gas-fee-controller';
 import type {
   GasFeeToken,
@@ -311,9 +311,7 @@ export function getGasFee(
 }
 
 function parseEstimatedGas(gasValue: string): number {
-  const parsedGas = gasValue.startsWith('0x')
-    ? new BigNumber(gasValue.slice(2), 16)
-    : new BigNumber(gasValue);
+  const parsedGas = parseBigNumber(gasValue);
 
   if (!parsedGas.isFinite() || parsedGas.isNaN()) {
     throw new Error(`Invalid gas estimate returned: ${gasValue}`);

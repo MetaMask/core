@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type {
   Quote as RampsQuote,
   RampsOrder,
@@ -245,7 +246,7 @@ export function getRawSourceAmountFromOrderCryptoAmount({
   cryptoAmount: RampsOrder['cryptoAmount'];
   decimals: number;
 }): string {
-  const normalizedAmount = new BigNumber(String(cryptoAmount));
+  const normalizedAmount = parseBigNumber(String(cryptoAmount));
 
   if (!normalizedAmount.isFinite() || normalizedAmount.lte(0)) {
     throw new Error(

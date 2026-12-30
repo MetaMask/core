@@ -1,5 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type {
   BatchTransactionParams,
   TransactionMeta,
@@ -338,7 +338,7 @@ function parseGasLimit(gas?: number | string): number | undefined {
     return undefined;
   }
 
-  const parsedGas = new BigNumber(gas);
+  const parsedGas = parseBigNumber(gas);
 
   if (
     !parsedGas.isFinite() ||

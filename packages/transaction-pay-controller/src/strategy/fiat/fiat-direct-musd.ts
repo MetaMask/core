@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type {
   Quote as RampsQuote,
   RampsOrder,
@@ -294,7 +295,7 @@ function getDirectMusdTargetAmountFiat(
 }
 
 function getSafeFee(value: BigNumber.Value | undefined): BigNumber {
-  const fee = new BigNumber(value ?? 0);
+  const fee = parseBigNumber(value ?? 0);
   return fee.isFinite() && fee.isGreaterThanOrEqualTo(0)
     ? fee
     : new BigNumber(0);

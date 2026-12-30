@@ -186,6 +186,34 @@ describe('Feature Flags Utils', () => {
         max: GAS_FALLBACK_MAX_MOCK,
       });
     });
+
+    it('returns NaN fallback gas when feature flag values are invalid', () => {
+      const typedGetStateMock =
+        getRemoteFeatureFlagControllerStateMock as MockedFunction<
+          RemoteFeatureFlagControllerGetStateAction['handler']
+        >;
+
+      typedGetStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay: {
+            relayFallbackGas: {
+              estimate: 'invalid',
+              max: 'invalid',
+            },
+          },
+        },
+      });
+
+      const fallbackGas = getFallbackGas(
+        messenger as TransactionPayControllerMessenger,
+      );
+
+      expect(fallbackGas).toStrictEqual({
+        estimate: NaN,
+        max: NaN,
+      });
+    });
   });
   describe('getGasStationCostBuffer', () => {
     it('returns default when not set', () => {

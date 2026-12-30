@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { Quote as RampsQuote } from '@metamask/ramps-controller';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
@@ -155,7 +156,8 @@ async function executeFiatQuotePipeline(
     const relayTotalFeeUsd = gasDeductedFromSource
       ? getRelayTotalFeeUsd(relayQuote)
       : getNonGasRelayFeeUsd(relayQuote);
-    const adjustedAmountFiat = new BigNumber(amountFiat).plus(relayTotalFeeUsd);
+    const adjustedAmountFiat =
+      parseBigNumber(amountFiat).plus(relayTotalFeeUsd);
 
     if (
       !adjustedAmountFiat.isFinite() ||

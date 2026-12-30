@@ -1,11 +1,11 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import {
   hasTransactionType,
   TransactionType,
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
-import { BigNumber } from 'bignumber.js';
 import { uniq } from 'lodash-es';
 
 import {
@@ -564,11 +564,11 @@ export function getFeatureFlags(
       | FeatureFlagsRaw
       | undefined) ?? {};
 
-  const estimate = new BigNumber(
+  const estimate = parseBigNumber(
     featureFlags.relayFallbackGas?.estimate ?? DEFAULT_FALLBACK_GAS_ESTIMATE,
   ).toNumber();
 
-  const max = new BigNumber(
+  const max = parseBigNumber(
     featureFlags.relayFallbackGas?.max ?? DEFAULT_FALLBACK_GAS_MAX,
   ).toNumber();
 

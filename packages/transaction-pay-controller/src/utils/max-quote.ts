@@ -1,4 +1,4 @@
-import { toHex } from '@metamask/controller-utils';
+import { parseBigNumber, toHex } from '@metamask/controller-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { BigNumber } from 'bignumber.js';
 
@@ -413,7 +413,7 @@ async function buildAtomicMaxRequest({
 }
 
 function validatePositiveIntegerString(value: string): string {
-  const amount = new BigNumber(value);
+  const amount = parseBigNumber(value);
 
   if (!amount.isFinite() || !amount.isInteger() || !amount.isGreaterThan(0)) {
     throw new Error(`Invalid target amount: ${value}`);

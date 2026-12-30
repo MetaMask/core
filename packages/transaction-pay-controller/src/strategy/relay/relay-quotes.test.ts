@@ -282,6 +282,7 @@ describe('Relay Quotes Utils', () => {
     });
 
     getNativeTokenMock.mockReturnValue(NATIVE_TOKEN_ADDRESS);
+    getTokenBalanceMock.mockReturnValue('0');
     isEIP7702ChainMock.mockReturnValue(true);
     isRelayExecuteEnabledMock.mockReturnValue(false);
     getGasBufferMock.mockReturnValue(1.0);
