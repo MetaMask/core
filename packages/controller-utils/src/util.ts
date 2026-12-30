@@ -9,7 +9,7 @@ import type EthQuery from '@metamask/eth-query';
 import { fromWei, toWei } from '@metamask/ethjs-unit';
 import type { Json } from '@metamask/type-utils';
 import { getChecksumAddress, isHexChecksumAddress } from '@metamask/utils';
-import type { BigNumber } from 'bignumber.js';
+import { BigNumber } from 'bignumber.js';
 import BN from 'bn.js';
 import ensNamehash from 'eth-ens-namehash';
 import deepEqual from 'fast-deep-equal';
@@ -73,6 +73,30 @@ export function isSafeChainId(chainId: Hex): boolean {
 // eslint-disable-next-line @typescript-eslint/naming-convention
 export function BNToHex(inputBn: BN | BigNumber): Hex {
   return add0x(inputBn.toString(16));
+}
+
+/**
+ * Creates a BigNumber from a value that may not be a valid number, such as an
+ * amount returned by an API or read from state. Returns a NaN BigNumber
+ * instead of throwing when the value is not a valid number, so callers can
+ * check the result with `isNaN()` or `isFinite()`.
+ *
+ * bignumber.js v9 returns NaN for invalid input, while v10 and later throw.
+ * This helper behaves the same on every version.
+ *
+ * @param value - The value to parse.
+ * @param base - The base of the value. Omit it to parse a decimal number or a
+ * prefixed hex, octal or binary string.
+ * @returns The parsed BigNumber, or a NaN BigNumber if the value is invalid.
+ */
+export function parseBigNumber(value: unknown, base?: number): BigNumber {
+  try {
+    return base === undefined
+      ? new BigNumber(value as BigNumber.Value)
+      : new BigNumber(value as string, base);
+  } catch {
+    return new BigNumber(NaN);
+  }
 }
 
 /**

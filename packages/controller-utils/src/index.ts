@@ -78,6 +78,7 @@ export {
   isValidJson,
   isValidHexAddress,
   normalizeEnsName,
+  parseBigNumber,
   query,
   safelyExecute,
   safelyExecuteWithTimeout,
