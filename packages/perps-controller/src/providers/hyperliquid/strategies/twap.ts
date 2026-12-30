@@ -1,7 +1,7 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { InfoClient } from '@nktkas/hyperliquid';
 import { BigNumber } from 'bignumber.js';
 
-import { parseBigNumber } from '../../../internal/parseBigNumber.js';
 import type { TwapOrderFill, TwapOrderStatus } from '../../../types/index.js';
 import type { Hip3TransferContext } from '../collateral.js';
 import { MILLISECONDS_PER_SECOND } from '../time.js';

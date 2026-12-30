@@ -11,7 +11,8 @@ vi.mock('@metamask/keyring-api', () => ({
 }));
 
 // Mock MetaMask utils
-vi.mock('@metamask/utils', () => ({
+vi.mock('@metamask/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@metamask/utils')>()),
   hasProperty: vi.fn((object: object, property: string) =>
     Object.prototype.hasOwnProperty.call(object, property),
   ),

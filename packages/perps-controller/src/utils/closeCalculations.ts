@@ -2,10 +2,10 @@
  * Close-position figures shared by Mobile, Extension and Terminal: the cash a
  * close returns ("You'll receive") and a fill's closed PnL net of its fee.
  */
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { CLOSE_POSITION_CONFIG } from '../constants/perpsConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type { PerpsProviderType, Position } from '../types/index.js';
 
 /**

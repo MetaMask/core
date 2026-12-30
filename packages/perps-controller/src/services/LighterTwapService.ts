@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import {
   assert,
   type,
@@ -26,7 +27,6 @@ import {
   LIGHTER_TX_EXPIRY_SLACK_MS,
   getLighterTransactionOutcome,
 } from '../constants/lighterConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
 import type {
   LighterApiOrder,

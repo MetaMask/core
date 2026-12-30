@@ -2,13 +2,13 @@
  * Account utilities for Perps components
  * Handles account selection and EVM account filtering
  */
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { isCaipAccountId, parseCaipAccountId } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { USDC_DECIMALS } from '../constants/hyperLiquidConfig.js';
 import { CROSS_MARGIN_RATIO_THRESHOLDS } from '../constants/perpsConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import {
   hyperLiquidModeFoldsSpot,

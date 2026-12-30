@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import {
@@ -5,7 +6,6 @@ import {
   DECIMAL_PRECISION_CONFIG,
   ORDER_BOOK_GROUPING_CONFIG,
 } from '../constants/perpsConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type {
   OrderBookData,
   OrderBookLevel,

@@ -1,6 +1,6 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { ScaleLadderSizing } from '../types/index.js';
 import { formatHyperLiquidPrice } from './hyperLiquidAdapter.js';

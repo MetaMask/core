@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { BASIS_POINTS_DIVISOR } from '../constants/hyperLiquidConfig.js';
@@ -6,7 +7,6 @@ import {
   CHASE_ORDER_STATUS,
   ORDER_PRICE_WARNING_CONFIG,
 } from '../constants/perpsConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type {
   ChaseOrder,

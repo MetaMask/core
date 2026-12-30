@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { assertExhaustive } from '@metamask/type-utils';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -17,7 +18,6 @@ import {
   OrderDiscoveryError,
   PerpsControllerError,
 } from '../errors.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from '../providers/AggregatedPerpsProvider.js';
 import { isPerpsProviderType } from '../routing/isPerpsProviderType.js';

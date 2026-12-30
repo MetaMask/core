@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { BASIS_POINTS_DIVISOR } from '../constants/hyperLiquidConfig.js';
@@ -8,7 +9,6 @@ import {
   ORDER_SLIPPAGE_CONFIG,
 } from '../constants/perpsConfig.js';
 import { createPriceMovedError } from '../errors.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { SDKOrderParams } from '../types/hyperliquid-types.js';
 import type { PerpsDebugLogger } from '../types/index.js';

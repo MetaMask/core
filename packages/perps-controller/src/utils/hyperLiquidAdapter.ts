@@ -1,4 +1,5 @@
 import { Hex, isHexString } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { hasProperty } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 
@@ -11,7 +12,6 @@ import {
   DECIMAL_PRECISION_CONFIG,
   ORDER_SLIPPAGE_CONFIG,
 } from '../constants/perpsConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type {
   AssetPosition,

@@ -1,11 +1,11 @@
 import { isHexString } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { hasProperty } from '@metamask/type-utils';
 import { HyperliquidError } from '@nktkas/hyperliquid';
 import { BigNumber } from 'bignumber.js';
 import { v4 as uuidv4 } from 'uuid';
 
-import { parseBigNumber } from '../../../internal/parseBigNumber.js';
 import { HYPERLIQUID_SCALE_CLOID_MARKER } from '../../../utils/hyperLiquidAdapter.js';
 import { isStatusObject } from '../responses.js';
 

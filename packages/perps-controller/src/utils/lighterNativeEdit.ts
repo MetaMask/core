@@ -1,4 +1,5 @@
 import { base64ToBytes, bytesToBase64 } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import {
   assert,
   object,
@@ -18,7 +19,6 @@ import {
   LIGHTER_MIN_TRADING_API_KEY_INDEX,
   LIGHTER_MAX_TRADING_API_KEY_INDEX,
 } from '../constants/lighterConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { isLighterTxHash } from '../services/lighterDispatchIdentity.js';
 import type { OrderParams, OrderResult } from '../types/index.js';
 import type {

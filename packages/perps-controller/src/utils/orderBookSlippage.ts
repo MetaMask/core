@@ -1,7 +1,7 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { BASIS_POINTS_DIVISOR } from '../constants/hyperLiquidConfig.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type { OrderBookData } from '../types/index.js';
 
 /** Inputs to {@link estimateOrderBookSlippage}. */

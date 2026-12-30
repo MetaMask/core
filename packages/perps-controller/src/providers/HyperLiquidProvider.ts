@@ -1,5 +1,6 @@
 import { isHexString } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { hasProperty } from '@metamask/type-utils';
 import { CaipAccountId } from '@metamask/utils';
 import type {
@@ -60,7 +61,6 @@ import {
 } from '../errors.js';
 import { isTransportDispatchTracked } from '../internal/guardedHyperLiquidClient.js';
 import { calculateHip3RebalanceAmount } from '../internal/hyperLiquidHip3Rebalance.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import {

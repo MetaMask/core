@@ -1,7 +1,7 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { accountReturnOnEquity } from '../internal/accountReturnOnEquity.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type {
   AccountAggregateMetadata,
   AccountState,

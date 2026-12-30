@@ -1,6 +1,6 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import type { PerpsPricePrecision } from '../types/index.js';
 import { countSignificantFigures } from './significantFigures.js';
 

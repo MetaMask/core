@@ -15,6 +15,7 @@
  */
 
 import { hexToBytes } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { CaipAccountId } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
@@ -136,7 +137,6 @@ import {
   PerpsControllerError,
 } from '../errors.js';
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
-import { parseBigNumber } from '../internal/parseBigNumber.js';
 import { classifyPositionModify } from '../internal/positionModifyPreview.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
 import { isPerpsErrorCode, PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
