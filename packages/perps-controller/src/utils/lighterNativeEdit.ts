@@ -1,4 +1,5 @@
 import { base64ToBytes, bytesToBase64 } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import {
   assert,
   object,
@@ -740,9 +741,9 @@ export function lighterNativeEditResult(
     params.orderType === 'limit' &&
     params.isBuy === !record.intent.isAsk &&
     (params.price === undefined ||
-      new BigNumber(params.price).eq(record.intent.price)) &&
+      parseBigNumber(params.price).eq(record.intent.price)) &&
     (params.size === undefined ||
-      new BigNumber(params.size).eq(record.intent.size)) &&
+      parseBigNumber(params.size).eq(record.intent.size)) &&
     (params.reduceOnly === undefined ||
       params.reduceOnly === record.intent.reduceOnly) &&
     (params.timeInForce === undefined ||

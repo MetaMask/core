@@ -1,5 +1,6 @@
 import { isHexString } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { hasProperty } from '@metamask/type-utils';
 import { HyperliquidError } from '@nktkas/hyperliquid';
 import { BigNumber } from 'bignumber.js';
@@ -76,10 +77,10 @@ export const parseScaleBulkOrderStatus = (
       Number.isSafeInteger(order.oid) &&
       order.oid >= 0 &&
       typeof order.avgPx === 'string' &&
-      new BigNumber(order.avgPx).isFinite() &&
+      parseBigNumber(order.avgPx).isFinite() &&
       new BigNumber(order.avgPx).gt(0) &&
       typeof order.totalSz === 'string' &&
-      new BigNumber(order.totalSz).isFinite() &&
+      parseBigNumber(order.totalSz).isFinite() &&
       new BigNumber(order.totalSz).gt(0)
     ) {
       return {

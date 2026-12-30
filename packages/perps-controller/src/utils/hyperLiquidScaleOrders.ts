@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
@@ -141,7 +142,7 @@ export function sizeHyperLiquidScaleLadder(
   });
 
   if (params.usdAmount === undefined) {
-    const total = new BigNumber(params.size);
+    const total = parseBigNumber(params.size);
     if (!total.times(unit).isInteger()) {
       throw new Error(PERPS_ERROR_CODES.ORDER_SCALE_SIZE_CONSERVATION_FAILED);
     }
@@ -154,7 +155,7 @@ export function sizeHyperLiquidScaleLadder(
     return result(sizes);
   }
 
-  const target = new BigNumber(params.usdAmount);
+  const target = parseBigNumber(params.usdAmount);
   const reaches = (sizes: string[] | undefined): sizes is string[] =>
     sizes !== undefined && value(sizes).gte(target);
   const weights = prices.map(

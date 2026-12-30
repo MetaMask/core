@@ -15,6 +15,7 @@
  */
 
 import { hexToBytes } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { CaipAccountId } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
@@ -1239,7 +1240,7 @@ const isPartialTpslIntent = (value: unknown): value is PartialTpslIntent => {
       (intent.version === 2 &&
         intent.linkage === 'independent' &&
         typeof intent.positionSize === 'string' &&
-        new BigNumber(intent.positionSize).isFinite() &&
+        parseBigNumber(intent.positionSize).isFinite() &&
         new BigNumber(intent.positionSize).gt(0) &&
         new BigNumber(intent.positionSize)
           .shiftedBy(Number(intent.sizeDecimals))
@@ -15007,7 +15008,7 @@ export class LighterProvider implements PerpsProvider {
     });
     let maxNotional = String(LIGHTER_NATIVE_PROBE_MAX_NOTIONAL);
     if (params.usdAmount !== undefined) {
-      const budget = new BigNumber(params.usdAmount);
+      const budget = parseBigNumber(params.usdAmount);
       if (
         !/^(?:\d+(?:\.\d*)?|\.\d+)$/u.test(params.usdAmount) ||
         !budget.isFinite() ||
@@ -16202,16 +16203,16 @@ export class LighterProvider implements PerpsProvider {
       referencePrice: number,
       nowMilliseconds: number,
     ): ReturnType<typeof prepareLighterTwapOrder> => {
-      const maximumNotional = new BigNumber(params.size)
+      const maximumNotional = parseBigNumber(params.size)
         .times(referencePrice)
         .times(new BigNumber(1).plus(slippage));
       if (
         maximumNotional.gt(LIGHTER_NATIVE_PROBE_MAX_NOTIONAL) ||
-        new BigNumber(params.size)
+        parseBigNumber(params.size)
           .times(referencePrice)
           .times(new BigNumber(1).minus(slippage))
           .lt(market.minQuoteAmount) ||
-        new BigNumber(params.size).lt(market.minBaseAmount)
+        parseBigNumber(params.size).lt(market.minBaseAmount)
       ) {
         throw new Error(
           'Native TWAP probe must fit venue parent minimums and the 20 USD limit',
@@ -18025,7 +18026,7 @@ export class LighterProvider implements PerpsProvider {
           }
           // Preserve decimal intent through the bounds check and downward grid
           // normalization; binary conversion can widen a requested quantity.
-          const value = new BigNumber(raw);
+          const value = parseBigNumber(raw);
           const positionAmount = new BigNumber(position.size).abs();
           if (
             !/^(?:\d+(?:\.\d*)?|\.\d+)$/u.test(raw) ||

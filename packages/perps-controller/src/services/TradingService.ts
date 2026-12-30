@@ -1,5 +1,5 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { assertExhaustive } from '@metamask/type-utils';
-import { BigNumber } from 'bignumber.js';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
@@ -502,7 +502,7 @@ export class TradingService {
     // Keep execution quantities intact on the receipt and partial-fill event.
     const trackedFillSize =
       result?.filledSize !== undefined &&
-      new BigNumber(result.filledSize).isZero()
+      parseBigNumber(result.filledSize).isZero()
         ? (result.acceptedSize ?? result.filledSize)
         : result?.filledSize;
     const trackedOrderSize = parseFloat(
@@ -707,11 +707,11 @@ export class TradingService {
     const acceptedSize =
       acceptedSizeString === undefined
         ? undefined
-        : new BigNumber(acceptedSizeString);
+        : parseBigNumber(acceptedSizeString);
     const filledSize =
       result?.filledSize === undefined
         ? undefined
-        : new BigNumber(result.filledSize);
+        : parseBigNumber(result.filledSize);
     if (
       result?.success === true &&
       acceptedSize !== undefined &&

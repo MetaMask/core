@@ -2,6 +2,7 @@
  * Close-position figures shared by Mobile, Extension and Terminal: the cash a
  * close returns ("You'll receive") and a fill's closed PnL net of its fee.
  */
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { CLOSE_POSITION_CONFIG } from '../constants/perpsConfig.js';
@@ -94,7 +95,7 @@ function toDecimal(value: number | string | undefined): BigNumber | undefined {
   if (value === undefined) {
     return undefined;
   }
-  const decimal = new BigNumber(value);
+  const decimal = parseBigNumber(value);
   return decimal.isFinite() ? decimal : undefined;
 }
 

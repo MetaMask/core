@@ -2,6 +2,7 @@
  * Account utilities for Perps components
  * Handles account selection and EVM account filtering
  */
+import { parseBigNumber } from '@metamask/controller-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { isCaipAccountId, parseCaipAccountId } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
@@ -264,14 +265,14 @@ function getSpotCollateralAmount(
       if (raw === undefined || raw === null || raw === '') {
         return undefined;
       }
-      const value = new BigNumber(raw as BigNumber.Value);
+      const value = parseBigNumber(raw);
       if (!value.isFinite()) {
         return undefined;
       }
       sum = sum.plus(value);
       continue;
     }
-    const value = new BigNumber((raw ?? '0') as BigNumber.Value);
+    const value = parseBigNumber(raw ?? '0');
     if (value.isFinite()) {
       sum = sum.plus(value);
     }
@@ -448,7 +449,7 @@ export function addSpotBalanceToAccountState(
     return { ...state, spotCollateral };
   };
 
-  const currentTotal = new BigNumber(accountState.totalBalance);
+  const currentTotal = parseBigNumber(accountState.totalBalance);
 
   // Preserve sentinel totals (e.g. PERPS_CONSTANTS.FallbackDataDisplay '--')
   // rather than coercing them to NaN.
@@ -544,7 +545,7 @@ function resolveFoldedBalance(
   currentRaw: string,
   freeSpot: BigNumber | undefined,
 ): string {
-  const currentNumeric = new BigNumber(currentRaw);
+  const currentNumeric = parseBigNumber(currentRaw);
   if (!currentNumeric.isFinite()) {
     // Non-finite currentNumeric means the adapter passed a sentinel like
     // `PERPS_CONSTANTS.FallbackDataDisplay` ("--") during loading. Preserve
@@ -579,7 +580,10 @@ export function sumCrossMarginSummaries(
   }
   const sum = (field: keyof CrossMarginSummary): string =>
     summaries
-      .reduce((total, summary) => total.plus(summary[field]), new BigNumber(0))
+      .reduce(
+        (total, summary) => total.plus(parseBigNumber(summary[field])),
+        new BigNumber(0),
+      )
       .toFixed();
   return {
     accountValue: sum('accountValue'),

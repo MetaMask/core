@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { PerpsPricePrecision } from '../types/index.js';
@@ -67,13 +68,13 @@ export function roundPerpsPrice(params: {
 
   let rounded: string;
   if (pricePrecision.type === 'fixed_decimals') {
-    const tick = new BigNumber(pricePrecision.tickSize);
+    const tick = parseBigNumber(pricePrecision.tickSize);
     if (!tick.isFinite() || tick.lte(0)) {
       return undefined;
     }
     // Read the caller's decimal string, not its float: 1.004999999999999999
     // would otherwise become 1.005 and round up.
-    const exact = new BigNumber(String(price).trim());
+    const exact = parseBigNumber(String(price).trim());
     if (!exact.isFinite() || exact.lte(0)) {
       return undefined;
     }

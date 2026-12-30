@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { BASIS_POINTS_DIVISOR } from '../constants/hyperLiquidConfig.js';
@@ -53,14 +54,14 @@ export function estimateOrderBookSlippage(
   params: OrderBookSlippageParams,
 ): OrderBookSlippageEstimate {
   const { orderBook, isBuy } = params;
-  const reference = new BigNumber(params.referencePrice ?? orderBook.midPrice);
+  const reference = parseBigNumber(params.referencePrice ?? orderBook.midPrice);
   if (!reference.isFinite() || reference.lte(0)) {
     return unknownEstimate();
   }
   const target =
     params.size === undefined
-      ? new BigNumber(params.sizeUsd ?? Number.NaN).dividedBy(reference)
-      : new BigNumber(params.size).abs();
+      ? parseBigNumber(params.sizeUsd ?? Number.NaN).dividedBy(reference)
+      : parseBigNumber(params.size).abs();
   if (!target.isFinite() || target.lte(0)) {
     return unknownEstimate();
   }
@@ -70,8 +71,8 @@ export function estimateOrderBookSlippage(
   let weightedPriceSum = new BigNumber(0);
   let worstPrice: BigNumber | undefined;
   for (const level of isBuy ? orderBook.asks : orderBook.bids) {
-    const price = new BigNumber(level.price);
-    const size = new BigNumber(level.size);
+    const price = parseBigNumber(level.price);
+    const size = parseBigNumber(level.size);
     if (!price.isFinite() || !size.isFinite() || price.lte(0) || size.lte(0)) {
       continue;
     }

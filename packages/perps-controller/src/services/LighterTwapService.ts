@@ -1,3 +1,4 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import {
   assert,
   type,
@@ -9,7 +10,6 @@ import {
   optional,
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
-import { BigNumber } from 'bignumber.js';
 
 import {
   LIGHTER_MAX_MARKET_ID,
@@ -177,7 +177,7 @@ function validateIntent(intent: LighterTwapIntent): void {
     [intent.size, intent.sizeDecimals, LIGHTER_MAX_BASE_AMOUNT],
     [intent.price, intent.priceDecimals, LIGHTER_MAX_ORDER_PRICE],
   ] as const) {
-    const integer = new BigNumber(value).shiftedBy(decimals);
+    const integer = parseBigNumber(value).shiftedBy(decimals);
     if (
       !/^\d+(?:\.\d+)?$/u.test(value) ||
       !Number.isInteger(decimals) ||

@@ -1,5 +1,6 @@
 import { isHexString } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { hasProperty } from '@metamask/type-utils';
 import { CaipAccountId } from '@metamask/utils';
 import type {
@@ -1456,10 +1457,10 @@ export class HyperLiquidProvider implements PerpsProvider {
    */
   #unifiedMarginAddable(spendable: string, positions: Position[]): string {
     const losses = positions.reduce((sum, item) => {
-      const pnl = new BigNumber(item.unrealizedPnl);
+      const pnl = parseBigNumber(item.unrealizedPnl);
       return pnl.isFinite() && pnl.lt(0) ? sum.plus(pnl) : sum;
     }, new BigNumber(0));
-    return BigNumber.max(new BigNumber(spendable).plus(losses), 0).toFixed();
+    return BigNumber.max(parseBigNumber(spendable).plus(losses), 0).toFixed();
   }
 
   /**
@@ -1516,7 +1517,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       status: 'available',
       maxAdd:
         addable > 0
-          ? new BigNumber(maxAdd)
+          ? parseBigNumber(maxAdd)
               .decimalPlaces(USDC_DECIMALS, BigNumber.ROUND_DOWN)
               .toFixed()
           : '0',
@@ -7735,7 +7736,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       );
     }
 
-    const resultFilledSize = new BigNumber(result.filledSize ?? 0);
+    const resultFilledSize = parseBigNumber(result.filledSize ?? 0);
     const hasVenueExposure =
       result.success === true ||
       result.orderId !== undefined ||
@@ -14261,7 +14262,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       // One signed micro-USDC integer (truncated toward zero) for both the
       // preflight and the dispatch, so the checked amount is the sent one.
       const amountFloat = parseFloat(amount);
-      const ntli = new BigNumber(amount)
+      const ntli = parseBigNumber(amount)
         .shiftedBy(USDC_DECIMALS)
         .integerValue(BigNumber.ROUND_DOWN)
         .toNumber();

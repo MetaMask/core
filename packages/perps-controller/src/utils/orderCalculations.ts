@@ -1,4 +1,5 @@
 import type { Hex } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import { BASIS_POINTS_DIVISOR } from '../constants/hyperLiquidConfig.js';
@@ -449,8 +450,8 @@ export function measuredDistanceBps(params: {
   restingPrice: string;
   arrivalPrice: string;
 }): number | undefined {
-  const arrival = new BigNumber(params.arrivalPrice);
-  const resting = new BigNumber(params.restingPrice);
+  const arrival = parseBigNumber(params.arrivalPrice);
+  const resting = parseBigNumber(params.restingPrice);
   if (
     !arrival.isFinite() ||
     arrival.lte(0) ||

@@ -1,4 +1,5 @@
 import { Hex, isHexString } from '@metamask/byte-utils';
+import { parseBigNumber } from '@metamask/controller-utils';
 import { hasProperty } from '@metamask/type-utils';
 import { BigNumber } from 'bignumber.js';
 
@@ -266,9 +267,9 @@ function deriveCrossDisplayMarginUsed(
   marginUsed: string,
   crossMarginSummary: ClearinghouseStateResponse['crossMarginSummary'],
 ): string | undefined {
-  const margin = new BigNumber(marginUsed);
-  const accountValue = new BigNumber(crossMarginSummary.accountValue);
-  const totalMarginUsed = new BigNumber(crossMarginSummary.totalMarginUsed);
+  const margin = parseBigNumber(marginUsed);
+  const accountValue = parseBigNumber(crossMarginSummary.accountValue);
+  const totalMarginUsed = parseBigNumber(crossMarginSummary.totalMarginUsed);
   if (
     !margin.isFinite() ||
     !accountValue.isFinite() ||
