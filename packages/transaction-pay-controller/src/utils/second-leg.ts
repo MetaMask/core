@@ -47,9 +47,10 @@ export type SecondLegCallsBuilder = (
  * the landed amount is only known after settlement. Throws when there is no
  * settlement hash or no matching transfer, rather than guessing.
  *
- * Submission errors are ignored, returning the settlement hash, for
- * transaction types enabled via the `ignoreSecondLegError` feature flag, so
- * the settled funds stay with `from` and the transaction still succeeds.
+ * Call-resolution and submission errors are ignored, returning the settlement
+ * hash, for transaction types enabled via the `ignoreSecondLegError` feature
+ * flag, so the settled funds stay with `from` and the transaction still
+ * succeeds.
  *
  * @param options - Submit options.
  * @param options.chainId - Chain the funds settled on and the batch is
@@ -68,7 +69,7 @@ export type SecondLegCallsBuilder = (
  * @param options.tokenAddress - Token that settled.
  * @param options.transaction - Parent transaction meta.
  * @returns Hash of the final submitted child transaction, or the settlement
- * hash when a submission error is ignored.
+ * hash when a call-resolution or submission error is ignored.
  */
 export async function submitSecondLeg({
   chainId,
@@ -99,17 +100,17 @@ export async function submitSecondLeg({
     tokenAddress,
   });
 
-  // Resolved up front so the parent transaction reflects the settled amount
-  // even when type-specific handling short-circuits the submission.
-  const nestedTransactions = await resolveSecondLegCalls({
-    getCalls,
-    messenger,
-    note,
-    sourceAmountRaw,
-    transaction,
-  });
-
   try {
+    // Resolved up front so the parent transaction reflects the settled amount
+    // even when type-specific handling short-circuits the submission.
+    const nestedTransactions = await resolveSecondLegCalls({
+      getCalls,
+      messenger,
+      note,
+      sourceAmountRaw,
+      transaction,
+    });
+
     return await withChompRecovery(
       { from, fromBlock, messenger, sourceAmountRaw, transaction },
       async () =>

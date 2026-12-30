@@ -867,8 +867,8 @@ export function isAtomicMaxEnabled(
 }
 
 /**
- * Whether a failed second-leg submission is ignored, treating the transaction
- * as successful once the first leg has settled the funds.
+ * Whether a failed second leg is ignored, treating the transaction as
+ * successful once the first leg has settled the funds.
  *
  * Configured via the `confirmations_pay_extended.ignoreSecondLegError` flag,
  * an object `{ default?: boolean; transactionTypes?: { [type]?: boolean } }`:

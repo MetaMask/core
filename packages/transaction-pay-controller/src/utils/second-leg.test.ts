@@ -710,23 +710,30 @@ describe('second-leg', () => {
       );
     });
 
-    it('does not ignore errors resolving the calls when ignoring second leg errors is enabled', async () => {
+    it('returns the settlement hash when resolving the calls fails and ignoring second leg errors is enabled', async () => {
       isIgnoreSecondLegErrorEnabledMock.mockReturnValue(true);
-      const callMock = vi.fn().mockResolvedValue({ updates: [] });
+      const callMock = vi
+        .fn()
+        .mockRejectedValue(new Error('Sentinel unavailable'));
+      const messenger = buildMessenger(callMock);
 
-      await expect(
-        submitSecondLeg({
-          chainId: CHAIN_ID_MOCK,
-          from: FROM_MOCK,
-          messenger: buildMessenger(callMock),
-          settlementHash: SETTLEMENT_HASH_MOCK,
-          tokenAddress: TOKEN_MOCK,
-          transaction: TRANSACTION_MOCK,
-        }),
-      ).rejects.toThrow(/^No amount updates$/u);
+      const result = await submitSecondLeg({
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        messenger,
+        settlementHash: SETTLEMENT_HASH_MOCK,
+        tokenAddress: TOKEN_MOCK,
+        transaction: TRANSACTION_MOCK,
+      });
+
+      expect(result).toStrictEqual({ transactionHash: SETTLEMENT_HASH_MOCK });
+      expect(callMock).not.toHaveBeenCalledWith(
+        'TransactionController:addTransactionBatch',
+        expect.anything(),
+      );
     });
 
-    it('does not prefix errors resolving the calls', async () => {
+    it('prefixes errors resolving the calls', async () => {
       const callMock = vi.fn().mockResolvedValue({ updates: [] });
 
       await expect(
@@ -738,7 +745,28 @@ describe('second-leg', () => {
           tokenAddress: TOKEN_MOCK,
           transaction: TRANSACTION_MOCK,
         }),
-      ).rejects.toThrow(/^No amount updates$/u);
+      ).rejects.toThrow(/^Second leg: No amount updates$/u);
+    });
+
+    it('does not ignore errors reading the settled amount when ignoring second leg errors is enabled', async () => {
+      isIgnoreSecondLegErrorEnabledMock.mockReturnValue(true);
+      getTransferredAmountFromTxHashMock.mockResolvedValue({
+        amountRaw: undefined,
+        blockNumber: undefined,
+      });
+
+      await expect(
+        submitSecondLeg({
+          chainId: CHAIN_ID_MOCK,
+          from: FROM_MOCK,
+          messenger: buildMessenger(),
+          settlementHash: SETTLEMENT_HASH_MOCK,
+          tokenAddress: TOKEN_MOCK,
+          transaction: TRANSACTION_MOCK,
+        }),
+      ).rejects.toThrow(
+        `Could not determine settled amount from transaction ${SETTLEMENT_HASH_MOCK}`,
+      );
     });
 
     it('throws when no child transactions were submitted', async () => {

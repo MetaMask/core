@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Ignore errors resolving the second-leg calls, including `getAmountData` errors, when `confirmations_pay_extended.ignoreSecondLegError` is enabled ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
+  - When the flag is disabled, these errors now have the `Second leg: ` prefix.
+
 ## [35.3.0]
 
 ### Changed
