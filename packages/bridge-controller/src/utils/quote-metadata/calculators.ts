@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
 import {
   convertHexToDecimal,
+  parseBigNumber,
   toHex,
   weiHexToGweiDec,
 } from '@metamask/controller-utils';
@@ -22,10 +23,7 @@ import type { QuoteResponse } from '../../validators/quote-response.js';
 import type { TxData } from '../../validators/trade.js';
 import { assetIdsMatch } from '../assets.js';
 import { isEvmQuoteResponse, isNativeAddress } from '../bridge.js';
-import {
-  calcNormalizedTokenAmount,
-  parseBigNumber,
-} from '../number-formatters.js';
+import { calcNormalizedTokenAmount } from '../number-formatters.js';
 import { includeIfTruthy } from './include-if-truthy.js';
 import type { QuoteMetadata, TokenAmountValues } from './types.js';
 

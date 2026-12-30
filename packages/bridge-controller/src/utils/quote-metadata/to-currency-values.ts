@@ -1,10 +1,10 @@
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { DeepPartial } from '../../types.js';
 import type { AmountsAndAsset } from '../../validators/amount-and-asset.js';
 import type { QuoteResponse } from '../../validators/quote-response.js';
 import { FeeType } from '../../validators/quote.js';
-import { parseBigNumber } from '../number-formatters.js';
 
 const toCurrency = (
   fee?: Pick<AmountsAndAsset, 'usd' | 'valueInCurrency'>,

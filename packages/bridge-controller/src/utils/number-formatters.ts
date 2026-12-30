@@ -1,33 +1,10 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
+import { parseBigNumber } from '@metamask/controller-utils';
 import { BigNumber } from 'bignumber.js';
 
 import type { DeepPartial } from '../types.js';
 import type { QuoteResponse } from '../validators/quote-response.js';
 import { assetIdsMatch } from './assets.js';
-
-/**
- * Creates a BigNumber from a value that may not be a valid number, such as an
- * amount returned by the bridge API. Returns NaN for invalid input instead of
- * throwing, which keeps the behavior consistent across bignumber.js versions
- * (v9 returns NaN, newer versions throw).
- *
- * @param value - The value to parse.
- * @param base - The base of the value. When omitted, the value is parsed as a
- * decimal number (or a prefixed hex, octal or binary string).
- * @returns The parsed BigNumber, or a NaN BigNumber if the value is invalid.
- */
-export const parseBigNumber = (
-  value: string | number | BigNumber,
-  base?: number,
-): BigNumber => {
-  try {
-    return base === undefined
-      ? new BigNumber(value)
-      : new BigNumber(value.toString(), base);
-  } catch {
-    return new BigNumber(NaN);
-  }
-};
 
 /**
  * Matches a `0x` or `0X` prefix (after an optional minus sign) followed by at
@@ -50,10 +27,11 @@ const parseInBase = (value: string | BigNumber, base: number): BigNumber => {
       BigNumber.config().DECIMAL_PLACES as number,
     );
   }
-  if (base === 16 && typeof value === 'string') {
-    return parseBigNumber(value.replace(HEX_PREFIX_REGEX, '$1'), base);
-  }
-  return parseBigNumber(value, base);
+  const stringValue = value.toString();
+  return parseBigNumber(
+    base === 16 ? stringValue.replace(HEX_PREFIX_REGEX, '$1') : stringValue,
+    base,
+  );
 };
 
 /**

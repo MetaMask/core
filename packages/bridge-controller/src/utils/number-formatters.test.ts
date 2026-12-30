@@ -7,7 +7,6 @@ import type { AmountsAndAsset } from '../validators/amount-and-asset.js';
 import {
   calcAtomicTokenAmount,
   calcNormalizedTokenAmount,
-  parseBigNumber,
   sumAmounts,
   sumAmountsByAssetId,
 } from './number-formatters.js';
@@ -50,28 +49,6 @@ const dest = ({
   ...(minAmountUsd && { minAmountUsd }),
 });
 
-describe('parseBigNumber', () => {
-  it('parses valid values', () => {
-    expect(parseBigNumber('1.5').toFixed()).toBe('1.5');
-    expect(parseBigNumber(2).toFixed()).toBe('2');
-    expect(parseBigNumber('0x1a').toFixed()).toBe('26');
-    expect(parseBigNumber(new BigNumber('3')).toFixed()).toBe('3');
-  });
-
-  it('parses values in the given base', () => {
-    expect(parseBigNumber('ff', 16).toFixed()).toBe('255');
-    expect(parseBigNumber(new BigNumber('11'), 2).toFixed()).toBe('3');
-  });
-
-  it.each(['abc', '', '1.2.3'])('returns NaN for invalid value %p', (value) => {
-    expect(parseBigNumber(value).isNaN()).toBe(true);
-  });
-
-  it('returns NaN for a value that is invalid in the given base', () => {
-    expect(parseBigNumber('xyz', 16).isNaN()).toBe(true);
-  });
-});
-
 describe('calcNormalizedTokenAmount', () => {
   it('returns undefined when the value or decimals are missing', () => {
     expect(calcNormalizedTokenAmount(undefined, 18)).toBeUndefined();
@@ -92,6 +69,7 @@ describe('calcNormalizedTokenAmount', () => {
 
   it('normalizes a value in another base', () => {
     expect(calcNormalizedTokenAmount('100', 1, 16)).toBe('16');
+    expect(calcNormalizedTokenAmount(new BigNumber('11'), 0, 2)).toBe('3');
   });
 
   it.each([
