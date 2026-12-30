@@ -74,6 +74,7 @@ describe('@metamask/controller-utils', () => {
         "isValidJson",
         "isValidHexAddress",
         "normalizeEnsName",
+        "parseBigNumber",
         "query",
         "safelyExecute",
         "safelyExecuteWithTimeout",
