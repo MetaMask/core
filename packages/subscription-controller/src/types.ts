@@ -157,7 +157,8 @@ export type RefundIneligibleReason =
   (typeof REFUND_INELIGIBLE_REASONS)[keyof typeof REFUND_INELIGIBLE_REASONS];
 
 /**
- * The accepted refund request of a withdrawn subscription.
+ * The latest refund details of a withdrawn subscription. Fetched on demand and
+ * never stored in state, because the status changes and the file URL expires.
  */
 export type SubscriptionRefund = {
   /** Refund ID. Same value as the subscription ID. */
@@ -170,8 +171,12 @@ export type SubscriptionRefund = {
   currency: string;
   /** When the refund request was accepted. */
   requestedAt: string; // ISO 8601
+  /** Last status update. The completion time when `status` is `succeeded`. */
+  statusUpdatedAt: string; // ISO 8601
   /** The refund is paid on or before this date. */
   deadline: string; // ISO 8601
+  /** Stripe Credit Note PDF URL. Null until the credit note exists. */
+  confirmationFileUrl: string | null;
 };
 
 /**
@@ -197,6 +202,10 @@ export type RefundEligibilityResponse = {
 };
 
 export type GetRefundEligibilityRequest = {
+  subscriptionId: string;
+};
+
+export type GetSubscriptionRefundRequest = {
   subscriptionId: string;
 };
 
@@ -281,8 +290,8 @@ export type Subscription = {
   billingCycles?: number;
   /** The most recent invoice associated with the subscription. */
   lastInvoice?: SubscriptionInvoice;
-  /** The accepted refund request. Null or omitted when there is none. */
-  refund?: SubscriptionRefund | null;
+  /** When a refund was requested. Omitted when there is no refund. */
+  refundRequestedAt?: string; // ISO 8601
 };
 
 export type SubscriptionInvoice = {
@@ -860,6 +869,9 @@ export type ISubscriptionService = {
   getRefundEligibility(
     request: GetRefundEligibilityRequest,
   ): Promise<RefundEligibilityResponse>;
+  getSubscriptionRefund(
+    request: GetSubscriptionRefundRequest,
+  ): Promise<SubscriptionRefund>;
   cancelSubscription(request: CancelSubscriptionRequest): Promise<Subscription>;
   unCancelSubscription(request: {
     subscriptionId: string;

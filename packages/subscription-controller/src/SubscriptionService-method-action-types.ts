@@ -39,6 +39,18 @@ export type SubscriptionServiceGetRefundEligibilityAction = {
 };
 
 /**
+ * Gets the latest refund details of a subscription.
+ *
+ * @param params - The refund request.
+ * @param params.subscriptionId - The subscription ID of the refund.
+ * @returns The refund details.
+ */
+export type SubscriptionServiceGetSubscriptionRefundAction = {
+  type: `SubscriptionService:getSubscriptionRefund`;
+  handler: SubscriptionService['getSubscriptionRefund'];
+};
+
+/**
  * Cancels a subscription.
  *
  * @param params - The cancel subscription request.
@@ -232,6 +244,7 @@ export type SubscriptionServiceMethodActions =
   | SubscriptionServiceGetSubscriptionsAction
   | SubscriptionServiceGetBenefitsAction
   | SubscriptionServiceGetRefundEligibilityAction
+  | SubscriptionServiceGetSubscriptionRefundAction
   | SubscriptionServiceCancelSubscriptionAction
   | SubscriptionServiceUnCancelSubscriptionAction
   | SubscriptionServiceStartSubscriptionWithCardAction

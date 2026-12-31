@@ -89,6 +89,20 @@ export type SubscriptionControllerGetRefundEligibilityAction = {
   handler: SubscriptionController['getRefundEligibility'];
 };
 
+/**
+ * Gets the latest refund details of a subscription. The result is not stored
+ * in state.
+ *
+ * @param request - The refund request.
+ * @param request.subscriptionId - The subscription ID of the refund.
+ * @returns The refund details.
+ * @throws If the user does not own the subscription.
+ */
+export type SubscriptionControllerGetSubscriptionRefundAction = {
+  type: `SubscriptionController:getSubscriptionRefund`;
+  handler: SubscriptionController['getSubscriptionRefund'];
+};
+
 export type SubscriptionControllerCancelSubscriptionAction = {
   type: `SubscriptionController:cancelSubscription`;
   handler: SubscriptionController['cancelSubscription'];
@@ -384,6 +398,7 @@ export type SubscriptionControllerMethodActions =
   | SubscriptionControllerIsUserEligibleForTrialAction
   | SubscriptionControllerGetSubscriptionsEligibilitiesAction
   | SubscriptionControllerGetRefundEligibilityAction
+  | SubscriptionControllerGetSubscriptionRefundAction
   | SubscriptionControllerCancelSubscriptionAction
   | SubscriptionControllerUnCancelSubscriptionAction
   | SubscriptionControllerStartSubscriptionWithCardAction

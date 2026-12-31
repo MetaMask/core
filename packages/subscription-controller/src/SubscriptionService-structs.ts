@@ -103,14 +103,16 @@ const SubscriptionPaymentMethodStruct = coerce(
     is(method, CompletePaymentMethodStruct) ? method : { type: method.type },
 );
 
-const SubscriptionRefundStruct = type({
+export const SubscriptionRefundStruct = type({
   id: string(),
   status: enums(Object.values(REFUND_STATUSES)),
   unitAmount: number(),
   unitDecimals: number(),
   currency: string(),
   requestedAt: string(),
+  statusUpdatedAt: string(),
   deadline: string(),
+  confirmationFileUrl: nullable(string()),
 });
 
 export const RefundEligibilityResponseStruct = type({
@@ -153,7 +155,7 @@ export const SubscriptionStruct = type({
       updatedAt: optional(string()),
     }),
   ),
-  refund: optional(nullable(SubscriptionRefundStruct)),
+  refundRequestedAt: optional(string()),
 });
 
 export const GetSubscriptionsResponseStruct = type({

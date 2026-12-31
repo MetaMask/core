@@ -34,6 +34,7 @@ import type {
   SubscriptionServiceGetBenefitsAction,
   SubscriptionServiceGetPricingAction,
   SubscriptionServiceGetRefundEligibilityAction,
+  SubscriptionServiceGetSubscriptionRefundAction,
   SubscriptionServiceGetSubscriptionsAction,
   SubscriptionServiceGetSubscriptionsEligibilitiesAction,
   SubscriptionServiceLinkRewardsAction,
@@ -62,6 +63,7 @@ import type {
   GetCryptoApproveTransactionRequest,
   GetCryptoApproveTransactionResponse,
   GetRefundEligibilityRequest,
+  GetSubscriptionRefundRequest,
   GetSubscriptionsEligibilitiesRequest,
   GetSubscriptionsResponse,
   ProductPrice,
@@ -83,6 +85,7 @@ import type {
   StartSubscriptionResponse,
   CancelSubscriptionRequest,
   RefundEligibilityResponse,
+  SubscriptionRefund,
   PricingCryptoPaymentMethod,
   SubscriptionBenefitsResponse,
   SubscriptionBenefitsState,
@@ -203,6 +206,7 @@ type AllowedActions =
   | SubscriptionServiceGetSubscriptionsAction
   | SubscriptionServiceGetBenefitsAction
   | SubscriptionServiceGetRefundEligibilityAction
+  | SubscriptionServiceGetSubscriptionRefundAction
   | SubscriptionServiceGetSubscriptionsEligibilitiesAction
   | SubscriptionServiceCancelSubscriptionAction
   | SubscriptionServiceUnCancelSubscriptionAction
@@ -348,6 +352,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getSubscriptions',
   'getBenefits',
   'getRefundEligibility',
+  'getSubscriptionRefund',
   'getSubscriptionByProduct',
   'isUserEligibleForTrial',
   'getSubscriptionsEligibilities',
@@ -658,6 +663,26 @@ export class SubscriptionController extends StaticIntervalPollingController()<
 
     return await this.messenger.call(
       'SubscriptionService:getRefundEligibility',
+      request,
+    );
+  }
+
+  /**
+   * Gets the latest refund details of a subscription. The result is not
+   * stored in state, because the status changes and the file URL expires.
+   *
+   * @param request - The refund request.
+   * @param request.subscriptionId - The subscription ID of the refund.
+   * @returns The refund details.
+   * @throws If the user does not own the subscription.
+   */
+  async getSubscriptionRefund(
+    request: GetSubscriptionRefundRequest,
+  ): Promise<SubscriptionRefund> {
+    this.#assertOwnsSubscription({ subscriptionId: request.subscriptionId });
+
+    return await this.messenger.call(
+      'SubscriptionService:getSubscriptionRefund',
       request,
     );
   }
@@ -1487,6 +1512,25 @@ export class SubscriptionController extends StaticIntervalPollingController()<
           state.benefits = undefined;
         });
       }
+      throw new Error(SubscriptionControllerErrorMessage.UserNotSubscribed);
+    }
+  }
+
+  /**
+   * Asserts that the subscription is in `subscriptions` or is the
+   * `lastSubscription`. A withdrawn subscription moves to `lastSubscription`.
+   *
+   * @param request - The request containing the subscription ID.
+   * @param request.subscriptionId - The subscription ID to check.
+   * @throws If the user does not own the subscription.
+   */
+  #assertOwnsSubscription(request: { subscriptionId: string }): void {
+    const { subscriptions, lastSubscription } = this.state;
+    if (
+      ![...subscriptions, lastSubscription].some(
+        (subscription) => subscription?.id === request.subscriptionId,
+      )
+    ) {
       throw new Error(SubscriptionControllerErrorMessage.UserNotSubscribed);
     }
   }

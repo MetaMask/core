@@ -28,6 +28,7 @@ import {
   GetSubscriptionsResponseStruct,
   PricingResponseStruct,
   RefundEligibilityResponseStruct,
+  SubscriptionRefundStruct,
   StartSubscriptionResponseStruct,
   SubscriptionApiGeneralResponseStruct,
   SubscriptionBenefitsResponseStruct,
@@ -45,6 +46,7 @@ import type {
   LinkRewardsRequest,
   PricingResponse,
   RefundEligibilityResponse,
+  SubscriptionRefund,
   StartCryptoSubscriptionRequest,
   StartCryptoSubscriptionResponse,
   StartSubscriptionRequest,
@@ -68,6 +70,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getSubscriptions',
   'getBenefits',
   'getRefundEligibility',
+  'getSubscriptionRefund',
   'cancelSubscription',
   'unCancelSubscription',
   'startSubscriptionWithCard',
@@ -278,6 +281,30 @@ export class SubscriptionService extends BaseDataService<
     });
 
     return create(jsonResponse, RefundEligibilityResponseStruct);
+  }
+
+  /**
+   * Gets the latest refund details of a subscription, read fresh by the API.
+   *
+   * @param params - The refund request.
+   * @param params.subscriptionId - The subscription ID of the refund.
+   * @returns The refund details.
+   */
+  async getSubscriptionRefund(params: {
+    subscriptionId: string;
+  }): Promise<SubscriptionRefund> {
+    const { profileKey, bearerToken } = await this.#getAuthenticatedContext();
+    const jsonResponse = await this.#fetchJson({
+      profileKey,
+      bearerToken,
+      methodName: 'getSubscriptionRefund',
+      requestParams: { subscriptionId: params.subscriptionId },
+      path: `subscriptions/${params.subscriptionId}/refund`,
+      method: 'GET',
+      errorMessage: SubscriptionServiceErrorMessage.FailedToGetSubscriptionRefund,
+    });
+
+    return create(jsonResponse, SubscriptionRefundStruct);
   }
 
   /**

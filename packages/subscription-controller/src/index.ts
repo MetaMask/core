@@ -12,6 +12,7 @@ export type {
   SubscriptionControllerGetSubscriptionsAction,
   SubscriptionControllerGetBenefitsAction,
   SubscriptionControllerGetRefundEligibilityAction,
+  SubscriptionControllerGetSubscriptionRefundAction,
   SubscriptionControllerGetSubscriptionByProductAction,
   SubscriptionControllerIsUserEligibleForTrialAction,
   SubscriptionControllerGetSubscriptionsEligibilitiesAction,
@@ -128,6 +129,7 @@ export type {
   SubscriptionRefund,
   RefundEligibilityResponse,
   GetRefundEligibilityRequest,
+  GetSubscriptionRefundRequest,
 } from './types.js';
 export {
   CANCEL_TYPES,
@@ -164,7 +166,7 @@ export {
   selectIsChargeRetryPending,
   selectIsChargeRetryInProgress,
   isSubscriptionChargeRetryable,
-  selectSubscriptionRefund,
+  selectRefundRequestedAt,
 } from './selectors.js';
 export { SubscriptionServiceError } from './errors.js';
 export {
@@ -189,6 +191,7 @@ export type {
   SubscriptionServiceGetSubscriptionsAction,
   SubscriptionServiceGetBenefitsAction,
   SubscriptionServiceGetRefundEligibilityAction,
+  SubscriptionServiceGetSubscriptionRefundAction,
   SubscriptionServiceCancelSubscriptionAction,
   SubscriptionServiceUnCancelSubscriptionAction,
   SubscriptionServiceStartSubscriptionWithCardAction,
