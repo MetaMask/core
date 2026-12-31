@@ -90,8 +90,8 @@ export type SubscriptionControllerGetRefundEligibilityAction = {
 };
 
 /**
- * Gets the latest refund details of a subscription. The result is not stored
- * in state.
+ * Gets the latest refund details of a subscription. The result is not
+ * stored in state, because the status changes and the file URL expires.
  *
  * @param request - The refund request.
  * @param request.subscriptionId - The subscription ID of the refund.

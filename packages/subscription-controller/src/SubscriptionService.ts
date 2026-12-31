@@ -301,7 +301,8 @@ export class SubscriptionService extends BaseDataService<
       requestParams: { subscriptionId: params.subscriptionId },
       path: `subscriptions/${params.subscriptionId}/refund`,
       method: 'GET',
-      errorMessage: SubscriptionServiceErrorMessage.FailedToGetSubscriptionRefund,
+      errorMessage:
+        SubscriptionServiceErrorMessage.FailedToGetSubscriptionRefund,
     });
 
     return create(jsonResponse, SubscriptionRefundStruct);

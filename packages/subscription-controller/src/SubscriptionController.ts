@@ -659,7 +659,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   async getRefundEligibility(
     request: GetRefundEligibilityRequest,
   ): Promise<RefundEligibilityResponse> {
-    this.#assertIsUserSubscribed({ subscriptionId: request.subscriptionId });
+    this.#assertOwnsSubscription({ subscriptionId: request.subscriptionId });
 
     return await this.messenger.call(
       'SubscriptionService:getRefundEligibility',

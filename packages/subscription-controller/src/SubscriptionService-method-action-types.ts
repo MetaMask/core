@@ -39,7 +39,7 @@ export type SubscriptionServiceGetRefundEligibilityAction = {
 };
 
 /**
- * Gets the latest refund details of a subscription.
+ * Gets the latest refund details of a subscription, read fresh by the API.
  *
  * @param params - The refund request.
  * @param params.subscriptionId - The subscription ID of the refund.
