@@ -78,16 +78,16 @@
     "@metamask/utils": "^12.1.0",
     "@tanstack/query-core": "^5.108.4",
     "bignumber.js": "^9.1.2",
-    "fast-deep-equal": "^3.1.3"
+    "fast-deep-equal": "^3.1.5"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "rimraf": "^6.1.5",
+    "rimraf": "^6.1.7",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.3",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "engines": {
