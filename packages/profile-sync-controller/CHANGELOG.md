@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@signinwithethereum/siwe` from `^4.2.1` to `^4.2.2` ([#12337](https://github.com/MetaMask/core/pull/12337))
+- Bump `immer` from `^11.2.14` to `^11.2.26` ([#12337](https://github.com/MetaMask/core/pull/12337))
+
 ## [36.3.2]
 
 ### Changed
