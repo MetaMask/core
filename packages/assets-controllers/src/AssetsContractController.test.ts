@@ -1,3 +1,4 @@
+import { Interface } from '@ethersproject/abi';
 import { BigNumber } from '@ethersproject/bignumber';
 import {
   BUILT_IN_NETWORKS,
@@ -1022,6 +1023,49 @@ describe('AssetsContractController', () => {
       [ERC20_SAI_ADDRESS],
     );
     expect(balances[ERC20_SAI_ADDRESS]).toBeDefined();
+    messenger.clearEventSubscriptions('NetworkController:networkDidChange');
+  });
+
+  it('returns only non-zero balances present in a partial single-call response', async () => {
+    const { assetsContract, messenger, provider, networkClientConfiguration } =
+      await setupAssetContractControllers();
+    assetsContract.setProvider(provider);
+    const tokens = [ERC20_SAI_ADDRESS, ERC20_DAI_ADDRESS, ERC20_UNI_ADDRESS];
+    const abi = new Interface([
+      'function balances(address[], address[]) view returns (uint256[])',
+    ]);
+    const balance = BigNumber.from('9007199254740993');
+    mockNetworkWithDefaultChainId({
+      networkClientConfiguration,
+      mocks: [
+        {
+          request: {
+            method: 'eth_call',
+            params: [
+              {
+                to: '0xb1f8e55c7f64d203c1400b9d8555d050f94adf39',
+                data: abi.encodeFunctionData('balances', [
+                  [TEST_ACCOUNT_PUBLIC_ADDRESS],
+                  tokens,
+                ]),
+              },
+              'latest',
+            ],
+          },
+          response: {
+            result: abi.encodeFunctionResult('balances', [[0, balance]]),
+          },
+        },
+      ],
+    });
+
+    const balances = await messenger.call(
+      'AssetsContractController:getBalancesInSingleCall',
+      TEST_ACCOUNT_PUBLIC_ADDRESS,
+      tokens,
+    );
+
+    expect(balances).toStrictEqual({ [ERC20_DAI_ADDRESS]: balance });
     messenger.clearEventSubscriptions('NetworkController:networkDidChange');
   });
 
