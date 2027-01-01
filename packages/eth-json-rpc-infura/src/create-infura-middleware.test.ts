@@ -5,7 +5,7 @@ import type {
   JsonRpcRequest,
   JsonRpcResponse,
 } from '@metamask/utils';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createInfuraMiddleware } from './create-infura-middleware.js';
 import type { AbstractRpcServiceLike } from './types.js';
@@ -274,6 +274,112 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
         },
       });
     });
+  });
+});
+
+describe('createInfuraMiddleware retry timing', () => {
+  const start = new Date('2026-01-01T00:00:00Z');
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function request(
+    status: number,
+    retryAfter?: string,
+    maxAttempts = 2,
+  ): {
+    fetchMock: typeof fetch;
+    response: Promise<JsonRpcResponse<Json>>;
+  } {
+    vi.useFakeTimers();
+    vi.setSystemTime(start);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response('', {
+          status,
+          headers:
+            retryAfter === undefined ? {} : { 'Retry-After': retryAfter },
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ result: '0x1' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const engine = new JsonRpcEngine();
+    engine.push(createInfuraMiddleware({ projectId: 'test', maxAttempts }));
+
+    const response = engine.handle({
+      id: 1,
+      jsonrpc: '2.0',
+      method: 'eth_chainId',
+      params: [],
+    });
+    return { fetchMock, response };
+  }
+
+  it.each([
+    [503, '3', 3000],
+    [504, 'Thu, 01 Jan 2026 00:00:05 GMT', 5000],
+    [503, 'Thursday, 01-Jan-26 00:00:05 GMT', 5000],
+    [503, 'Thu Jan  1 00:00:05 2026', 5000],
+    [429, '30', 30000],
+    [503, undefined, 1000],
+    [503, '-1', 1000],
+    [504, '1.5', 1000],
+    [503, 'not a date', 1000],
+  ] as const)(
+    'retries HTTP %i with Retry-After %s after %i ms',
+    async (status, header, delay) => {
+      const { fetchMock, response } = request(status, header);
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(await response).toMatchObject({ result: '0x1' });
+    },
+  );
+
+  it.each(['0', 'Wed, 31 Dec 2025 23:59:59 GMT'])(
+    'retries immediately when Retry-After is %s',
+    async (header) => {
+      const { fetchMock, response } = request(503, header);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(await response).toMatchObject({ result: '0x1' });
+    },
+  );
+
+  it('fails without retrying early when the requested delay exceeds the limit', async () => {
+    const { fetchMock, response } = request(503, '31');
+    await vi.runAllTimersAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await response).toMatchObject({
+      error: { message: expect.stringContaining('30 seconds') },
+    });
+  });
+
+  it.each([
+    [429, undefined],
+    [429, 'invalid'],
+    [429, 'later 5'],
+    [429, 'Mon 1'],
+    [405, '5'],
+  ] as const)(
+    'does not retry HTTP %i with Retry-After %s',
+    async (status, header) => {
+      const { fetchMock, response } = request(status, header);
+      await vi.runAllTimersAsync();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(await response).toHaveProperty('error');
+    },
+  );
+
+  it('does not wait or make an extra attempt after exhausting maxAttempts', async () => {
+    const { fetchMock, response } = request(503, '10', 1);
+    await vi.runAllTimersAsync();
+    expect(Date.now()).toBe(start.getTime());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await response).toHaveProperty('error');
   });
 });
 
