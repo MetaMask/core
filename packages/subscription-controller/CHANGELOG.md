@@ -9,21 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `SubscriptionController.registerAddress` and `SubscriptionService.registerAddress` (with messenger actions) to link an address to the user's Money Account Plus benefits ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+- Add `SubscriptionController.registerAddress` and `SubscriptionService.registerAddress` (with messenger actions) to link an address to the user's Money Account Plus benefits ([#12338](https://github.com/MetaMask/core/pull/12338))
   - Accepts a CAIP-10 EVM account ID or a `0x` address, and sends the lowercase address to `POST /v1/benefits/addresses`.
   - Results are cached in memory for the current profile. Calls for one address share one request, and a failed address is not sent again for 30 seconds.
-- Add the optional `address` option to `SubscriptionController.getBenefits` ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+- Add the optional `address` option to `SubscriptionController.getBenefits` ([#12338](https://github.com/MetaMask/core/pull/12338))
   - The result then has `addressRegistered`. A registration failure does not fail `getBenefits`.
   - Add the `SubscriptionBenefitsResult` type.
 
 ### Changed
 
-- **BREAKING:** `SubscriptionControllerMessenger` requires the `SubscriptionService:registerAddress` action ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
-- **BREAKING:** `ISubscriptionService` now requires `registerAddress` ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+- **BREAKING:** `SubscriptionControllerMessenger` requires the `SubscriptionService:registerAddress` action ([#12338](https://github.com/MetaMask/core/pull/12338))
+- **BREAKING:** `ISubscriptionService` now requires `registerAddress` ([#12338](https://github.com/MetaMask/core/pull/12338))
 
 ### Fixed
 
-- Fix `SubscriptionService` requests that failed on a `204` response with no body ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+- Fix `SubscriptionService` requests that failed on a `204` response with no body ([#12338](https://github.com/MetaMask/core/pull/12338))
 
 ## [19.1.1]
 
