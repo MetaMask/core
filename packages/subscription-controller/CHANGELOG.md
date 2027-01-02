@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** `SubscriptionControllerMessenger` requires the `SubscriptionService:getRefundEligibility` and `SubscriptionService:getSubscriptionRefund` actions ([#12304](https://github.com/MetaMask/core/pull/12304))
 - **BREAKING:** `ISubscriptionService` now requires `getRefundEligibility` and `getSubscriptionRefund` ([#12304](https://github.com/MetaMask/core/pull/12304))
 - **BREAKING:** `CancelSubscriptionRequest` is now a union of `StandardCancelSubscriptionRequest` and `WithdrawSubscriptionRequest` (`requestRefund: true`, optional `expectedRefundAmount`) ([#12304](https://github.com/MetaMask/core/pull/12304))
   - A withdrawal cannot set `cancelAtPeriodEnd: true`, in the types or at runtime.
