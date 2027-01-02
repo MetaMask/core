@@ -7,6 +7,10 @@ import type { ControllerStateChangedEvent } from '@metamask/base-controller';
 import { add0x, hexToNumber } from '@metamask/byte-utils';
 import type { Hex } from '@metamask/byte-utils';
 import type {
+  DataServiceCacheUpdatedEvent,
+  DataServiceCacheUpdatedPayload,
+} from '@metamask/base-data-service';
+import type {
   ChompApiServiceCreateIntentsAction,
   ChompApiServiceGetIntentsByAddressAction,
   ChompApiServiceVerifyDelegationAction,
@@ -19,7 +23,10 @@ import type {
   KeyringControllerUnlockEvent,
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
-import type { MoneyAccountBalanceServiceFetchBalanceWithFallbackAction } from '@metamask/money-account-balance-service';
+import type {
+  FetchBalanceWithFallbackOptions,
+  MoneyAccountBalanceServiceFetchBalanceWithFallbackAction,
+} from '@metamask/money-account-balance-service';
 import type { MoneyAccountUpgradeControllerForceUpgradeAccountAction } from '@metamask/money-account-upgrade-controller';
 import {
   getMoneyAccountVaultConfig,
@@ -218,6 +225,8 @@ type AllowedEvents =
       'AuthenticationController',
       AuthenticationController.AuthenticationControllerState
     >
+  | DataServiceCacheUpdatedEvent<'MoneyAccountApiDataService'>
+  | DataServiceCacheUpdatedEvent<'MoneyAccountBalanceService'>
   | KeyringControllerUnlockEvent
   | ControllerStateChangedEvent<
       'SubscriptionController',
@@ -286,9 +295,11 @@ type ResolvedSubscriptionDelegationConfig = {
  *
  * Also retries a stuck Money Account Plus charge (see
  * {@link isSubscriptionChargeRetryable}) once the Money Account covers it. It
- * re-checks after a confirmed Money deposit, on unlock, on sign-in, when the
+ * re-checks after a confirmed Money deposit, when the Money Account balance
+ * cache updates while waiting for funds, on unlock, on sign-in, when the
  * cached Plus subscription changes, and periodically while the balance stays
- * short.
+ * short. Direct deposits (transfers or direct onramps) are picked up when the
+ * app reads the balance or on the periodic poll.
  */
 export class SubscriptionDelegationService {
   readonly name: typeof serviceName = serviceName;
@@ -300,6 +311,10 @@ export class SubscriptionDelegationService {
   #isChargeRetryPending = false;
 
   #chargeRetryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  #awaitingFundsFor: string | undefined;
+
+  #readFreshBalance = false;
 
   readonly #chargeRetryInterval: number;
 
@@ -319,10 +334,33 @@ export class SubscriptionDelegationService {
       'TransactionController:transactionConfirmed',
       (transactionMeta) => {
         if (isChargeRetryTransaction(transactionMeta)) {
+          this.#readFreshBalance = true;
           this.#scheduleChargeRetry(DEPOSIT_RECHECK_DELAY);
           this.#requestChargeRetry();
         }
       },
+    );
+    const onBalanceCacheUpdated = ({
+      objectType,
+      type,
+      hash,
+    }: DataServiceCacheUpdatedPayload): void => {
+      if (
+        this.#awaitingFundsFor &&
+        objectType === 'query' &&
+        type !== 'removed' &&
+        hash.toLowerCase().includes(this.#awaitingFundsFor)
+      ) {
+        this.#requestChargeRetry();
+      }
+    };
+    this.#messenger.subscribe(
+      'MoneyAccountBalanceService:cacheUpdated',
+      onBalanceCacheUpdated,
+    );
+    this.#messenger.subscribe(
+      'MoneyAccountApiDataService:cacheUpdated',
+      onBalanceCacheUpdated,
     );
     this.#messenger.subscribe('KeyringController:unlock', () =>
       this.#requestChargeRetry(),
@@ -358,6 +396,7 @@ export class SubscriptionDelegationService {
    */
   destroy(): void {
     this.#isDestroyed = true;
+    this.#awaitingFundsFor = undefined;
     this.#clearChargeRetryTimer();
   }
 
@@ -404,6 +443,7 @@ export class SubscriptionDelegationService {
    * charge was sent.
    */
   async #reconcileSubscriptionCharge(): Promise<void> {
+    this.#awaitingFundsFor = undefined;
     if (
       this.#isDestroyed ||
       !this.#messenger.call('KeyringController:getState').isUnlocked ||
@@ -422,6 +462,8 @@ export class SubscriptionDelegationService {
     }
 
     const { payerAddress } = subscription.paymentMethod.crypto;
+    const readFresh = this.#readFreshBalance;
+    this.#readFreshBalance = false;
     let hasSufficientBalance = false;
     try {
       const { price } = await this.#resolveConfiguration(
@@ -432,11 +474,13 @@ export class SubscriptionDelegationService {
       ({ hasSufficientBalance } = await this.#compareMoneyAccountBalance(
         payerAddress,
         price,
+        readFresh ? { fresh: true } : undefined,
       ));
     } catch (error) {
       log('Failed to check Money Account balance for charge retry', error);
     }
     if (!hasSufficientBalance) {
+      this.#awaitingFundsFor = payerAddress.toLowerCase();
       // Keeps an earlier re-check, such as the one armed after a deposit.
       if (!this.#chargeRetryTimer) {
         this.#scheduleChargeRetry(this.#chargeRetryInterval);
@@ -499,6 +543,7 @@ export class SubscriptionDelegationService {
   async #compareMoneyAccountBalance(
     payerAddress: Hex,
     price: ProductPrice,
+    options?: FetchBalanceWithFallbackOptions,
   ): Promise<MoneyAccountBalanceCheckResult> {
     assertPositiveInteger(
       price.minBillingCyclesForBalance,
@@ -513,10 +558,16 @@ export class SubscriptionDelegationService {
     const requiredBalance =
       periodAmount * BigInt(price.minBillingCyclesForBalance);
 
-    const { totalBalance } = await this.#messenger.call(
-      'MoneyAccountBalanceService:fetchBalanceWithFallback',
-      payerAddress,
-    );
+    const { totalBalance } = options
+      ? await this.#messenger.call(
+          'MoneyAccountBalanceService:fetchBalanceWithFallback',
+          payerAddress,
+          options,
+        )
+      : await this.#messenger.call(
+          'MoneyAccountBalanceService:fetchBalanceWithFallback',
+          payerAddress,
+        );
 
     return {
       hasSufficientBalance: BigInt(totalBalance) >= requiredBalance,

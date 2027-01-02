@@ -43,6 +43,8 @@ export const subscriptionDelegationService: InitializationConfiguration<
       ],
       events: [
         'TransactionController:transactionConfirmed',
+        'MoneyAccountBalanceService:cacheUpdated',
+        'MoneyAccountApiDataService:cacheUpdated',
         'KeyringController:unlock',
         'AuthenticationController:stateChanged',
         'SubscriptionController:stateChanged',
