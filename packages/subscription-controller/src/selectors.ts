@@ -274,3 +274,35 @@ export function selectIsChargeRetryInProgress(
       subscription.lastInvoice?.status === INVOICE_PAYMENT_STATUSES.PROCESSING)
   );
 }
+
+/**
+ * Returns when a refund was requested for the subscription that includes the
+ * product. Use it to know that a refund exists, then fetch the details with
+ * `SubscriptionController:getSubscriptionRefund`.
+ *
+ * Checks the current `subscriptions` first, then `lastSubscription`, because a
+ * withdrawn (canceled) subscription can move to `lastSubscription`.
+ *
+ * @param state - The subscription controller state.
+ * @param productType - The product to look up.
+ * @returns The ISO 8601 request time, or undefined when there is none.
+ */
+export function selectRefundRequestedAt(
+  state: SubscriptionControllerState,
+  productType: ProductType,
+): string | undefined {
+  // A current subscription is authoritative. Do not fall back to
+  // `lastSubscription`, or a resubscribe would show the old withdrawal.
+  const currentSubscription = getSubscriptionByProduct(state, productType);
+  if (currentSubscription) {
+    return currentSubscription.refundRequestedAt;
+  }
+
+  const { lastSubscription } = state;
+  if (
+    !lastSubscription?.products.some((product) => product.name === productType)
+  ) {
+    return undefined;
+  }
+  return lastSubscription.refundRequestedAt;
+}

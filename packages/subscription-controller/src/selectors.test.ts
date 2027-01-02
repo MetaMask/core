@@ -10,6 +10,7 @@ import {
   selectIsRenewalNeeded,
   selectIsUsageAvailable,
   selectPaymentFailureReason,
+  selectRefundRequestedAt,
 } from './selectors.js';
 import { getDefaultSubscriptionControllerState } from './SubscriptionController.js';
 import type { SubscriptionControllerState } from './SubscriptionController.js';
@@ -579,5 +580,90 @@ describe('subscription selectors', () => {
         }),
       ).toBe(false);
     });
+  });
+});
+
+describe('selectRefundRequestedAt', () => {
+  const REQUESTED_AT = '2026-12-11T08:06:00.000Z';
+  const WITHDRAWN: Subscription = {
+    ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+    status: SUBSCRIPTION_STATUSES.canceled,
+    refundRequestedAt: REQUESTED_AT,
+  };
+
+  it('returns the request time from the current subscriptions', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [WITHDRAWN],
+    };
+
+    expect(
+      selectRefundRequestedAt(state, PRODUCT_TYPES.MONEY_ACCOUNT_PLUS),
+    ).toBe(REQUESTED_AT);
+  });
+
+  it('returns the request time from lastSubscription when the list has none', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [],
+      lastSubscription: WITHDRAWN,
+    };
+
+    expect(
+      selectRefundRequestedAt(state, PRODUCT_TYPES.MONEY_ACCOUNT_PLUS),
+    ).toBe(REQUESTED_AT);
+  });
+
+  it('does not fall back to lastSubscription when a current subscription has no refund request', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION],
+      lastSubscription: WITHDRAWN,
+    };
+
+    expect(
+      selectRefundRequestedAt(state, PRODUCT_TYPES.MONEY_ACCOUNT_PLUS),
+    ).toBeUndefined();
+  });
+
+  it('returns undefined when lastSubscription has no refund request', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [],
+      lastSubscription: { ...WITHDRAWN, refundRequestedAt: undefined },
+    };
+
+    expect(
+      selectRefundRequestedAt(state, PRODUCT_TYPES.MONEY_ACCOUNT_PLUS),
+    ).toBeUndefined();
+  });
+
+  it('returns undefined when the request time is missing', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [{ ...WITHDRAWN, refundRequestedAt: undefined }],
+    };
+
+    expect(
+      selectRefundRequestedAt(state, PRODUCT_TYPES.MONEY_ACCOUNT_PLUS),
+    ).toBeUndefined();
+    expect(
+      selectRefundRequestedAt(
+        getDefaultSubscriptionControllerState(),
+        PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('ignores the refund request of another product', () => {
+    const state: SubscriptionControllerState = {
+      ...getDefaultSubscriptionControllerState(),
+      subscriptions: [WITHDRAWN],
+      lastSubscription: WITHDRAWN,
+    };
+
+    expect(
+      selectRefundRequestedAt(state, PRODUCT_TYPES.SHIELD),
+    ).toBeUndefined();
   });
 });
