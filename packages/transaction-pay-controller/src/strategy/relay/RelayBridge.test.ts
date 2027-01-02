@@ -2,7 +2,10 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionPayControllerMessenger } from '../../index.js';
-import type { TransactionPayQuote } from '../../types.js';
+import type {
+  PayStrategyGetQuotesRequest,
+  TransactionPayQuote,
+} from '../../types.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import { RelayStrategy } from './RelayStrategy.js';
@@ -10,6 +13,10 @@ import type { RelayQuote } from './types.js';
 
 vi.mock(import('./relay-quotes.js'));
 vi.mock(import('./relay-submit.js'));
+vi.mock(import('../../utils/legacy-quotes-request.js'), () => ({
+  // Strategy tests drive the legacy request directly.
+  toLegacyQuotesRequest: (request: unknown): never => request as never,
+}));
 
 const QUOTE_MOCK = {
   estimatedDuration: 5,
@@ -30,7 +37,7 @@ describe('RelayStrategy', () => {
         messenger: {} as TransactionPayControllerMessenger,
         requests: [],
         transaction: {} as TransactionMeta,
-      });
+      } as unknown as PayStrategyGetQuotesRequest);
 
       expect(await result).toStrictEqual([QUOTE_MOCK]);
     });

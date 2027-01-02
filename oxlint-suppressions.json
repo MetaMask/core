@@ -7161,9 +7161,6 @@
     }
   },
   "packages/transaction-pay-controller/src/utils/quotes.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "typescript/no-unsafe-assignment": {
       "count": 1
     }

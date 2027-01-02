@@ -18,7 +18,7 @@ import {
 import { projectLogger } from '../../logger.js';
 import type {
   FiatRates,
-  PayStrategyGetQuotesRequest,
+  LegacyPayStrategyQuotesRequest,
   QuoteRequest,
   TransactionPayControllerMessenger,
   TransactionPayFees,
@@ -142,7 +142,7 @@ function isTransactionStep(
  * @returns Normalized server strategy quotes.
  */
 export async function getServerQuotes(
-  request: PayStrategyGetQuotesRequest,
+  request: LegacyPayStrategyQuotesRequest,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const quoteRequests = request.requests.filter(shouldRequestQuote);
 
@@ -170,7 +170,7 @@ export async function getServerQuotes(
 
 async function getQuotesForRequest(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: LegacyPayStrategyQuotesRequest,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   try {
     if (quoteRequest.isMaxAmount) {
@@ -219,7 +219,7 @@ async function getQuotesForRequest(
 
 async function requoteProvider(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: LegacyPayStrategyQuotesRequest,
   { provider }: ServerQuote,
 ): Promise<TransactionPayQuote<ServerQuote>> {
   const [quote] = await fetchQuotes(quoteRequest, fullRequest, provider);
@@ -233,7 +233,7 @@ async function requoteProvider(
 
 async function fetchQuotes(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: LegacyPayStrategyQuotesRequest,
   provider?: string,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const { accountSupports7702, messenger, signal, transaction } = fullRequest;

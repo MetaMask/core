@@ -5,6 +5,7 @@ import { TransactionPayStrategy } from '../../constants.js';
 import type {
   PayStrategyExecuteRequest,
   PayStrategyGetQuotesRequest,
+  LegacyPayStrategyQuotesRequest,
   QuoteRequest,
   TransactionPayQuote,
 } from '../../types.js';
@@ -18,6 +19,10 @@ import type { RelayQuote } from './types.js';
 vi.mock(import('./relay-quotes.js'));
 vi.mock(import('./relay-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
+vi.mock(import('../../utils/legacy-quotes-request.js'), () => ({
+  // Strategy tests drive the legacy request directly.
+  toLegacyQuotesRequest: (request: unknown): never => request as never,
+}));
 vi.mock(import('../../utils/max-quote.js'));
 
 describe('RelayStrategy', () => {
@@ -56,7 +61,7 @@ describe('RelayStrategy', () => {
     transaction: {
       txParams: { from: '0xabc' as Hex },
     },
-  } as unknown as PayStrategyGetQuotesRequest;
+  } as unknown as LegacyPayStrategyQuotesRequest & PayStrategyGetQuotesRequest;
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -121,7 +126,7 @@ describe('RelayStrategy', () => {
       strategy.supports({
         ...request,
         requests: [{ ...request.requests[0], isTrueExactOutput: true }],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(true);
   });
 
@@ -139,7 +144,7 @@ describe('RelayStrategy', () => {
           requests: [
             { ...request.requests[0], isTrueExactOutput: true, ...overrides },
           ],
-        }),
+        } as PayStrategyGetQuotesRequest),
       ).toBe(false);
     },
   );
@@ -148,7 +153,10 @@ describe('RelayStrategy', () => {
     const strategy = new RelayStrategy();
 
     expect(
-      strategy.supports({ ...request, requests: [nonEvmQuoteRequest] }),
+      strategy.supports({
+        ...request,
+        requests: [nonEvmQuoteRequest],
+      } as PayStrategyGetQuotesRequest),
     ).toBe(false);
   });
 

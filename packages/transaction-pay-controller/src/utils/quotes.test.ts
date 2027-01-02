@@ -21,6 +21,7 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPayQuote,
   TransactionPayTotals,
+  LegacyPayStrategyQuotesRequest,
   PayStrategyGetQuotesRequest,
   TransactionPaymentToken,
   TransactionPayRequiredToken,
@@ -31,6 +32,7 @@ import {
   getEvmAccountOverride,
 } from './account.js';
 import type { AssetAccount } from './account.js';
+import { toLegacyQuotesRequest } from './legacy-quotes-request.js';
 import type { UpdateQuotesRequest } from './quotes.js';
 import { refreshQuotes, updateQuotes } from './quotes.js';
 import { QuoteRoutingHelper } from './quotes.js';
@@ -226,7 +228,13 @@ describe('Quotes Utils', () => {
 
     getStrategyByNameMock.mockReturnValue({
       execute: vi.fn(),
-      getQuotes: getQuotesMock,
+      // Assert on the legacy request the strategy reads.
+      getQuotes: (
+        request: PayStrategyGetQuotesRequest,
+      ): Promise<TransactionPayQuote<Json>[]> =>
+        getQuotesMock(toLegacyQuotesRequest(request)) as Promise<
+          TransactionPayQuote<Json>[]
+        >,
       getBatchTransactions: getBatchTransactionsMock,
     });
     getStrategiesByNameMock.mockImplementation(
@@ -675,6 +683,51 @@ describe('Quotes Utils', () => {
           reason: 'insufficient-source-balance',
           detail: ['Required: 1 USDC', 'Current: 0.5 USDC'],
         },
+      });
+    });
+
+    it('sets quoteError without requesting quotes if more than one required token needs a quote', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          sourceAmounts: [
+            {
+              sourceAmountRaw: '1',
+              targetTokenAddress: '0x1' as Hex,
+            } as TransactionPaySourceAmount,
+            {
+              sourceAmountRaw: '2',
+              targetTokenAddress: '0x2' as Hex,
+            } as TransactionPaySourceAmount,
+          ],
+          tokens: [
+            { address: '0x1' as Hex } as TransactionPayRequiredToken,
+            { address: '0x2' as Hex } as TransactionPayRequiredToken,
+          ],
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      } as Record<string, unknown>;
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(getQuotesMock).not.toHaveBeenCalled();
+      expect(transactionDataMock).toMatchObject({
+        isLoading: false,
+        quoteError: {
+          message: 'Multiple required tokens not supported',
+          reason: 'no-quotes',
+        },
+        quotes: [],
       });
     });
 
@@ -2989,7 +3042,7 @@ describe('Quotes Utils', () => {
         });
 
         const [{ from, requests }] = getQuotesMock.mock.calls[0] as [
-          PayStrategyGetQuotesRequest,
+          LegacyPayStrategyQuotesRequest,
         ];
 
         expect(from).toBe(TRANSACTION_META_MOCK.txParams.from);
@@ -3058,7 +3111,7 @@ describe('Quotes Utils', () => {
       await run();
 
       const [{ requests }] = getQuotesMock.mock.calls[0] as [
-        PayStrategyGetQuotesRequest,
+        LegacyPayStrategyQuotesRequest,
       ];
 
       expect(requests[0]).not.toHaveProperty('isTrueExactOutput');

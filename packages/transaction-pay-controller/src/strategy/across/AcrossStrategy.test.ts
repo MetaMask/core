@@ -11,6 +11,7 @@ import type {
   PayStrategyCheckQuoteSupportRequest,
   PayStrategyExecuteRequest,
   PayStrategyGetQuotesRequest,
+  LegacyPayStrategyQuotesRequest,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
@@ -22,6 +23,10 @@ import type { AcrossQuote } from './types.js';
 vi.mock(import('./across-quotes.js'));
 vi.mock(import('./across-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
+vi.mock(import('../../utils/legacy-quotes-request.js'), () => ({
+  // Strategy tests drive the legacy request directly.
+  toLegacyQuotesRequest: (request: unknown): never => request as never,
+}));
 
 describe('AcrossStrategy', () => {
   const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
@@ -66,7 +71,7 @@ describe('AcrossStrategy', () => {
         targetTokenAddress: '0xdef',
       },
     ],
-  } as PayStrategyGetQuotesRequest;
+  } as LegacyPayStrategyQuotesRequest & PayStrategyGetQuotesRequest;
 
   const quoteWithAuthorizationList = {
     request: {
@@ -118,7 +123,7 @@ describe('AcrossStrategy', () => {
             sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(false);
   });
 
@@ -129,7 +134,7 @@ describe('AcrossStrategy', () => {
       strategy.supports({
         ...baseRequest,
         requests: [{ ...baseRequest.requests[0], isTrueExactOutput: true }],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(false);
   });
 
@@ -170,7 +175,7 @@ describe('AcrossStrategy', () => {
             targetTokenAddress: ARBITRUM_USDC_ADDRESS,
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(true);
   });
 
@@ -202,7 +207,7 @@ describe('AcrossStrategy', () => {
             targetTokenAddress: '0x0000000000000000000000000000000000000000',
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(true);
   });
 
@@ -223,7 +228,7 @@ describe('AcrossStrategy', () => {
             targetTokenAddress: '0x0000000000000000000000000000000000000000',
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(false);
   });
 
@@ -245,7 +250,7 @@ describe('AcrossStrategy', () => {
             targetTokenAddress: '0xdef',
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(true);
   });
 
@@ -277,7 +282,7 @@ describe('AcrossStrategy', () => {
             targetTokenAddress: '0xdef',
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(true);
   });
 
@@ -299,7 +304,7 @@ describe('AcrossStrategy', () => {
             targetTokenAddress: '0xdef',
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(false);
   });
 
@@ -343,7 +348,7 @@ describe('AcrossStrategy', () => {
             targetTokenAddress: '0xdef',
           },
         ],
-      }),
+      } as PayStrategyGetQuotesRequest),
     ).toBe(false);
   });
 
