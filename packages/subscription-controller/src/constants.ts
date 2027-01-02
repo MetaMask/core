@@ -30,11 +30,14 @@ export enum SubscriptionControllerErrorMessage {
   SubscriptionNotValidForCryptoApproval = `${controllerName} - Subscription is not valid for crypto approval`,
   CryptoApprovalRequiresShieldApprove = `${controllerName} - Crypto approval is only supported for Shield ERC-20 approve transactions`,
   LinkRewardsFailed = `${controllerName} - Failed to link rewards`,
+  InvalidAddress = `${controllerName} - Address must be a CAIP-10 EVM account ID or a 0x address`,
+  RegisterAddressRetryLater = `${controllerName} - Address registration failed recently. Try again later`,
 }
 
 export enum SubscriptionServiceErrorMessage {
   FailedToGetSubscriptions = 'Failed to get subscriptions',
   FailedToGetBenefits = 'Failed to get benefits',
+  FailedToRegisterAddress = 'Failed to register address',
   FailedToCancelSubscription = 'Failed to cancel subscription',
   FailedToUncancelSubscription = 'Failed to uncancel subscription',
   FailedToStartSubscriptionWithCard = 'Failed to start subscription with card',
@@ -131,3 +134,9 @@ export const REFUND_ELIGIBLE_COUNTRIES: ReadonlySet<string> = new Set([
   'LI',
   'NO',
 ]);
+
+/**
+ * Time to wait before the controller sends a new address registration request
+ * for an address whose last request failed.
+ */
+export const REGISTER_ADDRESS_FAILURE_WAIT_MS = 30_000;

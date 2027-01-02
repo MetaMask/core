@@ -65,6 +65,7 @@ export const serviceName = 'SubscriptionService';
 const MESSENGER_EXPOSED_METHODS = [
   'getSubscriptions',
   'getBenefits',
+  'registerAddress',
   'cancelSubscription',
   'unCancelSubscription',
   'startSubscriptionWithCard',
@@ -228,6 +229,25 @@ export class SubscriptionService extends BaseDataService<
       }
     }
     return response;
+  }
+
+  /**
+   * Links a trading address to the user's Money Account Plus benefits.
+   *
+   * @param address - The lowercase `0x` address to link.
+   */
+  async registerAddress(address: string): Promise<void> {
+    const { profileKey, bearerToken } = await this.#getAuthenticatedContext();
+    await this.#fetchJson({
+      profileKey,
+      bearerToken,
+      methodName: 'registerAddress',
+      requestParams: { address },
+      path: 'benefits/addresses',
+      method: 'POST',
+      body: { address },
+      errorMessage: SubscriptionServiceErrorMessage.FailedToRegisterAddress,
+    });
   }
 
   /**
@@ -744,6 +764,12 @@ export class SubscriptionService extends BaseDataService<
           if (!response.ok) {
             const apiError = await getSubscriptionErrorFromResponse(response);
             throw new HttpError(response.status, apiError.message);
+          }
+
+          // A `204` response has no body to parse. Query data cannot be
+          // `undefined`, so use `null`.
+          if (response.status === 204) {
+            return null;
           }
 
           return response.json();

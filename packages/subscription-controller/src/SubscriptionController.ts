@@ -10,6 +10,7 @@ import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
 import type { SeedlessOnboardingControllerGetIsUserAuthenticatedAction } from '@metamask/seedless-onboarding-controller';
 import { TransactionType } from '@metamask/transaction-controller';
+import { isValidHexAddress, parseCaipAccountId } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 import deepEqual from 'fast-deep-equal';
 
@@ -17,6 +18,7 @@ import {
   controllerName,
   DEFAULT_POLLING_INTERVAL,
   EXISTING_SUBSCRIPTION_STATUSES,
+  REGISTER_ADDRESS_FAILURE_WAIT_MS,
   REFUND_ELIGIBLE_COUNTRIES,
   SubscriptionControllerErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
@@ -33,6 +35,7 @@ import type {
   SubscriptionServiceGetBillingPortalUrlAction,
   SubscriptionServiceGetBenefitsAction,
   SubscriptionServiceGetPricingAction,
+  SubscriptionServiceRegisterAddressAction,
   SubscriptionServiceGetSubscriptionsAction,
   SubscriptionServiceGetSubscriptionsEligibilitiesAction,
   SubscriptionServiceLinkRewardsAction,
@@ -81,7 +84,7 @@ import type {
   StartSubscriptionResponse,
   CancelSubscriptionRequest,
   PricingCryptoPaymentMethod,
-  SubscriptionBenefitsResponse,
+  SubscriptionBenefitsResult,
   SubscriptionBenefitsState,
 } from './types.js';
 import type {
@@ -199,6 +202,7 @@ type AllowedActions =
   | SubscriptionServiceGetPricingAction
   | SubscriptionServiceGetSubscriptionsAction
   | SubscriptionServiceGetBenefitsAction
+  | SubscriptionServiceRegisterAddressAction
   | SubscriptionServiceGetSubscriptionsEligibilitiesAction
   | SubscriptionServiceCancelSubscriptionAction
   | SubscriptionServiceUnCancelSubscriptionAction
@@ -343,6 +347,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getPricing',
   'getSubscriptions',
   'getBenefits',
+  'registerAddress',
   'getSubscriptionByProduct',
   'isUserEligibleForTrial',
   'getSubscriptionsEligibilities',
@@ -375,6 +380,18 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   SubscriptionControllerState,
   SubscriptionControllerMessenger
 > {
+  readonly #registeredAddresses = new Set<string>();
+
+  readonly #pendingRegistrations = new Map<string, Promise<void>>();
+
+  readonly #failedRegistrations = new Map<string, number>();
+
+  /**
+   * Incremented each time the registration cache is cleared. A request that
+   * started before a clear does not write to the new cache.
+   */
+  #registrationCacheVersion = 0;
+
   /**
    * Creates a new SubscriptionController instance.
    *
@@ -521,6 +538,10 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       !areRewardAccountIdsEqual ||
       !areProductEntitlementsEqual
     ) {
+      // A different customer means a different profile.
+      if (!areCustomerIdsEqual) {
+        this.#clearRegistrationCache();
+      }
       this.update((state) => {
         state.subscriptions = newSubscriptions;
         state.customerId = newCustomerId;
@@ -547,15 +568,34 @@ export class SubscriptionController extends StaticIntervalPollingController()<
    * includes a provisional subscription whose benefits are not ready yet,
    * which is distinct from having no active Money Account Plus subscription.
    *
+   * @param options - The options.
+   * @param options.address - An address to register with the benefits request.
+   * The result then has `addressRegistered`. A registration failure does not
+   * fail this method. `addressRegistered` is not stored in state.
    * @returns The benefits response, including when `eligible` is false.
    * @throws If the user is not an active Money Account Plus subscriber.
    */
-  async getBenefits(): Promise<SubscriptionBenefitsResponse> {
+  async getBenefits(
+    options: { address?: string } = {},
+  ): Promise<SubscriptionBenefitsResult> {
     this.#assertIsActiveMoneyAccountPlusSubscriber();
 
-    const benefits = await this.messenger.call(
-      'SubscriptionService:getBenefits',
-    );
+    const { address } = options;
+    const registration =
+      address === undefined
+        ? undefined
+        : this.registerAddress(address).then(
+            () => true,
+            (error: unknown) => {
+              log('Failed to register address', error);
+              return false;
+            },
+          );
+
+    const [benefits, addressRegistered] = await Promise.all([
+      this.messenger.call('SubscriptionService:getBenefits'),
+      registration,
+    ]);
 
     // The subscription may have become inactive while the benefits request
     // was in flight. Re-check before persisting the response so stale
@@ -574,7 +614,111 @@ export class SubscriptionController extends StaticIntervalPollingController()<
         : undefined;
     });
 
-    return benefits;
+    return addressRegistered === undefined
+      ? benefits
+      : { ...benefits, addressRegistered };
+  }
+
+  /**
+   * Links an address to the user's Money Account Plus benefits.
+   *
+   * The result is cached in memory for the current profile. A registered
+   * address sends no new request. Calls for one address share one request.
+   * After a failure, the address is not sent again for 30 seconds.
+   *
+   * @param accountIdOrAddress - A CAIP-10 EVM account ID
+   * (`eip155:<chainId>:0x...`) or a `0x` address.
+   * @throws If the user is not an active Money Account Plus subscriber, the
+   * address is not valid, the request fails, or a recent request failed.
+   * @returns A promise that resolves when the address is registered.
+   */
+  async registerAddress(accountIdOrAddress: string): Promise<void> {
+    this.#assertIsActiveMoneyAccountPlusSubscriber();
+
+    const address = this.#parseEvmAddress(accountIdOrAddress);
+
+    if (this.#registeredAddresses.has(address)) {
+      return;
+    }
+
+    const pending = this.#pendingRegistrations.get(address);
+    if (pending) {
+      return await pending;
+    }
+
+    const failedAt = this.#failedRegistrations.get(address);
+    if (
+      failedAt !== undefined &&
+      Date.now() - failedAt < REGISTER_ADDRESS_FAILURE_WAIT_MS
+    ) {
+      throw new Error(
+        SubscriptionControllerErrorMessage.RegisterAddressRetryLater,
+      );
+    }
+
+    const cacheVersion = this.#registrationCacheVersion;
+    const request = (async (): Promise<void> => {
+      try {
+        await this.messenger.call(
+          'SubscriptionService:registerAddress',
+          address,
+        );
+        if (cacheVersion === this.#registrationCacheVersion) {
+          this.#registeredAddresses.add(address);
+          this.#failedRegistrations.delete(address);
+        }
+      } catch (error) {
+        if (cacheVersion === this.#registrationCacheVersion) {
+          this.#failedRegistrations.set(address, Date.now());
+        }
+        throw error;
+      } finally {
+        if (cacheVersion === this.#registrationCacheVersion) {
+          this.#pendingRegistrations.delete(address);
+        }
+      }
+    })();
+    this.#pendingRegistrations.set(address, request);
+
+    return await request;
+  }
+
+  /**
+   * Converts a CAIP-10 EVM account ID or a `0x` address to a lowercase
+   * address.
+   *
+   * @param accountIdOrAddress - The account ID or address.
+   * @returns The lowercase `0x` address.
+   * @throws If the input is not a valid EVM address.
+   */
+  #parseEvmAddress(accountIdOrAddress: string): Hex {
+    let rawAddress = accountIdOrAddress;
+    if (accountIdOrAddress.includes(':')) {
+      try {
+        const { chain, address } = parseCaipAccountId(
+          accountIdOrAddress as `${string}:${string}:${string}`,
+        );
+        if (chain.namespace !== 'eip155') {
+          throw new Error(SubscriptionControllerErrorMessage.InvalidAddress);
+        }
+        rawAddress = address;
+      } catch {
+        throw new Error(SubscriptionControllerErrorMessage.InvalidAddress);
+      }
+    }
+
+    const address = rawAddress.toLowerCase() as Hex;
+    if (!isValidHexAddress(address)) {
+      throw new Error(SubscriptionControllerErrorMessage.InvalidAddress);
+    }
+    return address;
+  }
+
+  #clearRegistrationCache(): void {
+    this.#registrationCacheVersion += 1;
+    this.#registeredAddresses.clear();
+    this.#pendingRegistrations.clear();
+    this.#failedRegistrations.clear();
   }
 
   /**
@@ -1271,6 +1415,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
 
   async #refreshBenefitsIfActive(refreshBenefits = true): Promise<void> {
     if (!this.#hasActiveMoneyAccountPlusSubscription()) {
+      this.#clearRegistrationCache();
       if (this.state.benefits) {
         this.update((state) => {
           state.benefits = undefined;
@@ -1382,6 +1527,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
    * Clears the subscription state and resets to default values.
    */
   clearState(): void {
+    this.#clearRegistrationCache();
     const defaultState = getDefaultSubscriptionControllerState();
     this.update(() => {
       return defaultState;
@@ -1448,6 +1594,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
 
   #assertIsActiveMoneyAccountPlusSubscriber(): void {
     if (!this.#hasActiveMoneyAccountPlusSubscription()) {
+      this.#clearRegistrationCache();
       if (this.state.benefits) {
         this.update((state) => {
           state.benefits = undefined;

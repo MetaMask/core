@@ -16,6 +16,16 @@ export type SubscriptionServiceGetSubscriptionsAction = {
 };
 
 /**
+ * Links a trading address to the user's Money Account Plus benefits.
+ *
+ * @param address - The lowercase `0x` address to link.
+ */
+export type SubscriptionServiceRegisterAddressAction = {
+  type: `SubscriptionService:registerAddress`;
+  handler: SubscriptionService['registerAddress'];
+};
+
+/**
  * Fetches the user's subscription benefits.
  *
  * @returns The benefits response.
@@ -217,6 +227,7 @@ export type SubscriptionServiceGetBillingPortalUrlAction = {
  */
 export type SubscriptionServiceMethodActions =
   | SubscriptionServiceGetSubscriptionsAction
+  | SubscriptionServiceRegisterAddressAction
   | SubscriptionServiceGetBenefitsAction
   | SubscriptionServiceCancelSubscriptionAction
   | SubscriptionServiceUnCancelSubscriptionAction

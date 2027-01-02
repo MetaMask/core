@@ -18,6 +18,7 @@ import { generateMockTxMeta } from '../tests/utils.js';
 import {
   CANCELLATION_REASONS,
   controllerName,
+  REGISTER_ADDRESS_FAILURE_WAIT_MS,
   SubscriptionControllerErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
 } from './constants.js';
@@ -337,6 +338,7 @@ const MOCK_COHORTS = [
 const SUBSCRIPTION_SERVICE_ACTIONS = [
   'SubscriptionService:getSubscriptions',
   'SubscriptionService:getBenefits',
+  'SubscriptionService:registerAddress',
   'SubscriptionService:cancelSubscription',
   'SubscriptionService:unCancelSubscription',
   'SubscriptionService:startSubscriptionWithCard',
@@ -449,6 +451,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   mockService: {
     getSubscriptions: Mock;
     getBenefits: Mock;
+    registerAddress: Mock;
     cancelSubscription: Mock;
     unCancelSubscription: Mock;
     startSubscriptionWithCard: Mock;
@@ -481,6 +484,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
 } {
   const mockGetSubscriptions = vi.fn().mockImplementation(() => undefined);
   const mockGetBenefits = vi.fn();
+  const mockRegisterAddress = vi.fn().mockResolvedValue(undefined);
   const mockCancelSubscription = vi.fn();
   const mockUnCancelSubscription = vi.fn();
   const mockStartSubscriptionWithCard = vi.fn();
@@ -505,6 +509,10 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   rootMessenger.registerActionHandler(
     'SubscriptionService:getBenefits',
     mockGetBenefits,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionService:registerAddress',
+    mockRegisterAddress,
   );
   rootMessenger.registerActionHandler(
     'SubscriptionService:cancelSubscription',
@@ -574,6 +582,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   const mockService = {
     getSubscriptions: mockGetSubscriptions,
     getBenefits: mockGetBenefits,
+    registerAddress: mockRegisterAddress,
     cancelSubscription: mockCancelSubscription,
     unCancelSubscription: mockUnCancelSubscription,
     startSubscriptionWithCard: mockStartSubscriptionWithCard,
@@ -6184,6 +6193,302 @@ describe('SubscriptionController', () => {
           expect(
             controller.state.lastSelectedPaymentMethod?.[PRODUCT_TYPES.SHIELD],
           ).toBeUndefined();
+        },
+      );
+    });
+  });
+
+  describe('registerAddress', () => {
+    const ADDRESS = '0xabcdef0123456789abcdef0123456789abcdef01';
+    const MIXED_CASE_ADDRESS = '0xAbCdEf0123456789aBcDeF0123456789AbCdEf01';
+    const activeState = { subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION] };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /**
+     * Puts the active Money Account Plus subscription back into state.
+     *
+     * @param controller - The controller.
+     * @param mockService - The mock service.
+     */
+    async function restoreSubscription(
+      controller: SubscriptionController,
+      mockService: { getSubscriptions: Mock; getBenefits: Mock },
+    ): Promise<void> {
+      mockService.getBenefits.mockResolvedValue(MOCK_BENEFITS_RESPONSE);
+      mockService.getSubscriptions.mockResolvedValue({
+        ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+        subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION],
+      });
+      await controller.getSubscriptions();
+    }
+
+    it('sends the lowercase address for a CAIP-10 account ID', async () => {
+      await withController(
+        { state: activeState },
+        async ({ rootMessenger, mockService }) => {
+          await rootMessenger.call(
+            'SubscriptionController:registerAddress',
+            `eip155:999:${MIXED_CASE_ADDRESS}`,
+          );
+
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(1);
+          expect(mockService.registerAddress).toHaveBeenCalledWith(ADDRESS);
+        },
+      );
+    });
+
+    it('sends the lowercase address for a bare address', async () => {
+      await withController(
+        { state: activeState },
+        async ({ rootMessenger, mockService }) => {
+          await rootMessenger.call(
+            'SubscriptionController:registerAddress',
+            MIXED_CASE_ADDRESS,
+          );
+
+          expect(mockService.registerAddress).toHaveBeenCalledWith(ADDRESS);
+        },
+      );
+    });
+
+    it('rejects without a request when there is no active Money Account Plus subscription', async () => {
+      await withController(async ({ controller, mockService }) => {
+        await expect(controller.registerAddress(ADDRESS)).rejects.toThrow(
+          SubscriptionControllerErrorMessage.UserNotSubscribed,
+        );
+        expect(mockService.registerAddress).not.toHaveBeenCalled();
+      });
+    });
+
+    it.each([
+      [
+        'a non-EVM namespace',
+        `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:${ADDRESS}`,
+      ],
+      ['an invalid address', '0x1234'],
+      ['an invalid CAIP-10 ID', 'eip155:1'],
+      ['an empty string', ''],
+    ])('rejects without a request for %s', async (_name, input) => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          await expect(controller.registerAddress(input)).rejects.toThrow(
+            SubscriptionControllerErrorMessage.InvalidAddress,
+          );
+          expect(mockService.registerAddress).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('rejects when the request fails', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          mockService.registerAddress.mockRejectedValue(new Error('E102'));
+
+          await expect(controller.registerAddress(ADDRESS)).rejects.toThrow(
+            'E102',
+          );
+        },
+      );
+    });
+
+    it('sends no request for an address that is registered', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          await controller.registerAddress(ADDRESS);
+          await controller.registerAddress(MIXED_CASE_ADDRESS);
+
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('sends one request for concurrent calls with the same address', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          await Promise.all([
+            controller.registerAddress(ADDRESS),
+            controller.registerAddress(`eip155:1:${ADDRESS}`),
+          ]);
+
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('rejects without a request within 30 seconds of a failure, and retries after', async () => {
+      vi.useFakeTimers();
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          mockService.registerAddress.mockRejectedValueOnce(new Error('5xx'));
+          await expect(controller.registerAddress(ADDRESS)).rejects.toThrow(
+            '5xx',
+          );
+
+          vi.advanceTimersByTime(REGISTER_ADDRESS_FAILURE_WAIT_MS - 1);
+          await expect(controller.registerAddress(ADDRESS)).rejects.toThrow(
+            SubscriptionControllerErrorMessage.RegisterAddressRetryLater,
+          );
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(1);
+
+          vi.advanceTimersByTime(1);
+          await controller.registerAddress(ADDRESS);
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('clears the cache on `clearState`', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          await controller.registerAddress(ADDRESS);
+          controller.clearState();
+          await restoreSubscription(controller, mockService);
+
+          await controller.registerAddress(ADDRESS);
+
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('clears the cache when the subscription ends', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          await controller.registerAddress(ADDRESS);
+          mockService.getSubscriptions.mockResolvedValue(
+            MOCK_EMPTY_GET_SUBSCRIPTIONS_RESPONSE,
+          );
+          await controller.getSubscriptions();
+          await expect(controller.registerAddress(ADDRESS)).rejects.toThrow(
+            SubscriptionControllerErrorMessage.UserNotSubscribed,
+          );
+          await restoreSubscription(controller, mockService);
+
+          await controller.registerAddress(ADDRESS);
+
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('clears the cache when the customer changes', async () => {
+      await withController(
+        { state: { ...activeState, customerId: 'cus_1' } },
+        async ({ controller, mockService }) => {
+          mockService.getBenefits.mockResolvedValue(MOCK_BENEFITS_RESPONSE);
+          await controller.registerAddress(ADDRESS);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION],
+            customerId: 'cus_2',
+          });
+
+          await controller.getSubscriptions();
+          await controller.registerAddress(ADDRESS);
+
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('does not cache a request that finishes after the cache is cleared', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          let resolveRequest!: () => void;
+          mockService.registerAddress.mockReturnValueOnce(
+            new Promise<void>((resolve) => {
+              resolveRequest = resolve;
+            }),
+          );
+          const first = controller.registerAddress(ADDRESS);
+          controller.clearState();
+          await restoreSubscription(controller, mockService);
+          resolveRequest();
+          await first;
+
+          await controller.registerAddress(ADDRESS);
+
+          expect(mockService.registerAddress).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+  });
+
+  describe('getBenefits with an address', () => {
+    const ADDRESS = '0xabcdef0123456789abcdef0123456789abcdef01';
+    const activeState = { subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION] };
+
+    it('returns `addressRegistered: true` when registration succeeds', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          mockService.getBenefits.mockResolvedValue(MOCK_BENEFITS_RESPONSE);
+
+          const result = await controller.getBenefits({ address: ADDRESS });
+
+          expect(result).toStrictEqual({
+            ...MOCK_BENEFITS_RESPONSE,
+            addressRegistered: true,
+          });
+          expect(mockService.registerAddress).toHaveBeenCalledWith(ADDRESS);
+          expect(controller.state.benefits).toStrictEqual(MOCK_BENEFITS_STATE);
+        },
+      );
+    });
+
+    it('returns `addressRegistered: false` when registration fails', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          mockService.getBenefits.mockResolvedValue(MOCK_BENEFITS_RESPONSE);
+          mockService.registerAddress.mockRejectedValue(new Error('E102'));
+
+          const result = await controller.getBenefits({ address: ADDRESS });
+
+          expect(result).toStrictEqual({
+            ...MOCK_BENEFITS_RESPONSE,
+            addressRegistered: false,
+          });
+        },
+      );
+    });
+
+    it('returns `addressRegistered: false` for an invalid address', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          mockService.getBenefits.mockResolvedValue(MOCK_BENEFITS_RESPONSE);
+
+          const result = await controller.getBenefits({ address: 'bad' });
+
+          expect(result.addressRegistered).toBe(false);
+          expect(mockService.registerAddress).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('does not register an address or set `addressRegistered` without an address', async () => {
+      await withController(
+        { state: activeState },
+        async ({ controller, mockService }) => {
+          mockService.getBenefits.mockResolvedValue(MOCK_BENEFITS_RESPONSE);
+
+          const result = await controller.getBenefits();
+
+          expect(result).toStrictEqual(MOCK_BENEFITS_RESPONSE);
+          expect(result).not.toHaveProperty('addressRegistered');
+          expect(mockService.registerAddress).not.toHaveBeenCalled();
         },
       );
     });

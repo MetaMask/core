@@ -28,12 +28,33 @@ export type SubscriptionControllerGetSubscriptionsAction = {
  * includes a provisional subscription whose benefits are not ready yet,
  * which is distinct from having no active Money Account Plus subscription.
  *
+ * @param options - The options.
+ * @param options.address - An address to register with the benefits request.
+ * The result then has `addressRegistered`. A registration failure does not
+ * fail this method. `addressRegistered` is not stored in state.
  * @returns The benefits response, including when `eligible` is false.
  * @throws If the user is not an active Money Account Plus subscriber.
  */
 export type SubscriptionControllerGetBenefitsAction = {
   type: `SubscriptionController:getBenefits`;
   handler: SubscriptionController['getBenefits'];
+};
+
+/**
+ * Links an address to the user's Money Account Plus benefits.
+ *
+ * The result is cached in memory for the current profile. A registered
+ * address sends no new request. Calls for one address share one request.
+ * After a failure, the address is not sent again for 30 seconds.
+ *
+ * @param accountIdOrAddress - A CAIP-10 EVM account ID
+ * (`eip155:<chainId>:0x...`) or a `0x` address.
+ * @throws If the user is not an active Money Account Plus subscriber, the
+ * address is not valid, the request fails, or a recent request failed.
+ */
+export type SubscriptionControllerRegisterAddressAction = {
+  type: `SubscriptionController:registerAddress`;
+  handler: SubscriptionController['registerAddress'];
 };
 
 /**
@@ -366,6 +387,7 @@ export type SubscriptionControllerMethodActions =
   | SubscriptionControllerGetPricingAction
   | SubscriptionControllerGetSubscriptionsAction
   | SubscriptionControllerGetBenefitsAction
+  | SubscriptionControllerRegisterAddressAction
   | SubscriptionControllerGetSubscriptionByProductAction
   | SubscriptionControllerIsUserEligibleForTrialAction
   | SubscriptionControllerGetSubscriptionsEligibilitiesAction
