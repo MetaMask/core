@@ -479,6 +479,63 @@ describe('SubscriptionService', () => {
     });
   });
 
+  describe('registerAddress', () => {
+    const ADDRESS = '0xabcdef0123456789abcdef0123456789abcdef01';
+
+    it('posts the address and resolves for a 204 response', async () => {
+      await withMockSubscriptionService(
+        async ({ service, fetchMock, getBearerToken, getSessionProfile }) => {
+          fetchMock.mockResolvedValue(
+            createMockResponse({ status: 204, jsonData: undefined }),
+          );
+
+          const result = await service.registerAddress(ADDRESS);
+
+          expect(result).toBeUndefined();
+          expect(fetchMock).toHaveBeenCalledWith(
+            subscriptionUrl('benefits/addresses'),
+            expect.objectContaining({
+              method: 'POST',
+              body: JSON.stringify({ address: ADDRESS }),
+            }),
+          );
+          expect(getBearerToken).toHaveBeenCalledTimes(1);
+          expect(getSessionProfile).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('does not parse the body of a 204 response', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        const response = createMockResponse({ status: 204 });
+        fetchMock.mockResolvedValue(response);
+
+        await service.registerAddress(ADDRESS);
+
+        expect(response.json).not.toHaveBeenCalled();
+      });
+    });
+
+    it('throws SubscriptionServiceError for non-ok responses', async () => {
+      await withMockSubscriptionService(
+        async ({ service, fetchMock, captureExceptionMock }) => {
+          fetchMock.mockResolvedValue(
+            createMockResponse({
+              ok: false,
+              status: 400,
+              jsonData: { message: 'Bad request' },
+            }),
+          );
+
+          await expect(service.registerAddress(ADDRESS)).rejects.toThrow(
+            `Failed to make request. ${SubscriptionServiceErrorMessage.FailedToRegisterAddress} (url: ${TEST_BASE_URL}/v1/benefits/addresses)`,
+          );
+          expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+  });
+
   describe('getBenefits', () => {
     it('should fetch eligible benefits successfully', async () => {
       await withMockSubscriptionService(

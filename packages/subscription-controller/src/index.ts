@@ -11,6 +11,7 @@ export type {
   SubscriptionControllerGetPricingAction,
   SubscriptionControllerGetSubscriptionsAction,
   SubscriptionControllerGetBenefitsAction,
+  SubscriptionControllerRegisterAddressAction,
   SubscriptionControllerGetSubscriptionByProductAction,
   SubscriptionControllerIsUserEligibleForTrialAction,
   SubscriptionControllerGetSubscriptionsEligibilitiesAction,
@@ -50,6 +51,7 @@ export type {
   PerpsBenefitUsage,
   PredictBenefitUsage,
   SubscriptionBenefitsResponse,
+  SubscriptionBenefitsResult,
   SubscriptionBenefitsState,
   SwapsBenefitUsage,
   AuthUtils,
@@ -175,6 +177,7 @@ export {
 export type {
   SubscriptionServiceGetSubscriptionsAction,
   SubscriptionServiceGetBenefitsAction,
+  SubscriptionServiceRegisterAddressAction,
   SubscriptionServiceCancelSubscriptionAction,
   SubscriptionServiceUnCancelSubscriptionAction,
   SubscriptionServiceStartSubscriptionWithCardAction,

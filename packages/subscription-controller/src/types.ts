@@ -331,6 +331,17 @@ export type SubscriptionBenefitsResponse = {
 };
 
 /**
+ * Result of `SubscriptionController.getBenefits`.
+ */
+export type SubscriptionBenefitsResult = SubscriptionBenefitsResponse & {
+  /**
+   * Whether the `address` option is registered. Only set when the caller
+   * passes an `address`. It is not part of the API response or the state.
+   */
+  addressRegistered?: boolean;
+};
+
+/**
  * Benefits state exposed to the UI.
  */
 export type SubscriptionBenefitsState = SubscriptionBenefitsProducts & {
@@ -771,6 +782,7 @@ export type SubmitSponsorshipIntentsMethodParams = Pick<
 export type ISubscriptionService = {
   getSubscriptions(): Promise<GetSubscriptionsResponse>;
   getBenefits(): Promise<SubscriptionBenefitsResponse>;
+  registerAddress(address: string): Promise<void>;
   cancelSubscription(request: CancelSubscriptionRequest): Promise<Subscription>;
   unCancelSubscription(request: {
     subscriptionId: string;
